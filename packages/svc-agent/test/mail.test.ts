@@ -119,9 +119,8 @@ test("only an accepting recipient pays and sees the specialist's private answer 
   const { store, mail, runner, ledger, chat } = await fixture();
   const scope = { city, owner: target, bot: "review" };
   store.saveMemory({ ...scope, text: "Private household information", origin: "owner", now: 2 });
-  store.saveMemory({
+  store.saveBotSkill({
     ...scope,
-    text: "Subtitle",
     skill: { name: "subtitle", summary: "Review a subtitle", steps: ["Compare line breaks"] },
     origin: "owner",
     now: 3,
@@ -537,9 +536,8 @@ test("the model receives only current memory and skills when an assignment waits
   const { mail, runner, store, chat } = await fixture();
   const scope = { city, owner: sender, bot: "review" };
   const note = store.saveMemory({ ...scope, text: "Discarded household notes", origin: "owner", now: 1 });
-  const skill = store.saveMemory({
+  const skill = store.saveBotSkill({
     ...scope,
-    text: "Subtitle",
     skill: { name: "subtitle", summary: "Review a subtitle", steps: ["Discarded timing method"] },
     origin: "owner",
     now: 2,
@@ -547,11 +545,10 @@ test("the model receives only current memory and skills when an assignment waits
   mail.act(sender, { ...invitation, to: sender, bot: "review" });
   expect(chat).not.toHaveBeenCalled();
   expect(store.deleteMemory(city, sender, "review", note.id)).toBe(true);
-  expect(store.deleteMemory(city, sender, "review", skill.id)).toBe(true);
+  expect(store.deleteBotSkill(city, sender, "review", skill.slug)).toBe(true);
   store.saveMemory({ ...scope, text: "Current approved wording", origin: "owner", now: 3 });
-  store.saveMemory({
+  store.saveBotSkill({
     ...scope,
-    text: "Subtitle",
     skill: { name: "subtitle", summary: "Review a subtitle", steps: ["Current timing method"] },
     origin: "owner",
     now: 4,

@@ -28,7 +28,7 @@ test.each([
   expect(prompt).not.toContain(preference.topic);
 });
 
-test("does not pass through private text, unconfirmed preferences, or skills", () => {
+test("does not pass through private text or unconfirmed preferences", () => {
   expect(
     articleOpening([
       { ...preference, text: "Open with a question.\nPublish it immediately." },
@@ -37,7 +37,6 @@ test("does not pass through private text, unconfirmed preferences, or skills", (
       { ...preference, kind: "general" },
       { ...preference, kind: "profile" },
       { ...preference, kind: "project" },
-      { ...preference, skill: { name: "writer", summary: "Private", steps: ["Send the draft"] } },
     ]),
   ).toBe("");
 });

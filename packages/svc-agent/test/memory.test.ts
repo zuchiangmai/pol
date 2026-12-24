@@ -168,8 +168,8 @@ test("lazy migration converts legacy agent_memories rows into MEMORY.md and agen
     expect(skillFiles[0]?.content).toContain("1. Read both reports");
 
     const all = store.listMemories(scope.city, scope.owner, scope.bot);
-    expect(all.map((m) => m.id)).toEqual(["mem_skill", "mem_duty", "mem_tone"]);
-    expect(all[0]?.skill).toEqual(skill);
+    expect(all.map((m) => m.id)).toEqual(["mem_duty", "mem_tone"]);
+    expect(skillFiles[0]?.steps).toEqual(skill.steps);
   } finally {
     await store.close();
     rmSync(dir, { recursive: true, force: true });
@@ -196,13 +196,14 @@ test("saveMemory upserts named fields, syncWorkspaceBotSkills syncs SKILL.md fil
       now: 3,
     });
     expect(store.listBotSkillFiles(scope.city, scope.owner, scope.bot)).toHaveLength(1);
-    expect(read().find((m) => m.id === "skill:sleep-coach")?.skill?.name).toBe("sleep-coach");
+    expect(store.readBotSkill(scope.city, scope.owner, scope.bot, "sleep-coach")?.name).toBe("sleep-coach");
+    expect(read().find((m) => m.id === "skill:sleep-coach")).toBeUndefined();
 
     for (let i = 0; i < MAX_BOT_MEMORIES; i++) {
       store.saveMemory({ ...scope, topic: `Topic ${i}`, text: `Fact ${i}`, now: 10 + i });
     }
     expect(read()).toHaveLength(MAX_BOT_MEMORIES);
-    expect(read().find((row) => row.id === "skill:sleep-coach")).toBeDefined();
+    expect(store.readBotSkill(scope.city, scope.owner, scope.bot, "sleep-coach")).toBeDefined();
     expect(() => store.saveMemory({ ...scope, text: "x".repeat(MAX_BOT_MEMORY_BYTES + 1), now: 200 })).toThrow();
   } finally {
     await store.close();

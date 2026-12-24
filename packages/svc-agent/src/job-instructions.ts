@@ -1,7 +1,7 @@
 import { automaticArticle, type RecapSource, recapSource } from "@pol/app-kit";
 import type { AiCapabilityProfileId, RoutedChatMessage } from "@pol/svc-kit";
 import { messagesModeReplyGuidance } from "rakazo-context/reply";
-import { articleDirections, editorialInstructions } from "./editorial-skills.ts";
+import { articleDirections, articleOpeningFromMarkdown, editorialInstructions } from "./editorial-skills.ts";
 import type { AgentChatRequest } from "./pi-models.ts";
 import { canClip } from "./recap-audio.ts";
 import { personalArticle } from "./recap-tracks.ts";
@@ -104,10 +104,12 @@ export function applyDirections(
     const trigger = store.recapTrigger(job.id);
     const request = personalArticle(trigger);
     if (trigger && request?.useOpening && recapSource(trigger)?.reviewOnly) {
-      const opening = articleDirections(
-        store.listMemories(city, job.owner, job.bot),
-        automaticArticle(trigger) ? [] : request.articleStyles,
-      );
+      const botEntries = store.listMemories(city, job.owner, job.bot);
+      const botMarkdown = store.getMemoryMarkdown(city, job.owner, job.bot);
+      const sharedEntries = store.listMemories(city, job.owner, "shared");
+      const sharedMarkdown = store.getMemoryMarkdown(city, job.owner, "shared");
+      const fallbackLead = articleOpeningFromMarkdown(botMarkdown, botEntries) || articleOpeningFromMarkdown(sharedMarkdown, sharedEntries);
+      const opening = articleDirections(botEntries, automaticArticle(trigger) ? [] : request.articleStyles, fallbackLead);
       if (opening) out = [{ ...system, content: system.content + opening }, ...messages.slice(1)];
     }
   }

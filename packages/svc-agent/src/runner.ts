@@ -2549,6 +2549,7 @@ export class AgentRunner {
           onApprovalWake: async (info) => {
             const jobId = this.resolveJobIdForConversation(info.conversationId, info.meta);
             if (!jobId) return;
+            const wasSharedMemory = info.toolName === "personal_memory" && asObject(info.args)?.shared === true;
             const at = this.now();
             this.touchJobActivity(jobId);
             this.store.updateJob(jobId, {
@@ -2561,13 +2562,19 @@ export class AgentRunner {
             const resumed = this.store.getJob(jobId);
             if (!resumed?.bot) return;
             const turn = this.active.get(jobId);
-            if (turn?.workspaceUsed) await this.stageJobMemoryOverlay(resumed, turn.controller.signal).catch(() => undefined);
+            let excludeWorkspaceKey: string | undefined;
+            if (turn?.workspaceUsed) {
+              const comp = this.resolveComputerContext(resumed);
+              excludeWorkspaceKey = `${comp.sessionId}:${comp.workspaceSubdir ?? resumed.bot}`;
+              await this.stageJobMemoryOverlay(resumed, turn.controller.signal).catch(() => undefined);
+            }
             if (info.toolName === "personal_memory" && info.decision.allow) {
               await this.refreshSiblingBotWorkspaces(
                 resumed.owner,
-                resumed.bot,
+                wasSharedMemory ? "shared" : resumed.bot,
                 jobId,
-                turn?.workspaceUsed ? this.resolveComputerContext(resumed).sessionId : undefined,
+                wasSharedMemory ? undefined : turn?.workspaceUsed ? this.resolveComputerContext(resumed).sessionId : undefined,
+                excludeWorkspaceKey,
               );
             }
           },
@@ -3610,44 +3617,65 @@ export class AgentRunner {
 
   private async pruneEndedMemoriesForJob(job: AgentJobRow, activeTurn?: ResourceLease): Promise<void> {
     if (!job.bot) return;
-    const pruned = this.store.pruneEndedMemories(this.city, job.owner, job.bot, this.now());
-    if (pruned && activeTurn?.workspaceUsed) {
+    const now = this.now();
+    const prunedBot = this.store.pruneEndedMemories(this.city, job.owner, job.bot, now);
+    const prunedShared = job.owner !== this.city && this.store.pruneEndedMemories(this.city, job.owner, "shared", now);
+    if ((prunedBot || prunedShared) && activeTurn?.workspaceUsed) {
       await this.stageJobMemoryOverlay(job, activeTurn.controller.signal).catch(() => undefined);
+    }
+    if (prunedShared) {
+      await this.refreshSiblingBotWorkspaces(job.owner, "shared", job.id);
     }
   }
 
   private buildDurableMemoryPromptText(job: AgentJobRow): string {
     if (!job.bot) return "";
+    const docs: MemoryPromptDocument[] = [];
     const botDoc = this.store.getMemoryDoc(this.city, job.owner, job.bot);
-    if (botDoc.empty) return "";
-    const docs: MemoryPromptDocument[] = [
-      {
+    if (!botDoc.empty) {
+      docs.push({
         scope: "bot",
         path: "MEMORY.md",
         revision: Math.max(1, botDoc.revision),
         ...(botDoc.updatedAt > 0 ? { updatedAt: new Date(botDoc.updatedAt).toISOString() } : {}),
         content: botDoc.markdown,
-      },
-    ];
+      });
+    }
+    if (job.owner !== this.city) {
+      const sharedDoc = this.store.getSharedMemoryDoc(this.city, job.owner);
+      if (!sharedDoc.empty) {
+        docs.push({
+          scope: "user",
+          path: "MEMORY.md",
+          revision: Math.max(1, sharedDoc.revision),
+          ...(sharedDoc.updatedAt > 0 ? { updatedAt: new Date(sharedDoc.updatedAt).toISOString() } : {}),
+          content: sharedDoc.markdown,
+        });
+      }
+    }
+    if (docs.length === 0) return "";
     const { text } = buildAgentMemoryPrompt(docs, agentMemoryMaxBytes());
     return text ? `\n\n${text}` : "";
   }
 
   private overlayMemoryState(job: AgentJobRow) {
-    const bot = job.bot ?? "";
+    const bot = job.bot?.trim() ?? "";
     const isolated = this.jobInputs.bound(job.id) || job.holder || job.cap || job.owner !== job.asker || job.owner === this.city;
     if (!isolated && bot) {
-      this.store.pruneEndedMemories(this.city, job.owner, bot, this.now());
+      const now = this.now();
+      this.store.pruneEndedMemories(this.city, job.owner, bot, now);
+      this.store.pruneEndedMemories(this.city, job.owner, "shared", now);
     }
     const allowed = this.allowedPolToolsForJob(job);
     const shared = sharedSkills(this.store, job, allowed);
-    const markdown = isolated ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, bot);
+    const markdown = isolated || !bot ? EMPTY_MEMORY_MARKDOWN : this.store.getMemoryMarkdown(this.city, job.owner, bot);
+    const sharedMarkdown = isolated || !bot ? EMPTY_MEMORY_MARKDOWN : this.store.getSharedMemoryMarkdown(this.city, job.owner);
     const turn = this.active.get(job.id);
-    const headings = isolated ? [] : this.store.skillHeadings(this.city, job.owner, bot).filter(({ slug }) => !builtins.has(slug));
+    const headings = isolated || !bot ? [] : this.store.skillHeadings(this.city, job.owner, bot).filter(({ slug }) => !builtins.has(slug));
     const staged = headings.length <= 3 ? headings : selectSkills(headings, turn?.source.prompt ?? job.ask);
     const customSkills = staged.flatMap(({ slug }) => this.store.readBotSkill(this.city, job.owner, bot, slug) ?? []);
     if (turn) turn.stagedSkills = new Map(customSkills.map((skill) => [skill.slug, skill.updatedAt]));
-    return { markdown, shared, customSkills };
+    return { markdown, sharedMarkdown, shared, customSkills };
   }
 
   private async migrateLegacyTeamPolWorkspace(
@@ -3733,6 +3761,7 @@ export class AgentRunner {
         overlay.shared,
         overlay.customSkills,
         comp.workspaceSubdir,
+        overlay.sharedMarkdown,
       );
     };
     const lockKey = comp.workspaceSubdir ? `${comp.sessionId}:${comp.workspaceSubdir}` : job.id;
@@ -4175,7 +4204,13 @@ export class AgentRunner {
       }
       if (job.bot && sandbox.supportsClearDirs && sandbox.stageFiles) {
         const overlay = this.overlayMemoryState(job);
-        const memFiles = buildBotMemoryFiles(overlay.markdown, overlay.shared, overlay.customSkills, comp.workspaceSubdir).files;
+        const memFiles = buildBotMemoryFiles(
+          overlay.markdown,
+          overlay.shared,
+          overlay.customSkills,
+          comp.workspaceSubdir,
+          overlay.sharedMarkdown,
+        ).files;
         const batch = inputs.stage([...memFiles, ...extraFiles], timeoutMs);
         await sandbox.stageFiles(comp.sessionId, batch.files, batch.timeoutMs, signal, allowNet, this.inputPull(job, allowNet));
       } else {
@@ -6814,20 +6849,31 @@ export class AgentRunner {
     await this.refreshSiblingBotWorkspaces(owner, bot);
   }
 
-  private async refreshSiblingBotWorkspaces(owner: string, bot: string, excludeJobId?: string, excludeSessionId?: string): Promise<void> {
+  private async refreshSiblingBotWorkspaces(
+    owner: string,
+    bot: string,
+    excludeJobId?: string,
+    excludeSessionId?: string,
+    excludeWorkspaceKey?: string,
+  ): Promise<void> {
     const sandbox = this.getSandbox();
+    const cleanBot = bot.trim().toLowerCase();
+    const allBots = !cleanBot || cleanBot === "shared";
+    const seenWorkspaces = new Set<string>(excludeWorkspaceKey ? [excludeWorkspaceKey] : []);
     const seenSessions = new Set<string>(excludeSessionId ? [excludeSessionId] : []);
     for (const [jobId, activeTurn] of this.active) {
       if (jobId === excludeJobId || !activeTurn?.workspaceUsed) continue;
       const job = this.store.getOwnedJob(this.city, owner, jobId);
       if (!job?.bot || job.state === "waiting_approval") continue;
       const comp = this.resolveComputerContext(job);
-      if (job.bot !== bot && !comp.isTeam) continue;
-      if (seenSessions.has(comp.sessionId)) continue;
+      if (!allBots && job.bot !== bot && !comp.isTeam) continue;
+      const wsKey = `${comp.sessionId}:${comp.workspaceSubdir ?? job.bot}`;
+      if (seenWorkspaces.has(wsKey) || (!allBots && seenSessions.has(comp.sessionId))) continue;
       if (!sandbox || !sandbox.hasSession?.(comp.sessionId)) {
         this.liveSandboxSessions.delete(comp.sessionId);
         continue;
       }
+      seenWorkspaces.add(wsKey);
       seenSessions.add(comp.sessionId);
       if (sandbox.isSessionPaused?.(comp.sessionId)) {
         this.invalidateStagedBotSession(comp.sessionId);
@@ -6835,16 +6881,23 @@ export class AgentRunner {
       }
       await this.stageJobMemoryOverlay(job, activeTurn.controller.signal).catch(() => undefined);
     }
-    const cleanBot = bot.trim().toLowerCase();
     const teamKey = teamComputerKey(this.city, owner);
-    if (!seenSessions.has(teamKey) && sandbox?.hasSession?.(teamKey)) {
+    if (sandbox?.hasSession?.(teamKey)) {
       if (sandbox.isSessionPaused?.(teamKey)) {
         this.invalidateStagedBotSession(teamKey);
         return;
       }
-      const head = this.store.getBotHead(this.city, owner, cleanBot);
-      const headJob = head?.homeJobId ? this.store.getOwnedJob(this.city, owner, head.homeJobId) : undefined;
-      if (headJob && this.resolveComputerContext(headJob).isTeam) {
+      const targetBots = allBots ? this.store.listKnownBotsForOwner(this.city, owner) : [cleanBot];
+      for (const targetBot of targetBots) {
+        if (!targetBot) continue;
+        const head = this.store.getBotHead(this.city, owner, targetBot);
+        const headJob = head?.homeJobId ? this.store.getOwnedJob(this.city, owner, head.homeJobId) : undefined;
+        if (!headJob) continue;
+        const comp = this.resolveComputerContext(headJob);
+        if (!comp.isTeam) continue;
+        const wsKey = `${comp.sessionId}:${comp.workspaceSubdir ?? targetBot}`;
+        if (seenWorkspaces.has(wsKey) || (!allBots && seenSessions.has(teamKey))) continue;
+        seenWorkspaces.add(wsKey);
         await this.stageJobMemoryOverlay(headJob).catch(() => undefined);
       }
     }

@@ -1,4 +1,5 @@
 import { type BotSkill, builtinSkill } from "./bot-skills.ts";
+import { parseMemoryMarkdown } from "./muse-memory.ts";
 import type { AgentMemoryRow } from "./store.ts";
 
 export const pressSkill: BotSkill = builtinSkill("press");
@@ -55,22 +56,36 @@ export function isArticleOpening(text: string): boolean {
   return ARTICLE_OPENINGS.has(text);
 }
 
+function formatPreferredOpening(opening: string): string {
+  return `\nPreferred opening for this article: ${opening}. Use it only if supported by the material. The current brief takes precedence.`;
+}
+
 export function articleOpening(memories: readonly AgentMemoryRow[]): string {
   for (const memory of memories) {
-    if (memory.skill || memory.origin !== "owner" || memory.kind !== "article") continue;
+    if (memory.origin !== "owner" || memory.kind !== "article") continue;
     const opening = ARTICLE_OPENINGS.get(memory.text);
-    if (opening) {
-      return `\nPreferred opening for this article: ${opening}. Use it only if supported by the material. The current brief takes precedence.`;
-    }
+    if (opening) return formatPreferredOpening(opening);
   }
   return "";
 }
 
-export function articleDirections(memories: readonly AgentMemoryRow[], styles: readonly string[] = []): string {
+export function articleOpeningFromMarkdown(markdown: string, entries: readonly AgentMemoryRow[] = []): string {
+  const fromEntries = articleOpening(entries);
+  if (fromEntries) return fromEntries;
+  const parsed = parseMemoryMarkdown(markdown, { bot: "", now: 0 });
+  for (const item of parsed) {
+    if (item.topic.trim().toLowerCase() !== "article opening") continue;
+    const matched = entries.find((row) => row.topic === item.topic && row.text === item.text);
+    if (matched && (matched.origin === "agent" || matched.origin === "unknown" || (matched.kind && matched.kind !== "article"))) continue;
+    const opening = ARTICLE_OPENINGS.get(item.text);
+    if (opening) return formatPreferredOpening(opening);
+  }
+  return "";
+}
+
+export function articleDirections(memories: readonly AgentMemoryRow[], styles: readonly string[] = [], fallbackLead = ""): string {
   const opening = styles.map((style) => STYLE_OPENINGS.get(style)).find(Boolean);
-  const lead = opening
-    ? `\nPreferred opening for this article: ${opening}. Use it only if supported by the material. The current brief takes precedence.`
-    : articleOpening(memories);
+  const lead = opening ? formatPreferredOpening(opening) : articleOpening(memories) || fallbackLead;
   const body = styles
     .map((style) => STYLE_HABITS.get(style))
     .filter(Boolean)

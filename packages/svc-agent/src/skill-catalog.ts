@@ -25,20 +25,17 @@ export function skillScope(store: AgentStore, personal: Scope, cityBot?: boolean
 
 function entries(store: AgentStore, scope: Scope) {
   const { city, owner, bot } = scope;
-  const cards = new Map(store.listMemories(city, owner, bot).map((item) => [item.skillSlug, item]));
-  return store.listBotSkillFiles(city, owner, bot).flatMap((file) => {
-    const card = cards.get(file.slug);
-    if (!card?.skill) return [];
+  return store.listBotSkillFiles(city, owner, bot).map((file) => {
     const item: AgentSkill = {
       slug: file.slug,
       name: file.name,
       summary: file.description,
-      steps: [...card.skill.steps],
-      learned: card.origin === "agent",
-      revision: hashCommandInput({ scope, slug: file.slug, updatedAt: file.updatedAt, origin: card.origin ?? "", content: file.content }),
+      steps: [...file.steps],
+      learned: file.origin === "agent",
+      revision: hashCommandInput({ scope, slug: file.slug, updatedAt: file.updatedAt, origin: file.origin, content: file.content }),
       canRestore: !!file.previous,
     };
-    return [{ item, file, id: card.id }];
+    return { item, file };
   });
 }
 
@@ -69,38 +66,43 @@ export function changeSkill(store: AgentStore, scope: Scope, input: Change, now:
     if (current ? current.item.revision !== input.revision : input.slug !== "" || input.revision !== "" || input.action !== "save")
       throw new SvcFailure("conflict", "This skill changed. Read the latest version first.");
     if (input.action === "delete" && current) {
-      store.deleteMemory(city, owner, bot, current.id);
+      store.deleteBotSkill(city, owner, bot, current.file.slug);
     } else if (input.action === "restore" && current?.file.previous) {
       const previous = asObject(JSON.parse(current.file.previous));
       const content = previous?.content;
       if (typeof content !== "string") throw new SvcFailure("bad", "Missing previous skill.");
       const { skill: parsed } = parseBotSkillMarkdown(content, input.slug);
+      let restoredSteps: readonly string[] = parsed.steps;
+      if (typeof previous?.steps_json === "string" && previous.steps_json.trim()) {
+        try {
+          const parsedSteps = JSON.parse(previous.steps_json);
+          if (Array.isArray(parsedSteps) && parsedSteps.every((s) => typeof s === "string" && s.trim())) {
+            restoredSteps = parsedSteps;
+          }
+        } catch {}
+      }
       const skill = botSkill({
         name: previous?.name,
         summary: previous?.summary,
-        steps: parsed.steps,
+        steps: restoredSteps,
         ...(parsed.version ? { version: parsed.version } : {}),
         ...(parsed.contributor ? { contributor: parsed.contributor } : {}),
       });
-      store.saveMemory({
+      store.saveBotSkill({
         ...scope,
-        id: current.id,
+        slug: input.slug,
         origin: "owner",
-        appendOnly: true,
-        text: skill.summary,
         skill,
-        skillFile: { slug: input.slug, content },
+        content,
         now,
       });
     } else if (input.action === "save") {
       const skill = manualSkill(input);
       const slug = current?.item.slug ?? normalizeSkillSlug(skill.name);
-      const id = current?.id ?? `skill:${slug}`;
       if (
         builtins.has(slug) ||
         builtins.has(normalizeSkillSlug(skill.name)) ||
-        rows.some(({ item }) => item.slug !== input.slug && (item.slug === slug || item.name === skill.name)) ||
-        (!current && store.listMemories(city, owner, bot).some((row) => row.id === id))
+        rows.some(({ item }) => item.slug !== input.slug && (item.slug === slug || item.name === skill.name))
       )
         throw new SvcFailure("conflict", "Choose a different skill name.");
       const content = renderBotSkillMarkdown(slug, skill);
@@ -109,7 +111,7 @@ export function changeSkill(store: AgentStore, scope: Scope, input: Change, now:
       } catch {
         throw new SvcFailure("bad", "Invalid skill.");
       }
-      store.saveMemory({ ...scope, id, origin: "owner", appendOnly: true, text: skill.summary, skill, skillFile: { slug, content }, now });
+      store.saveBotSkill({ ...scope, slug, origin: "owner", skill, content, now });
     } else throw new SvcFailure("bad", "Choose a valid skill action.");
     return skillCatalog(store, scope);
   });

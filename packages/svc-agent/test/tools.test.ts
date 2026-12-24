@@ -256,9 +256,10 @@ test("an eligible custom personal bot can read the shared editorial skills and s
       expect(botSkill({ ...skill })).toEqual(skill);
     }
     expect(h.store.getJob(job)?.state).toBe("done");
-    const saved = h.store.listMemories(CITY, ALICE, bot);
+    const saved = h.store.listBotSkillFiles(CITY, ALICE, bot);
     expect(saved).toHaveLength(1);
-    expect(saved[0]?.id).toBe("skill:custom-event-recap");
+    expect(saved[0]?.slug).toBe("custom-event-recap");
+    expect(h.store.listMemories(CITY, ALICE, bot)).toEqual([]);
     const customPath = `${BOT_SKILL_DIR}/custom-event-recap/SKILL.md`;
     const copyText = readFileSync(join(workspace, "bots", bot, customPath), "utf8");
     for (const step of template.steps) expect(copyText).toContain(step);

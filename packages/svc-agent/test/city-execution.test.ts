@@ -398,7 +398,9 @@ test("a verified city result alone can teach its own assistant without changing 
   await next.runner.drain();
   expect(next.service.reviewPractice?.(review)).toMatchObject({ state: "done", spent: 126, attempts: 1 });
   expect(f.chat.mock.calls.at(-1)?.[0].tools).toBeUndefined();
-  expect(next.store.listMemories(city, city, work.agentId)).toMatchObject([{ skill: { summary: proposal.lesson, steps: proposal.steps } }]);
+  expect(next.store.listBotSkillFiles(city, city, work.agentId)).toMatchObject([
+    { origin: "agent", description: proposal.lesson, steps: proposal.steps },
+  ]);
   expect(next.store.listMemories(city, owner, work.agentId)).toMatchObject([{ text: "Private note" }]);
   expect(next.service.submit(input).text).toBe(JSON.stringify(result));
   next.service.submit({ ...input, requestId: "again", prompt: "Check labels and dates" });
@@ -509,7 +511,7 @@ test("city work reads skill and note references at dispatch, not at admission", 
   const saved = f.store.saveMemory({ ...scope, text: "Superseded note.", now: 1 });
   const ticket = f.service.submit({ ...work, practice: "record" });
   expect(f.chat).not.toHaveBeenCalled();
-  f.store.deleteMemory(city, city, bot, "skill:chart");
+  f.store.deleteBotSkill(city, city, bot, "chart");
   f.store.saveMemory({ ...scope, id: saved.id, text: "New procedure note.", now: 2 });
   await f.runner.drain();
   const wire = JSON.stringify(f.chat.mock.calls[0]?.[0].messages);

@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { asObject, KeyState, memoryQuota } from "@pol/svc-kit";
 import { expect, test } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
-import { BOT_SKILL_DIR, botSkill, skillCard, stageBotMemory } from "../src/bot-skills.ts";
+import { BOT_SKILL_DIR, botSkill, stageBotMemory } from "../src/bot-skills.ts";
 import { renderMemoryMarkdown } from "../src/muse-memory.ts";
 import { buildSystemPrompt } from "../src/roles.ts";
 import type { SandboxBackend } from "../src/sandbox.ts";
@@ -36,10 +36,10 @@ test("migrating old Skill cards keeps them readable without activating them, and
     expect(skillFiles()).toEqual([]);
     expect(store.getMemoryMarkdown(scope.city, scope.owner, scope.bot)).toContain("Legacy step");
     expect(buildSystemPrompt(scope)).not.toContain("Legacy step");
-    store.saveMemory({ ...scope, id: "old", ...skillCard(skill), skill, now: 2 });
+    const savedSkill = store.saveBotSkill({ ...scope, skill, now: 2 });
     expect(skillFiles()).toHaveLength(1);
     expect(buildSystemPrompt(scope)).not.toContain("Compare reports");
-    store.saveMemory({ ...scope, id: "old", ...skillCard(skill), now: 3 });
+    store.deleteBotSkill(scope.city, scope.owner, scope.bot, savedSkill.slug);
     expect(skillFiles()).toEqual([]);
   } finally {
     await store.close();
@@ -80,10 +80,10 @@ test("stageBotMemory stages only the current bot's approved Markdown and clears 
     now: 1,
   });
   try {
-    const saved = store.saveMemory({ ...scope, id: "../unsafe", ...skillCard(skill), skill, now: 2 });
+    const saved = store.saveBotSkill({ ...scope, skill, now: 2 });
     const other = botSkill({ name: "Foreign", summary: "Private", steps: ["Other owner only"] });
     for (const override of [{ city: "elsewhere" }, { owner: "other" }, { bot: "other" }]) {
-      store.saveMemory({ ...scope, ...override, ...skillCard(other), skill: other, now: 3 });
+      store.saveBotSkill({ ...scope, ...override, skill: other, now: 3 });
     }
     const stageCurrent = () =>
       stageBotMemory(
@@ -111,7 +111,7 @@ test("stageBotMemory stages only the current bot's approved Markdown and clears 
     expect(readFileSync(join(workspace, "MEMORY.md"), "utf8")).toBe(readFileSync(join(workspace, ".pol/MEMORY.md"), "utf8"));
     const archive = await sandbox.exportWorkspace?.(job.id, 10_000);
     if (!archive) throw new Error("Expected a checkpoint");
-    store.deleteMemory(scope.city, scope.owner, scope.bot, saved.id);
+    store.deleteBotSkill(scope.city, scope.owner, scope.bot, saved.slug);
     await sandbox.importWorkspace?.(job.id, archive, 10_000);
     expect(existsSync(join(workspace, relSkillPath))).toBe(true);
     expect(await stageCurrent()).toBe(false);
@@ -249,12 +249,10 @@ test("writing .pol/bot-skills/<slug>/SKILL.md inside /workspace live-syncs to SQ
       .filter((ev) => ev.kind === "tool_result" && asObject(JSON.parse(ev.data))?.memorySynced === true);
     expect(syncEvents).toHaveLength(1);
 
-    expect(store.listMemories(city, owner, bot)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ topic: "Sleep", text: "Check bedtime regularity before total hours." }),
-        expect.objectContaining({ id: "skill:sleep-coach", topic: "Skill: sleep-coach" }),
-      ]),
-    );
+    expect(store.listMemories(city, owner, bot)).toEqual([
+      expect.objectContaining({ topic: "Sleep", text: "Check bedtime regularity before total hours." }),
+    ]);
+    expect(store.listBotSkillFiles(city, owner, bot)).toEqual([expect.objectContaining({ slug: "sleep-coach", origin: "workspace" })]);
     expect(store.getMemoryMarkdown(city, owner, bot)).not.toContain("Unapproved bypass attempt.");
 
     await sandbox.closeSession?.(teamComputerKey(city, owner));
@@ -290,7 +288,7 @@ test("stageBotMemory replaces stale skill files with clean MEMORY.md after delet
     },
   };
   try {
-    const saved = store.saveMemory({ ...scope, ...skillCard(skill), skill, now: 1 });
+    const saved = store.saveBotSkill({ ...scope, skill, now: 1 });
     await stageBotMemory(
       sandbox,
       "one",
@@ -302,7 +300,7 @@ test("stageBotMemory replaces stale skill files with clean MEMORY.md after delet
       store.listBotSkillFiles(scope.city, scope.owner, scope.bot),
     );
     expect(files.some((f) => f.endsWith("/SKILL.md"))).toBe(true);
-    store.deleteMemory(scope.city, scope.owner, scope.bot, saved.id);
+    store.deleteBotSkill(scope.city, scope.owner, scope.bot, saved.slug);
     await stageBotMemory(
       sandbox,
       "one",
@@ -358,10 +356,18 @@ test("Demos memory updates and deletions revoke only the matching bot's files, i
   });
   vm.attach(gate);
   try {
-    for (const id of ["edit", "remove"]) {
-      store.saveMemory({ city, owner, bot, id, ...skillCard(skill), skill, now: 1 });
-    }
-    const paths = store.listBotSkillFiles(city, owner, bot).map((s) => `${BOT_SKILL_DIR}/${s.slug}/SKILL.md`);
+    store.rosters.save(
+      { city, owner },
+      "",
+      JSON.stringify({
+        main: "demos",
+        groups: {},
+        bots: [{ id: bot, name: "Editor", icon: "stylus:terracotta", prompt: "", removed: false, updatedAt: 1 }],
+      }),
+    );
+    const savedEdit = store.saveBotSkill({ city, owner, bot, slug: "edit-skill", skill, now: 1 });
+    const savedRemove = store.saveBotSkill({ city, owner, bot, slug: "remove-skill", skill, now: 1 });
+    const paths = [savedEdit.slug, savedRemove.slug].map((slug) => `${BOT_SKILL_DIR}/${slug}/SKILL.md`);
     expect(paths).toHaveLength(2);
     const started = await provider.call("start", { bot, ask: "Brief" }, ctx);
     await runner.drain();
@@ -374,16 +380,23 @@ test("Demos memory updates and deletions revoke only the matching bot's files, i
     expect(existsSync(join(dir, "agent", "durable.sqlite"))).toBe(true);
     const present = () => paths.map((p) => existsSync(join(workspace, "bots", bot, p)));
     expect(present()).toEqual([true, true]);
-    await expect(provider.call("memory-delete", { bot, id: "remove", owner }, { asker: other, to: city })).rejects.toMatchObject({
+    const listedBefore = (await provider.call("skill-list", { bot }, ctx)) as { skills: Array<{ slug: string; revision: string }> };
+    const editItem = listedBefore.skills.find((s) => s.slug === savedEdit.slug)!;
+    const removeItem = listedBefore.skills.find((s) => s.slug === savedRemove.slug)!;
+    await expect(
+      provider.call(
+        "skill-change",
+        { bot, slug: removeItem.slug, revision: removeItem.revision, action: "delete" },
+        { asker: other, to: city },
+      ),
+    ).rejects.toMatchObject({
       word: "deny",
     });
     expect(present()).toEqual([true, true]);
-    const editSlug = store.listBotSkillFiles(city, owner, bot).find((s) => paths[0]?.includes(`/${s.slug}/`));
-    const editIndex = editSlug && paths[0]?.includes(`/${editSlug.slug}/`) ? 0 : 1;
-    void editIndex;
+    await provider.call("skill-change", { bot, slug: editItem.slug, revision: editItem.revision, action: "delete" }, ctx);
     await provider.call("memory-save", { bot, id: "edit", topic: "Skill: draft", text: "New | 1. Unconfirmed step" }, ctx);
     expect(present().filter(Boolean)).toHaveLength(1);
-    await provider.call("memory-delete", { bot, id: "remove" }, ctx);
+    await provider.call("skill-change", { bot, slug: removeItem.slug, revision: removeItem.revision, action: "delete" }, ctx);
     expect(present()).toEqual([false, false]);
     const created = vm.createdVms.length;
     await provider.call("restore", { job, seq }, ctx);

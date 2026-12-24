@@ -597,10 +597,14 @@ export function agentProvider(opts: AgentProviderOptions): {
   function memoryScope(input: { bot: string; cityBot?: boolean; owner?: string }, ctx: CallContext, delegated = false) {
     const asker = delegated && !input.cityBot ? requireAsker(ctx.asker) : directCaller(ctx);
     const owner = requirePersonalBotOwner(opts.city, asker, input.owner, input.cityBot ? isCoordinator : canUsePersonal);
-    const bot = input.bot.trim();
-    if (!bot) throw new SvcFailure("bad", "Give a non-empty bot identifier.");
-    const scope = { city: opts.city, owner, bot };
-    if (!input.cityBot) return scope;
+    const rawBot = input.bot.trim();
+    if (!input.cityBot) {
+      const isShared = rawBot === "" || rawBot === "shared";
+      if (isShared && delegated) throw new SvcFailure("deny", "Only the owner can set personal preferences.");
+      return { city: opts.city, owner, bot: isShared ? "shared" : rawBot };
+    }
+    if (!rawBot) throw new SvcFailure("bad", "Give a non-empty bot identifier.");
+    const scope = { city: opts.city, owner, bot: rawBot };
     if (input.owner !== undefined) throw new SvcFailure("deny", "City assistants have no personal owner.");
     return skillScope(opts.store, scope, true);
   }
@@ -1670,7 +1674,7 @@ export function agentProvider(opts: AgentProviderOptions): {
       async "memory-list"(input, ctx) {
         const { city, owner, bot } = memoryScope(input, ctx);
         const items = input.cityBot ? cityNotes(opts.store, city, bot) : opts.store.listMemories(city, owner, bot);
-        return { memories: items.filter((item) => !input.notesOnly || !item.skill).map(publicMemory) };
+        return { memories: items.map(publicMemory) };
       },
       async "memory-save"(input, ctx) {
         const delegated = ctx.holder !== undefined || ctx.cap !== undefined;
@@ -1713,9 +1717,7 @@ export function agentProvider(opts: AgentProviderOptions): {
           if (!isArticleOpening(input.text)) throw new SvcFailure("bad", "Choose an article opening.");
           if (
             input.id !== undefined &&
-            !opts.store
-              .listMemories(opts.city, owner, input.bot)
-              .some((m) => m.id === input.id && m.origin === "owner" && m.kind === "article")
+            !opts.store.listMemories(opts.city, owner, bot).some((m) => m.id === input.id && m.origin === "owner" && m.kind === "article")
           )
             throw new SvcFailure("bad", "Choose the current article preference.");
         }
@@ -1723,7 +1725,7 @@ export function agentProvider(opts: AgentProviderOptions): {
         const saved = opts.store.saveMemory({
           city: opts.city,
           owner,
-          bot: input.bot,
+          bot,
           ...(delegated ? { appendOnly: true } : { origin: "owner", kind }),
           ...(input.id !== undefined ? { id: input.id } : {}),
           ...(topic !== undefined ? { topic } : {}),
@@ -1739,8 +1741,6 @@ export function agentProvider(opts: AgentProviderOptions): {
           return opts.store.transaction(() => ({
             deleted: opts.store.deleteMemory(city, owner, bot, cityNote(bot, input.id, input.expectedUpdatedAt).id),
           }));
-        const entry = opts.store.listMemories(city, owner, bot).find((item) => item.id === input.id.trim());
-        if (entry?.skill && entry.origin) throw new SvcFailure("conflict", "Delete this skill in the assistant’s skill list.");
         const deleted = opts.store.deleteMemory(city, owner, bot, input.id);
         if (deleted) await runner.refreshBotWorkspaces(owner, bot);
         return { deleted };

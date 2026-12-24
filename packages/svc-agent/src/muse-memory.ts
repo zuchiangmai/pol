@@ -181,11 +181,18 @@ export function parseMemoryMarkdown(markdown: string, opts: ParseMemoryMarkdownO
       topic: entry.topic,
       text: entry.text,
       ...(endsOn ? { endsOn } : {}),
+      ...(exactPrev?.origin ? { origin: exactPrev.origin } : {}),
+      ...(exactPrev?.kind ? { kind: exactPrev.kind } : {}),
+      ...(exactPrev?.confirmedIn ? { confirmedIn: exactPrev.confirmedIn } : {}),
       updatedAt,
     });
   }
 
   return out;
+}
+
+export function isEmptyMemoryMarkdown(markdown: string): boolean {
+  return parseMemoryMarkdown(markdown, { bot: "", now: 0 }).length === 0;
 }
 
 export function renderMemoryMarkdown(
@@ -294,6 +301,13 @@ function extractStepsFromBody(body: string, fallback: string): readonly string[]
 
   const chosen = listSteps.length > 0 ? listSteps : paraSteps;
   return chosen.length > 0 ? chosen.slice(0, 8) : [fallback];
+}
+
+export function extractStepsFromSkillMarkdown(rawMarkdown: string, fallback: string): readonly string[] {
+  const normalized = rawMarkdown.replace(/\r\n?/g, "\n");
+  const match = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n([\s\S]*))?$/.exec(normalized);
+  const rawBody = (match ? (match[1] ?? "") : normalized).trim();
+  return extractStepsFromBody(rawBody, fallback);
 }
 
 export interface ParsedBotSkillMarkdown {

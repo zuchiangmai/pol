@@ -2,7 +2,7 @@ import { hashCommandInput, type Infer, parseAssistantRoster, s } from "@pol/app-
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { asObject } from "@pol/svc-kit";
 import type { BotSkill } from "./bot-skills.ts";
-import { isValidSkillSlug, MAX_BOT_MEMORIES, parseBotSkillMarkdown, renderBotSkillMarkdown } from "./muse-memory.ts";
+import { isValidSkillSlug, parseBotSkillMarkdown, renderBotSkillMarkdown } from "./muse-memory.ts";
 import { builtins, skillReference } from "./skill-catalog.ts";
 import type { AgentStore } from "./store.ts";
 
@@ -61,19 +61,14 @@ export function beginPractice(store: AgentStore, scope: Scope, prompt?: string) 
     const profile = record?.bots.find((entry) => entry.id === bot);
     if (!record || (profile ? profile.removed : bot !== "demos")) return;
   }
-  const methods = store
-    .listMemories(city, owner, bot)
-    .flatMap((row) =>
-      row.origin === "agent" && row.skill
-        ? [
-            {
-              name: row.skill.name.length > 40 && row.skill.name.startsWith(PREFIX) ? row.skill.name.slice(PREFIX.length) : row.skill.name,
-              lesson: row.skill.summary,
-              steps: row.skill.steps,
-            },
-          ]
-        : [],
-    )
+  const methods = [...store.listBotSkillFiles(city, owner, bot)]
+    .filter((file) => file.origin === "agent")
+    .sort((a, b) => b.updatedAt - a.updatedAt || a.slug.localeCompare(b.slug))
+    .map((file) => ({
+      name: file.name.length > 40 && file.name.startsWith(PREFIX) ? file.name.slice(PREFIX.length) : file.name,
+      lesson: file.description,
+      steps: file.steps,
+    }))
     .slice(0, LIMIT);
   const headings = store.skillHeadings(city, owner, bot);
   return {
@@ -93,28 +88,27 @@ export function acceptPractice(store: AgentStore, scope: Scope, version: string,
     const previous = current.methods.find((item) => item.name === next.name || item.name === PREFIX + next.name);
     const changed = [next.lesson, ...next.steps].filter((line) => line !== previous?.lesson && !previous?.steps.includes(line));
     if (quoted(changed, [REVIEW, ...sources])) return;
-    const notes = store.listMemories(city, owner, bot);
-    if (
-      quoted(
-        changed,
-        notes.filter((row) => !row.skill).map((row) => row.text),
-      )
-    )
-      return;
+    const botNotes = store.listMemories(city, owner, bot);
+    const sharedNotes = owner === city ? [] : store.listSharedMemories(city, owner);
+    const memoryTexts = [
+      ...botNotes.map((row) => row.text),
+      ...sharedNotes.map((row) => row.text),
+      store.getMemoryMarkdown(city, owner, bot),
+      ...(owner === city ? [] : [store.getSharedMemoryMarkdown(city, owner)]),
+    ];
+    if (quoted(changed, memoryTexts)) return;
     const files = store.listBotSkillFiles(city, owner, bot);
     const legacy = PREFIX + next.name;
     const file = files.find((item) => item.slug === next.name) ?? files.find((item) => item.slug === legacy);
-    const name = file?.slug ?? next.name;
-    const id = `skill:${name}`;
-    const existing = notes.find((row) => row.id === id);
-    if (file || existing) {
-      if (!file || !existing || existing.origin !== "agent" || existing.skill?.name !== name || existing.skillSlug !== name) return;
-    } else if (notes.length >= MAX_BOT_MEMORIES || current.methods.length >= LIMIT || files.some((item) => item.name === name)) return;
-    const skill: BotSkill = { name, summary: next.lesson, steps: next.steps };
-    const content = renderBotSkillMarkdown(name, skill);
-    if (files.some((file) => file.slug === name && file.content === content)) return;
-    parseBotSkillMarkdown(content, name);
-    store.saveMemory({ ...scope, id, text: next.lesson, origin: "agent", appendOnly: true, skill, now });
+    const slug = file?.slug ?? next.name;
+    if (file) {
+      if (file.origin !== "agent" || file.name !== slug) return;
+    } else if (current.methods.length >= LIMIT || files.some((item) => item.name === slug)) return;
+    const skill: BotSkill = { name: slug, summary: next.lesson, steps: next.steps };
+    const content = renderBotSkillMarkdown(slug, skill);
+    if (file?.content === content) return;
+    parseBotSkillMarkdown(content, slug);
+    store.saveBotSkill({ ...scope, slug, origin: "agent", skill, content, now });
   });
 }
 

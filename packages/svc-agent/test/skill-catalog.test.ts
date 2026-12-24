@@ -86,6 +86,7 @@ test("syncing a subset never removes an unstaged skill or clobbers a newer edit"
 test("new skills cannot replace user notes, duplicate a name or shadow built-ins", async () => {
   const store = await setup();
   store.saveMemory({ ...scope, id: "skill:quality", text: "Private note", now: 1 });
+  changeSkill(store, scope, initial, 2);
   expect(() => changeSkill(store, scope, initial, 2)).toThrow();
   expect(() => changeSkill(store, scope, { ...initial, name: "press" }, 2)).toThrow();
   const manual = { ...initial, name: "Written" };
@@ -98,7 +99,7 @@ test("legacy reviewed files keep their slug and receive revisions without creati
   const store = await setup();
   const name = "practice-verify-labels";
   const original = { name, summary: "Check labels.", steps: ["Compare common terms."] };
-  store.saveMemory({ ...scope, origin: "agent", id: `skill:${name}`, skill: original, text: original.summary, now: 2 });
+  store.saveBotSkill({ ...scope, slug: name, origin: "agent", skill: original, now: 2 });
   const older = store.readBotSkill(city, owner, bot, name);
   const revised = { name: "verify-labels", lesson: "Check labels.", steps: ["Start from canonical terms."] };
   acceptPractice(store, scope, beginPractice(store, scope)?.version ?? "", revised, 3, []);
@@ -138,13 +139,12 @@ test("an existing database retains both owner scopes and its first post-upgrade 
   const skill = { name: "practice-audit", summary: "Audit tables.", steps: ["Read the first row."] };
   const first = await AgentStore.open(dbPath);
   try {
-    first.saveMemory({ ...scope, origin: "agent", id: "skill:practice-audit", skill, text: skill.summary, now: 1 });
-    first.saveMemory({
+    first.saveBotSkill({ ...scope, slug: "practice-audit", origin: "agent", skill, now: 1 });
+    first.saveBotSkill({
       ...cityScope,
+      slug: "practice-audit",
       origin: "agent",
-      id: "skill:practice-audit",
       skill: { ...skill, steps: ["Read the last row."] },
-      text: skill.summary,
       now: 1,
     });
     first.saveMemory({ ...scope, text: "A private note.", now: 2 });

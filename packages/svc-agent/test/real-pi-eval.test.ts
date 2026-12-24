@@ -6,7 +6,7 @@ import { asArray, asObject, KeyState, memoryQuota } from "@pol/svc-kit";
 import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, type ValueMap } from "@pol/zu";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { agentMeter, agentProvider, Config } from "../src/agent.ts";
-import { BOT_SKILL_DIR, botSkill, skillCard } from "../src/bot-skills.ts";
+import { BOT_SKILL_DIR, botSkill } from "../src/bot-skills.ts";
 import { PluginAgentTool } from "../src/plugin-tools.ts";
 import type { AgentChatRequest } from "../src/runner.ts";
 import { exeDevSandbox } from "../src/sandbox.ts";
@@ -74,11 +74,10 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
       summary: "Sleep coaching checklist",
       steps: ["Always check sleep regularity first before total duration."],
     });
-    store.saveMemory({
+    store.saveBotSkill({
       city: CITY,
       owner: ALICE,
       bot: "sleep-bot",
-      ...skillCard(skill),
       skill,
       now: 9_000,
     });
@@ -206,12 +205,13 @@ describe("real pi-env daemon + multi-turn alignment eval suite", () => {
     expect(readResults).toHaveLength(1);
     expect(bashResults).toHaveLength(1);
 
-    const memories = store.listMemories(CITY, ALICE, "sleep-bot");
-    expect(memories).toEqual(
+    expect(store.listMemories(CITY, ALICE, "sleep-bot")).toEqual([]);
+    const skills = store.listBotSkillFiles(CITY, ALICE, "sleep-bot");
+    expect(skills).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          topic: "Skill: bedtime-audit",
-          text: expect.stringContaining("Compare bedtime regularity before total hours"),
+          slug: "bedtime-audit",
+          steps: expect.arrayContaining([expect.stringContaining("Compare bedtime regularity before total hours")]),
         }),
       ]),
     );
