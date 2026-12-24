@@ -2376,3 +2376,130 @@ test("PublishSheet enables API Now for Article and Recap, filters to X Article a
     act(() => noX.root.unmount());
   }
 });
+
+test("article figure disables native image drag, exposes drag handles, selects on click, moves across paragraphs, and replaces image in place", async () => {
+  const t = appWords("post");
+  const photoTwo: MaterialItem = {
+    ...PHOTO_ITEM,
+    id: "mat-photo-2",
+    ref: "did:zu:ada~photo2",
+    title: "Evening Panel",
+    cid: "bafy-photo-2",
+  };
+  const articleDraft: PostDraft = {
+    ...RECAP_DRAFT,
+    id: "art-figure-ux",
+    title: "Figure Editing Draft",
+    lead: "Lead",
+    blocks: [
+      { id: "p-top", kind: "paragraph", text: "First paragraph." },
+      {
+        id: "fig-main",
+        kind: "image",
+        media: { cid: "bafy-photo-1", mime: "image/jpeg", origin: "archive", alt: "Hall A Crowd" },
+        caption: "Original caption",
+        width: "wide",
+      },
+      { id: "p-bottom", kind: "paragraph", text: "Second paragraph." },
+    ],
+  };
+  const saved: PostDraft[] = [];
+  const mounted = await mountPostPage(
+    { ...EMPTY_SNAP, drafts: [articleDraft], archiveMaterials: [PHOTO_ITEM, photoTwo] },
+    {
+      persistDrafts: true,
+      onSave: (d) => saved.push(d),
+    },
+  );
+  try {
+    const entryBtn = mounted.box.querySelector<HTMLButtonElement>(`[data-entry="draft:${articleDraft.id}"]`);
+    expect(entryBtn).not.toBeNull();
+    await act(async () => entryBtn?.click());
+
+    await vi.waitFor(() => {
+      expect(mounted.box.querySelector(".ps-sub-figure img")).not.toBeNull();
+    });
+
+    const img = mounted.box.querySelector<HTMLImageElement>(".ps-sub-figure img");
+    expect(img?.getAttribute("draggable")).toBe("false");
+
+    const frame = mounted.box.querySelector<HTMLElement>(".ps-sub-figure .ps-sub-frame");
+    expect(frame?.hasAttribute("data-drag-handle")).toBe(true);
+
+    await act(async () => frame?.click());
+
+    await vi.waitFor(() => {
+      expect(mounted.box.querySelector(".ps-sub-figure.selected")).not.toBeNull();
+    });
+
+    const bar = mounted.box.querySelector<HTMLElement>(".ps-sub-fig-bar");
+    expect(bar).not.toBeNull();
+    expect(bar?.querySelector(".ps-sub-fig-drag[data-drag-handle]")).not.toBeNull();
+
+    const findBarBtn = (label: string): HTMLButtonElement => {
+      const btn = [...mounted.box.querySelectorAll<HTMLButtonElement>(".ps-sub-fig-bar button")].find(
+        (b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label,
+      );
+      if (!btn) throw new Error(`expected figure toolbar button "${label}"`);
+      return btn;
+    };
+
+    const moveUpBtn = findBarBtn(t("Move up"));
+    const moveDownBtn = findBarBtn(t("Move down"));
+    expect(moveUpBtn.disabled).toBe(false);
+    expect(moveDownBtn.disabled).toBe(false);
+    findBarBtn(t("Replace"));
+    findBarBtn(t("Column"));
+    findBarBtn(t("Wide"));
+    findBarBtn(t("Crop"));
+    findBarBtn(t("Copy"));
+    findBarBtn(t("Remove"));
+
+    await act(async () => moveUpBtn.click());
+    await vi.waitFor(() => {
+      const last = saved.at(-1);
+      expect(last?.blocks?.map((b) => b.kind)).toEqual(["image", "paragraph", "paragraph"]);
+    });
+    expect(findBarBtn(t("Move up")).disabled).toBe(true);
+    expect(findBarBtn(t("Move down")).disabled).toBe(false);
+
+    await act(async () => findBarBtn(t("Move down")).click());
+    await vi.waitFor(() => {
+      const last = saved.at(-1);
+      expect(last?.blocks?.map((b) => b.kind)).toEqual(["paragraph", "image", "paragraph"]);
+    });
+
+    await act(async () => findBarBtn(t("Move down")).click());
+    await vi.waitFor(() => {
+      const last = saved.at(-1);
+      expect(last?.blocks?.map((b) => b.kind)).toEqual(["paragraph", "paragraph", "image"]);
+    });
+    expect(findBarBtn(t("Move up")).disabled).toBe(false);
+    expect(findBarBtn(t("Move down")).disabled).toBe(true);
+
+    await act(async () => findBarBtn(t("Replace")).click());
+    await vi.waitFor(() => {
+      expect(mounted.box.querySelector(".ps-inline-pair-lbl")?.textContent).toBe(t("Choose a photo to replace this image"));
+    });
+
+    const photoCard = [...mounted.box.querySelectorAll<HTMLButtonElement>(".ps-inline-photo")].find((btn) =>
+      btn.textContent?.includes("Evening Panel"),
+    );
+    expect(photoCard).toBeDefined();
+    await act(async () => photoCard?.click());
+
+    await vi.waitFor(() => {
+      const last = saved.at(-1);
+      const images = last?.blocks?.filter((b) => b.kind === "image") ?? [];
+      expect(images).toHaveLength(1);
+      expect(images[0]?.media?.cid).toBe("bafy-photo-2");
+      expect(images[0]?.id).toBe("fig-main");
+      expect(images[0]?.caption).toBe("Original caption");
+      expect(images[0]?.width).toBe("wide");
+    });
+    expect(mounted.box.querySelectorAll(".ps-sub-figure")).toHaveLength(1);
+    expect(mounted.box.querySelector(".ps-inline-tray")).toBeNull();
+  } finally {
+    act(() => mounted.root.unmount());
+  }
+});
