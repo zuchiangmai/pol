@@ -11,6 +11,9 @@ import { localMinute } from "../lib/health/score/sleep/clock.ts";
 import { offsetIn } from "../lib/health/withings/decode.ts";
 import { metricName } from "../names.ts";
 import { Banner, Confirm, TopBar } from "../parts.tsx";
+import { wakeBells } from "./bells.ts";
+import { markLeft } from "./door.tsx";
+import { Arrive, Greeting } from "./greeting.tsx";
 import { Mattress, stateText } from "./mattress.tsx";
 import { NightReport, type ReportView, useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, withUnit, zoneOf } from "./room-chart.tsx";
@@ -32,6 +35,7 @@ import {
   usePastStays,
 } from "./room-self.tsx";
 import { levelsOf, nowText, standing, vitalValue } from "./room-words.ts";
+import { SlowBreath } from "./slow-breath.tsx";
 
 const t = domain("health");
 
@@ -117,6 +121,8 @@ function BedNow({ readings, side, now }: { readings: RoomReading[]; side: Side |
 function Live({
   stay,
   readings,
+  levels,
+  said,
   side,
   fold,
   now,
@@ -125,6 +131,8 @@ function Live({
 }: {
   stay: RoomStay;
   readings: RoomReading[];
+  levels: Record<string, AirLevel>;
+  said: ReturnType<typeof nowText>;
   side: Side | null | undefined;
   fold: boolean;
   now: number;
@@ -133,12 +141,7 @@ function Live({
 }) {
   const id = useId();
   const [shown, setShown] = useState(false);
-  const kept = useRef<Record<string, AirLevel>>({});
-  const levels = useMemo(() => levelsOf(readings, kept.current), [readings]);
-  kept.current = levels;
-  const age = now - (stay.winTo ?? stay.from);
-  const said = age <= USABLE_MS ? nowText(levels) : null;
-  const fresh = age <= FRESH_MS;
+  const fresh = now - (stay.winTo ?? stay.from) <= FRESH_MS;
   const air = readings.some((r) => r.side === null && AIR_CODES.includes(r.code));
   const folded = fold && !shown && air;
   return (
@@ -236,6 +239,11 @@ export function StayBody({
   const [online, setOnline] = useState(deps.online);
   useEffect(() => deps.onOnline(() => setOnline(deps.online())), [deps]);
   const current = useMemo(() => standing(room.readings, stay.winTo), [room.readings, stay.winTo]);
+  const seen = useRef<Record<string, AirLevel>>({});
+  const levels = useMemo(() => levelsOf(current, seen.current), [current]);
+  seen.current = levels;
+  const said = now - (stay.winTo ?? stay.from) <= USABLE_MS ? nowText(levels) : null;
+  const [breathing, setBreathing] = useState(false);
   useLivePull(deps, stay.stay, changed);
   const view: ReportView = useRoomReport(deps, stay, room.first.join());
   const tz = offsetIn(stay.tz, now) ?? -new Date(now).getTimezoneOffset();
@@ -276,11 +284,13 @@ export function StayBody({
         return;
       }
       await deps.room.pull(stay.stay).catch(() => null);
-      deps.shell.toast(t("Left {room}", { room: stay.name }));
       changed();
-      const kept = await deps.db.rpc.roomStays().catch(() => []);
+      const stays = await deps.db.rpc.roomStays().catch(() => []);
+      const kept = stays.some((s) => s.stay === stay.stay);
+      if (!kept) deps.shell.toast(t("Left {room}", { room: stay.name }));
       await room.reload();
-      left(kept.some((s) => s.stay === stay.stay));
+      if (kept) markLeft(stay.stay);
+      left(kept);
     } finally {
       setBusy(false);
     }
@@ -292,6 +302,21 @@ export function StayBody({
       : online
         ? t("Updated {ago}", { ago: fmt.ago(stay.winTo) })
         : t("Offline, showing data up to {time}", { time: fmt.stamp(stay.winTo) });
+  const greeting = (
+    <Greeting
+      stay={stay}
+      view={view}
+      night={lastNight(view)}
+      asks={stay.sides.length === 2 && !room.first.length}
+      now={now}
+      minute={minute}
+      breathe={() => {
+        wakeBells();
+        setBreathing(true);
+      }}
+    />
+  );
+  const attention = !!said && said.tone !== "ok";
   return (
     <div className="h-stay">
       <div className="h-stay-head">
@@ -306,7 +331,7 @@ export function StayBody({
           <Confirm
             trigger={
               <Button variant="ghost" className="h-stay-out" disabled={busy}>
-                {t("I’ve Left")}
+                {t("Leave Room")}
               </Button>
             }
             title={t("Leave {room}?", { room: stay.name })}
@@ -332,17 +357,23 @@ export function StayBody({
       <div role="status" className="h-stay-msg">
         {msg && (msg.bad || !stale) ? <p className={msg.bad ? "h-warn" : "h-ok"}>{msg.text}</p> : null}
       </div>
+      <Arrive stay={stay} />
+      {attention ? null : greeting}
+      {breathing ? <SlowBreath close={() => setBreathing(false)} /> : null}
       <div className="h-stay-cols">
         <div className="h-stay-side">
           <Live
             stay={stay}
             readings={current}
+            levels={levels}
+            said={said}
             side={side}
             fold={morning && now - (lastNight(view)?.window.end ?? 0) <= TODAY_MS}
             now={now}
             zone={zone}
             empty={emptyText(stay, working)}
           />
+          {attention ? greeting : null}
         </div>
         <div className="h-stay-main">
           {view.failed ? (
@@ -383,7 +414,7 @@ export function StayBody({
           )}
         </section>
       ) : null}
-      <p className="h-note">{t("Your stay doesn’t end by itself. Tap “I’ve Left” when you leave.")}</p>
+      <p className="h-note">{t("Your stay doesn’t end by itself. Tap “Leave Room” when you leave.")}</p>
     </div>
   );
 }

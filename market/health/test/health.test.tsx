@@ -836,6 +836,42 @@ test("数据来源 opened before the database is: it reads once the database ope
   expect(again.textContent).toContain("手动1 次");
 });
 
+test.each(["seca", "fd", "bike", "dynamo"])(
+  "the %s report page keeps what it shows while the database opens again, and says so when it can't open",
+  async (sub) => {
+    const { deps } = await openDeps();
+    const h = domain("health");
+    const db = deps.db;
+    let status: ReturnType<typeof db.status> = db.status();
+    const heard = new Set<() => void>();
+    deps.db = {
+      ...db,
+      status: () => status,
+      subscribe: (f) => {
+        heard.add(f);
+        return () => heard.delete(f);
+      },
+    };
+    const turn = async (next: typeof status) => {
+      await act(async () => {
+        status = next;
+        for (const f of heard) f();
+      });
+      await settle(3);
+    };
+    const page = mount(<App deps={deps} sub={sub} />);
+    await settle(5);
+    expect(page.querySelector(".h-rw")).toBeNull();
+    const title = page.querySelector("h1")?.textContent;
+    await turn({ state: "opening" });
+    expect(page.querySelector(".h-rw")).toBeNull();
+    await turn({ state: "fail", code: "key" });
+    expect(page.querySelector("h1")?.textContent).toBe(title);
+    expect(page.querySelector(".h-rw")).toBeNull();
+    expect(page.textContent).toContain(h("Try Again"));
+  },
+);
+
 test.each([
   ["seca", "bodyScans"],
   ["fd", "fdTrials"],

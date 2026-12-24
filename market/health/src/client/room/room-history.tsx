@@ -3,9 +3,11 @@ import { BedDouble, ChevronRight, Info } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { Deps } from "../deps.ts";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
+import type { RoomReport } from "../lib/health/db/room-report.ts";
 import { clockNights } from "../lib/health/score/room/report.ts";
 import { metricName } from "../names.ts";
 import { RowButton, TopBar } from "../parts.tsx";
+import { Farewell, takeLeft } from "./door.tsx";
 import { Mattress } from "./mattress.tsx";
 import { NightReport, StaySummary, useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, summaryOf, withUnit, zoneOf } from "./room-chart.tsx";
@@ -18,7 +20,13 @@ const MINUTE = 60_000;
 
 const endOf = (to: number): number => Math.floor((to + MINUTE) / MINUTE) * MINUTE;
 
-export const nightsOf = (s: RoomPastStay): number => clockNights({ from: s.from, to: endOf(s.to), ended: true }, () => s.tz_min).length;
+function stayNights(s: RoomPastStay, report: RoomReport | null): string[] {
+  const days = new Set(clockNights({ from: s.from, to: endOf(s.to), ended: true }, () => s.tz_min).map((n) => n.day));
+  for (const n of report?.nights ?? []) if (n.kind === "night") days.add(n.day);
+  return [...days].sort();
+}
+
+export const nightsOf = (s: RoomPastStay): number => stayNights(s, null).length;
 
 const spanOf = (s: RoomPastStay): RoomSpan => ({ room: s.room, from: s.from, to: endOf(s.to), tz: zoneOf(s.tz_min) });
 
@@ -37,8 +45,7 @@ const stayedFor = (ms: number): string => {
   return m < 60 ? t("{m, number} min", { m }) : t("{h, number} hr {m, number} min", { h: Math.floor(m / 60), m: m % 60 });
 };
 
-function stayLine(s: RoomPastStay): string {
-  const n = nightsOf(s);
+function stayLine(s: RoomPastStay, n = nightsOf(s)): string {
   return n
     ? t("{dates} · {n, plural, one {# night} other {# nights}}", { dates: datesOf(s), n })
     : `${datesOf(s)} · ${stayedFor(s.to - s.from)}`;
@@ -219,6 +226,11 @@ export function PastStayPage({
   const nights = useNights(deps, stay ?? null);
   const span = useMemo(() => (stay ? spanOf(stay) : null), [stay]);
   const view = useRoomReport(deps, span, "");
+  const [justLeft, setJustLeft] = useState<string | null>(null);
+  const id = stay?.stay;
+  useEffect(() => {
+    if (id !== undefined && takeLeft(id)) setJustLeft(id);
+  }, [id]);
   const readings = useMemo<RoomReading[]>(
     () => (avg ? [...avg].filter(([c]) => AIR_CODES.includes(c)).map(([c, v]) => ({ side: null, code: c, value: v, at: end })) : []),
     [avg, end],
@@ -239,15 +251,19 @@ export function PastStayPage({
         </div>
       </div>
     );
+  const days = stayNights(stay, view.report);
   const shown = readings.some((r) => r.code === code) ? code : (readings[0]?.code ?? code);
   return (
     <div className="h-page h-self h-room-page h-stay-page">
-      <TopBar title={stay.name} sub={stayLine(stay)} back="page" onBack={back} right={<HistoryButton open={history} />} />
+      <TopBar title={stay.name} sub={stayLine(stay, days.length)} back="page" onBack={back} right={<HistoryButton open={history} />} />
       <div className="h-stay">
+        {justLeft === stay.stay && view.report ? (
+          <Farewell name={stay.name} nights={days.length} report={view.failed ? null : view.report} time={stayedFor(stay.to - stay.from)} />
+        ) : null}
         {view.failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
         {view.report?.nights.length ? (
           <>
-            <StaySummary report={view.report} nights={nightsOf(stay)} ms={stay.to - stay.from} />
+            <StaySummary report={view.report} nights={days.length} ms={stay.to - stay.from} />
             <NightReport deps={deps} stay={span} name={stay.name} view={view} first={[]} setFirst={null} past />
           </>
         ) : null}

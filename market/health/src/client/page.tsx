@@ -119,5 +119,5 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
       </div>
     );
   if (wiring.k === "failed") return <HealthLoadFailed onRetry={retry} />;
-  return <HealthOpeningFallback switcher={switcher} />;
+  return <HealthOpeningFallback switcher={switcher} sub={p.sub ?? ""} />;
 }

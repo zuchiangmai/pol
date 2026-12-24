@@ -1,11 +1,12 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { Flame, Navigation } from "lucide-react";
+import { Navigation } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { daysBetween } from "../count.ts";
 import { DEVICE_MODEL, deviceTitle } from "../devices/device-names.ts";
 import { localToday, useToday } from "./sleep-today.ts";
 import { Stamp } from "./stamp.tsx";
+import { StampAward } from "./stamp-award.tsx";
 import { keepSeen, wasSeen } from "./stations-seen.ts";
 
 const t = domain("health");
@@ -14,7 +15,6 @@ export type Kind = keyof typeof DEVICE_MODEL;
 
 const MAP_URL = "https://maps.app.goo.gl/uhbgd1BNYyjgz4Gr5?g_st=ic";
 const SOON = 2;
-const DOTS = [5, 4, 3, 2, 1, 0];
 
 const STATIONS: { kind: Kind; period: number; icon: ReactNode }[] = [
   {
@@ -65,41 +65,87 @@ const STATIONS: { kind: Kind; period: number; icon: ReactNode }[] = [
 ];
 
 export function checkIn(days: readonly string[], period: number, today: string) {
-  const newest = [...days].sort().reverse();
-  const last = newest[0];
-  if (!last) return { state: "none" as const, last: "", left: 0, streak: 0, dots: DOTS.map(() => false) };
-  const ago = daysBetween(last, today);
-  const left = period - ago;
-  const missed = Math.max(0, Math.ceil(ago / period) - 1);
-  const hit = new Set(days.map((d) => Math.floor(daysBetween(d, last) / period)));
-  let first = last;
-  for (const d of newest) if (daysBetween(d, first) <= period) first = d;
-  const streak = left < 0 ? 0 : Math.floor(daysBetween(first, last) / period) + 1;
+  const visits = new Set(days).size;
+  const last = [...days].sort().at(-1);
+  if (!last) return { state: "none" as const, last: "", left: 0, visits, since: 0 };
+  const left = period - daysBetween(last, today);
   const state = left < 0 ? ("late" as const) : left <= SOON ? ("due" as const) : ("done" as const);
-  return { state, last, left, streak, dots: DOTS.map((i) => hit.has(i - missed)) };
+  return { state, last, left, visits, since: period - left };
 }
 
-function statusText({ state, last, left }: ReturnType<typeof checkIn>, date: string): string {
+function statusText({ last, left, since }: ReturnType<typeof checkIn>): string {
   if (!last) return t("No check-ins yet");
-  if (state === "late")
-    return t("{n, plural, one {Last visit {date} · # day overdue} other {Last visit {date} · # days overdue}}", { n: -left, date });
-  if (state === "done") return t("{n, plural, one {Next in # day} other {Next in # days}}", { n: left });
-  return left ? t("{n, plural, one {Due in # day} other {Due in # days}}", { n: left }) : t("Due today");
+  if (left < 0) return t("{n, plural, one {# day} other {# days}} since your last visit", { n: since });
+  return left ? t("{n, plural, one {Next in # day} other {Next in # days}}", { n: left }) : t("You can test again today");
 }
 
-export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(path: string): void }) {
+export type Visits = Record<Kind, number[]>;
+
+const rowsOf = (visits: Visits, now: number) =>
+  STATIONS.map((s) => {
+    const days = visits[s.kind].map((ms) => localToday(Math.min(ms, now)));
+    return { ...s, ...checkIn(days, s.period, localToday(now)), newest: Math.max(0, ...visits[s.kind]) };
+  });
+
+export type Row = ReturnType<typeof rowsOf>[number];
+
+export type Stamped = Partial<Record<Kind, number>>;
+
+export function dueStamps(visits: Visits, stamped: Stamped, now: number): Stamped {
+  const due: Stamped = {};
+  for (const r of rowsOf(visits, now)) {
+    const was = stamped[r.kind] ?? 0;
+    if (r.state === "done" && r.newest > was && localToday(r.newest) !== localToday(was)) due[r.kind] = r.newest;
+  }
+  return due;
+}
+
+export interface Award {
+  due: Stamped;
+  hold: boolean;
+  opened(due: Stamped): void;
+  landed(due: Stamped): void;
+  showing(on: boolean): void;
+}
+
+const canAward = (): boolean => typeof IntersectionObserver !== "undefined" && "showModal" in HTMLDialogElement.prototype;
+
+export function CheckIns({ visits, go, award }: { visits: Visits; go(path: string): void; award?: Award | undefined }) {
   const now = useToday();
-  const today = localToday(now);
   const [seen, setSeen] = useState(wasSeen);
   const list = useRef<HTMLUListElement>(null);
   const confirmed = useRef(false);
   useEffect(() => {
     if (seen && confirmed.current) list.current?.querySelector("button")?.focus({ preventScroll: true });
   }, [seen]);
-  const rows = STATIONS.map((s) => {
-    const days = visits[s.kind].map((ms) => localToday(Math.min(ms, now)));
-    return { ...s, ...checkIn(days, s.period, today) };
-  });
+  const rows = rowsOf(visits, now);
+  const [giving, setGiving] = useState<Stamped | null>(null);
+  const spots = useRef(new Map<Kind, HTMLSpanElement>());
+  const ask = useRef(award);
+  ask.current = award;
+  const due = award?.due ?? {};
+  const waiting = !giving && !award?.hold && Object.keys(due).length > 0;
+  useEffect(() => {
+    if (!waiting) return;
+    const start = () => {
+      const a = ask.current;
+      if (!a) return;
+      a.opened(a.due);
+      if (canAward()) setGiving(a.due);
+      else a.landed(a.due);
+    };
+    if (!canAward()) return start();
+    if (!list.current) return;
+    const seen = new IntersectionObserver((e) => e.some((x) => x.intersectionRatio >= 0.5) && start(), { threshold: 0.5 });
+    seen.observe(list.current);
+    return () => seen.disconnect();
+  }, [waiting]);
+  useEffect(() => {
+    if (!giving) return;
+    ask.current?.showing(true);
+    return () => ask.current?.showing(false);
+  }, [giving]);
+  const held = (kind: Kind): boolean => canAward() && kind in (giving ?? due);
   const none = rows.every((r) => r.state === "none");
   if (none && !seen)
     return (
@@ -162,25 +208,36 @@ export function CheckIns({ visits, go }: { visits: Record<Kind, number[]>; go(pa
                     {t("Checked in", { $ctx: "body check-in" })} {date}
                   </span>
                 ) : null}
-                <span className="h-ci-s">{r.state === "done" ? <Stamp day={r.last} /> : null}</span>
-                <span className="h-ci-f">
-                  <span className="h-ci-w">{statusText(r, date)}</span>
-                  {r.streak > 1 ? (
-                    <span className="h-ci-r">
-                      <Flame aria-hidden="true" /> {t("{n, number} in a row", { n: r.streak })}
-                    </span>
-                  ) : null}
+                <span
+                  className="h-ci-s"
+                  data-held={held(r.kind) ? "" : undefined}
+                  ref={(el) => {
+                    if (el) spots.current.set(r.kind, el);
+                    else spots.current.delete(r.kind);
+                  }}
+                >
+                  {r.state === "done" && !held(r.kind) ? <Stamp day={r.last} /> : null}
                 </span>
-                <span className="h-ci-d" aria-hidden="true">
-                  {DOTS.map((d, i) => (
-                    <i key={d} data-on={r.dots[i] ? "" : undefined} />
-                  ))}
+                <span className="h-ci-f">
+                  <span className="h-ci-w">{statusText(r)}</span>
                 </span>
               </button>
             </li>
           );
         })}
       </ul>
+      {giving ? (
+        <StampAward
+          rows={rows.filter((r) => r.kind in giving)}
+          spot={(kind) => spots.current.get(kind)}
+          landed={() => ask.current?.landed(giving)}
+          close={() => {
+            const first = rows.find((r) => r.kind in giving)?.kind;
+            setGiving(null);
+            if (first) spots.current.get(first)?.closest("button")?.focus({ preventScroll: true });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

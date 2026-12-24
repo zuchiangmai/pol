@@ -77,6 +77,8 @@ export function useRoomReport(deps: Deps, stay: RoomSpan | null, key: string, li
   };
 }
 
+export const notedOf = (report: RoomReport): number => report.nights.filter((n) => n.kind === "night" && notable(n)).length;
+
 const notable = (n: RoomNight): boolean => n.findings.some((f) => !isGood(f));
 
 function Days({ nights, day, pick, older }: { nights: RoomNight[]; day: string; pick: (day: string) => void; older: (() => void) | null }) {
@@ -451,17 +453,16 @@ export function NightReport({
 export function StaySummary({ report, nights, ms }: { report: RoomReport; nights: number; ms: number }) {
   const full = report.nights.filter((n) => n.kind === "night");
   const rated = full.filter((n) => !n.brief);
-  const count = Math.max(nights, full.length);
   const slept = rated.flatMap((n) => (n.sleep?.asleepMs != null ? [{ day: n.day, ms: n.sleep.asleepMs }] : []));
   const eff = rated.flatMap((n) => (n.sleep?.efficiency != null ? [n.sleep.efficiency] : []));
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
   const best = slept.reduce<(typeof slept)[number] | null>((a, b) => (a && a.ms >= b.ms ? a : b), null);
-  const noted = full.filter(notable).length;
+  const noted = notedOf(report);
   return (
     <Card title={t("Your stay at a glance")}>
       <div className="h-slp-key">
-        {count ? (
-          <Stat label={t("Nights")}>{num(count)}</Stat>
+        {nights ? (
+          <Stat label={t("Nights")}>{num(nights)}</Stat>
         ) : (
           <Stat label={t("Time in the room")}>
             <Duration ms={ms} />

@@ -162,6 +162,9 @@ describe("setting", () => {
     expect(() => setSetting(db, "board.order", "cvd;drop", at(T))).toThrow("value");
     expect(() => setSetting(db, "sleep.workdays", 200, at(T))).toThrow("value");
     expect(() => setSetting(db, "sleep.goal.min", 0, at(T))).toThrow("value");
+    expect(() => setSetting(db, "stamp.bike", "yes", at(T))).toThrow("value");
+    setSetting(db, "stamp.bike", T, at(T));
+    expect(getSettings(db, ["stamp.bike", "stamp.fd"])).toEqual({ "stamp.bike": T, "stamp.fd": null });
     expect(() => setSetting(db, "sleep.source", '["oura"]', at(T))).toThrow("value");
     setSetting(db, "sleep.source", '["oura","ring"]', at(T));
     setSetting(db, "sleep.workdays", 0b1011111, at(T));

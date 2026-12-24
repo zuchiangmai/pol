@@ -6,9 +6,23 @@ import { type Due, dueOf, tallyOf } from "./backup-reminder.ts";
 
 const t = domain("health");
 
-export function BackupAsk({ deps, ready, toBackup }: { deps: Deps; ready: boolean; toBackup: () => void }) {
+export function BackupAsk({
+  deps,
+  ready,
+  toBackup,
+  onOpen,
+}: {
+  deps: Deps;
+  ready: boolean;
+  toBackup: () => void;
+  onOpen?: (open: boolean) => void;
+}) {
   const [due, setDue] = useState<Due | null>(null);
   const asked = useRef(false);
+  const tell = useRef(onOpen);
+  tell.current = onOpen;
+  const open = !!due;
+  useEffect(() => tell.current?.(open), [open]);
   useEffect(() => {
     if (!ready) return setDue(null);
     let live = true;

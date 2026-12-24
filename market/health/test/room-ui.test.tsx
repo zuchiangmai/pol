@@ -18,6 +18,7 @@ import type { RoomReport } from "../src/client/lib/health/db/room-report.ts";
 import type { RoomNight } from "../src/client/lib/health/score/room/report.ts";
 import type { Night } from "../src/client/lib/health/score/sleep/night.ts";
 import { LiveCtx } from "../src/client/parts.tsx";
+import { markLeft } from "../src/client/room/door.tsx";
 import { comfortOf, RoomChart, zoneOf } from "../src/client/room/room-chart.tsx";
 import type { RoomStay } from "../src/client/room/room-flow.ts";
 import { nightsOf } from "../src/client/room/room-history.tsx";
@@ -181,6 +182,11 @@ const click = async (el: Element | null | undefined) => {
   await act(async () => (el as HTMLElement).click());
   await flush();
 };
+const leaveDialog = () => {
+  const box = document.querySelector("[role=alertdialog]");
+  if (!box) throw new Error("the leave dialog is not open");
+  return box;
+};
 const button = (root: ParentNode, text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
 test("scanning a room's code shows what the room records and checks in, then shows the stay", async () => {
@@ -195,11 +201,41 @@ test("scanning a room's code shows what the room records and checks in, then sho
     "This room’s sensors record around the clock. While you’re checked in, PhysiMind shows the readings from your stay.",
   );
   expect(box.textContent).not.toContain("Sensor data from rooms isn’t encrypted");
+  expect(button(box, "Check In")?.closest(".h-room-page > .h-room-dock")).toBeTruthy();
   await click(button(box, "Check In"));
   expect(calls.filter((c) => c !== "sync")).toEqual(["in e1-east", "pull AAAAAAAAAAAAAAAAAAAAAQ"]);
-  expect(button(box, "I’ve Left")).toBeTruthy();
+  expect(button(box, "Leave Room")).toBeTruthy();
   expect(box.textContent).toContain("This room’s sensors aren’t sending data right now.");
   expect(box.querySelector(".h-air")).toBeNull();
+});
+
+test("right after check-in the arrival card shows its flowers once, then both go for good", async () => {
+  vi.setSystemTime(NOW);
+  const stays: RoomStay[] = [];
+  const setup = (d: Deps) => {
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
+    fakeRoom(d, stays);
+  };
+  const { box } = await open("s/e1-east", setup);
+  await click(button(box, "Check In"));
+  const card = box.querySelector(".h-arrive");
+  expect(card?.previousElementSibling?.className).toBe("h-stay-msg");
+  expect(card?.nextElementSibling?.className).toBe("h-stay-cols");
+  expect(card?.textContent).toBe("You’re here. Sit for a while. There’s no rush.");
+  const flower = card?.querySelector("img");
+  expect(flower?.getAttribute("src")).toContain("flowers.svg");
+  await act(async () => void flower?.dispatchEvent(new Event("load")));
+  await flush(2300);
+  expect(box.querySelector(".h-bloom")?.hasAttribute("data-out")).toBe(false);
+  await flush(100);
+  expect(box.querySelector(".h-bloom")?.getAttribute("data-out")).toBe("fade");
+  await flush(4000);
+  expect(box.querySelector(".h-arrive")?.hasAttribute("data-out")).toBe(true);
+  await flush(1600);
+  expect(box.querySelector(".h-arrive")).toBeNull();
+  const again = await open("s/e1-east", setup);
+  expect(button(again.box, "Leave Room")).toBeTruthy();
+  expect(again.box.querySelector(".h-arrive")).toBeNull();
 });
 
 test("right after check-in the room's current air readings are on the page, with no chart yet", async () => {
@@ -332,22 +368,23 @@ test("leaving asks first, then checks out and says so", async () => {
     ];
     d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomStays" ? kept : Reflect.get(o, k)) }) };
   });
-  await click(button(document.body, "I’ve Left"));
-  expect(document.body.textContent).toContain("Leave E1 East?");
   await click(button(document.body, "Leave Room"));
+  expect(document.body.textContent).toContain("Leave E1 East?");
+  await click(button(leaveDialog(), "Leave Room"));
   expect(calls.filter((c) => c.startsWith("out"))).toEqual(["out AAAAAAAAAAAAAAAAAAAAAQ"]);
-  expect(toasts).toContain("Left E1 East");
+  expect(toasts).not.toContain("Left E1 East");
   expect(went.at(-1)).toBe("health/sleep-room/history/AAAAAAAAAAAAAAAAAAAAAQ");
-  expect(button(box, "I’ve Left")).toBeUndefined();
+  expect(button(box, "Leave Room")).toBeUndefined();
   expect(box.textContent).toContain("Your stay in E1 East has ended");
 });
 
 test("leaving a stay that kept no data goes to the dashboard, not to a page that can't find it", async () => {
   vi.setSystemTime(NOW);
-  const { box, went } = await open("sleep-room/stay", (d) => void fakeRoom(d, [stayOf({ from: NOW - 6 * 3_600_000 })]));
-  await click(button(box, "I’ve Left"));
-  await click(button(document.body, "Leave Room"));
+  const { box, went, toasts } = await open("sleep-room/stay", (d) => void fakeRoom(d, [stayOf({ from: NOW - 6 * 3_600_000 })]));
+  await click(button(box, "Leave Room"));
+  await click(button(leaveDialog(), "Leave Room"));
   expect(went.at(-1)).toBe("health");
+  expect(toasts).toContain("Left E1 East");
 });
 
 test("a stay ended on another device is told once on the dashboard", async () => {
@@ -772,7 +809,7 @@ test("a past stay opened by its address goes back home", async () => {
   expect(went.at(-1)).toBe("health");
 });
 
-test("the stay history lists every past stay, however short, newest first, and opens one", async () => {
+test("the stay history lists every past stay it is given, newest first, and opens one", async () => {
   vi.setSystemTime(NOW);
   const { box, went } = await open("sleep-room/history", (d) => {
     fakeRoom(d, []);
@@ -802,7 +839,7 @@ test("a past stay shows its averages and charts over the whole stay, with nothin
   expect(box.textContent).toContain("Stay average");
   expect(button(box, "This stay")).toBeUndefined();
   expect(button(box, "Set as Priority")).toBeUndefined();
-  expect(button(box, "I’ve Left")).toBeUndefined();
+  expect(button(box, "Leave Room")).toBeUndefined();
 });
 
 test("nights count the evenings slept, with an arrival after midnight counting for the night before", () => {
@@ -1021,6 +1058,9 @@ const clockNight = (day = "2026-12-07"): RoomNight =>
     vitals: [],
     findings: [{ id: "calm" }],
   });
+
+const breathing = (value: number) =>
+  ({ key: "breath", value, usual: null, nights: 1, delta: null, off: null, worse: false, run: 0 }) as const;
 
 const withReport =
   (
@@ -1354,4 +1394,106 @@ test("a bed-only night explains a dropped connection, and otherwise why its effi
   const dropped = await open("sleep-room/stay", withReport({ nights: [cut] }));
   expect(dropped.box.textContent).toContain("Eight Sleep lost its connection for part of this night.");
   expect(dropped.box.textContent).not.toContain("efficiency can read a little low");
+});
+
+const greet = (box: HTMLElement) => box.querySelector(".h-greet");
+const MORNING = BED_FROM + 9 * H;
+const morningStay = (report: Partial<RoomReport>, o: { stay?: Partial<RoomStay>; first?: string[] } = {}) =>
+  open("sleep-room/stay", withReport(report, { ...o, stay: { from: MORNING - 30 * H, winTo: MORNING - 60_000, ...o.stay } }));
+
+test("the morning card says first what matters most, with a flower that breathes at last night's pace", async () => {
+  vi.setSystemTime(MORNING);
+  const calm = await morningStay({ nights: [roomNight({ findings: [{ id: "calm" }], vitals: [breathing(14.2)] })] });
+  expect(greet(calm.box)?.textContent).toContain("Good morning.");
+  expect(greet(calm.box)?.textContent).toContain("You took about 14 breaths a minute last night. The flower keeps that rhythm.");
+  expect(greet(calm.box)?.querySelector(".h-fl")).toBeTruthy();
+  await click(button(calm.box, "Stop"));
+  expect(button(calm.box, "Play last night’s breathing pace")).toBeTruthy();
+  const quiet = await morningStay({ nights: [clockNight()] });
+  expect(greet(quiet.box)?.textContent).toContain("Last night’s report is ready.");
+  expect(greet(quiet.box)?.querySelector(".h-fl")).toBeNull();
+  const wait = await morningStay({ nights: [] });
+  expect(greet(wait.box)?.textContent).toContain("Last night’s report isn’t here yet.");
+  const side = await morningStay({ nights: [clockNight()], unsure: true });
+  expect(greet(side.box)?.textContent).toContain("Choose yours below.");
+});
+
+test("a room that needs attention now comes before the greeting", async () => {
+  vi.setSystemTime(MORNING);
+  const at = MORNING - 60_000;
+  const stuffy = await open(
+    "sleep-room/stay",
+    withReport(
+      { nights: [clockNight()] },
+      { stay: { from: MORNING - 30 * H, winTo: at }, readings: [{ side: null, code: "x:room_co2", value: 2400, at }] },
+    ),
+  );
+  const live = stuffy.box.querySelector(".h-live");
+  expect(live?.getAttribute("data-tone")).not.toBe("ok");
+  expect(live?.nextElementSibling).toBe(greet(stuffy.box));
+  const fine = await morningStay({ nights: [clockNight()] });
+  expect(greet(fine.box)?.nextElementSibling?.className).toBe("h-stay-cols");
+});
+
+test("slow breathing opens over the page, ends on its own, and stops when the page is hidden", async () => {
+  const NIGHT = Date.UTC(2026, 11, 7, 15);
+  vi.setSystemTime(NIGHT);
+  const release = vi.fn(async () => {});
+  Object.defineProperty(navigator, "wakeLock", { value: { request: async () => ({ release }) }, configurable: true });
+  const fetched = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(""));
+  const audio = vi.fn();
+  vi.stubGlobal("AudioContext", audio);
+  const { box } = await open(
+    "sleep-room/stay",
+    withReport({ nights: [clockNight()] }, { stay: { from: NIGHT - 5 * H, winTo: NIGHT - 60_000 } }),
+  );
+  expect(greet(box)?.textContent).toContain("That’s enough for today.");
+  await click(button(box, "Start"));
+  const dialog = () => box.querySelector("dialog");
+  expect(dialog()?.open).toBe(true);
+  expect(dialog()?.textContent).toContain("Breathe gently, just as you always do.");
+  expect(dialog()?.querySelector(".h-breath-m")?.textContent).toBe("In");
+  await flush(2_500);
+  expect(dialog()?.querySelector(".h-breath-m")?.textContent).toBe("Out");
+  await flush(18_000);
+  expect(dialog()?.querySelector(".h-breath-m")?.textContent).toBe("");
+  await flush(156_000);
+  expect(dialog()?.textContent).toContain("You can put the phone down now. Good night.");
+  expect(release).toHaveBeenCalled();
+  expect(fetched.mock.calls.map(([url]) => /bell-(long|short)/.exec(String(url))?.[1])).toEqual(["long", "short"]);
+  expect(audio).not.toHaveBeenCalled();
+  await click(button(box, "Back"));
+  expect(dialog()).toBeNull();
+  await click(button(box, "Start"));
+  const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(dialog()).toBeNull();
+  seen.mockRestore();
+  fetched.mockRestore();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "wakeLock");
+});
+
+test("a stay just left says goodbye once, warmly, however many nights it was", async () => {
+  vi.setSystemTime(NOW);
+  const stay = PAST[0] as (typeof PAST)[number];
+  const at = `sleep-room/history/${stay.stay}`;
+  const report = { nights: [roomNight({ day: "2026-12-04" }), clockNight("2026-12-05")], more: false, side: null, unsure: false };
+  const setup = (d: Deps) => {
+    fakeRoom(d, []);
+    fakePast(d);
+    const rpc = d.db.rpc;
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomReport" ? async () => report : Reflect.get(o, k)) }) };
+  };
+  markLeft(stay.stay);
+  const { box, show } = await open(at, setup);
+  const text = greet(box)?.textContent;
+  expect(text).toContain("We spent 2 nights together.");
+  expect(text).toContain("1 night has something to note.");
+  expect(text).toContain("I’ll be here, looking forward to seeing you again.");
+  expect(greet(box)?.querySelector("canvas, svg, li")).toBeNull();
+  expect(box.querySelector(".h-top")?.textContent).toContain("2 nights");
+  await show("");
+  await show(at);
+  expect(greet(box)).toBeNull();
 });

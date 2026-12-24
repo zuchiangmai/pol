@@ -1,0 +1,111 @@
+import { domain, fmt } from "@pol/locale/words";
+import { Button } from "@pol/ui-kit/button";
+import { Check, History } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { TopBar } from "../parts.tsx";
+import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
+import { type ReportKind, ReportWait } from "./report-wait.tsx";
+
+const t = domain("health");
+
+interface PastReport {
+  key: string;
+  at: number;
+  title: string;
+  note?: string;
+}
+
+export function ReportPage({
+  kind,
+  past,
+  shown,
+  pick,
+  listName,
+  count,
+  viewing,
+  empty,
+  className = "",
+  back,
+  children,
+}: {
+  kind: ReportKind;
+  past: readonly PastReport[] | null;
+  shown: number;
+  pick: (n: number) => void;
+  listName: string;
+  count: (n: number) => string;
+  viewing: (date: string) => string;
+  empty: { title: string; body: string };
+  className?: string;
+  back: () => void;
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const cur = past?.[shown];
+  const model = DEVICE_MODEL[kind];
+  return (
+    <div className={`h-page h-seca h-rp ${className}`}>
+      <TopBar
+        title={deviceTitle(kind)}
+        sub={cur ? `${model} · ${fmt.dateTime(cur.at, { dateStyle: "medium" })}` : model}
+        back="page"
+        onBack={back}
+        right={
+          past?.length ? (
+            <Button
+              variant={open ? "secondary" : "ghost"}
+              aria-label={t("History")}
+              aria-expanded={open}
+              onClick={() => setOpen((o) => !o)}
+            >
+              <History /> <span className="h-top-lbl">{t("History")}</span>
+            </Button>
+          ) : null
+        }
+      />
+      {past === null ? <ReportWait kind={kind} /> : null}
+      {past && !past.length ? (
+        <div className="h-notice">
+          <p className="h-notice-t">{empty.title}</p>
+          <p className="h-note">{empty.body}</p>
+        </div>
+      ) : null}
+      {open && past?.length ? (
+        <section className="h-sec-hist" aria-label={listName}>
+          <p className="h-note">{count(past.length)}</p>
+          <ul>
+            {past.map((x, n) => (
+              <li key={x.key}>
+                <Button
+                  variant="ghost"
+                  className="h-sec-hi"
+                  aria-current={n === shown ? "true" : undefined}
+                  onClick={() => {
+                    pick(n);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="h-sec-hi-t">
+                    <span>{x.title}</span>
+                    {x.note ? <small>{x.note}</small> : null}
+                  </span>
+                  {n === 0 ? <span className="h-tag">{t("Latest")}</span> : null}
+                  {n === shown ? <Check /> : null}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {cur && shown > 0 ? (
+        <div className="h-banner" data-tone="info" role="status">
+          <span className="h-banner-t">{viewing(cur.title)}</span>
+          <Button variant="ghost" onClick={() => pick(0)}>
+            {t("Back to Latest")}
+          </Button>
+        </div>
+      ) : null}
+      {cur ? children : null}
+    </div>
+  );
+}

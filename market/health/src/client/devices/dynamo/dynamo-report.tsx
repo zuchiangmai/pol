@@ -1,7 +1,10 @@
 import { domain, fmt } from "@pol/locale/words";
 import { useEffect, useMemo, useState } from "react";
-import { TopBar } from "../../parts.tsx";
-import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
+import { localDay } from "../../lib/health/score/sleep/clock.ts";
+import { ChangeCard } from "../change-card.tsx";
+import { Delta } from "../delta.tsx";
+import { deviceTitle } from "../device-names.ts";
+import { ReportPage } from "../report-page.tsx";
 import { compareOf, type DynamoMode, type DynamoSide, type DynamoTest, groupsOf } from "./dynamo-model.ts";
 import { movementName } from "./dynamo-movements.ts";
 import { Choice, sideText, withUnit } from "./dynamo-self.tsx";
@@ -14,11 +17,39 @@ const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: 
 const keyOf = (x: DynamoTest) => `${x.source_id}:${x.start_ms}`;
 const metricText = (mode: DynamoMode) => (mode === "force" ? t("Peak force") : t("Max angle"));
 
-function deltaText(mode: DynamoMode, d: number | null): string | null {
-  if (d === null) return null;
-  if (Math.round(d) === 0) return t("Same as last time");
-  return t("{value} vs last time", { value: `${d > 0 ? "+" : ""}${withUnit(mode, d)}` });
+function changeOf(mode: DynamoMode, d: number | null) {
+  if (d === null || Math.round(d) === 0) return null;
+  return { up: d > 0, text: withUnit(mode, Math.abs(d)), signed: `${d > 0 ? "+" : ""}${withUnit(mode, d)}` };
 }
+
+const dayOf = (x: DynamoTest) => localDay(x.start_ms, x.tz_min);
+
+function daysOf(tests: readonly DynamoTest[]): { day: string; at: number; tests: DynamoTest[] }[] {
+  const out = new Map<string, { day: string; at: number; tests: DynamoTest[] }>();
+  for (const x of tests) {
+    const day = dayOf(x);
+    const had = out.get(day);
+    if (had) had.tests.push(x);
+    else out.set(day, { day, at: x.start_ms, tests: [x] });
+  }
+  return [...out.values()].sort((a, b) => (a.day < b.day ? 1 : -1));
+}
+
+function sidesText(mode: DynamoMode, tests: readonly DynamoTest[]): string {
+  const c = compareOf(tests);
+  return (["left", "right"] as const)
+    .flatMap((side) => (c[side] ? [`${sideText(side)} ${withUnit(mode, c[side].test.best)}`] : []))
+    .join(" · ");
+}
+
+const GRIP_NOISE = { share: 0.059 };
+
+const hands = (tests: readonly DynamoTest[]) =>
+  (["left", "right"] as const).map((side) => ({
+    key: side,
+    label: sideText(side),
+    readings: tests.flatMap((x) => (x.side === side && x.best !== null ? [{ v: x.best, at: x.start_ms, tz: x.tz_min }] : [])),
+  }));
 
 function verdictText(mode: DynamoMode, stronger: DynamoSide | "even" | null, asym: number | null): string {
   if (stronger === null || asym === null) return t("Test the other side to see the difference.");
@@ -32,18 +63,22 @@ function verdictText(mode: DynamoMode, stronger: DynamoSide | "even" | null, asy
     : t("Right moves {n, number}% further than left.", { n: asym });
 }
 
-function Compare({ mode, tests }: { mode: DynamoMode; tests: DynamoTest[] }) {
+function Compare({ mode, tests, day, title }: { mode: DynamoMode; tests: DynamoTest[]; day: string; title: string }) {
   const c = compareOf(tests);
   const top = Math.max(c.left?.test.best ?? 0, c.right?.test.best ?? 0) || 1;
   return (
-    <section className="h-card h-dyn-cmp" aria-label={t("Left and right")}>
-      <p className="h-dyn-cap">{metricText(mode)}</p>
+    <section className="h-sec" aria-label={title}>
+      <header className="h-sec-h">
+        <h2>{title}</h2>
+        <span className="h-sec-ab">{metricText(mode)}</span>
+      </header>
       <p className="h-dyn-verdict">{verdictText(mode, c.stronger, c.asym)}</p>
       <div className="h-dyn-bars">
         {(["left", "right"] as const).map((side) => {
           const v = c[side];
           const best = v?.test.best ?? null;
-          const delta = deltaText(mode, v?.delta ?? null);
+          const change = changeOf(mode, v?.delta ?? null);
+          const older = v && dayOf(v.test) !== day ? fmt.date(v.test.start_ms, "short") : null;
           return (
             <div key={side} className="h-dyn-bar" data-side={side} data-top={c.stronger === side ? "" : undefined}>
               <span className="h-dyn-bar-l">{sideText(side)}</span>
@@ -51,7 +86,13 @@ function Compare({ mode, tests }: { mode: DynamoMode; tests: DynamoTest[] }) {
                 {best === null ? null : <span style={{ inlineSize: `${Math.max(2, (best / top) * 100)}%` }} />}
               </span>
               <b>{withUnit(mode, best)}</b>
-              <small>{v ? (delta ?? fmt.date(v.test.start_ms, "short")) : t("Not tested yet")}</small>
+              {v && !change && !older ? null : (
+                <small>
+                  {v ? null : t("Not tested yet")}
+                  {change ? <Delta {...change} /> : null}
+                  {older}
+                </small>
+              )}
             </div>
           );
         })}
@@ -84,7 +125,7 @@ function Curves({ mode, shown, series }: { mode: DynamoMode; shown: DynamoTest[]
   const lo = Math.min(0, ...vs);
   const hi = Math.max(...vs);
   return (
-    <figure className="h-card h-dyn-curve" aria-label={t("{name} curve", { name: metricText(mode) })}>
+    <figure className="h-sec h-dyn-curve" aria-label={t("{name} curve", { name: metricText(mode) })}>
       <figcaption>
         {data.map((d) => (
           <span key={keyOf(d.test)} className="h-dyn-key" data-side={d.test.side ?? undefined}>
@@ -116,7 +157,7 @@ function Curves({ mode, shown, series }: { mode: DynamoMode; shown: DynamoTest[]
   );
 }
 
-function History({
+function DayTests({
   mode,
   tests,
   picked,
@@ -128,8 +169,10 @@ function History({
   pick: (k: string | null) => void;
 }) {
   return (
-    <section className="h-card h-dyn-hist">
-      <h2>{t("All tests")}</h2>
+    <section className="h-sec h-dyn-hist">
+      <header className="h-sec-h">
+        <h2>{t("Tests on this day")}</h2>
+      </header>
       <ul>
         {tests.map((x) => {
           const k = keyOf(x);
@@ -179,24 +222,47 @@ export function DynamoHomeRow({ test, go }: { test: DynamoTest; go: (path: strin
 export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | null; series: Series; back: () => void }) {
   const groups = groupsOf(tests ?? []);
   const [key, setKey] = useState<string | null>(null);
+  const [n, setN] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const g = groups.find((x) => x.key === key) ?? groups[0];
-  const one = picked ? g?.tests.find((x) => keyOf(x) === picked) : undefined;
-  const c = g ? compareOf(g.tests) : null;
-  const left = c?.left?.test;
-  const right = c?.right?.test;
+  const days = g ? daysOf(g.tests) : [];
+  const at = Math.min(n, Math.max(0, days.length - 1));
+  const cur = days[at];
+  const upTo = g && cur ? g.tests.filter((x) => dayOf(x) <= cur.day) : [];
+  const one = picked ? cur?.tests.find((x) => keyOf(x) === picked) : undefined;
+  const c = compareOf(upTo);
+  const left = c.left?.test;
+  const right = c.right?.test;
   const shown = useMemo(() => (one ? [one] : [left, right].filter((x): x is DynamoTest => !!x)), [one, left, right]);
+  const pick = (k: number) => {
+    setN(k);
+    setPicked(null);
+  };
   return (
-    <div className="h-page h-dyn h-dyn-report">
-      <TopBar title={deviceTitle("dynamo")} sub={DEVICE_MODEL.dynamo} back="page" onBack={back} />
-      {tests === null ? <p className="h-note">{t("Loading…")}</p> : null}
-      {tests !== null && !g ? (
-        <div className="h-notice">
-          <p className="h-notice-t">{t("No grip strength tests yet.")}</p>
-          <p className="h-note">{t("Scan the code on the device in the testing room to start a test.")}</p>
-        </div>
-      ) : null}
-      {g ? (
+    <ReportPage
+      kind="dynamo"
+      className="h-dyn h-dyn-report"
+      past={
+        tests &&
+        days.map((d) => ({
+          key: d.day,
+          at: d.at,
+          title: fmt.dateTime(d.at, { dateStyle: "medium" }),
+          note: sidesText(g?.mode ?? "force", d.tests),
+        }))
+      }
+      shown={at}
+      pick={pick}
+      listName={t("Test Records")}
+      count={(k) => t("{n, plural, one {Tests on # day} other {Tests on # days}}", { n: k })}
+      viewing={(date) => t("Viewing the test from {date}", { date })}
+      empty={{
+        title: t("No grip strength tests yet."),
+        body: t("Scan the code on the device in the testing room to start a test."),
+      }}
+      back={back}
+    >
+      {g && cur ? (
         <>
           {groups.length > 1 ? (
             <Choice
@@ -205,18 +271,25 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
               value={g.key}
               onChange={(k) => {
                 setKey(k);
-                setPicked(null);
+                pick(0);
               }}
               text={(k) => movementName(groups.find((x) => x.key === k)?.movement ?? null)}
               disabled={false}
             />
           ) : null}
-          {groups.length > 1 ? null : <h2 className="h-dyn-head">{movementName(g.movement)}</h2>}
-          <Compare mode={g.mode} tests={g.tests} />
+          {g.movement === "grip" && g.mode === "force" ? (
+            <ChangeCard lines={hands(upTo)} latest={at === 0} pick="best" noise={GRIP_NOISE} unit="N" digits={0} />
+          ) : null}
+          <Compare
+            mode={g.mode}
+            tests={upTo}
+            day={cur.day}
+            title={groups.length > 1 || g.movement === "grip" ? t("Left and right") : movementName(g.movement)}
+          />
           <Curves mode={g.mode} shown={shown} series={series} />
-          <History mode={g.mode} tests={g.tests} picked={picked} pick={setPicked} />
+          <DayTests mode={g.mode} tests={cur.tests} picked={picked} pick={setPicked} />
         </>
       ) : null}
-    </div>
+    </ReportPage>
   );
 }

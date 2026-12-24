@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { liveVo2, record, traceFor } from "../src/client/devices/bike/live-vo2.ts";
+import { progressOf, sceneOf } from "../src/client/devices/bike/live-scene.ts";
+import { type LiveVo2, liveVo2, record, traceFor } from "../src/client/devices/bike/live-vo2.ts";
 import { effortsOf, type Point, peakOf, vo2Of } from "../src/client/lib/health/score/fitness/vo2max.ts";
 
 const T0 = Date.UTC(2026, 11, 7, 9);
@@ -37,7 +38,7 @@ it("gives the same estimate as the saved ride when it has the same seconds", () 
   };
   const saved = vo2Of(me, [me], 40);
   expect(saved.ok).toBe(true);
-  expect(live).toEqual({
+  expect(live).toMatchObject({
     result: saved,
     partial: false,
     steady: { seconds: expect.any(Number), watts: expect.any(Number), room: expect.any(Number), low: false, hr: expect.any(Number) },
@@ -87,4 +88,57 @@ it("isn't fooled into saying it joined late by early seconds without readings", 
   record(t, { at: T0 + 1000, power: null, cadence: null, speed: null, distance: null, hr: null });
   record(t, { at: T0 + 40_000, power: 100, cadence: 80, speed: null, distance: null, hr: 100 });
   expect(liveVo2(t, BASE, [], 40).partial).toBe(false);
+});
+
+function follow(id: string, seconds: number, at: (s: number) => [watts: number, beat: number | null]) {
+  const t = traceFor(id, T0);
+  const seen: { sec: number; scene: string; live: LiveVo2 }[] = [];
+  let heard = 0;
+  for (let s = 0; s < seconds; s++) {
+    const [power, hr] = at(s);
+    if (hr !== null) heard = s;
+    record(t, { at: T0 + s * 1000, power, cadence: 80, speed: null, distance: null, hr });
+    if ((s + 1) % 5) continue;
+    const live = liveVo2(t, BASE, [], 40);
+    seen.push({ sec: s + 1, scene: sceneOf(live, 60_000 - (s + 1) * 1000, s - heard >= 15), live });
+  }
+  return seen;
+}
+const order = (seen: { scene: string }[]) => seen.map((x) => x.scene).filter((x, i, all) => x !== all[i - 1]);
+
+it("walks a rider from warm-up to a result", () => {
+  expect(order(follow("ideal", 300, (s) => (s < 60 ? [60, 95] : [130, 130])))).toEqual(["warm", "rise", "hold", "done"]);
+});
+
+it("says the time moved back after a sprint, for twenty seconds", () => {
+  const seen = follow("slip", 260, (s) => [s >= 150 && s < 165 ? 300 : 130, 130]);
+  expect(order(seen)).toEqual(["warm", "hold", "back", "hold"]);
+  const back = seen.filter((x) => x.scene === "back");
+  expect(back.length).toBeGreaterThanOrEqual(4);
+});
+
+it("asks for more or less effort, and dims the flower while the heart rate is out of range", () => {
+  expect(order(follow("low", 120, () => [30, 100]))).toEqual(["warm", "low"]);
+  expect(order(follow("rise", 120, () => [70, 100]))).toEqual(["warm", "rise"]);
+  expect(order(follow("ease", 120, () => [200, 172]))).toEqual(["warm", "ease"]);
+});
+
+it("notices a strap that stops, before and after the warm-up", () => {
+  expect(order(follow("strap", 150, (s) => [130, s < 20 ? 110 : null]))).toEqual(["warm", "nohr"]);
+  expect(order(follow("lost", 150, (s) => [130, s < 100 ? 130 : null]))).toEqual(["warm", "hold", "nohr"]);
+});
+
+it("waits for the heart rate to settle when the pace is already steady", () => {
+  expect(order(follow("settle", 260, (s) => [130, Math.round(121 + s * 0.13)]))).toEqual(["warm", "hold", "settle"]);
+});
+
+it("fills the ring with the warm-up, then with the steady time, and shows none when power is too low", () => {
+  const seen = follow("short", 90, () => [130, 130]);
+  expect(progressOf("warm", null, 15_000)).toBe(0.75);
+  const { live } = seen.at(-1) as (typeof seen)[number];
+  expect(progressOf("hold", live, 0)).toBeCloseTo(30 / 180);
+  expect([progressOf("low", live, 0), progressOf("done", live, 0)]).toEqual([0, 1]);
+  expect(sceneOf({ ...live, result: { ok: false, why: "weight" } }, 0, true)).toBe("blocked");
+  expect(sceneOf(null, 30_000, false)).toBe("warm");
+  expect(sceneOf(null, 0, false)).toBe("wait");
 });

@@ -5,17 +5,21 @@ import { AiTrust } from "./ai/ai-trust.tsx";
 import { BikePage } from "./board/bike-page.tsx";
 import { Board } from "./board/board.tsx";
 import { CheckInGuide, guideOf } from "./board/check-in-guide.tsx";
+import { dueStamps, type Stamped } from "./board/check-ins.tsx";
 import { CvdPage } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
+import { keepStamped, latestOf, readStamped } from "./board/stamped.ts";
 import { Chat } from "./chat/chat.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { BikeRide } from "./devices/bike/bike-model.ts";
+import { deviceTitle } from "./devices/device-names.ts";
 import type { DynamoMode, DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import { DynamoReport } from "./devices/dynamo/dynamo-report.tsx";
 import { type FdSession, sessionsOf } from "./devices/forcedecks/fd-model.ts";
 import { FdReport } from "./devices/forcedecks/fd-report.tsx";
+import { reportOf } from "./devices/report-wait.tsx";
 import { SecaReport } from "./devices/seca/seca.tsx";
 import { SelfService } from "./devices/self.tsx";
 import { SelfDevice, scanDevice } from "./devices/self-device.tsx";
@@ -24,7 +28,7 @@ import { watchTests } from "./devices/self-watch.ts";
 import { BackupAsk } from "./export/backup-ask.tsx";
 import { Share } from "./export/share.tsx";
 import type { Live } from "./face.ts";
-import { CategoryCard, DbNotice, DbPage, Home, ReadFailed, TakeCtx } from "./home.tsx";
+import { CategoryCard, DbNotice, DbPage, Home, ReadFailed, TakeCtx, visitsOf } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { LibraryPage } from "./library/library-page.tsx";
 import { packOfHash } from "./library/library-view.ts";
@@ -76,6 +80,10 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [fd, setFd] = useState<FdSession[] | null>(null);
   const [rides, setRides] = useState<BikeRide[] | null>(null);
   const [dyn, setDyn] = useState<DynamoTest[] | null>(null);
+  const [stamped, setStamped] = useState<Stamped | null>(null);
+  const [played, setPlayed] = useState<Stamped>({});
+  const [awarding, setAwarding] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [fresh, setFresh] = useState(0);
   const [dropped, setDropped] = useState(0);
   const [tip, setTip] = useState(true);
@@ -160,8 +168,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       deps.db.rpc.fdTrials(),
       deps.db.rpc.bikeRides(),
       deps.db.rpc.dynamoTests(),
+      readStamped(deps),
     ])
-      .then(([r, c, b, f, k, y]) => {
+      .then(([r, c, b, f, k, y, s]) => {
         if (!live) return;
         setRows(r);
         setCounts(c);
@@ -169,6 +178,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         setFd(sessionsOf(f));
         setRides(k);
         setDyn(y);
+        setStamped(s);
       })
       .catch(() => {
         if (live) setReadFailed(true);
@@ -274,13 +284,17 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   );
 
   const first = status.state === "ready" && status.first && tip;
+  const due = ready && stamped ? dueStamps(visitsOf({ scans, fd, rides, dynamo: dyn }), latestOf(stamped, played), Date.now()) : {};
 
+  const shown = deps.receiving && ready ? progressOf(inbox) : null;
+  const held = ready || view === "opening";
+  const report = reportOf(sub);
   let page: React.ReactNode;
   let at: Tab | null = null;
   const needsDb =
     sub === "review" ||
     sub === "more" ||
-    sub === "seca" ||
+    report !== null ||
     sub === "whoop" ||
     onCloudPage ||
     sub === "share" ||
@@ -324,7 +338,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           onClear={clearDamaged}
           {...(at
             ? { title: at === "chat" ? t("Health Assistant") : t("More") }
-            : { back: onWhoopPage ? leaveWhoop : onCloudPage ? leaveCloud : up })}
+            : { back: onWhoopPage ? leaveWhoop : onCloudPage ? leaveCloud : up, ...(report ? { title: deviceTitle(report) } : {}) })}
         />
       );
   } else if ((device || secaDevice) && !ready)
@@ -450,15 +464,15 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   )
     page = (
       <div className="h-page">
-        <TopBar title={t("PhysiMind")} back="page" onBack={up} />
+        <TopBar title={report ? deviceTitle(report) : t("PhysiMind")} back="page" onBack={up} />
         <ReadFailed onReload={refresh} />
       </div>
     );
-  else if (sub === "seca") page = <SecaReport scans={ready ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
-  else if (sub === "fd") page = <FdReport sessions={ready ? fd : null} back={up} />;
+  else if (sub === "seca") page = <SecaReport scans={held ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
+  else if (sub === "fd") page = <FdReport sessions={held ? fd : null} back={up} />;
   else if (sub === "bike")
-    page = <BikePage deps={deps} rides={ready ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={up} />;
-  else if (sub === "dynamo") page = <DynamoReport tests={ready ? dyn : null} series={dynamoSeries} back={up} />;
+    page = <BikePage deps={deps} rides={held ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={up} />;
+  else if (sub === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={up} />;
   else if (sub === "more") {
     at = "more";
     page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} flash={flash} onFlashed={unflash} />;
@@ -502,6 +516,13 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
               roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
               roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
               board={board}
+              award={{
+                due,
+                hold: asking || !!scanAsk || !!shown || appleSheet || !!editing,
+                opened: (d) => setPlayed((p) => ({ ...p, ...d })),
+                landed: (d) => keepStamped(deps, d),
+                showing: setAwarding,
+              }}
             />
           )}
         </Board>
@@ -521,7 +542,6 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     if (saved !== undefined) el.scrollTop = saved;
     else if (sub !== "chat" && !sub.startsWith("chat/")) el.scrollTop = 0;
   }, [sub]);
-  const shown = deps.receiving && ready ? progressOf(inbox) : null;
   return (
     <div className="frame health" data-db={view} ref={setRoot}>
       <SheetHost.Provider value={root}>
@@ -557,7 +577,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           {shown ? <Progress step={shown.step} index={inbox.index} total={inbox.total} /> : null}
           <BackupAsk
             deps={deps}
-            ready={ready && at === "home" && !scanAsk}
+            ready={ready && at === "home" && !scanAsk && !awarding && (asking || !Object.keys(due).length)}
+            onOpen={setAsking}
             toBackup={() => {
               setFlash((n) => n + 1);
               toMore();

@@ -270,6 +270,22 @@ describe("importRoom", () => {
     ]);
   });
 
+  it("leaves out a stay of less than ten minutes, keeping its readings", () => {
+    const { db, h } = setup();
+    const MIN = 60_000;
+    const stay = (id: string, from: number, minutes: number) =>
+      h.importRoom({
+        room: "e1-east",
+        name: "East 1",
+        stay: id,
+        rows: Array.from({ length: minutes }, (_, i) => pt("x:room_temperature", from + i * MIN, 24)),
+      });
+    stay("AAAAAAAAAAAAAAAAAAAAAg", DAY0, 9);
+    stay("AAAAAAAAAAAAAAAAAAAAAw", DAY0 + H, 10);
+    expect(h.roomStays().map((s) => s.stay)).toEqual(["AAAAAAAAAAAAAAAAAAAAAw"]);
+    expect(db.all<{ n: number }>("SELECT count(*) AS n FROM observation")[0]?.n).toBe(19);
+  });
+
   it("gives each side's newest reading, and the shared ones, for the stay details", () => {
     const { h } = setup();
     h.importRoom({

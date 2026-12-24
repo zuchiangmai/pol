@@ -20,7 +20,7 @@ import {
   SmartphoneNfc,
 } from "lucide-react";
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CheckIns } from "./board/check-ins.tsx";
+import { type Award, CheckIns, type Visits } from "./board/check-ins.tsx";
 import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
 import { type BikeRide, cardRow } from "./devices/bike/bike-model.ts";
@@ -235,7 +235,15 @@ interface HomeProps {
   roomPast?: ReactNode;
   board?: { key: string; node: ReactNode; full?: boolean }[] | undefined;
   roomLive?: ReactNode;
+  award?: Award | undefined;
 }
+
+export const visitsOf = (p: Pick<HomeProps, "scans" | "dynamo" | "fd" | "rides">): Visits => ({
+  seca: (p.scans ?? []).map((s) => s.start_ms),
+  dynamo: (p.dynamo ?? []).filter((x) => x.mode !== null).map((x) => x.start_ms),
+  fd: (p.fd ?? []).map(startOf),
+  bike: (p.rides ?? []).map((r) => r.start_ms),
+});
 
 function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNode; upload?(file: File): void }) {
   const fileIn = useRef<HTMLInputElement>(null);
@@ -403,17 +411,7 @@ export function Home(p: HomeProps) {
         <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} onClear={p.onClear} />
       ) : null}
 
-      {view === "ready" && p.rows ? (
-        <CheckIns
-          go={p.go}
-          visits={{
-            seca: scans.map((s) => s.start_ms),
-            dynamo: (p.dynamo ?? []).filter((x) => x.mode !== null).map((x) => x.start_ms),
-            fd: (p.fd ?? []).map(startOf),
-            bike: (p.rides ?? []).map((r) => r.start_ms),
-          }}
-        />
-      ) : null}
+      {view === "ready" && p.rows ? <CheckIns go={p.go} visits={visitsOf(p)} award={p.award} /> : null}
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
       {view === "ready" &&

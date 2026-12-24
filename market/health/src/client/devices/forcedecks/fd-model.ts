@@ -1,4 +1,5 @@
 import type { FdTrial, LatestRow } from "../../db/handlers.ts";
+import type { Reading } from "../../lib/health/score/change.ts";
 
 export const GAP_MS = 15 * 60_000;
 
@@ -74,15 +75,15 @@ export function deltaOf(sessions: readonly FdSession[], i: number, code: string)
   return a === null || b === null ? null : a - b;
 }
 
-export function trendOf(sessions: readonly FdSession[], i: number, code: string): { v: number; at: number }[] {
+export function readingsOf(sessions: readonly FdSession[], i: number, code: string): Reading[] {
   const s = sessions[i];
-  if (!s) return [];
-  const out: { v: number; at: number }[] = [];
+  if (!s || num(bestTrial(s), code) === null) return [];
+  const out: Reading[] = [];
   for (let k = sessions.length - 1; k >= i; k--) {
     const p = sessions[k] as FdSession;
     if (p.test !== s.test || p.device !== s.device) continue;
     const v = num(bestTrial(p), code);
-    if (v !== null) out.push({ v, at: startOf(p) });
+    if (v !== null) out.push({ v, at: startOf(p), tz: bestTrial(p).tz_min });
   }
   return out;
 }

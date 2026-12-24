@@ -1,5 +1,6 @@
 import type { BodyScan, LatestRow } from "../../db/handlers.ts";
 import { BIRTH } from "../../lib/health/profile-values.ts";
+import type { Reading } from "../../lib/health/score/change.ts";
 
 export const C = {
   weight: "loinc:29463-7",
@@ -150,25 +151,11 @@ export function deltaOf(scans: readonly BodyScan[], i: number, code: string): nu
   return now === null || before === null ? null : now - before;
 }
 
-export const TREND_MIN = 3;
-
-export function trendOf(scans: readonly BodyScan[], i: number, code: string): { v: number; at: number }[] {
-  const out: { v: number; at: number }[] = [];
-  for (let k = scans.length - 1; k >= i; k--) {
-    const v = numOf(scans[k], code);
-    if (v !== null) out.push({ v, at: (scans[k] as BodyScan).start_ms });
-  }
-  return out;
-}
-
-export function trendXY(vals: readonly number[], pad = 6): { x: number; y: number }[] {
-  if (vals.length < 2) return [];
-  const lo = Math.min(...vals);
-  const hi = Math.max(...vals);
-  return vals.map((v, k) => ({
-    x: round(pad + (k / (vals.length - 1)) * (100 - 2 * pad)),
-    y: round(hi === lo ? 50 : pad + (1 - (v - lo) / (hi - lo)) * (100 - 2 * pad)),
-  }));
+export function readingsOf(scans: readonly BodyScan[], i: number, code: string): Reading[] {
+  return scans.slice(i).flatMap((s) => {
+    const v = numOf(s, code);
+    return v === null ? [] : [{ v, at: s.start_ms, tz: s.tz_min }];
+  });
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;

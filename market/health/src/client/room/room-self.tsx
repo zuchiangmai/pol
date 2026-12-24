@@ -7,6 +7,7 @@ import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/roo
 import type { AirLevel } from "../lib/health/score/room/bands.ts";
 import { metricName } from "../names.ts";
 import { Banner, RowButton, TopBar, useLive } from "../parts.tsx";
+import { markArrived } from "./bloom.tsx";
 import { useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, comfortOf, gaugeOf, num, RoomChart, showsNights, summaryOf, unitOf, withUnit, zoneOf } from "./room-chart.tsx";
 import type { RoomPlace, RoomStay } from "./room-flow.ts";
@@ -641,6 +642,7 @@ export function RoomSelf({
         return;
       }
       if (before && before.room !== device) deps.shell.toast(endText({ ...before, reason: "moved" }, true));
+      if (!r.again) markArrived(r.stay.stay);
       await deps.room.pull(r.stay.stay).catch(() => null);
       await room.reload();
       changed();
@@ -702,7 +704,7 @@ export function RoomSelf({
                 </li>
                 <li>
                   {t(
-                    "Your stay doesn’t end by itself. Tap “I’ve Left” when you leave, or data from whoever sleeps here next is recorded as yours.",
+                    "Your stay doesn’t end by itself. Tap “Leave Room” when you leave, or data from whoever sleeps here next is recorded as yours.",
                   )}
                 </li>
                 <li>
@@ -713,18 +715,18 @@ export function RoomSelf({
                 <li>{t("If you ask the Health Assistant about your stay, data from the room can be sent to the AI service.")}</li>
               </ul>
             </section>
-            <div className="h-room-go">
-              {cur ? (
-                <Banner tone="warn">
-                  {t("You’re checked in to {old}. Checking in to {room} ends that stay.", { old: cur.name, room: place.name })}
-                </Banner>
-              ) : null}
-              {ready ? null : <p className="h-help">{t("Available once the database on this device is open.")}</p>}
-              <div role="status">{msg ? <p className="h-warn">{msg}</p> : null}</div>
-              <Button variant="primary" disabled={busy || !ready} onClick={() => void checkIn()}>
-                {cur ? t("Move to {room}", { room: place.name }) : t("Check In")}
-              </Button>
-            </div>
+          </div>
+          <div className="h-room-go h-room-dock">
+            {cur ? (
+              <Banner tone="warn">
+                {t("You’re checked in to {old}. Checking in to {room} ends that stay.", { old: cur.name, room: place.name })}
+              </Banner>
+            ) : null}
+            {ready ? null : <p className="h-help">{t("Available once the database on this device is open.")}</p>}
+            <div role="status">{msg ? <p className="h-warn">{msg}</p> : null}</div>
+            <Button variant="primary" disabled={busy || !ready} onClick={() => void checkIn()}>
+              {cur ? t("Move to {room}", { room: place.name }) : t("Check In")}
+            </Button>
           </div>
         </>
       )}

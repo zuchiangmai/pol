@@ -7,7 +7,7 @@ const t = domain("health");
 type License = "MIT" | "ISC" | "Apache-2.0";
 interface Item {
   name: string;
-  license: License | "Public domain" | "LOINC License" | "UCUM License";
+  license: License | "Public domain" | "CC0 1.0" | "Lottie Simple License" | "LOINC License" | "UCUM License";
   by: string;
   url?: string;
 }
@@ -65,6 +65,19 @@ const ITEMS: Item[] = [
     by: "Copyright (c) Ze-Zheng Wu & ZXing-C++ Contributors",
     url: "https://github.com/Sec-ant/zxing-wasm",
   },
+  { name: "Bell, meditation", license: "CC0 1.0", by: "fauxpress, Freesound", url: "https://freesound.org/people/fauxpress/sounds/42095/" },
+  {
+    name: "Singing bowl strike sound",
+    license: "CC0 1.0",
+    by: "inoshirodesign, Freesound",
+    url: "https://freesound.org/people/inoshirodesign/sounds/271370/",
+  },
+  {
+    name: "Flowers animation",
+    license: "Lottie Simple License",
+    by: "Tarryn Myburgh, LottieFiles",
+    url: "https://lottiefiles.com/free-animation/flowers-1MQHkIWS3W",
+  },
   {
     name: "LOINC",
     license: "LOINC License",
@@ -81,6 +94,10 @@ const ITEMS: Item[] = [
 
 const LOINC_NOTICE =
   "This material contains content from LOINC (http://loinc.org). LOINC is copyright © Regenstrief Institute, Inc. and the Logical Observation Identifiers Names and Codes (LOINC) Committee and is available at no cost under the license at http://loinc.org/license. LOINC® is a registered United States trademark of Regenstrief Institute, Inc. Names and synonyms used to recognize lab reports come from LOINC 2.83 and its Chinese (zh-CN) linguistic variant.";
+
+const FLOWERS_NOTICE =
+  "The flowers shown after check-in are “Flowers” by Tarryn Myburgh, from LottieFiles. They were shortened to a single opening, and a still picture was made from it. The original and both changed files are under the Lottie Simple License (FL 9.13.21), are provided as is without warranty, and may be reused under that same license:";
+const FLOWERS_LICENSE = "https://lottiefiles.com/page/license";
 
 const MIT_TEXT = `Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -151,6 +168,14 @@ export function Licenses({ back }: { back: () => void }) {
 
       <h2 className="h-sect">LOINC</h2>
       <p className="h-lic-notice">{LOINC_NOTICE}</p>
+
+      <h2 className="h-sect">Lottie Simple License</h2>
+      <p className="h-lic-notice">
+        {FLOWERS_NOTICE}{" "}
+        <a href={FLOWERS_LICENSE} target="_blank" rel="noopener noreferrer">
+          {FLOWERS_LICENSE}
+        </a>
+      </p>
 
       <h2 className="h-sect">{t("Full License Texts")}</h2>
       <div className="h-lic-texts">

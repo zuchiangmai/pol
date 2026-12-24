@@ -219,6 +219,9 @@ export interface RoomSeries {
 
 const MAX_BUCKETS = 2000;
 
+const READING_MS = 60_000;
+const SHOWN_MS = 10 * READING_MS;
+
 export interface RoomPastStay {
   stay: string;
   room: string;
@@ -274,6 +277,7 @@ export function roomStays(db: Db): RoomPastStay[] {
     }
     const out: RoomPastStay[] = [];
     for (const { last, ...s } of by.values()) {
+      if (s.to + READING_MS - s.from < SHOWN_MS) continue;
       const t = tz.all<{ tz_min: number }>(last)[0]?.tz_min;
       out.push({ ...s, tz_min: t === undefined ? 0 : Number(t) });
     }

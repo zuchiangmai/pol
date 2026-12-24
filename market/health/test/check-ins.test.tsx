@@ -14,7 +14,7 @@ vi.mock("@pol/qr", () => ({
   },
 }));
 
-const { CheckIns, checkIn } = await import("../src/client/board/check-ins.tsx");
+const { CheckIns, checkIn, dueStamps } = await import("../src/client/board/check-ins.tsx");
 const { CheckInGuide, guideOf } = await import("../src/client/board/check-in-guide.tsx");
 const { Board } = await import("../src/client/board/board.tsx");
 
@@ -35,36 +35,25 @@ const TODAY = "2026-12-24";
 const ago = (n: number) => new Date(Date.UTC(2026, 11, 24 - n)).toISOString().slice(0, 10);
 const run = (period: number, ...days: number[]) => {
   const r = checkIn(days.map(ago), period, TODAY);
-  return [r.state, r.left, r.streak, r.dots.map((d) => (d ? "x" : "-")).join("")];
+  return [r.state, r.left, r.visits];
 };
 
 describe("check-in periods", () => {
-  it("asks for the next visit two days ahead and calls it late the day after it was due", () => {
-    expect(run(7, 4)).toEqual(["done", 3, 1, "-----x"]);
-    expect(run(7, 5)).toEqual(["due", 2, 1, "-----x"]);
-    expect(run(7, 7)).toEqual(["due", 0, 1, "-----x"]);
-    expect(run(7, 8)).toEqual(["late", -1, 0, "----x-"]);
-    expect(run(7, 14)).toEqual(["late", -7, 0, "----x-"]);
-    expect(run(7, 15)).toEqual(["late", -8, 0, "---x--"]);
+  it("asks for the next visit two days ahead and still knows when the day has passed", () => {
+    expect(run(7, 4)).toEqual(["done", 3, 1]);
+    expect(run(7, 5)).toEqual(["due", 2, 1]);
+    expect(run(7, 7)).toEqual(["due", 0, 1]);
+    expect(run(7, 8)).toEqual(["late", -1, 1]);
   });
 
-  it("counts whole periods, not visits", () => {
-    expect(run(28, 0, 0, 1)).toEqual(["done", 28, 1, "-----x"]);
-    expect(run(7, 0, 7, 14)).toEqual(["done", 7, 3, "---xxx"]);
-    expect(run(7, 0, 14)).toEqual(["done", 7, 1, "---x-x"]);
-    expect(run(7, ...Array.from({ length: 70 }, (_, i) => i))).toEqual(["done", 7, 10, "xxxxxx"]);
-  });
-
-  it("breaks the row at a late visit, and an extra visit never shortens it", () => {
-    expect(run(7, 0, 13)[2]).toBe(1);
-    expect(run(7, 0, 8, 15)[2]).toBe(1);
-    expect(run(7, 0, 1, 14)[2]).toBe(1);
-    expect(run(7, 1, 8, 15)[2]).toBe(3);
-    expect(run(7, 0, 1, 8, 15)[2]).toBe(3);
+  it("counts the days someone came, and a long gap takes none of them away", () => {
+    expect(run(28, 0, 0, 1)).toEqual(["done", 28, 2]);
+    expect(run(7, 0, 90, 200)).toEqual(["done", 7, 3]);
+    expect(run(7, 90, 200)).toEqual(["late", -83, 2]);
   });
 
   it("has nothing to show without a visit", () => {
-    expect(run(7)).toEqual(["none", 0, 0, "------"]);
+    expect(run(7)).toEqual(["none", 0, 0]);
   });
 });
 
@@ -87,14 +76,21 @@ it("titles each station by what it tests and opens it", async () => {
   expect(cards.map(spoken)).toEqual([
     "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days",
     "Grip StrengthVALD DynaMo PlusNo check-ins yet",
-    "Jump & PowerVALD ForceDecksDue in 2 days 2 in a row",
-    "VO2 MaxKICKR BIKE SHIFTLast visit Nov 24 · 23 days overdue",
+    "Jump & PowerVALD ForceDecksNext in 2 days",
+    "VO2 MaxKICKR BIKE SHIFT30 days since your last visit",
   ]);
   expect(host.querySelector("a")).toBeNull();
   const dates = [...host.querySelectorAll("svg .h-st-d")].map((d) => d.textContent);
   expect(dates).toEqual(["Dec 18", "Dec 18"]);
   for (const c of cards) c.click();
   expect(go.mock.calls.flat()).toEqual(["health/seca", "health/check-in/dynamo", "health/check-in/fd", "health/check-in/bike"]);
+});
+
+it("says a test can be done again on the day it is due", async () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ["Date"] });
+  const visits = { seca: [], dynamo: [], fd: [], bike: [new Date(2026, 11, 17, 9).getTime()] };
+  const host = await draw(<CheckIns go={vi.fn()} visits={visits} />);
+  expect(spoken(host.querySelectorAll("button")[3])).toBe("VO2 MaxKICKR BIKE SHIFTYou can test again today");
 });
 
 it("points to the testing place instead of four empty cards", async () => {
@@ -190,4 +186,78 @@ it.each(["sleepSummary", "cvdRecord"])("says when %s can't be read, offers anoth
   expect(host.textContent).toContain("Can’t read the data.");
   host.querySelector("button")?.click();
   expect(reload).toHaveBeenCalled();
+});
+
+describe("the stamp given after a test", () => {
+  const NOW = new Date(2026, 11, 24, 12).getTime();
+  const at = (n: number, hour = 9) => new Date(2026, 11, 24 - n, hour).getTime();
+  const visits = (o: Partial<Parameters<typeof dueStamps>[0]>) => ({ seca: [], dynamo: [], fd: [], bike: [], ...o });
+
+  it("is due once for each new day of testing, while the card would show a stamp", () => {
+    expect(dueStamps(visits({ bike: [at(0)], seca: [at(3)] }), {}, NOW)).toEqual({ bike: at(0), seca: at(3) });
+    expect(dueStamps(visits({ bike: [at(0)] }), { bike: at(0) }, NOW)).toEqual({});
+    expect(dueStamps(visits({ bike: [at(0), at(0, 11)] }), { bike: at(0) }, NOW)).toEqual({});
+    expect(dueStamps(visits({ bike: [at(0), at(4)] }), { bike: at(4) }, NOW)).toEqual({ bike: at(0) });
+    expect(dueStamps(visits({ bike: [at(6)] }), {}, NOW)).toEqual({});
+  });
+
+  it("isn't given again each day because a device's clock ran ahead", () => {
+    const ahead = at(-5);
+    expect(dueStamps(visits({ bike: [ahead] }), { bike: ahead }, NOW)).toEqual({});
+  });
+
+  const award = (o: object = {}) => ({ due: { bike: at(0) }, hold: false, opened: vi.fn(), landed: vi.fn(), showing: vi.fn(), ...o });
+  const eyes = () => {
+    const see: (() => void)[] = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(run: (e: { intersectionRatio: number }[]) => void) {
+          see.push(() => run([{ intersectionRatio: 0.6 }]));
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    return see;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("waits until the cards are seen, records it when it lands, and leaves the stamp on the card", async () => {
+    vi.useFakeTimers({ now: NOW });
+    const see = eyes();
+    const a = award();
+    const host = await draw(<CheckIns go={vi.fn()} visits={visits({ bike: [at(0), at(20)] })} award={a} />);
+    const card = () => host.querySelectorAll(".h-ci-c")[3];
+    expect(card()?.querySelector(".h-ci-s svg")).toBeNull();
+    expect(host.querySelector("dialog")).toBeNull();
+    await act(async () => see[0]?.());
+    const dialog = host.querySelector("dialog");
+    expect(dialog?.open).toBe(true);
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Well done.");
+    expect(spoken(dialog?.querySelector("li") ?? undefined)).toBe("Checked in Dec 24VO2 MaxKICKR BIKE SHIFTStamp 2");
+    expect(a.opened).toHaveBeenCalledWith({ bike: at(0) });
+    expect(a.showing.mock.calls).toEqual([[true]]);
+    expect(a.landed).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTime(1000));
+    expect(a.landed.mock.calls).toEqual([[{ bike: at(0) }]]);
+    await act(async () => dialog?.querySelector("button")?.click());
+    expect(host.querySelector("dialog")).toBeNull();
+    expect(a.landed).toHaveBeenCalledTimes(1);
+    expect(a.showing).toHaveBeenLastCalledWith(false);
+    expect(document.activeElement).toBe(card());
+  });
+
+  it("holds back while something else is open, and just shows the stamp where the effect can't run", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    const see = eyes();
+    await draw(<CheckIns go={vi.fn()} visits={visits({ bike: [at(0)] })} award={award({ hold: true })} />);
+    expect(see).toHaveLength(0);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const a = award();
+    const host = await draw(<CheckIns go={vi.fn()} visits={visits({ bike: [at(0)] })} award={a} />);
+    expect(a.landed).toHaveBeenCalledWith({ bike: at(0) });
+    expect(host.querySelectorAll(".h-ci-c")[3]?.querySelector(".h-ci-s svg")).toBeTruthy();
+    expect(host.querySelector("dialog")).toBeNull();
+  });
 });

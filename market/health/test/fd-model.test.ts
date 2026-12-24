@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { FdTrial, LatestRow } from "../src/client/db/handlers.ts";
 import { createHandlers } from "../src/client/db/handlers.ts";
-import { bestOf, deltaOf, GAP_MS, sessionsOf, trendOf, withBestJump } from "../src/client/devices/forcedecks/fd-model.ts";
+import { bestOf, deltaOf, GAP_MS, readingsOf, sessionsOf, withBestJump } from "../src/client/devices/forcedecks/fd-model.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { freshDb } from "./sqlite.ts";
 
@@ -46,7 +46,7 @@ describe("times on the plates", () => {
     expect(bestOf([jump(T0, 3), jump(T0 + 1, 9)], "imtp")).toBe(1);
   });
 
-  it("compares this time's best with the time before's best of the same test, and draws the trend from the bests", () => {
+  it("compares this time's best with the time before's best of the same test, and reads the history from the bests", () => {
     const s = sessionsOf([
       jump(T0, 20, { [P]: 2000 }),
       jump(T0 + MIN, 25, { [P]: 1900 }),
@@ -58,7 +58,7 @@ describe("times on the plates", () => {
     expect(deltaOf(s, cmj, H)).toBe(8);
     expect(deltaOf(s, cmj, P)).toBe(500);
     expect(deltaOf(s, s.length - 1, H)).toBeNull();
-    expect(trendOf(s, cmj, H).map((p) => p.v)).toEqual([25, 22, 30]);
+    expect(readingsOf(s, cmj, H).map((p) => p.v)).toEqual([25, 22, 30]);
     expect(deltaOf(s, 0, "x:fd/sj/jump_height_imp_mom")).toBeNull();
   });
 

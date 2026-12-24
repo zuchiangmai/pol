@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../../deps.ts";
 import { TopBar } from "../../parts.tsx";
-import { clockOf } from "../bike/bike-self.tsx";
+import { clockOf } from "../bike/clock.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
 import {

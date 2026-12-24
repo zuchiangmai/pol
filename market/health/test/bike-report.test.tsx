@@ -60,7 +60,7 @@ test("the report shows the ride's VO2 max with what it used, or why there is non
     return box.querySelector(".h-vo2");
   };
   const ok = (await show({ ...ride, fitness }))?.textContent ?? "";
-  expect(ok).toMatch(/^VO2 maxFor reference only4\d mL\/kg\/min/);
+  expect(ok).toMatch(/^This ride’s result4\d mL\/kg\/min/);
   expect(ok).toContain("Weight used75 kg");
   expect(ok).toContain("Max heart rate, from your age180 /min");
   expect(ok).toContain("sometimes more than 20% off");
