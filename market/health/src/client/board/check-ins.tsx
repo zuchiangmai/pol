@@ -75,7 +75,7 @@ export function checkIn(days: readonly string[], period: number, today: string) 
 
 function statusText({ last, left, since }: ReturnType<typeof checkIn>): string {
   if (!last) return t("No check-ins yet");
-  if (left < 0) return t("{n, plural, one {# day} other {# days}} since your last visit · See you next time", { n: since });
+  if (left < 0) return t("{n, plural, one {# day} other {# days}} since your last visit", { n: since });
   return left ? t("{n, plural, one {Next in # day} other {Next in # days}}", { n: left }) : t("You can test again today");
 }
 
@@ -220,7 +220,6 @@ export function CheckIns({ visits, go, award }: { visits: Visits; go(path: strin
                 </span>
                 <span className="h-ci-f">
                   <span className="h-ci-w">{statusText(r)}</span>
-                  {r.visits > 1 ? <span>{t("{n, plural, one {# visit so far} other {# visits so far}}", { n: r.visits })}</span> : null}
                 </span>
               </button>
             </li>

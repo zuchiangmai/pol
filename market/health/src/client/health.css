@@ -1119,7 +1119,7 @@
     .h-ci-c[data-state="done"] .h-ci-s { color: var(--h-stamp-lg); }
     .h-ci-s .h-st-sm { display: none; }
     .h-ci-s .h-st-lg { display: block; }
-    .h-ci-f { min-block-size: calc(2.8em + 2px); text-align: center; }
+    .h-ci-f { text-align: center; }
   }
   .h-cvd-flag { display: flex; align-items: flex-start; gap: 6px; }
   .h-cvd-flag svg { flex: none; inline-size: 16px; block-size: 16px; margin-block-start: 3px; }

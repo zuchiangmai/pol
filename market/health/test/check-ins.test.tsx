@@ -74,12 +74,11 @@ it("titles each station by what it tests and opens it", async () => {
   );
   const cards = [...host.querySelectorAll("button")];
   expect(cards.map(spoken)).toEqual([
-    "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days2 visits so far",
+    "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days",
     "Grip StrengthVALD DynaMo PlusNo check-ins yet",
-    "Jump & PowerVALD ForceDecksNext in 2 days2 visits so far",
-    "VO2 MaxKICKR BIKE SHIFT30 days since your last visit · See you next time",
+    "Jump & PowerVALD ForceDecksNext in 2 days",
+    "VO2 MaxKICKR BIKE SHIFT30 days since your last visit",
   ]);
-  expect(cards.map((c) => c.querySelector(".h-ci-f")?.childElementCount)).toEqual([2, 1, 2, 1]);
   expect(host.querySelector("a")).toBeNull();
   const dates = [...host.querySelectorAll("svg .h-st-d")].map((d) => d.textContent);
   expect(dates).toEqual(["Dec 18", "Dec 18"]);
