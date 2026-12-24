@@ -2,19 +2,7 @@ import { deliveryStatusCopy, draftSchedule, readInteraction, readQuestionSteps, 
 import { Button } from "@pol/ui-kit/button";
 import { GeneratedCard, GeneratedQuestions, GeneratedSurface, readActivity } from "@pol/ui-kit/generative";
 import { Unsent } from "@pol/ui-kit/unsent";
-import {
-  Fragment,
-  memo,
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { Fragment, memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { resumeAgentInput } from "../agent-events.ts";
 import { appAccess, type ChatRow, delegatedJobs, editorialEvent, pendingInputs, projectCommittedChat } from "../chat.ts";
 import type { ApprovalScope } from "../commands.ts";
@@ -99,8 +87,7 @@ import { useTurnTiming } from "./turn-timing.ts";
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"] as const;
 const RECENT_ACTIVITY_MS = 1000;
 const EMPTY_LIVE_MAP: ReadonlyMap<string, LiveTurnSnapshot> = new Map();
-const GET_EMPTY_LIVE_MAP = () => EMPTY_LIVE_MAP;
-const NOOP_SUBSCRIBE = () => () => {};
+const useEmptyLive: DemosProps["useLive"] = (pick) => pick(EMPTY_LIVE_MAP);
 
 function useHeld<T>(value: T | undefined, active: boolean, key: string): T | undefined {
   const [held, setHeld] = useState<{ readonly key: string; readonly value: T }>();
@@ -1083,7 +1070,7 @@ const CommittedTimeline = memo(function CommittedTimeline({
 });
 
 interface LiveStreamRegionProps {
-  readonly liveSource: DemosFace["liveSource"] | undefined;
+  readonly useLive: DemosProps["useLive"] | undefined;
   readonly activeForCurrentBot: DemosTaskDetail | undefined;
   readonly runningChild: DemosTaskDetail | undefined;
   readonly committedTurns: readonly DemosHomeTurn[];
@@ -1106,7 +1093,7 @@ interface LiveStreamRegionProps {
 }
 
 function LiveStreamRegion({
-  liveSource,
+  useLive = useEmptyLive,
   activeForCurrentBot,
   runningChild,
   committedTurns,
@@ -1127,16 +1114,13 @@ function LiveStreamRegion({
   t,
   children,
 }: LiveStreamRegionProps): ReactNode {
-  const liveMap = useSyncExternalStore(
-    liveSource ? liveSource.subscribe : NOOP_SUBSCRIBE,
-    liveSource ? liveSource.getSnapshot : GET_EMPTY_LIVE_MAP,
-    liveSource ? liveSource.getSnapshot : GET_EMPTY_LIVE_MAP,
-  );
-  const liveReplyRef = useRef<HTMLDivElement>(null);
+  const activeJob = activeForCurrentBot?.job;
   const isRunning = activeForCurrentBot?.state === "queued" || activeForCurrentBot?.state === "running";
+  const childJob = !isRunning ? runningChild?.job : undefined;
+  const liveSnap = useLive((map) => (activeJob ? map.get(activeJob) : undefined));
+  const childLiveSnap = useLive((map) => (childJob ? map.get(childJob) : undefined));
+  const liveReplyRef = useRef<HTMLDivElement>(null);
   const activityTask = isRunning ? activeForCurrentBot : runningChild;
-  const liveSnap = activeForCurrentBot ? liveMap.get(activeForCurrentBot.job) : undefined;
-  const childLiveSnap = !isRunning && runningChild ? liveMap.get(runningChild.job) : undefined;
   const candidateLiveTurn = isRunning ? (liveSnap ? liveSnap.liveTurn : liveTurnForTask(activeForCurrentBot)) : undefined;
   const liveTurn =
     candidateLiveTurn &&
@@ -1282,7 +1266,7 @@ interface HomeChatStageProps {
   readonly work?: DemosProps["work"];
   readonly roomContextId?: string | undefined;
   readonly cards?: DemosFace["cards"];
-  readonly liveSource?: DemosFace["liveSource"];
+  readonly useLive?: DemosProps["useLive"];
   readonly loadEarlier?: DemosFace["loadEarlier"];
   readonly names: import("@pol/ui/helpers").NamesSnapshot;
   readonly telegram?: ReactNode;
@@ -1330,7 +1314,7 @@ export function HomeChatStage({
   work: workApi,
   roomContextId,
   cards,
-  liveSource,
+  useLive,
   loadEarlier,
   names,
   telegram,
@@ -2004,7 +1988,7 @@ export function HomeChatStage({
           )}
 
           <LiveStreamRegion
-            liveSource={liveSource}
+            useLive={useLive}
             activeForCurrentBot={activeForCurrentBot}
             runningChild={runningChild}
             committedTurns={turns}

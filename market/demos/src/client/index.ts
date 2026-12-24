@@ -191,7 +191,7 @@ export function apply(ctx: Context): void {
   };
   const face = (): DemosFace => ({
     sidebar,
-    hooks: { names, demos: model.sources.state, calendar: model.sources.calendar, minute, materials },
+    hooks: { names, demos: model.sources.state, calendar: model.sources.calendar, minute, materials, live: model.sources.live },
     onChatFind,
     onPreviewEscape,
     onDemosShortcuts: bindDemosShortcuts,
@@ -203,7 +203,6 @@ export function apply(ctx: Context): void {
     readDeck: raw.readDeck,
     requests: { onWake: workWake.subscribe, serviceProgress: cmds.serviceProgress, unfollowService: cmds.unfollowService },
     work: panelCache.work,
-    liveSource: model.sources.live,
     loadEarlier: raw.loadEarlier,
     ...(raw.retrySubmission
       ? {

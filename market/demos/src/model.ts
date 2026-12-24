@@ -1768,7 +1768,7 @@ export interface DemosModel extends Model {
   readonly uploadAttachment?: (input: UploadAttachmentInput) => Promise<ActionOutcome<UploadAttachmentResult>>;
   readonly sources: {
     readonly state: Source<DemosSnapshot>;
-    readonly live?: Source<ReadonlyMap<string, LiveTurnSnapshot>>;
+    readonly live: Source<ReadonlyMap<string, LiveTurnSnapshot>>;
     readonly searchStatus: Source<{ readonly revision: number; readonly syncing: boolean }>;
     readonly calendar: Source<readonly CalendarEntry[] | null>;
   };

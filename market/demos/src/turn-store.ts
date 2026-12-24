@@ -73,6 +73,7 @@ type Standalone = {
 };
 
 const EMPTY: readonly never[] = Object.freeze([]);
+const DELEGATION_UPDATE_PROMPT = "A delegated task has an update. Follow the owner's latest instructions in this conversation.";
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const num = (v: number | bigint | undefined) => (v !== undefined ? Number(v) : undefined);
@@ -294,6 +295,7 @@ function createCommitted(initial: M.DemosTaskDetail) {
       turn: ce,
       asst: false,
       skipRt: false,
+      skipDel: false,
       nonSteer: false,
       recap: ce || (!hasRt && ctx.deliverables.some(isRecapDeliv)),
     },
@@ -615,6 +617,7 @@ function createCommitted(initial: M.DemosTaskDetail) {
         ),
       );
       s.f.skipRt = true;
+      s.f.skipDel = false;
       return;
     }
     if (e.kind === "delegation") {
@@ -643,16 +646,14 @@ function createCommitted(initial: M.DemosTaskDetail) {
       s.idx.delete("msg");
       [s.t.pub, s.pendingAsst, s.t.text] = ["", undefined, ""];
       s.segUrls.clear();
+      s.f.skipRt = false;
+      s.f.skipDel = true;
       return;
     }
     if (e.kind === "user") {
-      s.idx.delete("msg");
-      clearCollab();
-      [s.t.pub, s.n.deleg] = ["", seq];
       const isSteer = e.mode === "steer" || data?.isSteer === true;
       const replyMode = e.mode === "messages" || data?.replyMode === "messages" ? "messages" : undefined;
       const rSeq = typeof data?.resumeSeq === "number" && data.resumeSeq > 0 ? data.resumeSeq : undefined;
-      if (rSeq !== undefined) s.idx.set(`res:${rSeq}`, -1);
       const resumed = data?.resumed === true || rSeq !== undefined;
       const localContext = data?.localContext === true || isPlainRecord(data?.localContext);
       const attachments = (Array.isArray(data?.attachments) ? data.attachments : [])
@@ -662,6 +663,20 @@ function createCommitted(initial: M.DemosTaskDetail) {
         .filter((v) => !localContext || !v.startsWith("local-") || !v.endsWith(".json"));
       const rawText = e.text ?? (typeof data?.text === "string" ? data.text : typeof data?.ask === "string" ? data.ask : "");
       const stripped = stripStandingInstructionsPrefix(rawText).trim();
+      const isDelegPrompt = !isSteer && !resumed && stripped === DELEGATION_UPDATE_PROMPT;
+      if (s.f.skipDel && isDelegPrompt) {
+        s.f.skipDel = false;
+        return;
+      }
+      if (!s.f.turn && self.hasMoreBefore && isDelegPrompt && !e.requestId && !localContext && attachments.length === 0) {
+        s.f.skipDel = false;
+        return;
+      }
+      s.f.skipDel = false;
+      s.idx.delete("msg");
+      clearCollab();
+      [s.t.pub, s.n.deleg] = ["", seq];
+      if (rSeq !== undefined) s.idx.set(`res:${rSeq}`, -1);
       if (!isSteer) {
         if (s.f.msg || replyMode === "messages") s.citations.clear();
         s.f.msg = replyMode === "messages";
@@ -687,6 +702,7 @@ function createCommitted(initial: M.DemosTaskDetail) {
       );
     }
     s.f.skipRt = false;
+    s.f.skipDel = false;
     if (e.kind === "tool_call") {
       [s.pendingAsst, s.t.text] = [undefined, ""];
       if (data?.narrationOnly === true) {
@@ -996,10 +1012,10 @@ export function createTurnStore(options?: { readonly pause?: (ms?: number) => Pr
     liveCell.set(n);
   };
   const restSlot = (job: string, slot: LiveSlot) => {
+    if (!options?.pause) return;
     const tok = ++slot.gen;
     slot.resting = true;
-    const wait = options?.pause ? options.pause(LIVE_THROTTLE_MS) : new Promise<void>((r) => setTimeout(r, LIVE_THROTTLE_MS));
-    void wait.finally(() => {
+    void options.pause(LIVE_THROTTLE_MS).finally(() => {
       if (slot.gen !== tok) return;
       const next = slot.held;
       [slot.resting, slot.held] = [false, undefined];

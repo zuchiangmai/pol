@@ -4,25 +4,6 @@ import type { CachedJobMeta, DemosTurnEntry, TurnCachePort } from "../model.ts";
 export const MAX_CACHED_JOBS_PER_CITY = 50;
 export const MAX_CACHED_ENTRIES_PER_CITY = 5_000;
 
-const ENTRY_KEYS = ["text", "mode", "callId", "tool", "isError", "requestId", "data"] as const;
-const JOB_OPT_KEYS = [
-  "conversationId",
-  "text",
-  "stopReason",
-  "error",
-  "errorKind",
-  "unread",
-  "profile",
-  "roomId",
-  "postDraftId",
-  "replyMode",
-  "pending",
-  "question",
-  "recapProvenance",
-  "inChat",
-  "hasBackgroundOrigin",
-] as const;
-
 type ConvKey = number | string;
 type StoredRow = {
   readonly cityDid: string;
@@ -45,13 +26,22 @@ const entryKey = (cityDid: string, cid: ConvKey, entryId: number) => `${cityDid}
 function sanitizeEntry(raw: DemosTurnEntry): DemosTurnEntry | undefined {
   const entryId = Math.trunc(Number(raw.entryId));
   if (!Number.isSafeInteger(entryId) || entryId <= 0) return undefined;
-  const out: Record<string, unknown> = { entryId, kind: raw.kind, at: Number(raw.at ?? 0) };
-  for (const k of ENTRY_KEYS) if (raw[k] !== undefined) out[k] = raw[k];
-  return out as unknown as DemosTurnEntry;
+  return {
+    entryId,
+    kind: raw.kind,
+    at: Number(raw.at ?? 0),
+    ...(raw.text !== undefined ? { text: raw.text } : {}),
+    ...(raw.mode !== undefined ? { mode: raw.mode } : {}),
+    ...(raw.callId !== undefined ? { callId: raw.callId } : {}),
+    ...(raw.tool !== undefined ? { tool: raw.tool } : {}),
+    ...(raw.isError !== undefined ? { isError: raw.isError } : {}),
+    ...(raw.requestId !== undefined ? { requestId: raw.requestId } : {}),
+    ...(raw.data !== undefined ? { data: raw.data } : {}),
+  };
 }
 
 function sanitizeJobMeta(meta: CachedJobMeta): CachedJobMeta {
-  const out: Record<string, unknown> = {
+  return {
     cityDid: meta.cityDid,
     job: meta.job,
     bot: meta.bot,
@@ -67,10 +57,23 @@ function sanitizeJobMeta(meta: CachedJobMeta): CachedJobMeta {
     deliverables: [...meta.deliverables],
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
+    ...(meta.conversationId !== undefined ? { conversationId: meta.conversationId } : {}),
+    ...(meta.text !== undefined ? { text: meta.text } : {}),
+    ...(meta.stopReason !== undefined ? { stopReason: meta.stopReason } : {}),
+    ...(meta.error !== undefined ? { error: meta.error } : {}),
+    ...(meta.errorKind !== undefined ? { errorKind: meta.errorKind } : {}),
+    ...(meta.unread !== undefined ? { unread: meta.unread } : {}),
+    ...(meta.profile !== undefined ? { profile: meta.profile } : {}),
+    ...(meta.roomId !== undefined ? { roomId: meta.roomId } : {}),
+    ...(meta.postDraftId !== undefined ? { postDraftId: meta.postDraftId } : {}),
+    ...(meta.replyMode !== undefined ? { replyMode: meta.replyMode } : {}),
+    ...(meta.pending !== undefined ? { pending: meta.pending } : {}),
+    ...(meta.question !== undefined ? { question: meta.question } : {}),
+    ...(meta.recapProvenance !== undefined ? { recapProvenance: meta.recapProvenance } : {}),
+    ...(meta.inChat !== undefined ? { inChat: meta.inChat } : {}),
+    ...(meta.hasBackgroundOrigin !== undefined ? { hasBackgroundOrigin: meta.hasBackgroundOrigin } : {}),
+    ...(meta.delegatedChildren !== undefined ? { delegatedChildren: [...meta.delegatedChildren] } : {}),
   };
-  for (const k of JOB_OPT_KEYS) if (meta[k] !== undefined) out[k] = meta[k];
-  if (meta.delegatedChildren) out.delegatedChildren = [...meta.delegatedChildren];
-  return out as unknown as CachedJobMeta;
 }
 
 const reqP = <T>(r: IDBRequest<T>) =>

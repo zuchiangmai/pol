@@ -13,6 +13,7 @@ import {
   type DemosTaskDetail,
   isRecapPostArticle,
 } from "../model.ts";
+import type { LiveTurnSnapshot } from "../turn-store.ts";
 import { parseEventJson } from "../turns.ts";
 import type { DemosWorkFace } from "./panel-cache.ts";
 import type { onDraftReview } from "./review-events.ts";
@@ -62,6 +63,7 @@ export interface DemosFace
     readonly calendar: Source<readonly CalendarEntry[] | null>;
     readonly minute: Source<number>;
     readonly materials: Source<EventMaterials>;
+    readonly live: Source<ReadonlyMap<string, LiveTurnSnapshot>>;
   };
   onChatFind(root: Element, open: () => void): () => void;
   readonly onPreviewEscape?: ((frame: () => Window | null, close: () => void) => () => void) | undefined;
@@ -75,7 +77,6 @@ export interface DemosFace
   readonly sidebar?: { read(account: string): DockSize; write(account: string, size: DockSize | undefined): void };
   readonly requests?: Pick<Commands, "serviceProgress" | "unfollowService"> & { readonly onWake?: (refresh: () => void) => () => void };
   readonly work?: DemosWorkFace;
-  readonly liveSource?: DemosModel["sources"]["live"];
   readonly loadEarlier?: DemosModel["loadEarlier"];
   readonly retrySubmission?: (
     requestId: string,

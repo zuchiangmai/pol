@@ -288,15 +288,29 @@ export function legacyGetToView(
   };
 }
 
+function isAgentGetPayload(raw: unknown): raw is RemoteAgentGetPayload {
+  return isPlainRecord(raw) && typeof raw.state === "string" && Array.isArray(raw.events);
+}
+
 export async function callAgentView(
   agent: NonNullable<DemosCtx["svc.agent"]>,
   args: Args<typeof description, "view">,
 ): Promise<{ readonly view: RemoteAgentViewPayload; readonly gapped?: boolean }> {
-  const raw = await agent.call("view", args);
+  const fromEntryId = args.fromEntryId !== undefined ? Number(args.fromEntryId) : 0;
+  let raw: unknown = await agent.call("view", args);
+  if (!isAgentViewPayload(raw)) {
+    const legacy = await agent.call("get", {
+      job: args.job,
+      ...(fromEntryId > 0 ? { after: fromEntryId } : {}),
+    });
+    if (isAgentGetPayload(legacy)) {
+      const events = fromEntryId > 0 ? legacy.events.filter((ev) => Number(ev.seq) > fromEntryId) : legacy.events;
+      raw = legacyGetToView(args.job, { ...legacy, events });
+    }
+  }
   if (!isAgentViewPayload(raw)) {
     throw Object.assign(new Error("This conversation is unavailable."), { word: "none", status: 404 });
   }
-  const fromEntryId = args.fromEntryId !== undefined ? Number(args.fromEntryId) : 0;
   let gapped = false;
   if (fromEntryId > 0 && raw.entries.length > 0) {
     let minNewId = Number.MAX_SAFE_INTEGER;
