@@ -3,6 +3,7 @@ import { automaticArticle, cityArticle, groupBy, hashCommandInput, RECAP_TASK_PR
 import { CITY_RECAP_AGENT, CITY_REPLAY_AGENT } from "@pol/contract/svc/workflow";
 import type { Storage } from "@pol/host";
 import { asObject, SvcFailure, type Who } from "@pol/svc-kit";
+import { RecapWait } from "@pol/svc-kit/archive-materials";
 import { cityAgentReference } from "./city-work.ts";
 import { articleReworkPrompt, MAX_REWORK_ROUNDS } from "./continuation.ts";
 import type { HostAttachmentStore } from "./deck-audio.ts";
@@ -11,7 +12,7 @@ import { primaryEditor } from "./event-editors.ts";
 import { AgentInterruption } from "./interruption.ts";
 import type { createAssignments } from "./job-assignments.ts";
 import { missingRecap } from "./recap-delivery.ts";
-import { nextRecap, RecapWait, recapVersion } from "./recap-sources.ts";
+import { nextRecap, recapVersion } from "./recap-sources.ts";
 import { personalArticle, siblingEdition } from "./recap-tracks.ts";
 import { isPersonalBotOwner } from "./roles.ts";
 import type { StartAttachmentInput } from "./runner.ts";

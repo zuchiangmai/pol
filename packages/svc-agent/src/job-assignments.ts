@@ -1,11 +1,11 @@
 import { automaticArticle, type RecapSource, recapSource } from "@pol/app-kit";
 import { CITY_RECAP_AGENT, CITY_REPLAY_AGENT } from "@pol/contract/svc/workflow";
 import { SvcFailure } from "@pol/svc-kit";
+import { RecapWait } from "@pol/svc-kit/archive-materials";
 import type { AgentProviderOptions } from "./agent.ts";
 import { CityAssigningEditor, stillAssigned } from "./city-editorial.ts";
 import { primaryEditor } from "./event-editors.ts";
 import { AgentInterruption } from "./interruption.ts";
-import { RecapWait } from "./recap-sources.ts";
 import type { BackgroundBotTrigger, StartJobInput } from "./runner.ts";
 import { type AgentJobRow, isEditorialJob } from "./store.ts";
 

@@ -1,6 +1,6 @@
 import type { TranscriptSeg } from "@pol/app-kit";
+import { recapSpeechOnly, usableRecapSpeech } from "@pol/svc-kit/archive-materials";
 import { expect, test } from "vitest";
-import { recapSpeechOnly, usableRecapSpeech } from "../src/recap-quality.ts";
 
 const cue = (t: number, d: number, text: string, sp = "presenter"): TranscriptSeg => ({ t, d, text, sp });
 const opening = cue(0, 30_000, "Opening");

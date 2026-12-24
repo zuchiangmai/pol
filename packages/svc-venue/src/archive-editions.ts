@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   ArchiveCredits,
   type ArchiveTranslation,
@@ -8,7 +10,6 @@ import {
   articleWorkGroupKey,
   articleWorkKind,
   type CreatorCredits,
-  classifyDocumentRole,
   cleanManuscript,
   DEFAULT_EDITION_LANGS,
   type DeckArticle,
@@ -30,6 +31,7 @@ import {
   Materials,
   manuscriptInlineMarkdown,
   manuscriptTranslationFields,
+  presentationFile,
   RECAP_SUBTITLE_MAX,
   Reels,
   segsOfTokens,
@@ -46,7 +48,8 @@ import {
 } from "@pol/app-kit/kinds";
 import type { MadeBlobs, Stat, Storage } from "@pol/host";
 import type { AiBudget } from "@pol/svc-kit";
-import { type BlobRef, Cid, decode, isHeldBack, resolvePath, type ValueMap } from "@pol/zu";
+import { documentRole } from "@pol/svc-kit/archive-materials";
+import { type BlobRef, Cid, DRISL, decode, isHeldBack, resolvePath, toHex, type ValueMap } from "@pol/zu";
 import { cityArchiveWork, type VenueWork, venueAttempt } from "./billing.ts";
 import {
   articleLineHash,
@@ -1248,6 +1251,20 @@ async function reconcilePublicRecaps(
   for (const { build } of queue) await build();
 }
 
+function readStoredBlobSync(storage: Storage, rawCid: string | undefined): Uint8Array | undefined {
+  if (!rawCid) return undefined;
+  try {
+    const cid = Cid.parse(rawCid.trim());
+    const bytes =
+      cid.codec === DRISL
+        ? storage.block(cid)
+        : readFileSync(join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString()));
+    return bytes && cid.matches(bytes) ? bytes : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function publicSlides(
   storage: Storage,
   cityDid: string,
@@ -1259,6 +1276,7 @@ export function publicSlides(
   const docRoleOverrides = collectDocRoleOverrides(storage, cityDid, officeDids);
   const files = selectRecords(storage, cityDid, FileMaterials.type, (v): v is FileMaterial => FileMaterials.fits(v));
   const slidesByEvent = new Map<string, ActiveRecord<FileMaterial>[]>();
+  const readBlob = (cid: string | undefined) => readStoredBlobSync(storage, cid);
 
   for (const f of files) {
     if (f.body.kind !== "file") continue;
@@ -1266,15 +1284,14 @@ export function publicSlides(
     const evRef = f.body.event?.trim() || connectedEvents.get(f.ref) || "";
     if (!evRef) continue;
     const explicitRole = resolveDocRoleOverride(f, docRoleOverrides, officeDids);
-    const role = classifyDocumentRole({
-      title: f.body.title,
-      fileName: f.body.file.name,
-      mime: f.body.file.type,
-      pages: f.body.pages,
-      width: f.body.cover?.w ?? f.body.w,
-      height: f.body.cover?.h ?? f.body.h,
-      explicitRole,
-    });
+    const hasDims = Boolean((f.body.cover?.w ?? f.body.w) && (f.body.cover?.h ?? f.body.h));
+    const isPdf =
+      presentationFile({
+        ...(f.body.file.name !== undefined ? { name: f.body.file.name } : {}),
+        type: f.body.file.type,
+      }) === "pdf";
+    if (!explicitRole && !hasDims && isPdf && !readBlob(f.body.file.cid)) continue;
+    const role = documentRole(readBlob, f.body, explicitRole);
     if (role !== "slides") continue;
     const list = slidesByEvent.get(evRef);
     if (list) list.push(f);

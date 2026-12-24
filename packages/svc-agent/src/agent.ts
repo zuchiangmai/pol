@@ -56,6 +56,7 @@ import {
   watchKey,
   whoField,
 } from "@pol/svc-kit";
+import { RecapWait } from "@pol/svc-kit/archive-materials";
 import { type Args, CAP_GRANT_TYPE, type Ret, type ValueMap } from "@pol/zu";
 import { type Context, createVolatile, Service, updateVolatile } from "cordis";
 import { type CheckpointStore, LocalDiskCheckpointStore } from "./checkpoints.ts";
@@ -84,7 +85,7 @@ import { clientSubmissionKey, PolApprovalSignal, PolSessionMetaDoc, type PolSess
 import type { AgentCompleter } from "./pi-models.ts";
 import { type AgentToolRegistration, PluginAgentTool } from "./plugin-tools.ts";
 import { createJobInputs } from "./recap-refresh.ts";
-import { RecapWait, recapStillPublic } from "./recap-sources.ts";
+import { recapStillPublic } from "./recap-sources.ts";
 import { putStorageAgentBlob } from "./record-scope.ts";
 import { canAccessJob, isPersonalBotOwner, requirePersonalBotOwner } from "./roles.ts";
 import { type CityRoster, rosterScope } from "./roster.ts";

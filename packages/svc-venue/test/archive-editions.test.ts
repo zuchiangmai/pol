@@ -883,4 +883,76 @@ describe("city workflow replay handoff", () => {
     await h.engine.settled();
     expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
   });
+
+  test("0212: publicSlides falls back to PDF MediaBox/CropBox aspect ratio when w/h and cover are absent", async () => {
+    const translateCalls: string[] = [];
+    const h = await setupHarness({ translateCalls });
+
+    const trBytes = transcriptBytes({ segs: [{ t: 1_000, d: 3_000, sp: "1", text: "Comparing portrait and landscape PDFs." }] });
+    const trBlob = h.makeBlob(trBytes);
+    const portraitPdf = utf8(
+      "%PDF-1.7\n1 0 obj << /Type /Pages /Count 9 >> endobj\n2 0 obj << /Type /Page /MediaBox [0 0 595 842] >> endobj\n%%EOF\n",
+    );
+    const portraitBlob = h.makeBlob(portraitPdf, "application/pdf");
+    const landscapePdf = utf8(
+      "%PDF-1.7\n1 0 obj << /Type /Pages /Count 24 >> endobj\n2 0 obj << /Type /Page /MediaBox [0 0 960 540] >> endobj\n%%EOF\n",
+    );
+    const landscapeBlob = h.makeBlob(landscapePdf, "application/pdf");
+
+    const evRef = `${h.coordinator.did}~ev-pdf-box-fallback`;
+    await h.deliver(h.speaker, Takes.type, "tk-pdf-box", {
+      event: evRef,
+      title: "Recording · PDF Box Fallback",
+      start: 4_000_000,
+      end: 4_120_000,
+      text: { file: trBlob.cid.toString(), size: trBytes.byteLength, blob: trBlob.ref },
+    });
+    await trBlob.upload();
+
+    await h.deliver(h.speaker, FileMaterials.type, "portrait-no-dims", {
+      kind: "file",
+      title: "Event Booklet",
+      event: evRef,
+      pages: 9,
+      file: {
+        cid: portraitBlob.cid.toString(),
+        type: "application/pdf",
+        size: portraitPdf.byteLength,
+        name: "booklet.pdf",
+        blob: portraitBlob.ref,
+      },
+    });
+    await h.engine.settled();
+    await portraitBlob.upload();
+    await h.engine.settled();
+    await h.root.cities.settled();
+    expect(h.listCityRecords(DeckMaterials.type)).toHaveLength(0);
+
+    await h.deliver(h.speaker, FileMaterials.type, "landscape-no-dims", {
+      kind: "file",
+      title: "Session Visuals",
+      event: evRef,
+      pages: 24,
+      file: {
+        cid: landscapeBlob.cid.toString(),
+        type: "application/pdf",
+        size: landscapePdf.byteLength,
+        name: "visuals.pdf",
+        blob: landscapeBlob.ref,
+      },
+    });
+    await landscapeBlob.upload();
+    await h.engine.settled();
+    await h.root.cities.settled();
+    await h.engine.settled();
+
+    const decks = h.listCityRecords(DeckMaterials.type);
+    expect(decks).toHaveLength(1);
+    expect(decks[0]?.body).toMatchObject({
+      title: "PDF Box Fallback",
+      pages: 24,
+      take: `${h.speaker.did}~tk-pdf-box`,
+      event: evRef,
+    });
+  });
 });

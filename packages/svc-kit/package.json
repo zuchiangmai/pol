@@ -6,10 +6,12 @@
   "description": "Shared host city service helpers: provider builder, key stores and probes, allowances, public address checks, and Social Layer credentials.",
   "exports": {
     ".": "./src/index.ts",
+    "./archive-materials": "./src/archive-materials.ts",
     "./catalog": "./src/catalog.ts"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.10.0",
+    "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/contract": "*",
     "@pol/zu": "*",
