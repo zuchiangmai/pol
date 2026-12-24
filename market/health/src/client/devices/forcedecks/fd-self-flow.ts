@@ -1,18 +1,26 @@
-import { hpkeOpen } from "../../lib/health/proto/hpke.ts";
-import { type Failure, type Net, readReply } from "../../lib/health/proto/request.ts";
-import type { KeyStore } from "../../lib/health/store/keys.ts";
+import { type Failure, readReply } from "../../lib/health/proto/request.ts";
 import { DEVICE } from "../self-flow.ts";
+import {
+  type CaughtUp,
+  FEED,
+  int,
+  isObj,
+  KEEP_MS,
+  keepAsking,
+  keptIn,
+  oneOf,
+  publicKey,
+  type StationDeps,
+  str,
+  takePage,
+  type Watching,
+} from "../station-flow.ts";
 
 export const FD_INFO = new TextEncoder().encode("zu-health-fd-1");
-export const POLL_MS = 3_000;
-export const BACKOFF_MS = [3_000, 6_000, 12_000, 30_000] as const;
-export const DEVICE_POLL_MS = 3_000;
 export const GRACE_MS = 5 * 60_000;
-export const KEEP_MS = 7 * 86_400_000;
 
 const K = "fd";
 const EXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const FEED = /^[A-Za-z0-9_-]{43}$/;
 const LABEL = /^[A-HJ-NP-Z2-9]{4}$/;
 const NAME = /^\d{14} [A-HJ-NP-Z2-9]{4}$/;
 const LEASES = ["opening", "open", "closed", "failed"] as const;
@@ -47,34 +55,20 @@ interface Kept {
   devices: Record<string, Entry>;
 }
 
-export interface FdSelfDeps {
-  scratch: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown> };
-  keys: Pick<KeyStore, "registeredPk" | "register" | "secret" | "post">;
-  net: Pick<Net, "fetch" | "base">;
-  ingest(doc: Record<string, unknown>): Promise<"saved" | "seen">;
+export interface FdSelfDeps extends StationDeps {
   profile(): Promise<Partial<FdProfile>>;
-  me(): string | Promise<string>;
-  now(): number;
 }
 
 export type FetchResult =
   | { ok: true; view: FdView; taken: number; bad: number; unsaved: boolean }
   | { ok: false; code: "noprofile" | "network" | "server" | "slow" | "gone" | "unknown" };
 
-export interface FollowOptions {
-  visible(): boolean;
-  onVisible(fn: () => void): () => void;
+interface FollowOptions extends Watching {
   onResult(r: FetchResult): void;
-  setTimer?: (fn: () => void, ms: number) => unknown;
-  clearTimer?: (id: unknown) => void;
 }
 
-export interface DeviceFollowOptions {
-  visible(): boolean;
-  onVisible(fn: () => void): () => void;
+interface DeviceFollowOptions extends Watching {
   onState(state: "available" | "in_use" | "unavailable" | null): void;
-  setTimer?: (fn: () => void, ms: number) => unknown;
-  clearTimer?: (id: unknown) => void;
 }
 
 export interface FdSelf {
@@ -86,18 +80,13 @@ export interface FdSelf {
   following(device: string, view: FdView): boolean;
   follow(device: string, o: FollowOptions): () => void;
   followDevice(device: string, o: DeviceFollowOptions): () => void;
-  catchUp(): Promise<{ taken: number; following: boolean }>;
+  catchUp(): Promise<CaughtUp>;
   forget(): Promise<void>;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
-const num = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) ? v : null);
-const oneOf = <T extends string>(all: readonly T[], v: unknown): T | null => (all.find((x) => x === v) ?? null) as T | null;
-
 function readKept(v: unknown): Kept {
   if (!isObj(v)) return { gen: 0, devices: {} };
-  const gen = num(v.gen) ?? 0;
+  const gen = int(v.gen) ?? 0;
   const devices: Record<string, Entry> = {};
   if (isObj(v.devices))
     for (const [device, e] of Object.entries(v.devices)) {
@@ -105,9 +94,9 @@ function readKept(v: unknown): Kept {
       const ext = str(e.ext);
       const feed = str(e.feed);
       const label = str(e.label);
-      const g = num(e.gen);
+      const g = int(e.gen);
       if (!ext || !EXT.test(ext) || !feed || !FEED.test(feed) || !label || g === null) continue;
-      devices[device] = { ext, feed, label, gen: g, cursor: num(e.cursor) ?? 0, lastLease: num(e.lastLease) };
+      devices[device] = { ext, feed, label, gen: g, cursor: int(e.cursor) ?? 0, lastLease: int(e.lastLease) };
     }
   return { gen, devices };
 }
@@ -121,7 +110,7 @@ function readView(b: Record<string, unknown>): FdView | null {
   let lease: FdView["lease"] = null;
   if (isObj(b.lease)) {
     const s = oneOf(LEASES, b.lease.state);
-    const since = num(b.lease.since);
+    const since = int(b.lease.since);
     if (!s || since === null) return null;
     lease = { state: s, since, code: str(b.lease.code) };
   } else if (b.lease !== null && b.lease !== undefined) return null;
@@ -129,63 +118,9 @@ function readView(b: Record<string, unknown>): FdView | null {
   return { profile: { state: pState, label, name: name && NAME.test(name) ? name : null, code: str(p.code) }, lease };
 }
 
-export function bytesOf(ct: string): Uint8Array | null {
-  const t = ct.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  if (!/^[A-Za-z0-9_-]+$/.test(t)) return null;
-  try {
-    const bin = atob(t.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (t.length % 4)) % 4));
-    return Uint8Array.from(bin, (c) => c.charCodeAt(0));
-  } catch {
-    return null;
-  }
-}
-
 export function createFdSelf(d: FdSelfDeps): FdSelf {
-  let chain: Promise<unknown> = Promise.resolve();
-  const update = <T>(fn: (k: Kept) => T): Promise<T> => {
-    const run = chain.then(async () => {
-      const k = readKept(await d.scratch.get(K));
-      const out = fn(k);
-      await d.scratch.set(K, k);
-      return out;
-    });
-    chain = run.catch(() => {});
-    return run;
-  };
-  const read = async () => readKept(await d.scratch.get(K));
-
-  const pkOf = async (): Promise<{ ok: true; pk: string } | Failure> => {
-    const pk = await d.keys.registeredPk();
-    if (pk) return { ok: true, pk };
-    return d.keys.register();
-  };
-
+  const { read, update } = keptIn(d, K, readKept);
   const ended = new Map<string, number>();
-
-  const take = async (device: string, ct: string): Promise<"taken" | "seen" | "bad" | "later"> => {
-    const sk = await d.keys.secret();
-    if (!sk) return "later";
-    const bytes = bytesOf(ct);
-    if (!bytes || bytes.length <= 32) return "bad";
-    let p: unknown;
-    try {
-      const plain = await hpkeOpen(sk, bytes.subarray(0, 32), bytes.subarray(32), { info: FD_INFO });
-      if (!plain) return "bad";
-      p = JSON.parse(new TextDecoder().decode(plain));
-    } catch {
-      return "bad";
-    }
-    if (!isObj(p)) return "bad";
-    const { id, at, tz, obs } = p;
-    if (p.v !== 1 || p.device !== device || typeof id !== "string" || num(at) === null || num(tz) === null || !Array.isArray(obs))
-      return "bad";
-    try {
-      const out = await d.ingest({ v: 1, id, uid: await d.me(), src: `lab:${device}`, at, tz, obs });
-      return out === "seen" ? "seen" : "taken";
-    } catch {
-      return "later";
-    }
-  };
 
   const self: FdSelf = {
     async kind(device) {
@@ -211,7 +146,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
           kind,
           name,
           state: oneOf(["available", "in_use", "unavailable"] as const, r.body.state),
-          since: num(r.body.since),
+          since: int(r.body.since),
         };
       return { ok: false, code: "server" };
     },
@@ -225,7 +160,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
     async register(device, p) {
       if (!DEVICE.test(device)) return { ok: false, code: "gone" };
       const gen = (await read()).gen;
-      const pk = await pkOf();
+      const pk = await publicKey(d.keys);
       if (!pk.ok) return pk;
       const r = await d.keys.post<{ ext?: unknown; feed?: unknown; label?: unknown; state?: unknown }>(
         "/h/1/fd",
@@ -252,7 +187,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
     async start(device) {
       const h = await self.saved(device);
       if (!h) return { ok: false, code: "noprofile" };
-      const pk = await pkOf();
+      const pk = await publicKey(d.keys);
       if (!pk.ok) return pk;
       const r = await d.keys.post("/h/1/fd", "health/fd", { op: "start", device, ext: h.ext, pk: pk.pk }, { retryOn: ["unknown"] });
       if (!r.ok) return r;
@@ -295,23 +230,9 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
         }
         const view = readView(r.body);
         if (!view) return { ok: false, code: "server" };
-        const items = Array.isArray(r.body.items) ? r.body.items : [];
-        let next = cursor;
-        let stuck = false;
-        for (const it of items) {
-          if (!isObj(it)) continue;
-          const seq = num(it.seq);
-          const ct = str(it.ct);
-          if (seq === null || seq <= next) continue;
-          const got = ct ? await take(device, ct) : "bad";
-          if (got === "later") {
-            stuck = true;
-            break;
-          }
-          if (got === "taken") taken++;
-          else if (got === "bad") bad++;
-          next = seq;
-        }
+        const got = await takePage(d, FD_INFO, device, cursor, r.body.items);
+        taken += got.taken;
+        bad += got.bad;
         const now = d.now();
         if (view.lease && view.lease.state !== "opening" && view.lease.state !== "open") {
           if (!ended.has(device)) ended.set(device, now);
@@ -319,10 +240,10 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
         await update((k) => {
           const e = k.devices[device];
           if (!e || e.ext !== h.ext) return;
-          if (next > e.cursor) e.cursor = next;
+          if (got.next > e.cursor) e.cursor = got.next;
           if (view.lease) e.lastLease = Math.max(e.lastLease ?? 0, view.lease.since);
         });
-        if (stuck || r.body.more !== true) return { ok: true, view, taken, bad, unsaved: stuck };
+        if (got.stuck || r.body.more !== true) return { ok: true, view, taken, bad, unsaved: got.stuck };
       }
       return { ok: false, code: "server" };
     },
@@ -337,88 +258,28 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
     },
 
     follow(device, o) {
-      const setTimer = o.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
-      const clearTimer = o.clearTimer ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>));
-      let stopped = false;
-      let running = false;
-      let timer: unknown = null;
-      let errors = 0;
-      const schedule = (ms: number) => {
-        if (stopped) return;
-        if (timer !== null) clearTimer(timer);
-        timer = setTimer(() => {
-          timer = null;
-          void tick();
-        }, ms);
-      };
-      const tick = async () => {
-        if (stopped || running) return;
-        if (!o.visible()) return;
-        running = true;
-        const r = await self.check(device).catch((): FetchResult => ({ ok: false, code: "network" }));
-        running = false;
-        if (stopped) return;
-        o.onResult(r);
-        if (!r.ok) {
-          if (r.code === "noprofile") return;
-          const ms = BACKOFF_MS[Math.min(errors, BACKOFF_MS.length - 1)] as number;
-          errors++;
-          return schedule(ms);
-        }
-        if (r.unsaved) {
-          const ms = BACKOFF_MS[Math.min(errors, BACKOFF_MS.length - 1)] as number;
-          errors++;
-          return schedule(ms);
-        }
-        errors = 0;
-        if (self.following(device, r.view)) schedule(POLL_MS);
-      };
-      const off = o.onVisible(() => {
-        if (!stopped && timer === null && !running) void tick();
-      });
-      void tick();
-      return () => {
-        stopped = true;
-        off();
-        if (timer !== null) clearTimer(timer);
-      };
+      return keepAsking(
+        () => self.check(device).catch((): FetchResult => ({ ok: false, code: "network" })),
+        (r) => {
+          o.onResult(r);
+          if (!r.ok) return r.code === "noprofile" ? "stop" : "later";
+          if (r.unsaved) return "later";
+          return self.following(device, r.view) ? "again" : "stop";
+        },
+        o,
+      );
     },
 
     followDevice(device, o) {
-      const setTimer = o.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
-      const clearTimer = o.clearTimer ?? ((id) => clearTimeout(id as ReturnType<typeof setTimeout>));
-      let stopped = false;
-      let running = false;
-      let timer: unknown = null;
-      let errors = 0;
-      const tick = async () => {
-        if (stopped || running || !o.visible()) return;
-        running = true;
-        const k = await self.kind(device).catch((): DeviceKind => ({ ok: false, code: "network" }));
-        running = false;
-        if (stopped) return;
-        let ms: number = DEVICE_POLL_MS;
-        if (k.ok && k.kind === "forcedecks") {
-          errors = 0;
+      return keepAsking(
+        () => self.kind(device).catch((): DeviceKind => ({ ok: false, code: "network" })),
+        (k) => {
+          if (!k.ok || k.kind !== "forcedecks") return "later";
           o.onState(k.state);
-        } else {
-          ms = BACKOFF_MS[Math.min(errors, BACKOFF_MS.length - 1)] as number;
-          errors++;
-        }
-        timer = setTimer(() => {
-          timer = null;
-          void tick();
-        }, ms);
-      };
-      const off = o.onVisible(() => {
-        if (!stopped && timer === null && !running) void tick();
-      });
-      void tick();
-      return () => {
-        stopped = true;
-        off();
-        if (timer !== null) clearTimer(timer);
-      };
+          return "again";
+        },
+        o,
+      );
     },
 
     async catchUp() {
@@ -426,14 +287,18 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       const now = d.now();
       let taken = 0;
       let following = false;
+      let failed = false;
       for (const [device, e] of Object.entries(k.devices)) {
         if (e.gen !== k.gen || e.lastLease === null || now - e.lastLease > KEEP_MS) continue;
         const r = await self.check(device);
-        if (!r.ok) continue;
+        if (!r.ok) {
+          failed ||= r.code !== "noprofile";
+          continue;
+        }
         taken += r.taken;
         following ||= r.unsaved || self.following(device, r.view);
       }
-      return { taken, following };
+      return { taken, following, failed };
     },
 
     async forget() {

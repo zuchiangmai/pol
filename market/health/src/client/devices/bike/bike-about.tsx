@@ -3,6 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useCallback, useEffect, useId, useState } from "react";
 import type { Deps } from "../../deps.ts";
+import { BirthFields, birthFrom, NO_BIRTH } from "../station-parts.tsx";
 
 const t = domain("health");
 
@@ -48,26 +49,23 @@ export function useAboutYou(deps: Deps): [AboutYou | null, () => Promise<void>] 
 
 export function AboutYouForm({ deps, need, saved }: { deps: Deps; need: AboutYou; saved: () => Promise<void> }) {
   const id = useId();
-  const [year, setYear] = useState("");
-  const [month, setMonth] = useState("");
+  const [born, setBorn] = useState(NO_BIRTH);
   const [kg, setKg] = useState(need.last === null ? "" : String(Math.round(need.last * 10) / 10));
   const [err, setErr] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const today = new Date(deps.now());
-  const thisYear = today.getFullYear();
 
   const save = async (): Promise<string | null> => {
     const weight = Number(kg.trim().replace(",", "."));
-    if (need.birth) {
-      if (!year || !month) return t("Choose your birth year and month.");
-      if (Number(year) === thisYear && Number(month) > today.getMonth() + 1) return t("Choose a birth month no later than this month.");
-    }
+    const birth = birthFrom(born, deps.now());
+    if (need.birth && !birth) return t("Choose your birth year and month.");
     if (need.weight && !(kg.trim() && weight >= 20 && weight <= 300)) return t("Enter a weight from 20 to 300 kg.");
     try {
-      if (need.birth) await deps.profile.set({ birth: `${year}-${month.padStart(2, "0")}` });
+      if (need.birth && birth) await deps.profile.set({ birth });
       if (need.weight) {
         const r = await deps.db.rpc.enterManual({
-          entries: [{ metric: WEIGHT, value: weight, unit: "kg", at: { ms: deps.now(), tz_min: -today.getTimezoneOffset() } }],
+          entries: [
+            { metric: WEIGHT, value: weight, unit: "kg", at: { ms: deps.now(), tz_min: -new Date(deps.now()).getTimezoneOffset() } },
+          ],
         });
         if (Object.keys(r.rejected).length) return t("Couldn’t save. Check what you entered.");
       }
@@ -105,32 +103,7 @@ export function AboutYouForm({ deps, need, saved }: { deps: Deps; need: AboutYou
               : t("Check your weight before you start")}
       </h2>
       <p className="h-note">{t("Used to work out your VO2 max from the ride.")}</p>
-      {need.birth ? (
-        <div className="h-birth">
-          <label className="h-field">
-            <span>{t("Year of birth")}</span>
-            <select value={year} onChange={(e) => setYear(e.target.value)}>
-              <option value="">{t("Choose")}</option>
-              {Array.from({ length: thisYear - 1900 + 1 }, (_, k) => thisYear - k).map((y) => (
-                <option key={y} value={String(y)}>
-                  {y}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="h-field">
-            <span>{t("Month of birth")}</span>
-            <select value={month} onChange={(e) => setMonth(e.target.value)}>
-              <option value="">{t("Choose")}</option>
-              {Array.from({ length: 12 }, (_, k) => k + 1).map((m) => (
-                <option key={m} value={String(m)}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      ) : null}
+      {need.birth ? <BirthFields value={born} onChange={setBorn} now={deps.now()} /> : null}
       {need.weight ? <Input label={t("Weight (kg)")} inputMode="decimal" value={kg} onChange={(e) => setKg(e.target.value)} /> : null}
       {err ? (
         <p className="h-notice-t" role="alert">

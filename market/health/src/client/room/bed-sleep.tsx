@@ -60,7 +60,11 @@ export function BedSleep({ bed }: { bed: BedNights }) {
     <div className="h-bedsleep">
       {nights.length ? (
         <>
-          <Section title={t("Sleep")} about={t("{n, number} nights with data", { n: nights.length })} level={4}>
+          <Section
+            title={t("Sleep")}
+            about={t("{n, plural, one {# night with data} other {# nights with data}}", { n: nights.length })}
+            level={4}
+          >
             <div className="h-slp-key">
               {avg !== null ? (
                 <Stat label={asleep.length ? t("Average asleep") : t("Average in bed")}>

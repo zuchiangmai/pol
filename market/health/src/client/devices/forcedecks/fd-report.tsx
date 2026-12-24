@@ -8,15 +8,15 @@ import { metricName } from "../../names.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
 import { deviceTitle } from "../device-names.ts";
-import { ReportPage } from "../report-page.tsx";
-import { deltaOf, type FdSession, figureOf, KEY, readingsOf, startOf } from "./fd-model.ts";
+import { ReportPage, usePicked } from "../report-page.tsx";
+import { tested } from "../station-time.ts";
+import { deltaOf, type FdSession, figureOf, KEY, readingsOf, startOf, zoneOf } from "./fd-model.ts";
 
 const t = domain("health");
 
 const JUMP_NOISE = { share: 0.06 };
 
-const when = (ms: number) => fmt.dateTime(ms, { dateStyle: "medium", timeStyle: "short" });
-const clock = (ms: number) => fmt.dateTime(ms, { timeStyle: "short" });
+const keyOf = (s: FdSession): string => `${s.device}|${s.test}|${startOf(s)}`;
 const testLabel = (test: string) => (test === "cmj" ? t("Countermovement jump (CMJ)") : test.toUpperCase());
 const show = (v: number) => fmt.number(v, digits(v));
 
@@ -36,10 +36,9 @@ function changeOf(d: number | null, unit: string) {
 }
 
 export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | null; back: () => void }) {
-  const [i, setI] = useState(0);
   const [jump, setJump] = useState<number | null>(null);
   const list = sessions ?? [];
-  const at = Math.min(i, Math.max(0, list.length - 1));
+  const [at, setI] = usePicked(list.map(keyOf));
   const cur = list[at];
   const k = cur ? (jump !== null && jump < cur.trials.length ? jump : cur.best) : 0;
   const tr = cur?.trials[k];
@@ -62,9 +61,10 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
       past={
         sessions &&
         list.map((s) => ({
-          key: `${s.device}|${s.test}|${startOf(s)}`,
+          key: keyOf(s),
           at: startOf(s),
-          title: when(startOf(s)),
+          tz: zoneOf(s),
+          title: tested(startOf(s), zoneOf(s), "minute"),
           note: `${testLabel(s.test)} · ${t("{n, number} jumps", { n: s.trials.length })} · ${keyText(s, s.best)}`,
         }))
       }
@@ -101,7 +101,7 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
                 ? cur.trials.length > 1
                   ? t("Below is the best jump from this test (jump {k, number}).", { k: k + 1 })
                   : t("One jump in this test")
-                : t("Below is jump {k, number}, {time}", { k: k + 1, time: clock(tr.start_ms) })}
+                : t("Below is jump {k, number}, {time}", { k: k + 1, time: tested(tr.start_ms, tr.tz_min, "clock") })}
             </p>
             {cur.trials.length > 1 ? (
               <ul className="h-fd-jumps" aria-label={t("Each Jump")}>
@@ -154,7 +154,7 @@ export function FdReportRow({ session, go }: { session: FdSession; go: (path: st
       <span className="h-report-t">
         <b>{deviceTitle("fd")}</b>
         <small>
-          {fmt.date(startOf(session), "short")} · {t("{n, number} jumps", { n: session.trials.length })}
+          {tested(startOf(session), zoneOf(session))} · {t("{n, number} jumps", { n: session.trials.length })}
         </small>
       </span>
       <span className="h-report-v">

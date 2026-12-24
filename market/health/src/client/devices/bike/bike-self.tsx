@@ -4,13 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { riderOf, useCvd } from "../../board/cvd-data.ts";
 import type { Deps } from "../../deps.ts";
 import type { FitRide, RideFitness } from "../../lib/health/score/fitness/vo2max.ts";
-import { TopBar } from "../../parts.tsx";
+import { TopBar, Waiting } from "../../parts.tsx";
 import { ageOf } from "../../profile.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
+import { failText, NotSaved, Unreadable } from "../station-parts.tsx";
 import { AboutYouForm, useAboutYou } from "./bike-about.tsx";
 import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_WARN_MS, readinessOf } from "./bike-flow.ts";
-import { bikePage, ENDED_SHOWN_MS } from "./bike-model.ts";
+import { bikePage, recentRide } from "./bike-model.ts";
 import { clockOf } from "./clock.ts";
 import { LiveEstimate } from "./live-estimate.tsx";
 import { sceneOf } from "./live-scene.ts";
@@ -53,25 +54,6 @@ const reasonText = (r: string | null): string => {
       return t("The desk ended this ride.");
     default:
       return t("The test has ended.");
-  }
-};
-
-const failText = (code: string): string => {
-  switch (code) {
-    case "network":
-      return t("Can’t reach the server. Check your connection.");
-    case "slow":
-      return t("Too many requests. Try again later.");
-    case "clock":
-      return t("This device’s clock is off. Correct it and try again.");
-    case "gone":
-      return t("Can’t find this device.");
-    case "denied":
-      return t("Sign in first.");
-    case "busy":
-      return t("Someone else is using this bike. Try again when it’s free.");
-    default:
-      return t("Something went wrong. Try again.");
   }
 };
 
@@ -142,6 +124,7 @@ export function BikeSelf({
   const [lastHr, setLastHr] = useState<number | null>(null);
   const [refused, setRefused] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
+  const [bad, setBad] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [watch, setWatch] = useState(0);
   const [now, setNow] = useState(() => deps.now());
@@ -154,7 +137,7 @@ export function BikeSelf({
   const trace = useRef<Trace | null>(null);
   useEffect(
     () =>
-      keepLive((on) => deps.bikeLive(device, on), {
+      keepLive<BikeState, BikeSample>((on) => deps.bikeLive(device, on), {
         state: (s) => {
           setState(s);
           setConnected(true);
@@ -164,15 +147,24 @@ export function BikeSelf({
           if (trace.current) record(trace.current, s);
           if (s.hr !== null) setLastHr(deps.now());
         },
-        connected: setConnected,
+        connected: (on) => {
+          setConnected(on);
+          if (on) setLastHr(deps.now());
+        },
       }),
     [deps, device],
   );
 
   const onResult = useCallback(
     (r: BikeCheck) => {
-      if (!alive.current || !r.ok) return;
+      if (!alive.current) return;
+      setChecked(true);
+      if (!r.ok) {
+        if (r.code === "none") setMine(null);
+        return;
+      }
       setMine(r.session);
+      setBad(r.bad > 0);
       setUnsaved(r.unsaved);
       if (r.taken > 0) changed();
     },
@@ -181,17 +173,18 @@ export function BikeSelf({
 
   useEffect(() => {
     alive.current = true;
-    void (async () => {
-      if (!(await deps.bike.saved(device))) return void (alive.current && setChecked(true));
-      const r = await deps.bike.check(device);
-      onResult(r);
-      if (alive.current) setChecked(true);
-      if (r.ok && (r.unsaved || deps.bike.following(r.session))) setWatch((n) => n + 1);
-    })();
+    void deps.bike.saved(device).then(
+      (kept) => {
+        if (!alive.current) return;
+        if (kept) setWatch((n) => n + 1);
+        else setChecked(true);
+      },
+      () => alive.current && setChecked(true),
+    );
     return () => {
       alive.current = false;
     };
-  }, [deps, device, onResult]);
+  }, [deps, device]);
 
   useEffect(() => {
     if (watch === 0) return;
@@ -248,11 +241,18 @@ export function BikeSelf({
   }, [fit, rider, step]);
   const page = bikePage(
     {
-      readiness: !connected || !checked ? "waiting" : state?.state === "in_use" && !own ? "in_use" : readinessOf(state, sample),
+      readiness:
+        !connected || !checked
+          ? "waiting"
+          : state?.state === "in_use" && !(own && recentRide(own, deps.now()))
+            ? "in_use"
+            : readinessOf(state, sample),
       mine: own,
       lastHr,
       refused,
       unsaved,
+      bad,
+      connected,
       now: riding ? now : deps.now(),
     },
     HR_WARN_MS,
@@ -284,6 +284,7 @@ export function BikeSelf({
       const at = deps.now();
       setNow(at);
       setLastHr(null);
+      setBad(false);
       setMine({ id: r.session, state: "open", from: at, to: null, reason: null, result: null });
       setWatch((n) => n + 1);
     });
@@ -301,7 +302,7 @@ export function BikeSelf({
       {name === DEVICE_MODEL.bike ? null : <p className="h-dev">{name}</p>}
       {page.phase === "riding" || page.phase === "sorting" || page.phase === "unsaved" ? null : <DevicePhoto kind="bike" />}
       <LiveFigures sample={connected ? sample : null} />
-      {mine?.moved && (mine.state === "open" || deps.now() - (mine.to ?? mine.from) < ENDED_SHOWN_MS) ? (
+      {mine?.moved && recentRide(mine, deps.now()) ? (
         <div className="h-notice" role="status">
           <p className="h-notice-t">
             {mine.state === "open"
@@ -314,38 +315,36 @@ export function BikeSelf({
         <LiveEstimate key={rideId} live={live} left={left} scene={scene} hrWarn={page.hrWarn} rider={rider} noRest={<NoRest />} />
       ) : null}
       {page.phase === "riding" ? (
-        <section className="h-card h-bike-ride" aria-live="polite">
+        <section className="h-card h-bike-ride">
           <p className="h-bike-clock" role="timer">
             {clockOf(page.elapsed)}
           </p>
-          {page.hrWarn && scene !== "nohr" ? (
+          {!connected ? (
+            <p className="h-notice-t" role="alert">
+              {t("This phone lost its connection. The bike keeps recording your ride.")}
+            </p>
+          ) : page.hrWarn && scene !== "nohr" ? (
             <p className="h-notice-t" role="alert">
               {t("No heart rate. Check the strap: wet the electrodes and wear it the right way up.")}
             </p>
           ) : (
-            <p className="h-note">{t("Tap End test when you’re done.")}</p>
+            <p className="h-note">{t("Tap End Test when you’re done.")}</p>
           )}
+          {err ? (
+            <p className="h-notice-t" role="alert">
+              {failText(err)}
+            </p>
+          ) : null}
           <Button variant="primary" disabled={pending} onClick={() => void end()}>
-            {pending ? t("Ending…") : t("End test")}
+            {pending ? t("Ending…") : t("End Test")}
           </Button>
         </section>
       ) : null}
       {page.phase === "riding" ? null : (
         <>
-          {page.phase === "sorting" ? (
-            <div className="h-notice h-wait" role="status">
-              <span className="h-spin" aria-hidden="true" />
-              <p className="h-notice-t">{t("Putting your data together…")}</p>
-              <p className="h-note">{reasonText(page.reason)}</p>
-            </div>
-          ) : null}
-          {page.phase === "unsaved" ? (
-            <div className="h-notice h-wait" role="status">
-              <span className="h-spin" aria-hidden="true" />
-              <p className="h-notice-t">{t("Results received, not saved on this device yet. Trying again…")}</p>
-              <p className="h-note">{t("Keep this page open")}</p>
-            </div>
-          ) : null}
+          {page.phase === "sorting" ? <Waiting title={t("Putting your data together…")} note={reasonText(page.reason)} /> : null}
+          {page.phase === "unsaved" ? <NotSaved /> : null}
+          {page.phase === "unread" ? <Unreadable /> : null}
           {page.phase === "saved" ? (
             <div className="h-notice" role="status">
               <p className="h-notice-t">{t("This {time} ride is saved on this device.", { time: clockOf(page.elapsed) })}</p>
@@ -366,7 +365,7 @@ export function BikeSelf({
           {!page.hint && !err && page.phase === "idle" && need && !asks ? (
             <p className="h-note">{t("The bike and the strap are ready. You can start.")}</p>
           ) : null}
-          {(page.phase === "idle" || page.phase === "saved" || page.phase === "empty") && fit && fit.base.rest === null ? <NoRest /> : null}
+          {page.phase !== "sorting" && page.phase !== "unsaved" && fit && fit.base.rest === null ? <NoRest /> : null}
           {asks && checked && page.phase !== "sorting" && page.phase !== "unsaved" ? (
             <AboutYouForm
               deps={deps}
@@ -384,7 +383,7 @@ export function BikeSelf({
                 disabled={pending || !need || asks || !page.canStart || page.phase === "sorting"}
                 onClick={() => void begin()}
               >
-                {pending ? t("Starting…") : need ? t("Start test") : t("Loading…")}
+                {pending ? t("Starting…") : need ? t("Start Test") : t("Loading…")}
               </Button>
               {page.hint === "in_use" && page.phase === "idle" ? (
                 <Button variant="secondary" disabled={pending || !need || asks} onClick={() => void begin()}>

@@ -5,20 +5,12 @@ import { type ReactNode, useEffect } from "react";
 import type { Deps } from "../deps.ts";
 import { HeartNotes, Vo2About } from "../devices/bike/bike-vo2.tsx";
 import { srcName } from "../home.tsx";
-import {
-  type Assessment,
-  type Flag,
-  type InputKey,
-  MG_PER_MMOL,
-  type ModelId,
-  type Question,
-  type Used,
-} from "../lib/health/score/cvd/assess.ts";
-import type { Measure } from "../lib/health/score/cvd/facts.ts";
+import type { Assessment, Flag, InputKey, ModelId, Question, Used } from "../lib/health/score/cvd/assess.ts";
+import { type Measure, MG_PER_MMOL } from "../lib/health/score/cvd/facts.ts";
 import { guideOf, type LabRow } from "../lib/health/score/cvd/labs.ts";
 import { MODELS } from "../lib/health/score/cvd/registry.ts";
 import { unitLabel } from "../model.ts";
-import { TopBar } from "../parts.tsx";
+import { Failed, TopBar, Waiting } from "../parts.tsx";
 import { pctText, RiskLine } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
 import { CvdInputs, type Enter } from "./cvd-inputs.tsx";
@@ -300,7 +292,11 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
                   <span className="h-cvd-l">{tileLabel(r.tile)}</span>
                   <span className="h-cvd-v">{labValue(r)}</span>
                   <span className="h-cvd-m">
-                    {[day(r.at), srcName({ connector: r.connector, sourceName: r.source })].join(" · ")}
+                    {[
+                      ...(r.derived ? [t("Calculated from creatinine")] : []),
+                      day(r.at),
+                      srcName({ connector: r.connector, sourceName: r.source }),
+                    ].join(" · ")}
                     {r.stale ? <span className="h-tag">{t("Over a year old")}</span> : null}
                   </span>
                   {ln || lv ? (
@@ -440,7 +436,6 @@ export function CvdPage({
   return (
     <div className="h-page h-cvd-page">
       <TopBar title={t("Cardiovascular risk")} back="page" onBack={back} />
-      {failed && !view ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
       {view ? (
         <CvdPageView
           view={view}
@@ -448,7 +443,7 @@ export function CvdPage({
           enter={async (entries) => {
             try {
               const r = await deps.db.rpc.enterManual({ entries });
-              if (r.rejected) return "rejected";
+              if (Object.keys(r.rejected).length) return "rejected";
             } catch {
               return "failed";
             }
@@ -458,7 +453,11 @@ export function CvdPage({
             return "ok";
           }}
         />
-      ) : null}
+      ) : failed ? (
+        <Failed title={t("Can’t read the data.")} retry={reload} />
+      ) : (
+        <Waiting title={t("Loading…")} soon />
+      )}
     </div>
   );
 }

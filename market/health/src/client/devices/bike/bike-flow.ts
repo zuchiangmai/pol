@@ -2,18 +2,14 @@ import type { Failure, Net } from "../../lib/health/proto/request.ts";
 import {
   createLabSelf,
   type EventSourceLike,
-  int,
-  isObj,
   type LabCheck,
-  type LabDeps,
-  type LabFollow,
+  type LabSelf,
   type LabSession,
   type LiveOf,
-  oneOf,
   openLabLive,
-  reading,
   readLabSession,
 } from "../lab-session-flow.ts";
+import { int, isObj, oneOf, reading, type StationDeps } from "../station-flow.ts";
 
 export type { EventSourceLike };
 
@@ -91,24 +87,11 @@ export function openLive(net: Pick<Net, "base">, device: string, on: LiveHandler
 
 export type BikeCheck = LabCheck<BikeSession>;
 
-export interface BikeSelf {
-  saved(device: string): Promise<{ session: string; feed: string } | null>;
+export type BikeSelf = Omit<LabSelf<BikeSession>, "start"> & {
   start(device: string): Promise<{ ok: true; session: string } | Failure>;
-  stop(device: string): Promise<{ ok: true } | Failure | { ok: false; code: "none" }>;
-  check(device: string): Promise<BikeCheck>;
-  following(s: BikeSession): boolean;
-  follow(device: string, o: LabFollow<BikeSession>): () => void;
-  catchUp(): Promise<{ taken: number; following: boolean }>;
-  forget(): Promise<void>;
-}
+};
 
-export function createBikeSelf(d: LabDeps): BikeSelf {
+export function createBikeSelf(d: StationDeps): BikeSelf {
   const lab = createLabSelf({ key: "bike", info: BIKE_INFO, readSession }, d);
-  return {
-    ...lab,
-    async start(device) {
-      const r = await lab.start(device, {});
-      return r.ok ? { ok: true, session: r.session } : r;
-    },
-  };
+  return { ...lab, start: (device) => lab.start(device, {}) };
 }

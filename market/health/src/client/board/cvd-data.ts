@@ -5,7 +5,6 @@ import type { CvdRecord } from "../lib/health/db/cvd.ts";
 import { type Assessment, assess } from "../lib/health/score/cvd/assess.ts";
 import type { Facts } from "../lib/health/score/cvd/facts.ts";
 import { type LabRow, labRows, type Nudge, nudges, type Tile } from "../lib/health/score/cvd/labs.ts";
-import { RELEASE } from "../lib/health/score/cvd/registry.ts";
 import { type FitRide, recentVo2, type Vo2Recent } from "../lib/health/score/fitness/vo2max.ts";
 import { ageOf, type Profile } from "../profile.ts";
 import { bandTone } from "./cvd-words.ts";
@@ -56,7 +55,7 @@ export function viewOf(record: CvdRecord, profile: Profile, now: number, rides: 
     record,
     profile,
     facts,
-    result: assess(facts, now, RELEASE),
+    result: assess(facts, now),
     labs: labRows(facts, now),
     nudges: live.map((n) => n.why),
     reminders: all.map((n) => n.why),

@@ -10,18 +10,18 @@ import type { AirLevel } from "../lib/health/score/room/bands.ts";
 import { localMinute } from "../lib/health/score/sleep/clock.ts";
 import { offsetIn } from "../lib/health/withings/decode.ts";
 import { metricName } from "../names.ts";
-import { Banner, Confirm, TopBar } from "../parts.tsx";
+import { Banner, Confirm, Failed, TopBar, Waiting } from "../parts.tsx";
 import { wakeBells } from "./bells.ts";
 import { markLeft } from "./door.tsx";
 import { Arrive, Greeting } from "./greeting.tsx";
 import { Mattress, stateText } from "./mattress.tsx";
-import { NightReport, type ReportView, useRoomReport } from "./night-report.tsx";
-import { AIR_CODES, withUnit, zoneOf } from "./room-chart.tsx";
+import { NightReport, type ReportView, useOnline, useRoomReport } from "./night-report.tsx";
+import { AIR_CODES, stampIn, withUnit, zoneOf } from "./room-chart.tsx";
 import type { RoomStay } from "./room-flow.ts";
 import { HistoryButton } from "./room-scene.tsx";
 import {
   Beds,
-  emptyText,
+  emptyNote,
   failText,
   gapText,
   Now,
@@ -137,7 +137,7 @@ function Live({
   fold: boolean;
   now: number;
   zone: string;
-  empty: string;
+  empty: ReactNode;
 }) {
   const id = useId();
   const [shown, setShown] = useState(false);
@@ -165,7 +165,7 @@ function Live({
           <Now readings={readings} levels={levels} />
         </div>
       ) : (
-        <p className="h-help">{empty}</p>
+        empty
       )}
       {side !== undefined ? (
         <div className="h-live-v">
@@ -194,6 +194,8 @@ function FirstNight() {
     </section>
   );
 }
+
+const stayFail = (code: string): string => (code === "gone" || code === "none" ? t("Can’t find this stay") : failText(code));
 
 const lastNight = (view: ReportView) => view.report?.nights.findLast((n) => n.kind === "night");
 
@@ -236,8 +238,7 @@ export function StayBody({
   const [busy, setBusy] = useState(false);
   const [pulling, setPulling] = useState(false);
   const now = useNow(30_000);
-  const [online, setOnline] = useState(deps.online);
-  useEffect(() => deps.onOnline(() => setOnline(deps.online())), [deps]);
+  const online = useOnline(deps);
   const current = useMemo(() => standing(room.readings, stay.winTo), [room.readings, stay.winTo]);
   const seen = useRef<Record<string, AirLevel>>({});
   const levels = useMemo(() => levelsOf(current, seen.current), [current]);
@@ -270,7 +271,7 @@ export function StayBody({
     } finally {
       setPulling(false);
     }
-    if (!r.ok) setMsg({ bad: true, text: r.code === "gone" ? t("Can’t find this stay") : failText(r.code) });
+    if (!r.ok) setMsg({ bad: true, text: stayFail(r.code) });
     else if (!r.skipped) setMsg({ bad: false, text: t("Up to date") });
   };
   const leave = async () => {
@@ -280,7 +281,10 @@ export function StayBody({
       await deps.room.pull(stay.stay).catch(() => null);
       const r = await deps.room.leave(stay.stay);
       if (!r.ok) {
-        setMsg({ bad: true, text: t("Couldn’t check out. Connect to the internet and try again.") });
+        setMsg({
+          bad: true,
+          text: r.code === "network" ? t("Couldn’t check out. Connect to the internet and try again.") : stayFail(r.code),
+        });
         return;
       }
       await deps.room.pull(stay.stay).catch(() => null);
@@ -291,17 +295,19 @@ export function StayBody({
       await room.reload();
       if (kept) markLeft(stay.stay);
       left(kept);
+    } catch {
+      setMsg({ bad: true, text: failText("server") });
     } finally {
       setBusy(false);
     }
   };
-  const since = t("Since {from}", { from: fmt.stamp(stay.from) });
+  const since = t("Since {from}", { from: stampIn(stay.from, zone) });
   const upTo =
     stay.winTo === null
       ? null
       : online
         ? t("Updated {ago}", { ago: fmt.ago(stay.winTo) })
-        : t("Offline, showing data up to {time}", { time: fmt.stamp(stay.winTo) });
+        : t("Offline, showing data up to {time}", { time: stampIn(stay.winTo, zone) });
   const greeting = (
     <Greeting
       stay={stay}
@@ -371,14 +377,13 @@ export function StayBody({
             fold={morning && now - (lastNight(view)?.window.end ?? 0) <= TODAY_MS}
             now={now}
             zone={zone}
-            empty={emptyText(stay, working)}
+            empty={emptyNote(stay, working, "h-help")}
           />
           {attention ? greeting : null}
         </div>
         <div className="h-stay-main">
-          {view.failed ? (
-            <p className="h-note">{t("Can’t read the data.")}</p>
-          ) : view.report ? (
+          {view.failed ? <Failed title={t("Can’t read the data.")} /> : null}
+          {view.report ? (
             <>
               <NightReport
                 deps={deps}
@@ -390,10 +395,8 @@ export function StayBody({
               />
               {lastNight(view) ? null : <FirstNight />}
             </>
-          ) : (
-            <p className="h-note" role="status">
-              {t("Loading…")}
-            </p>
+          ) : view.failed ? null : (
+            <Waiting title={t("Loading…")} soon />
           )}
         </div>
       </div>
@@ -458,7 +461,7 @@ export function StayPage({
   if (!room.loaded)
     return (
       <Page title={t("Sleep Room")} back={back}>
-        <p className="h-note">{t("Opening…")}</p>
+        <Waiting title={t("Loading…")} soon />
       </Page>
     );
   const last = seen.current;

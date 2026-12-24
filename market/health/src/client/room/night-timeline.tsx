@@ -4,6 +4,7 @@ import type { Deps } from "../deps.ts";
 import type { RoomBucket } from "../lib/health/db/room.ts";
 import type { NightWindow, RoomStage, StageSpan } from "../lib/health/score/room/report.ts";
 import { metricName } from "../names.ts";
+import { Failed } from "../parts.tsx";
 import { AIR_CODES, summaryOf, withUnit } from "./room-chart.tsx";
 import { bucketsOf, type Side, useSeries } from "./room-self.tsx";
 import { spanClock, stageName, vitalValue } from "./room-words.ts";
@@ -90,7 +91,7 @@ export function NightTimeline({
   const plots = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<number | null>(null);
   const [all, setAll] = useState(false);
-  const series = useSeries(deps, room, w.start, w.end, SIZE_MS, fresh, heard);
+  const { series, failed } = useSeries(deps, room, w.start, w.end, SIZE_MS, fresh, heard);
   const lanes = useMemo<Lane[]>(
     () =>
       [HEART, BED, ...AIR_CODES]
@@ -98,7 +99,7 @@ export function NightTimeline({
         .filter((l) => l.buckets.length),
     [series, side],
   );
-  if (!lanes.length && !stages.length) return null;
+  if (!lanes.length && !stages.length) return failed ? <Failed title={t("Can’t read the data.")} /> : null;
   const flagged = new Set(marks.map((m) => m.code));
   const key = lanes.filter((l) => l.code === HEART || flagged.has(l.code));
   const brief = key.length + (stages.length ? 1 : 0) >= 2 ? new Set(key.map((l) => l.code)) : null;

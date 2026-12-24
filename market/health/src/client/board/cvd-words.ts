@@ -146,10 +146,8 @@ export function noneText(a: Extract<Assessment, { kind: "none" }>): string {
         max: a.max,
         unit: a.unit,
       });
-    case "scoreDiabetes":
-      return t("SCORE2 doesn't apply to people with diabetes. The version for diabetes isn't available here yet.");
     default:
-      return t("For ages 70 and over, whether to use SCORE2-OP is for a doctor to decide, so there's no estimate here.");
+      return t("SCORE2 doesn't apply to people with diabetes. The version for diabetes isn't available here yet.");
   }
 }
 

@@ -8,7 +8,7 @@ import type { BedNights } from "../lib/health/db/sleep-night.ts";
 import { BED_LIVE, BED_NIGHT } from "../lib/health/metrics/bed.ts";
 import { metricName } from "../names.ts";
 import { BedSleep, useBedNights } from "./bed-sleep.tsx";
-import { num, summaryOf, unitOf } from "./room-chart.tsx";
+import { num, stampIn, summaryOf, unitOf } from "./room-chart.tsx";
 import { bucketsOf, quantize, type RoomSpan, type Side, sizeFor, Trend, useSeries } from "./room-self.tsx";
 
 const t = domain("health");
@@ -166,7 +166,9 @@ function Panel({
                     : r.code === "x:bed_occupied"
                       ? partial
                         ? t("Eight Sleep can take up to 30 minutes to notice a change.")
-                        : t("Since {time}. Eight Sleep can take up to 30 minutes to notice a change.", { time: fmt.time(r.at) })
+                        : t("Since {time}. Eight Sleep can take up to 30 minutes to notice a change.", {
+                            time: fmt.clock(r.at, stay.tz ?? undefined),
+                          })
                       : undefined
               }
               picked={chart === r.code}
@@ -204,7 +206,7 @@ function Panel({
                 name={metricName(r.code, r.code)}
                 note={
                   r.value !== null
-                    ? t("Updated {time}", { time: fmt.stamp(r.at) })
+                    ? t("Updated {time}", { time: stampIn(r.at, stay.tz) })
                     : SCORES.has(r.code)
                       ? t("Eight Sleep doesn’t send a score again when it’s the same as the night before.")
                       : undefined
@@ -234,7 +236,7 @@ function Panels({ deps, stay, until, readings, past = false }: MattressProps) {
   const now = quantize(stay.to ?? Date.now());
   const end = until ? Math.min(now, quantize(until)) : now;
   const from = past ? stay.from : Math.max(stay.from, end - DAY_MS);
-  const series = useSeries(deps, stay.room, from, end, sizeFor(end - from), readings, stay.winTo);
+  const { series } = useSeries(deps, stay.room, from, end, sizeFor(end - from), readings, stay.winTo);
   const nights = useBedNights(deps, stay, readings);
   const mine = readings.filter((r) => r.at >= stay.from && (stay.to === null || r.at <= stay.to));
   return (

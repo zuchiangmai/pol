@@ -1,4 +1,4 @@
-import { domain, fmt } from "@pol/locale/words";
+import { clockOpts, domain, fmt } from "@pol/locale/words";
 import type { RoomBucket } from "../lib/health/db/room.ts";
 import { BED_CODES } from "../lib/health/metrics/bed.ts";
 import { AIR_BANDS, type AirLevel, airLevel } from "../lib/health/score/room/bands.ts";
@@ -99,6 +99,9 @@ export const zoneOf = (tzMin: number | undefined): string => {
   const etc = `Etc/GMT${tzMin <= 0 ? "+" : "-"}${m / 60}`;
   return m % 60 === 0 && usable(etc) ? etc : device;
 };
+
+export const stampIn = (ms: number, zone: string | null): string =>
+  fmt.dateTime(ms, { month: "numeric", day: "numeric", ...clockOpts(), timeZone: zone ?? zoneOf(undefined) });
 
 export const showsNights = (from: number, to: number): boolean => to - from >= 6 * HOUR;
 

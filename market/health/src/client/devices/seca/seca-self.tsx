@@ -2,12 +2,12 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../../deps.ts";
-import { failText } from "../../identity.tsx";
-import { Confirm, TopBar } from "../../parts.tsx";
+import { Confirm, TopBar, Waiting } from "../../parts.tsx";
 import { birthLabel, ethnicityLabel, sexLabel } from "../../personal.tsx";
 import { isComplete, type Profile as Saved } from "../../profile.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
+import { BirthFields, birthFrom, birthParts, Choice, failText, NO_BIRTH, NotSaved, SexField } from "../station-parts.tsx";
 import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./seca-self-flow.ts";
 
 const t = domain("health");
@@ -60,8 +60,7 @@ type State =
 
 export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: string; back: () => void; changed: () => void }) {
   const [st, setSt] = useState<State>({ s: "loading" });
-  const [year, setYear] = useState("");
-  const [month, setMonth] = useState("");
+  const [born, setBorn] = useState(NO_BIRTH);
   const [gender, setGender] = useState<Profile["gender"] | null>(null);
   const [eth, setEth] = useState<Ethnicity | null>(null);
   const [known, setKnown] = useState({ birth: false, gender: false });
@@ -87,20 +86,18 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       const p = await deps.profile.get().catch((): Saved => ({}));
       if (!live) return;
       setSaved(p);
-      if (await deps.seca.idp()) {
-        const since = await deps.seca.pending().catch(() => null);
-        return live && setSt(since === null ? { s: "ready" } : { s: "waiting", since });
-      }
-      if (p.birth) {
-        setYear(p.birth.slice(0, 4));
-        setMonth(String(Number(p.birth.slice(5, 7))));
-      }
+      const since = await deps.seca.pending().catch(() => null);
+      const registered = since === null && !!(await deps.seca.idp());
+      if (!live) return;
+      if (since !== null) return setSt({ s: "waiting", since });
+      if (registered) return setSt({ s: "ready" });
+      setBorn(birthParts(p.birth));
       if (p.gender) setGender(p.gender);
       if (p.ethnicity) setEth(p.ethnicity);
       setKnown({ birth: !!p.birth, gender: !!p.gender });
       if (isComplete(p)) return void register(p);
       setSt({ s: "form" });
-    })();
+    })().catch(() => live && setSt({ s: "form", err: "failed" }));
     return () => {
       live = false;
       alive.current = false;
@@ -132,7 +129,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         return;
       }
       if (r.state === "waiting" || r.state === "error") {
-        if (!got && deps.now() - waiting > WAIT_MS) return setSt({ s: "ready", note: "timeout" });
+        if (!got && deps.now() - waiting > WAIT_MS) return setSt({ s: "ready", note: r.state === "error" ? "error" : "timeout" });
         timer = setTimeout(() => void once(), POLL_MS);
         return;
       }
@@ -151,25 +148,25 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
   }, [waiting, deps, changed]);
 
   const save = useCallback(async () => {
-    if (!gender || !eth) return;
-    const patch = {
-      ethnicity: eth,
-      ...(known.birth ? {} : { birth: `${year}-${month.padStart(2, "0")}` }),
-      ...(known.gender ? {} : { gender }),
-    };
-    await deps.profile.set(patch).catch(() => {});
+    const birth = birthFrom(born, deps.now());
+    if ((!known.birth && !birth) || (!known.gender && !gender) || !eth) return;
+    try {
+      await deps.profile.set({
+        ethnicity: eth,
+        ...(known.birth || !birth ? {} : { birth }),
+        ...(known.gender || !gender ? {} : { gender }),
+      });
+    } catch {
+      return setSt((cur) => ({ s: "form", err: "save", edit: cur.s === "form" && !!cur.edit }));
+    }
     const cur = await deps.profile.get();
     setSaved(cur);
-    const p = { birth: cur.birth ?? `${year}-${month.padStart(2, "0")}`, gender: cur.gender ?? gender, ethnicity: eth };
     if (await deps.seca.idp()) return void (alive.current && setSt({ s: "ready" }));
-    await register(p);
-  }, [deps, year, month, gender, eth, register, known]);
+    if (isComplete(cur)) await register(cur);
+  }, [deps, born, gender, eth, register, known]);
 
   const edit = useCallback(() => {
-    if (saved.birth) {
-      setYear(saved.birth.slice(0, 4));
-      setMonth(String(Number(saved.birth.slice(5, 7))));
-    }
+    setBorn(birthParts(saved.birth));
     if (saved.gender) setGender(saved.gender);
     if (saved.ethnicity) setEth(saved.ethnicity);
     setKnown({ birth: false, gender: false });
@@ -214,71 +211,32 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
     await deps.seca.cancel();
   }, [deps]);
 
-  const thisYear = new Date(deps.now()).getFullYear();
-  const ready = /^\d{4}$/.test(year) && /^\d{1,2}$/.test(month) && gender !== null && eth !== null;
+  const ready = (known.birth || birthFrom(born, deps.now()) !== null) && (known.gender || gender !== null) && eth !== null;
   const mins = st.s === "waiting" ? Math.max(0, Math.floor((now - st.since) / 60_000)) : 0;
 
   return (
     <div className="h-page h-self">
       <TopBar title={deviceTitle("seca")} sub={DEVICE_MODEL.seca} back="page" onBack={back} />
       <DevicePhoto kind="seca" />
-      {st.s === "loading" ? <p className="h-note">{t("Opening…")}</p> : null}
+      {st.s === "loading" ? <Waiting soon title={t("Opening…")} /> : null}
       {st.s === "registering" ? (
-        <div className="h-notice h-wait" role="status">
-          <span className="h-spin" aria-hidden="true" />
-          <p className="h-notice-t">{t("Registering, please wait…")}</p>
-          <p className="h-note">{t("The first time, your details are registered on the device. This usually takes 10 to 20 seconds.")}</p>
-        </div>
+        <Waiting
+          title={t("Registering, please wait…")}
+          note={t("The first time, your details are registered on the device. This usually takes 10 to 20 seconds.")}
+        />
       ) : null}
       {st.s === "form" ? (
         <section className="h-card h-seca-form">
           <h2>{t("Before You Measure")}</h2>
           <p className="h-note">{t("Used to calculate body composition. You only need to fill this in once.")}</p>
-          {known.birth ? null : (
-            <>
-              <label className="h-field">
-                <span>{t("Year of birth")}</span>
-                <select value={year} onChange={(e) => setYear(e.target.value)}>
-                  <option value="">{t("Choose")}</option>
-                  {Array.from({ length: thisYear - 1900 + 1 }, (_, k) => thisYear - k).map((y) => (
-                    <option key={y} value={String(y)}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="h-field">
-                <span>{t("Month of birth")}</span>
-                <select value={month} onChange={(e) => setMonth(e.target.value)}>
-                  <option value="">{t("Choose")}</option>
-                  {Array.from({ length: 12 }, (_, k) => k + 1).map((m) => (
-                    <option key={m} value={String(m)}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </>
-          )}
-          {known.gender ? null : (
-            <fieldset className="h-seg">
-              <legend>{t("Sex")}</legend>
-              {(["Male", "Female"] as const).map((g) => (
-                <Button key={g} variant={gender === g ? "primary" : "secondary"} aria-pressed={gender === g} onClick={() => setGender(g)}>
-                  {g === "Male" ? t("Male") : t("Female")}
-                </Button>
-              ))}
-            </fieldset>
-          )}
-          <fieldset className="h-seg">
-            <legend>{t("Ethnicity")}</legend>
-            {ETHNICITIES.map((e) => (
-              <Button key={e} variant={eth === e ? "primary" : "secondary"} aria-pressed={eth === e} onClick={() => setEth(e)}>
-                {ethnicityLabel(e)}
-              </Button>
-            ))}
-          </fieldset>
-          {st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
+          {known.birth ? null : <BirthFields value={born} onChange={setBorn} now={deps.now()} />}
+          {known.gender ? null : <SexField value={gender} onChange={setGender} />}
+          <Choice label={t("Ethnicity")} options={ETHNICITIES} value={eth} onChange={setEth} text={ethnicityLabel} />
+          {st.err ? (
+            <p className="h-notice-t">
+              {st.err === "save" ? t("Couldn’t save. Try again, and reload the page if it keeps failing.") : failText(st.err)}
+            </p>
+          ) : null}
           <Button variant="primary" disabled={!ready || pending} onClick={() => void once(save)()}>
             {t("Save")}
           </Button>
@@ -323,13 +281,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         actionLabel={t("Continue")}
         onAction={() => void once(go)()}
       />
-      {st.s === "waiting" && st.unsaved ? (
-        <div className="h-notice h-wait" role="status">
-          <span className="h-spin" aria-hidden="true" />
-          <p className="h-notice-t">{t("Results received, not saved on this device yet. Trying again…")}</p>
-          <p className="h-note">{t("Keep this page open")}</p>
-        </div>
-      ) : null}
+      {st.s === "waiting" && st.unsaved ? <NotSaved /> : null}
       {st.s === "waiting" && !st.unsaved ? (
         <div className="h-notice">
           <p className="h-notice-t">{t("Step onto the device and follow these steps.")}</p>

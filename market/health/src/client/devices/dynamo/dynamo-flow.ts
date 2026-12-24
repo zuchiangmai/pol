@@ -2,19 +2,14 @@ import type { Failure, Net } from "../../lib/health/proto/request.ts";
 import {
   createLabSelf,
   type EventSourceLike,
-  int,
-  isObj,
   type LabCheck,
-  type LabDeps,
-  type LabFollow,
+  type LabSelf,
   type LabSession,
   type LiveOf,
-  oneOf,
   openLabLive,
-  reading,
   readLabSession,
-  str,
 } from "../lab-session-flow.ts";
+import { int, isObj, oneOf, reading, type StationDeps, str } from "../station-flow.ts";
 import type { DynamoMode, DynamoSecond, DynamoSide } from "./dynamo-model.ts";
 
 export const DYNAMO_INFO = new TextEncoder().encode("zu-health-dynamo-1");
@@ -102,26 +97,18 @@ export function openDynamoLive(
 
 export type DynamoCheck = LabCheck<DynamoSession>;
 
-export interface DynamoSelf {
-  saved(device: string): Promise<{ session: string; feed: string } | null>;
-  start(device: string, pick: DynamoPick): Promise<{ ok: true; session: string; closed: string | null } | Failure>;
-  stop(device: string): Promise<{ ok: true } | Failure | { ok: false; code: "none" }>;
-  check(device: string): Promise<DynamoCheck>;
-  following(s: DynamoSession): boolean;
-  follow(device: string, o: LabFollow<DynamoSession>): () => void;
-  catchUp(): Promise<{ taken: number; following: boolean }>;
-  forget(): Promise<void>;
-}
+export type DynamoSelf = Omit<LabSelf<DynamoSession>, "start"> & {
+  start(device: string, pick: DynamoPick): Promise<{ ok: true; session: string } | Failure>;
+};
 
-export function createDynamoSelf(d: LabDeps): DynamoSelf {
+export function createDynamoSelf(d: StationDeps): DynamoSelf {
   const lab = createLabSelf({ key: "dynamo", info: DYNAMO_INFO, readSession: readDynamoSession }, d);
   return {
     ...lab,
-    async start(device, pick) {
-      if (!MOVEMENT.test(pick.movement)) return { ok: false, code: "bad" };
-      const r = await lab.start(device, { mode: pick.mode, side: pick.side, movement: pick.movement });
-      return r.ok ? { ok: true, session: r.session, closed: str(r.body.closed) } : r;
-    },
+    start: async (device, pick) =>
+      MOVEMENT.test(pick.movement)
+        ? lab.start(device, { mode: pick.mode, side: pick.side, movement: pick.movement })
+        : { ok: false, code: "bad" },
   };
 }
 

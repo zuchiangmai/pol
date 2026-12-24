@@ -2,9 +2,9 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useCallback, useEffect, useState } from "react";
 import type { Deps } from "../deps.ts";
-import { failText } from "../identity.tsx";
-import { Banner, TopBar } from "../parts.tsx";
+import { Banner, Failed, TopBar, Waiting } from "../parts.tsx";
 import { requestSelfCode } from "./self-flow.ts";
+import { failText } from "./station-parts.tsx";
 
 const t = domain("health");
 
@@ -35,17 +35,13 @@ export function SelfService({ deps, device, onGot, back }: { deps: Deps; device:
     <div className="h-page h-self">
       <TopBar title={t("Self-Service Test")} back="page" onBack={back} />
       <p className="h-dev">{device}</p>
-      {st.s === "working" ? <p className="h-note">{t("Getting a short code…")}</p> : null}
-      {st.s === "fail" && st.code === "gone" ? (
-        <div className="h-notice">
-          <p className="h-notice-t">{t("Self-service isn’t available on this device yet.")}</p>
-        </div>
-      ) : null}
-      {st.s === "fail" && st.code !== "gone" ? (
-        <div className="h-notice">
-          <p className="h-notice-t">{failText(st.code)}</p>
-          {st.code !== "unconfigured" ? <Button onClick={() => void run()}>{t("Try Again")}</Button> : null}
-        </div>
+      {st.s === "working" ? <Waiting soon title={t("Getting a short code…")} /> : null}
+      {st.s === "fail" ? (
+        st.code === "gone" || st.code === "unconfigured" ? (
+          <Failed title={t("Self-service isn’t available on this device yet.")} />
+        ) : (
+          <Failed title={failText(st.code)} retry={() => void run()} />
+        )
       ) : null}
       {st.s === "ok" ? (
         <>

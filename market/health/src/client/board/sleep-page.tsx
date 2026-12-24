@@ -10,7 +10,7 @@ import { goalFor } from "../lib/health/score/sleep/baseline.ts";
 import { addDays, circMean, localMinute } from "../lib/health/score/sleep/clock.ts";
 import type { Night } from "../lib/health/score/sleep/night.ts";
 import { shiftedDays } from "../lib/health/score/sleep/timing.ts";
-import { TopBar } from "../parts.tsx";
+import { Failed, TopBar, Waiting } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
 import { SleepLine, SleepSpark, SleepTiming } from "./sleep-chart.tsx";
 import { localToday, useToday } from "./sleep-today.ts";
@@ -289,7 +289,7 @@ function stagesOf(nights: readonly Night[]) {
 export function StagesPie({ nights }: { nights: readonly Night[] }) {
   const { staged, stages } = stagesOf(nights);
   return staged.length ? (
-    <Section title={t("Stages")} about={t("Average of {n, number} nights", { n: staged.length })} level={4}>
+    <Section title={t("Stages")} about={t("{n, plural, one {From # night} other {Average of # nights}}", { n: staged.length })} level={4}>
       <StagePie stages={stages} />
     </Section>
   ) : null;
@@ -426,11 +426,14 @@ export function SleepPageView({
           </Button>
         ) : null}
       </div>
-      {data === null ? <p className="h-note">{t("Opening…")}</p> : null}
+      {data === null ? <Waiting title={t("Loading…")} soon /> : null}
       {data !== null && !nights.length ? <p className="h-note">{t("No data in this period")}</p> : null}
       {nights.length ? (
         <>
-          <Section title={t("Key numbers")} about={t("{n, number} nights with data", { n: nights.length })}>
+          <Section
+            title={t("Key numbers")}
+            about={t("{n, plural, one {# night with data} other {# nights with data}}", { n: nights.length })}
+          >
             <div className="h-slp-key">
               {avg !== null ? (
                 <Stat
@@ -487,7 +490,7 @@ export function SleepPageView({
                 <div className="h-slp-part">
                   <h3>
                     {t("Stages")}
-                    <small>{t("Average of {n, number} nights", { n: staged.length })}</small>
+                    <small>{t("{n, plural, one {From # night} other {Average of # nights}}", { n: staged.length })}</small>
                   </h3>
                   <StagePie stages={stages} />
                 </div>
@@ -529,7 +532,7 @@ export function SleepPageView({
                     </div>
                   )
                 ) : (
-                  <p className="h-cat-none">{t("Needs sleep on at least 5 of the last 14 days.")}</p>
+                  <p className="h-cat-none">{t("Needs sleep data for 6 days in a row in the last 14 days.")}</p>
                 )}
                 {s?.jetlag ? (
                   <Stat
@@ -687,14 +690,16 @@ export function SleepDetail({
   back,
   go,
   metrics,
+  stamp = 0,
 }: {
   deps: Pick<Deps, "db" | "profile" | "draft">;
   back: () => void;
   go: (path: string) => void;
   metrics?: ReactNode;
+  stamp?: number;
 }) {
-  const [range, setRange] = useState<Range>(30);
-  const [data, setData] = useState<PageData | null>(null);
+  const [picked, setPicked] = useState<Range>(30);
+  const [got, setGot] = useState<{ data: PageData; range: Range; today: string } | null>(null);
   const [tick, setTick] = useState(0);
   const [failed, setFailed] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
@@ -704,13 +709,14 @@ export function SleepDetail({
   useEffect(() => {
     let live = true;
     void tick;
+    void stamp;
     void (async () => {
       const p = await deps.profile.get().catch(() => ({ birth: undefined }));
       const years = p.birth ? ageOf(p.birth, now) : null;
-      const got = await deps.db.rpc.sleepPage({ today, age: years, days: range });
+      const data = await deps.db.rpc.sleepPage({ today, age: years, days: picked });
       if (live) {
         setAge(years);
-        setData(got);
+        setGot({ data, range: picked, today });
         setFailed(false);
       }
     })().catch(() => {
@@ -719,18 +725,18 @@ export function SleepDetail({
     return () => {
       live = false;
     };
-  }, [deps, now, today, range, tick]);
+  }, [deps, now, today, picked, tick, stamp]);
   return (
     <div className="h-page h-slp">
       <TopBar title={t("Sleep")} back="page" onBack={back} />
-      {failed ? <p className="h-note">{t("Can’t read the data.")}</p> : null}
+      {failed ? <Failed title={t("Can’t read the data.")} retry={() => setTick((n) => n + 1)} /> : null}
       {unsaved ? <p className="h-note">{t("Couldn't save it on this device.")}</p> : null}
-      {failed && !data ? null : (
+      {failed && !got ? null : (
         <SleepPageView
-          data={data}
-          range={range}
-          setRange={setRange}
-          today={today}
+          data={got?.data ?? null}
+          range={got?.range ?? picked}
+          setRange={setPicked}
+          today={got?.today ?? today}
           metrics={metrics}
           age={age}
           onSetting={(values) =>
@@ -747,10 +753,10 @@ export function SleepDetail({
               })
           }
           onAsk={() => {
-            if (!data) return;
+            if (!got) return;
             deps.draft.put({
               text: t("Explain the sleep data for this period."),
-              data: { label: t("Sleep summary · {range}", { range: rangeLabel(range) }), text: sleepData(data, range) },
+              data: { label: t("Sleep summary · {range}", { range: rangeLabel(got.range) }), text: sleepData(got.data, got.range) },
             });
             go("health/chat/new");
           }}

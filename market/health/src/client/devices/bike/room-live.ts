@@ -1,4 +1,4 @@
-import type { LiveHandlers } from "./bike-flow.ts";
+import type { LiveOf } from "../lab-session-flow.ts";
 
 export const QUIET_MS = 45_000;
 export const DOWN_MS = 10_000;
@@ -25,7 +25,7 @@ const browserWake: Wake = (fn) => {
   };
 };
 
-export function keepLive(open: (on: LiveHandlers) => () => void, on: LiveHandlers, wake: Wake = browserWake): () => void {
+export function keepLive<St, Sm>(open: (on: LiveOf<St, Sm>) => () => void, on: LiveOf<St, Sm>, wake: Wake = browserWake): () => void {
   let close: (() => void) | null = null;
   let heard = Date.now();
   let fails = 0;

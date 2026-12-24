@@ -27,8 +27,14 @@ export interface ReportView {
   older: (() => void) | null;
 }
 
+export function useOnline(deps: Deps): boolean {
+  const [online, setOnline] = useState(deps.online);
+  useEffect(() => deps.onOnline(() => setOnline(deps.online())), [deps]);
+  return online;
+}
+
 export function useRoomReport(deps: Deps, stay: RoomSpan | null, key: string, limit?: number): ReportView {
-  const [got, setGot] = useState<{ id: string; report: RoomReport; failed: boolean } | null>(null);
+  const [got, setGot] = useState<{ id: string; report: RoomReport | null; failed: boolean } | null>(null);
   const [before, setBefore] = useState<{ id: string; day: string } | null>(null);
   const span = useRef(stay);
   span.current = stay;
@@ -62,18 +68,18 @@ export function useRoomReport(deps: Deps, stay: RoomSpan | null, key: string, li
       return r;
     })().then(
       (report) => live && setGot({ id, report, failed: false }),
-      () => live && setGot({ id, report: { nights: [], more: false, side: null, unsure: false }, failed: true }),
+      () => live && setGot((g) => ({ id, report: g?.id === id ? g.report : null, failed: true })),
     );
     return () => {
       live = false;
     };
   }, [deps, id, round, key, limit, back]);
   const here = got?.id === id ? got : null;
-  const first = here?.report.nights[0]?.day;
+  const first = here?.report?.nights[0]?.day;
   return {
     report: here?.report ?? null,
     failed: here?.failed ?? false,
-    older: here?.report.more && first ? () => setBefore({ id, day: first }) : null,
+    older: here?.report?.more && first ? () => setBefore({ id, day: first }) : null,
   };
 }
 
@@ -269,6 +275,7 @@ export function NightReport({
   past?: boolean;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
+  const online = useOnline(deps);
   const id = useId();
   const nights = view.report?.nights ?? [];
   const n = nights.find((x) => x.day === picked) ?? nights.at(-1);
@@ -289,7 +296,6 @@ export function NightReport({
         : latest
           ? t("Latest night")
           : dayText(n.day);
-  const online = typeof navigator === "undefined" || navigator.onLine !== false;
   const span = spanClock(n.window.start, n.window.end, zone);
   const young = n.vitals.some((v) => v.usual !== null && v.nights < SETTLED_AFTER);
   const ask = () => {

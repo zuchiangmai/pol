@@ -6,7 +6,7 @@ import type { CvdRecord, SurveyAnswers } from "../lib/health/db/cvd.ts";
 import { modelFor, needs, type Question, WAIST_MAX_AGE } from "../lib/health/score/cvd/assess.ts";
 import type { Answers } from "../lib/health/score/cvd/facts.ts";
 import { COUNTRIES } from "../lib/health/score/cvd/regions.ts";
-import { TopBar } from "../parts.tsx";
+import { Failed, TopBar, Waiting } from "../parts.tsx";
 import { ageOf, type Profile } from "../profile.ts";
 import { countryName } from "./cvd-words.ts";
 import { useToday } from "./sleep-today.ts";
@@ -409,9 +409,11 @@ export function CvdSurvey({
   const [data, setData] = useState<{ record: CvdRecord; profile: Profile } | null>(null);
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!on) return;
     let live = true;
+    void tick;
     void Promise.all([deps.db.rpc.cvdRecord({ now }), deps.profile.get().catch(() => ({}))]).then(
       ([record, profile]) => {
         if (!live) return;
@@ -423,7 +425,7 @@ export function CvdSurvey({
     return () => {
       live = false;
     };
-  }, [deps, now, on]);
+  }, [deps, now, on, tick]);
   const save = async (r: SurveyResult) => {
     setSaving(true);
     setFailed(false);
@@ -447,8 +449,10 @@ export function CvdSurvey({
       {data ? (
         <SurveyView record={data.record} profile={data.profile} now={now} saving={saving} failed={failed} onSave={(r) => void save(r)} />
       ) : failed ? (
-        <p className="h-note">{t("Can’t read the data.")}</p>
-      ) : null}
+        <Failed title={t("Can’t read the data.")} retry={() => setTick((n) => n + 1)} />
+      ) : (
+        <Waiting title={t("Loading…")} soon />
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import type { BodyScan, LatestRow } from "../../db/handlers.ts";
 import { BIRTH } from "../../lib/health/profile-values.ts";
 import type { Reading } from "../../lib/health/score/change.ts";
+import { ageOf } from "../../profile.ts";
 
 export const C = {
   weight: "loinc:29463-7",
@@ -121,12 +122,8 @@ export function bmiScale(v: number): { min: number; max: number } {
   return { min: Math.min(15, Math.floor(v) - 1), max: Math.max(40, Math.ceil(v) + 1) };
 }
 
-export function adultAt(birth: string | null | undefined, at: number): boolean {
-  if (!birth || !BIRTH.test(birth)) return false;
-  const [y, m] = birth.split("-").map(Number);
-  const d = new Date(at);
-  return d.getFullYear() - (y as number) - (d.getMonth() + 1 < (m as number) ? 1 : 0) >= ADULT_AGE;
-}
+export const adultAt = (birth: string | null | undefined, at: number): boolean =>
+  !!birth && BIRTH.test(birth) && ageOf(birth, at) >= ADULT_AGE;
 
 export const Z_RANGE = 3;
 
