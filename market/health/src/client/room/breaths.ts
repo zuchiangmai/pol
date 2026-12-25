@@ -1,4 +1,4 @@
-export const LENGTHS: readonly number[] = [5, 6, 7, 8, 9, ...Array.from({ length: 14 }, () => 10)];
+export const LENGTHS: readonly number[] = [6, 7, 8, 9, 10, 10, 10];
 export const TOTAL_S = LENGTHS.reduce((a, b) => a + b, 0);
 const IN = 0.4;
 const DIM = 0.45;

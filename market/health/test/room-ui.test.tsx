@@ -1456,9 +1456,9 @@ test("slow breathing opens over the page, ends on its own, and stops when the pa
   expect(dialog()?.querySelector(".h-breath-m")?.textContent).toBe("In");
   await flush(2_500);
   expect(dialog()?.querySelector(".h-breath-m")?.textContent).toBe("Out");
-  await flush(18_000);
+  await flush(19_000);
   expect(dialog()?.querySelector(".h-breath-m")?.textContent).toBe("");
-  await flush(156_000);
+  await flush(40_000);
   expect(dialog()?.textContent).toContain("You can put the phone down now. Good night.");
   expect(release).toHaveBeenCalled();
   expect(fetched.mock.calls.map(([url]) => /bell-(long|short)/.exec(String(url))?.[1])).toEqual(["long", "short"]);

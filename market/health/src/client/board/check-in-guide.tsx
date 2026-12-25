@@ -52,10 +52,15 @@ export function CheckInGuide({
   return (
     <div className="h-page h-guide">
       <TopBar title={deviceTitle(kind)} back="page" onBack={back} />
-      <p>{t("Go to checkpoint {n, number} and scan the QR code on the wall.", { n })}</p>
       <div className="h-guide-b">
-        <img src={art} alt={t("The device and the QR code of checkpoint {n, number}", { n })} width="480" height="480" />
-        <div>
+        <section className="h-sec h-guide-c">
+          <span className="h-guide-n" aria-hidden="true">
+            {n}
+          </span>
+          <p>{t("Go to #{n, number} checkpoint and scan the QR code on the wall.", { n })}</p>
+          <img src={art} alt={t("The device and the QR code of #{n, number} checkpoint", { n })} width="480" height="480" />
+        </section>
+        <div className="h-guide-s">
           <div ref={cam} />
           <p className="h-guide-e" role="alert">
             {err}

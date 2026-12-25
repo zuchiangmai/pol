@@ -55,15 +55,26 @@ export function ChangeCard({
 }) {
   const id = useId();
   const [picked, setPicked] = useState<number | null>(null);
-  const shown = lines.flatMap((line) => {
-    const days = dailyOf(line.readings, pick);
-    const change = changeOf(days, noise);
-    return change ? [{ ...line, days, change }] : [];
+  const dated = lines.map((line) => ({ ...line, days: dailyOf(line.readings, pick) }));
+  const shown = dated.flatMap((line) => {
+    const change = changeOf(line.days, noise);
+    return change ? [{ ...line, change }] : [];
   });
-  if (!shown.length)
-    return latest && lines.some((line) => line.readings.length) ? (
-      <p className="h-note">{t("Test again on another day and the change will show here.")}</p>
+  if (!shown.length) {
+    const last = dated.flatMap(({ days }) => days).reduce<Reading | null>((a, r) => (a && a.at > r.at ? a : r), null);
+    return latest && last ? (
+      <section className="h-sec h-chg" aria-labelledby={id}>
+        <header className="h-sec-h">
+          <h2 id={id}>{t("Over time")}</h2>
+        </header>
+        <p className="h-chg-none">{t("Only one day of data so far, so there’s no trend to show yet")}</p>
+        <div className="h-chg-one">
+          <i aria-hidden="true" />
+          <span>{dateOf(last)}</span>
+        </div>
+      </section>
     ) : null;
+  }
 
   const all = shown.flatMap((s) => s.days);
   const from = Math.min(...all.map((r) => r.at));
