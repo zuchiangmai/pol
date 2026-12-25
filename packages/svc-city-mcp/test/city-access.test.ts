@@ -1,7 +1,7 @@
 import { provider } from "@pol/svc-kit";
 import { service, utf8 } from "@pol/zu";
 import { describe, expect, it } from "vitest";
-import { until } from "../../srv-demos/test/support.ts";
+import { shownTexts, until } from "../../srv-demos/test/support.ts";
 import type { AgentHostService, AgentToolsService } from "../src/index.ts";
 import { ALICE, BOB, CAROL, CITY, envelope, makeRoot, openCity } from "./support.ts";
 
@@ -250,6 +250,33 @@ describe("running an app's command", () => {
     expect(await run(BOB, "notes_all")).toContain("pending_device_work");
     await run(BOB, "notes_open");
     expect(ran).toEqual([`notes_mine ${ALICE}`, `notes_all ${ALICE}`, `notes_open ${ALICE}`, `notes_open ${BOB}`]);
+  });
+});
+
+describe("answering a Bot's question from the page", () => {
+  const openAsked = async () => {
+    const city = await openCity();
+    const alice = city.as(ALICE, "agent");
+    const text = JSON.stringify(["ask_user", { question: "Which day?", options: ["Monday", "Tuesday"] }]);
+    const { threadId } = await city.as(ALICE)("threads-send", { text });
+    const callId = await until("the question", () => city.demos.engine.artifactsAndQuestions.listPendingQuestions(threadId)[0]?.questionId);
+    return { city, alice, threadId, callId };
+  };
+
+  it("gives the Bot the words, not the wrapping the page sends them in", async () => {
+    const { city, alice, threadId, callId } = await openAsked();
+    await expect(city.as(BOB, "agent")("approve", { job: threadId, callId, allow: true })).rejects.toMatchObject(denied);
+    await alice("approve", { job: threadId, callId, allow: true, input: JSON.stringify({ answer: "Tuesday" }) });
+    await city.demos.waitForThreadIdle(threadId);
+    expect((await shownTexts(city.demos, threadId)).at(-1)).toBe("done: Tuesday");
+  });
+
+  it("stops the run when the question is skipped", async () => {
+    const { city, alice, threadId, callId } = await openAsked();
+    expect(await alice("approve", { job: threadId, callId, allow: false, input: JSON.stringify({ skip: true }) })).toMatchObject({
+      state: "stopped",
+    });
+    expect((await shownTexts(city.demos, threadId)).filter((text) => text.startsWith("done: "))).toEqual([]);
   });
 });
 

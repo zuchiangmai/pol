@@ -246,6 +246,19 @@ function toAgentJobState(state: DemosThreadState, hasPendingDevice: boolean): Ag
   return "done";
 }
 
+function answerIn(input: string | undefined): { readonly skip?: true; readonly answer?: string } {
+  if (!input) return {};
+  let sent: unknown;
+  try {
+    sent = JSON.parse(input);
+  } catch {
+    return { answer: input };
+  }
+  if (typeof sent !== "object" || sent === null) return { answer: input };
+  if ("skip" in sent && sent.skip === true) return { skip: true };
+  return { answer: "answer" in sent && typeof sent.answer === "string" ? sent.answer : input };
+}
+
 function toWireDemosMessage(m: DemosThreadMessage) {
   return {
     seq: m.seq,
@@ -1122,11 +1135,10 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       async approve(args, c) {
         if (args.callId.startsWith("q_")) {
           requireDecider(c, threadOwner(args.job));
-          const res = await demos.threads.answer({
-            threadId: args.job,
-            questionId: args.callId,
-            answer: args.input ?? (args.allow ? "yes" : "no"),
-          });
+          const { skip, answer = args.allow ? "yes" : "no" } = answerIn(args.input);
+          const res = skip
+            ? await demos.threads.stop({ threadId: args.job })
+            : await demos.threads.answer({ threadId: args.job, questionId: args.callId, answer });
           const st = toAgentJobState(res.state, false);
           if (args.requestId) receipts.set(args.requestId, { operation: "approve", job: args.job, state: st, createdAt: Date.now() });
           return { job: args.job, state: st };

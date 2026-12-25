@@ -89,7 +89,7 @@ export interface DemosTranscriptEntry {
   readonly data?: string;
 }
 
-export interface DemosRunFailure {
+interface DemosRunFailure {
   readonly reason: string;
   readonly detail?: string;
 }
