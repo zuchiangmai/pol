@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type {} from "@pol/boot";
 import { ConfigIssue, type Field, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
 import { CITY_CARD_TYPE } from "@pol/contract/city";
 import { iconTypeOf } from "@pol/contract/logo";
+import { type PluginDescriptor, parsePluginCatalog, parsePluginDescriptor, WEB_PLATFORM_ABI } from "@pol/contract/market";
 import type { CardBody } from "@pol/host/cities";
 import type {} from "@pol/host/did";
 import type {} from "@pol/host/records";
@@ -57,6 +58,7 @@ export const PREFIX = "pol-head/";
 export interface Config {
   readonly page: string | undefined;
   readonly noindex: Volatile<boolean>;
+  readonly pluginsDir: string | undefined;
 }
 
 function path(): Field<string> {
@@ -71,6 +73,7 @@ function path(): Field<string> {
 export const Config = fields<Config>({
   page: field.optional(path()),
   noindex: field.volatile(field.boolean(false)),
+  pluginsDir: field.optional(field.string()),
 });
 
 export class HeadError extends Error {
@@ -90,6 +93,37 @@ function cardOf(body: CardBody | undefined): Card | undefined {
 const PREVIEW_ROUTE = /^\/(?:$|@|events(?:\/|$)|feed(?:\/|$)|archive(?:\/|$)|plaza(?:\/|$))/;
 const CREATOR_LLMS_ROUTE = /^\/@([^/]+)\/llms\.txt$/;
 const CREATOR_FEED_ROUTE = /^\/@([^/]+)\/feed\.(xml|json)$/;
+
+async function readPluginEntries(entriesDir: string): Promise<Map<string, PluginDescriptor>> {
+  const found = new Map<string, PluginDescriptor>();
+  let names: string[];
+  try {
+    names = (await readdir(entriesDir)).filter((entry) => entry.endsWith(".json")).sort();
+  } catch {
+    return found;
+  }
+  await Promise.all(
+    names.map(async (entry) => {
+      const expectedName = entry.slice(0, -".json".length);
+      try {
+        const parsed = parsePluginDescriptor(JSON.parse(await readFile(join(entriesDir, entry), "utf8")));
+        if (!parsed || parsed.name !== expectedName || parsed.abi !== WEB_PLATFORM_ABI) return;
+        found.set(parsed.name, parsed);
+      } catch {}
+    }),
+  );
+  return found;
+}
+
+async function readBaselineSpecifierFiles(siteDir: string): Promise<Readonly<Record<string, readonly string[]>> | undefined> {
+  try {
+    const raw: unknown = JSON.parse(await readFile(join(siteDir, "plugins", "index.json"), "utf8"));
+    const parsed = parsePluginCatalog(raw);
+    return parsed?.abi === WEB_PLATFORM_ABI ? parsed.specifierFiles : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export function apply(ctx: Context, config: LiveFields<Config>): void {
   if (config.page === undefined) return;
@@ -353,6 +387,32 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           return serveCityFeed("json", "feed");
         case "agent.json":
           return serveAgentMap();
+        case "plugins": {
+          const siteDir = dirname(file);
+          const overlayEntriesDir = config.pluginsDir?.trim() ? join(resolve(config.pluginsDir.trim()), "entries") : undefined;
+          const [baseline, overlay, specifierFiles] = await Promise.all([
+            readPluginEntries(join(siteDir, "plugins", "entries")),
+            overlayEntriesDir ? readPluginEntries(overlayEntriesDir) : Promise.resolve(new Map<string, PluginDescriptor>()),
+            readBaselineSpecifierFiles(siteDir),
+          ]);
+          const merged = new Map<string, PluginDescriptor>(baseline);
+          for (const [pluginName, descriptor] of overlay) merged.set(pluginName, descriptor);
+          const plugins = [...merged.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+          const payload = {
+            abi: WEB_PLATFORM_ABI,
+            plugins,
+            ...(specifierFiles ? { specifierFiles } : {}),
+          };
+          const bytes = new TextEncoder().encode(`${JSON.stringify(payload)}\n`);
+          const tag = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+          const etag = `"${tag}"`;
+          const headers = { "content-type": "application/json; charset=utf-8", "cache-control": "no-cache", etag, ...CORS };
+          if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+          return new Response(req.method === "HEAD" ? null : bytes, {
+            status: 200,
+            headers: { ...headers, "content-length": String(bytes.length) },
+          });
+        }
         case "manifest.webmanifest": {
           let iconVersion: string | undefined;
           if (body?.logo !== undefined) {

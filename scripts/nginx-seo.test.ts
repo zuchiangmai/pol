@@ -406,7 +406,14 @@ test.each(CONFIGS)("release metadata and missing chunks never fall through to th
   ]) {
     const route = resolveLocation(blocks, uri);
     expect(route?.body, uri).toContain('add_header Cache-Control "public, max-age=31536000, immutable";');
-    expect(route?.body, uri).toContain(path.endsWith(".inc") ? "try_files $uri @previous_asset;" : "try_files $uri @asset_missing;");
+    if (path.endsWith(".inc") && uri.startsWith("/assets/plugins/")) {
+      expect(route?.body, uri).toContain("root /srv/pol-plugins/store;");
+      expect(route?.body, uri).toContain("try_files $uri @release_plugin_asset;");
+      const releasePlugin = blocks.find((block) => block.pattern === "@release_plugin_asset");
+      expect(releasePlugin?.body).toContain("try_files $uri @previous_asset;");
+    } else {
+      expect(route?.body, uri).toContain(path.endsWith(".inc") ? "try_files $uri @previous_asset;" : "try_files $uri @asset_missing;");
+    }
   }
 });
 
