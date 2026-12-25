@@ -14,6 +14,7 @@
     "@pol/svc-agent": "*",
     "@pol/svc-ai": "*",
     "@pol/svc-art": "*",
+    "@pol/svc-city-mcp": "*",
     "@pol/svc-config": "*",
     "@pol/svc-echo": "*",
     "@pol/svc-geo": "*",

@@ -769,6 +769,23 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     return did;
   };
 
+  const delegatedAgentDidsOf = (canonical: string): readonly string[] => {
+    const ownerStore = storage.existing(canonical);
+    if (!ownerStore) return [];
+    const granted: string[] = [];
+    const seen = new Set<string>();
+    for (const { header } of ownerStore.select({ type: "site/grant" })) {
+      if (header.by !== canonical || !header.key.startsWith("did:key:") || seen.has(header.key)) continue;
+      seen.add(header.key);
+      const grantTop = resolvePath(ownerStore.atPath("site/grant", header.key), storage.lookup).refersTo;
+      if (!grantTop) continue;
+      const revokeTop = resolvePath(ownerStore.atPath("site/revoke", header.key), storage.lookup).refersTo;
+      if (revokeTop && revokeTop.header.at >= grantTop.header.at) continue;
+      granted.push(header.key);
+    }
+    return granted;
+  };
+
   const equivalentDidsOf = (did: string): ReadonlySet<string> => {
     const canonical = resolvePersonDid(did);
     const out = new Set<string>([did, canonical]);
@@ -777,6 +794,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     for (const s of seats().list) {
       if (!s.released && s.claim?.by === canonical) out.add(seatDid(s.cid));
     }
+    for (const agentDid of delegatedAgentDidsOf(canonical)) out.add(agentDid);
     return out;
   };
 
@@ -794,8 +812,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
 
   const gardenPageEntriesOf = (did: string, index?: Record<string, unknown>): readonly GardenEvergreenPageInput[] => {
     const c = city();
-    const store = c === undefined ? undefined : storage.existing(did);
-    if (!c || !store) return [];
+    if (!c) return [];
+    const authors = [did, ...delegatedAgentDidsOf(resolvePersonDid(did))];
     const rootKey = typeof index?.root === "string" && index.root.trim() !== "" ? index.root.trim() : undefined;
     const listedKeys = Array.isArray(index?.pages)
       ? new Set([...index.pages.filter((k): k is string => typeof k === "string" && k.trim() !== ""), ...(rootKey ? [rootKey] : [])])
@@ -803,40 +821,44 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     const rev = revokedAt(did);
     const seenKeys = new Set<string>();
     const items: (GardenEvergreenPageInput & { readonly sortOrder: number; readonly sortAt: number })[] = [];
-    for (const { header } of store.select({ type: "site/page", to: c })) {
-      if (header.by !== did || seenKeys.has(header.key)) continue;
-      seenKeys.add(header.key);
-      if (listedKeys && !listedKeys.has(header.key)) continue;
-      const top = resolvePath(store.atPath("site/page", header.key), storage.lookup).current[0];
-      if (!top || top.header.body === null) continue;
-      const at = Number(top.header.at);
-      if (rev !== undefined && at <= rev) continue;
-      const b = bodyOf(store, top.header);
-      if (!b || typeof b.title !== "string" || typeof b.text !== "string") continue;
-      const order = typeof b.order === "number" && Number.isFinite(b.order) ? b.order : Number.MAX_SAFE_INTEGER;
-      const slug = typeof b.slug === "string" && b.slug.trim() ? b.slug.trim() : undefined;
-      const prevSlugs = Array.isArray(b.prevSlugs)
-        ? b.prevSlugs.filter((x): x is string => typeof x === "string" && x.trim() !== "")
-        : undefined;
-      const isHome = Boolean(
-        b.home === true ||
-          (rootKey !== undefined && header.key === rootKey) ||
-          (!rootKey && header.key.toLowerCase() === "home" && index?.kind === "garden"),
-      );
-      items.push({
-        key: header.key,
-        title: b.title,
-        markdown: b.text,
-        ...(typeof b.summary === "string" && b.summary.trim() ? { summary: b.summary.trim() } : {}),
-        ...(slug ? { explicitSlug: slug } : {}),
-        ...(prevSlugs && prevSlugs.length > 0 ? { prevSlugs } : {}),
-        ...(Number.isFinite(order) && order < Number.MAX_SAFE_INTEGER ? { order } : {}),
-        at,
-        updatedAt: at,
-        ...(isHome ? { home: true } : {}),
-        sortOrder: order,
-        sortAt: at,
-      });
+    for (const authorDid of authors) {
+      const store = storage.existing(authorDid);
+      if (!store) continue;
+      for (const { header } of store.select({ type: "site/page", to: c })) {
+        if (header.by !== authorDid || seenKeys.has(header.key)) continue;
+        seenKeys.add(header.key);
+        if (listedKeys && !listedKeys.has(header.key)) continue;
+        const top = resolvePath(store.atPath("site/page", header.key), storage.lookup).current[0];
+        if (!top || top.header.body === null) continue;
+        const at = Number(top.header.at);
+        if (rev !== undefined && at <= rev) continue;
+        const b = bodyOf(store, top.header);
+        if (!b || typeof b.title !== "string" || typeof b.text !== "string") continue;
+        const order = typeof b.order === "number" && Number.isFinite(b.order) ? b.order : Number.MAX_SAFE_INTEGER;
+        const slug = typeof b.slug === "string" && b.slug.trim() ? b.slug.trim() : undefined;
+        const prevSlugs = Array.isArray(b.prevSlugs)
+          ? b.prevSlugs.filter((x): x is string => typeof x === "string" && x.trim() !== "")
+          : undefined;
+        const isHome = Boolean(
+          b.home === true ||
+            (rootKey !== undefined && header.key === rootKey) ||
+            (!rootKey && header.key.toLowerCase() === "home" && index?.kind === "garden"),
+        );
+        items.push({
+          key: header.key,
+          title: b.title,
+          markdown: b.text,
+          ...(typeof b.summary === "string" && b.summary.trim() ? { summary: b.summary.trim() } : {}),
+          ...(slug ? { explicitSlug: slug } : {}),
+          ...(prevSlugs && prevSlugs.length > 0 ? { prevSlugs } : {}),
+          ...(Number.isFinite(order) && order < Number.MAX_SAFE_INTEGER ? { order } : {}),
+          at,
+          updatedAt: at,
+          ...(isHome ? { home: true } : {}),
+          sortOrder: order,
+          sortAt: at,
+        });
+      }
     }
     items.sort((a, b) => a.sortOrder - b.sortOrder || b.sortAt - a.sortAt);
     return items.map(({ sortOrder: _so, sortAt: _sa, ...rest }) => rest);
@@ -1559,10 +1581,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
             return false;
           }
         });
-        if (rawEds.length === 0) continue;
+        const firstEd = rawEds[0];
+        if (!firstEd) continue;
 
-        const defRef =
-          rawEds.find((a) => a.cid === item.fileCid) ?? rawEds.find((a) => normalizeArticleLang(a.lang) === "en") ?? rawEds[0]!;
+        const defRef = rawEds.find((a) => a.cid === item.fileCid) ?? rawEds.find((a) => normalizeArticleLang(a.lang) === "en") ?? firstEd;
         const enRef = rawEds.find((a) => normalizeArticleLang(a.lang) === "en");
 
         const pages = item.article.pages ?? item.deck?.pages;

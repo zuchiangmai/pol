@@ -1065,6 +1065,8 @@ export function normalizePersistentRoomId(raw: unknown): string | undefined {
   return id;
 }
 
+export const SIGNING_REQUEST = "pol_record_sign";
+
 const UNSCOPED_APPROVAL_TOOLS: ReadonlySet<string> = new Set([
   "publish_city_notice",
   "publish_city_archive",
@@ -1124,7 +1126,7 @@ export function canScopeToolApproval(tool: string, rawInput: unknown): boolean {
       }
     }
   }
-  return !hasSecretApprovalField(parsed);
+  return !hasSecretApprovalField(parsed) && !(isPlainRecord(parsed) && parsed.kind === SIGNING_REQUEST);
 }
 
 export function isActionField(key: string): boolean {

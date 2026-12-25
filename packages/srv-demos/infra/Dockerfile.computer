@@ -1,0 +1,47 @@
+FROM debian:bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    CHROME_BIN=/usr/bin/chromium
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    ca-certificates \
+    chromium \
+    curl \
+    fd-find \
+    ffmpeg \
+    git \
+    imagemagick \
+    iproute2 \
+    iptables \
+    jq \
+    nodejs \
+    npm \
+    pandoc \
+    poppler-utils \
+    procps \
+    python3 \
+    python3-openpyxl \
+    python3-pil \
+    python3-pip \
+    python3-pypdf \
+    python3-venv \
+    ripgrep \
+    sqlite3 \
+    unzip \
+    zip \
+  && pip3 install --no-cache-dir --break-system-packages pymupdf \
+  && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY ./restrict-computer-egress.sh /usr/local/bin/restrict-computer-egress.sh
+RUN chmod 0755 /usr/local/bin/restrict-computer-egress.sh \
+  && useradd -m -s /bin/bash sandbox \
+  && mkdir -p /workspace/bots \
+  && chown -R sandbox:sandbox /workspace
+
+WORKDIR /workspace/bots
+
+CMD ["bash", "-c", "sleep infinity"]

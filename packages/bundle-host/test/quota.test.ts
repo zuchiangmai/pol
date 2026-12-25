@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type App, boot, type Patch } from "@pol/boot";
 import { profiles } from "@pol/profiles";
-import { AgentStore } from "@pol/svc-agent";
+import { DemosServer } from "@pol/srv-demos";
 import { afterEach, expect, test, vi } from "vitest";
 
 let dir: string;
@@ -95,7 +95,7 @@ test("a plugin that registers a meter is all it takes to be listed, and its coun
 const payer = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const fakeBase = "https://fixture.invalid";
 const config = { base: fakeBase, keyEnv: "POL_TEST_AI_KEY", who: "anyone", probeMs: 0 };
-const assistant = { ...config, exeTokenEnv: "POL_TEST_MISSING_EXE", ironProxyTokensEnv: "POL_TEST_MISSING_PROXY" };
+const assistant = { base: fakeBase, keyEnv: "POL_TEST_AI_KEY", who: "anyone", exeTokenEnv: "POL_TEST_MISSING_EXE" };
 
 async function toggle(app: App, id: string, on: boolean) {
   await app.loader.update(id, { disabled: !on });
@@ -149,7 +149,7 @@ test("twenty real loader cycles leave one agent and no idle paid requests, inclu
       ?.of(city)
       .map((p) => p.description.name)
       .sort();
-  const closed = vi.spyOn(AgentStore.prototype, "close");
+  const closed = vi.spyOn(DemosServer.prototype, "close");
   const calls = vi.fn(async () => Response.json({}));
   vi.stubGlobal("fetch", calls);
   await toggle(app, "quota", false);
@@ -160,11 +160,11 @@ test("twenty real loader cycles leave one agent and no idle paid requests, inclu
   expect(names()).toEqual([]);
   for (let cycle = 0; cycle < 20; cycle++) {
     await toggle(app, "quota", true);
-    expect(names()).toEqual(["agent", "ai", "quota"]);
+    expect(names()).toEqual(["agent", "ai", "demos", "quota"]);
     expect(keys()).toEqual(["agent.tokens", "ai.tokens", "garden.records"]);
     expect(app.ctx.get("agent")).toBeDefined();
     await toggle(app, "ai", false);
-    expect(names()).toEqual(["agent", "quota"]);
+    expect(names()).toEqual(["agent", "demos", "quota"]);
     await vi.advanceTimersByTimeAsync(180_000);
     await toggle(app, "ai", true);
     if (cycle % 2 === 0) {
