@@ -171,7 +171,7 @@ function makeDirectorySnapshot(overrides: Partial<ServiceDirectorySnapshot> = {}
     ownerEpoch: 1,
     credentialGeneration: 1,
     services: ["agent", "ai", "workflow"],
-    active: { agent: "cid-agent", ai: "cid-ai" },
+    active: { demos: "cid-demos", ai: "cid-ai" },
     updatedAt: 1_000,
     ...overrides,
   };
@@ -551,7 +551,7 @@ describe("Layer 4 — classifyServiceFailure & SharedServiceClient", () => {
 
     const readyWait = client.waitForReady({ timeoutMs: 5_000 });
     dirCell.set(makeDirectorySnapshot({ phase: "offline", active: {} }));
-    dirCell.set(makeDirectorySnapshot({ phase: "ready", active: { agent: "cid-agent" } }));
+    dirCell.set(makeDirectorySnapshot({ phase: "ready", active: { demos: "cid-demos" } }));
     await expect(readyWait).resolves.toMatchObject({ readiness: "ready", ready: true });
 
     await expect(client.waitForReady()).resolves.toMatchObject({ readiness: "ready" });
@@ -1479,7 +1479,7 @@ describe("Layer 7 — normalizeStreamEvents & StreamSubscription", () => {
   test("handles SSE disconnect with Retry-After backoff, generation fencing, and serviceClient auto-wake", async () => {
     const clock = createFakeClock();
     const { city } = createFakeCity({ did: "did:zu:city-a", me: "did:zu:alice" });
-    const dirCell = cell<ServiceDirectorySnapshot>(makeDirectorySnapshot({ phase: "ready", active: { agent: "cid-agent" } }));
+    const dirCell = cell<ServiceDirectorySnapshot>(makeDirectorySnapshot({ phase: "ready", active: { demos: "cid-demos" } }));
     const svcClient = createServiceClient({ city, clock, "domain.services": dirCell }, "svc.demos");
 
     const watches: {
@@ -1545,7 +1545,7 @@ describe("Layer 7 — normalizeStreamEvents & StreamSubscription", () => {
     await flushMicrotasks();
     expect(sub.phase()).toBe("paused");
 
-    dirCell.set(makeDirectorySnapshot({ phase: "ready", active: { agent: "cid-agent" } }));
+    dirCell.set(makeDirectorySnapshot({ phase: "ready", active: { demos: "cid-demos" } }));
     await flushMicrotasks();
     expect(watches).toHaveLength(3);
     expect(watches[2]?.after).toBe(1);
@@ -1807,7 +1807,7 @@ describe("Red-Team Adversary A (C1–C10, C13, L515) regressions", () => {
       const earlyReady = noClockClient.waitForReady({ timeoutMs: 60_000 });
       expect(activeTimers.size).toBe(1);
       expect(unrefCount).toBe(1);
-      timerDir.set(makeDirectorySnapshot({ phase: "ready", active: { agent: "city" } }));
+      timerDir.set(makeDirectorySnapshot({ phase: "ready", active: { demos: "city" } }));
       await expect(earlyReady).resolves.toMatchObject({ ready: true });
       expect(activeTimers.size).toBe(0);
 

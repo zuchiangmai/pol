@@ -2,11 +2,28 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
+import {
+  contentText,
+  createModels,
+  type FauxResponseFactory,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxToolCall,
+} from "@earendil-works/pi-ai";
 import { cityKeys, deliver, madeBlobs, openBlob, Services, Storage, staticKeys } from "@pol/host";
 import { DemosServer } from "@pol/srv-demos";
-import { apply as applyDemos, Config } from "@pol/svc-city-mcp";
-import { type MeterSpec, memoryLimits, type Provider, Quota, QuotaLedger } from "@pol/svc-kit";
+import { type AgentToolsService, apply as applyDemos, Config } from "@pol/svc-city-mcp";
+import {
+  asObject,
+  type MeterSpec,
+  memoryLimits,
+  type Provider,
+  Quota,
+  QuotaLedger,
+  type RoutedChatMessage,
+  type RoutedChatRequest,
+} from "@pol/svc-kit";
 import type { Cid, ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { type DemosTaskDetail, previewDeliverable } from "../../../market/demos/src/model.ts";
@@ -22,9 +39,15 @@ export interface EvalCompleter {
   readonly provider: string;
   readonly model: string;
   chat(
-    req: { readonly messages: readonly { readonly role: string; readonly content: string }[]; readonly signal?: AbortSignal },
+    req: RoutedChatRequest,
     key: string,
-  ): Promise<{ readonly text: string; readonly tokens: number; readonly cut: boolean; readonly model: string }>;
+  ): Promise<{
+    readonly text: string;
+    readonly tokens: number;
+    readonly cut: boolean;
+    readonly model: string;
+    readonly calls?: readonly unknown[];
+  }>;
 }
 
 export function project(detail: DemosTaskDetail, start: number) {
@@ -124,27 +147,174 @@ export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer
     svc: { services, provide: (c: string, p: Provider) => services.load(c, p) },
   });
 
+  let demosServer!: DemosServer;
+  let requested = false;
+  let failure: unknown;
+  let draftIndex = 0;
+  let pendingCallId: string | undefined;
+  const interimMessages: Array<{ at: number; text: string }> = [];
+
+  const evalMessages: RoutedChatMessage[] = [
+    ...(scenario.chat ?? []).map((m) => ({
+      role: m.role === "bot" ? "assistant" : "user",
+      content: m.text,
+    })),
+    { role: "user", content: scenario.ask },
+  ];
+  const shortTexts = mode === "messages" && process.env.POL_AGENT_SHORT_TEXTS === "1";
+  const evalTools = [
+    {
+      type: "function",
+      function: {
+        name: "pol_deliver_draft",
+        description: "Save a long-form report or structured deliverable to the Canvas pane.",
+        parameters: {
+          type: "object",
+          properties: {
+            kind: { type: "string" },
+            title: { type: "string" },
+            summary: { type: "string" },
+            body: { type: "object" },
+          },
+          required: ["title", "body"],
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "pol_ask_owner",
+        description: "Ask the owner a clarifying question and wait for their answer.",
+        parameters: {
+          type: "object",
+          properties: {
+            prompt: { type: "string" },
+            options: { type: "array", items: { type: "string" } },
+          },
+          required: ["prompt"],
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "pol_read_project_notes",
+        description: "Read files from the project workspace directory.",
+        parameters: { type: "object", properties: {} },
+      },
+    },
+    ...(shortTexts
+      ? [
+          {
+            type: "function",
+            function: {
+              name: "pol_message_user",
+              description: "Send a brief message to the user before continuing work.",
+              parameters: {
+                type: "object",
+                properties: { message: { type: "string" } },
+                required: ["message"],
+              },
+            },
+          },
+        ]
+      : []),
+  ];
+
   const faux = fauxProvider();
   const models = createModels();
   models.setProvider(faux.provider);
   const fauxModel = faux.getModel();
-  let requested = false;
-  let failure: unknown;
 
-  faux.setResponses([
-    async () => {
+  const answer: FauxResponseFactory = async (context) => {
+    try {
       signal.throwIfAborted();
+      faux.appendResponses([answer]);
+      if (pendingCallId !== undefined) {
+        const lastTool = [...context.messages].reverse().find((m) => m.role === "toolResult");
+        const toolText = lastTool ? (typeof lastTool.content === "string" ? lastTool.content : contentText(lastTool.content)) : "ok";
+        evalMessages.push({ role: "tool", tool_call_id: pendingCallId, content: toolText });
+        pendingCallId = undefined;
+      }
       requested = true;
-      const history = (scenario.chat ?? []).map((m) => ({
-        role: m.role === "bot" ? "assistant" : "user",
-        content: m.text,
-      }));
-      const ans = await completer.chat({ messages: [...history, { role: "user", content: scenario.ask }], signal }, "isolated");
-      return fauxAssistantMessage(fauxText(ans.text));
-    },
-  ]);
+      const ans = await completer.chat({ messages: [...evalMessages], tools: evalTools, think: false, signal }, "isolated");
+      const rawCall = asObject(ans.calls?.[0]);
+      const fnObj = asObject(rawCall?.function);
+      const fnName = typeof fnObj?.name === "string" ? fnObj.name : typeof rawCall?.name === "string" ? rawCall.name : undefined;
+      if (fnName) {
+        const rawArgs = fnObj?.arguments ?? rawCall?.arguments ?? "{}";
+        const parsedArgs = typeof rawArgs === "string" ? (asObject(JSON.parse(rawArgs || "{}")) ?? {}) : (asObject(rawArgs) ?? {});
+        const callId = typeof rawCall?.id === "string" && rawCall.id ? rawCall.id : `call_${evalMessages.length}`;
+        evalMessages.push({
+          role: "assistant",
+          content: ans.text || "",
+          tool_calls: [{ id: callId, type: "function", function: { name: fnName, arguments: JSON.stringify(parsedArgs) } }],
+        });
+        pendingCallId = callId;
 
-  let demosServer!: DemosServer;
+        if (fnName === "pol_deliver_draft") {
+          draftIndex += 1;
+          const title = typeof parsedArgs.title === "string" && parsedArgs.title.trim() ? parsedArgs.title.trim() : "Report";
+          const summary = typeof parsedArgs.summary === "string" ? parsedArgs.summary : "";
+          const bodyObj = asObject(parsedArgs.body) ?? {};
+          const relPath = `deliverables/report-${draftIndex}.json`;
+          demosServer.engine.vmPool.writeWorkspaceFile(
+            { ownerId: asker, botId: "home" },
+            relPath,
+            JSON.stringify({ kind: "report", title, summary, ...bodyObj }),
+          );
+          return fauxAssistantMessage(
+            [
+              ...(ans.text.trim() ? [fauxText(ans.text)] : []),
+              fauxToolCall("attach_artifact", {
+                path: relPath,
+                name: `${title}.json`,
+                mime: "application/json",
+                ...(summary ? { description: summary } : {}),
+              }),
+            ],
+            { stopReason: "toolUse" },
+          );
+        }
+        if (fnName === "pol_ask_owner") {
+          const prompt = typeof parsedArgs.prompt === "string" ? parsedArgs.prompt : "";
+          const options = Array.isArray(parsedArgs.options) ? parsedArgs.options.map(String) : undefined;
+          return fauxAssistantMessage(
+            [
+              ...(ans.text.trim() ? [fauxText(ans.text)] : []),
+              fauxToolCall("ask_user", { question: prompt, ...(options ? { options } : {}) }),
+            ],
+            { stopReason: "toolUse" },
+          );
+        }
+        if (fnName === "pol_read_project_notes") {
+          return fauxAssistantMessage(
+            [
+              ...(ans.text.trim() ? [fauxText(ans.text)] : []),
+              fauxToolCall("codemode", {
+                code: 'return await mcp({ action: "call", server: "pol", tool: "plugin_pol_read_project_notes", args: {} });',
+              }),
+            ],
+            { stopReason: "toolUse" },
+          );
+        }
+        if (fnName === "pol_message_user") {
+          const msgText = (typeof parsedArgs.message === "string" ? parsedArgs.message : ans.text).trim();
+          if (msgText) interimMessages.push({ at: Date.now(), text: msgText });
+          return fauxAssistantMessage(fauxToolCall("codemode", { code: "return { sent: true };" }), {
+            stopReason: "toolUse",
+          });
+        }
+      }
+      evalMessages.push({ role: "assistant", content: ans.text });
+      return fauxAssistantMessage(fauxText(ans.text));
+    } catch (err) {
+      failure = err;
+      throw err;
+    }
+  };
+  faux.setResponses([answer]);
+
   const origOpen = DemosServer.open.bind(DemosServer);
   DemosServer.open = async (options) => {
     demosServer = await origOpen({
@@ -156,7 +326,26 @@ export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer
   };
 
   try {
-    await applyDemos(ctx, Config({ keyEnv: "POL_TEST_NO_KEY", exeTokenEnv: "POL_TEST_NO_TOKEN" }));
+    try {
+      await applyDemos(ctx, Config({ keyEnv: "POL_TEST_NO_KEY", exeTokenEnv: "POL_TEST_NO_TOKEN" }));
+    } finally {
+      DemosServer.open = origOpen;
+    }
+    const toolsSvc = ctx.get("tools") as AgentToolsService;
+    toolsSvc.register({
+      name: "pol_read_project_notes",
+      publicRead: true,
+      description: "Read files from the project folder.",
+      parameters: { type: "object", properties: {} },
+      execute: async () => {
+        const out: Record<string, string> = {};
+        for (const file of scenario.computerFiles ?? []) {
+          const bytes = demosServer.engine.vmPool.readWorkspaceFile({ ownerId: asker, botId: "home" }, file.path);
+          if (bytes) out[file.path] = Buffer.from(bytes).toString("utf8");
+        }
+        return out;
+      },
+    });
     if (scenario.computerFiles) {
       for (const file of scenario.computerFiles) {
         demosServer.engine.vmPool.writeWorkspaceFile({ ownerId: asker, botId: "home" }, file.path, file.content);
@@ -182,14 +371,50 @@ export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer
     );
     const job = String(task.job ?? "");
     if (!job) throw new Error("Missing job id");
-    await demosServer.waitForThreadIdle(job);
+    let parkDone = false;
+    const waitParkedOrIdle = async () => {
+      while (!parkDone && !signal.aborted) {
+        if (demosServer.engine.artifactsAndQuestions.listPendingQuestions(job).length > 0) return;
+        await new Promise((r) => setTimeout(r, 15));
+      }
+    };
+    try {
+      await Promise.race([demosServer.waitForThreadIdle(job), waitParkedOrIdle()]);
+    } finally {
+      parkDone = true;
+    }
     signal.throwIfAborted();
     if (failure) throw failure;
     if (!requested) throw new Error("The agent did not call a model");
     const snapshot = async () => {
       const data = await provider.call("view", { job }, callCtx);
       if (!isAgentViewPayload(data) || data.job !== job) throw new Error("Invalid agent snapshot");
-      return project(mergeRemoteViewSnapshot({ jobId: job, view: data, cityDid: city, now: Date.now(), replaceEntries: true }), start);
+      const rawEntries = [...data.entries];
+      const injected =
+        interimMessages.length > 0
+          ? [
+              ...rawEntries.slice(0, 1),
+              ...interimMessages.map((m, idx) => ({
+                entryId: Number(rawEntries[0]?.entryId ?? 0) * 100 + idx + 1,
+                kind: "assistant" as const,
+                mode: "interim",
+                tool: "pol_message_user",
+                at: m.at,
+                text: m.text,
+              })),
+              ...rawEntries.slice(1).map((e) => ({ ...e, entryId: Number(e.entryId) * 100 + 50 })),
+            ]
+          : rawEntries;
+      return project(
+        mergeRemoteViewSnapshot({
+          jobId: job,
+          view: { ...data, entries: injected },
+          cityDid: city,
+          now: Date.now(),
+          replaceEntries: true,
+        }),
+        start,
+      );
     };
     const view = await snapshot();
     const finishedMs = Date.now() - start;
