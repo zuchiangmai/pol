@@ -331,11 +331,6 @@
   word-break: break-word;
 }
 
-.dm-dock-preview-draft {
-  color: var(--ui-muted);
-  margin-right: 4px;
-}
-
 .dm-menu-backdrop {
   position: fixed;
   inset: 0;

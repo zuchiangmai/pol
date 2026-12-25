@@ -305,7 +305,7 @@ test("duplicate opens a clean conversation immediately and leaves the original B
   expect(active().prompt).toBe(source.prompt);
   expect(device.records("demos/bot")).toHaveLength(0);
   original.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-  await vi.waitFor(() => expect(box.querySelector('[data-dock-preview="city-reading"]')?.textContent).toContain("Keep my draft"));
+  await vi.waitFor(() => expect(box.querySelector('[data-dock-preview="city-reading"]')?.textContent).toBe("Reading"));
   original.click();
   await vi.waitFor(() => expect(input()?.value).toBe("Keep my draft"));
   expect(box.querySelector("[data-dock-preview]")).toBeNull();
@@ -617,7 +617,8 @@ test("the roster keeps the main face, drafts and selected Bot when collapsing an
   const input = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, "Review my article");
   input?.dispatchEvent(new Event("input", { bubbles: true }));
-  await vi.waitFor(() => expect(writer.querySelector(".dm-dock-snippet")?.textContent).toContain("Review my article"));
+  await vi.waitFor(() => expect(input?.value).toBe("Review my article"));
+  expect(writer.querySelector(".dm-dock-snippet")).toBeNull();
   const width = () => box.querySelector<HTMLElement>(".dm-root")?.style.getPropertyValue("--dm-dock-width");
   const resize = await button(".dm-dock-resize");
   resize.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }));
@@ -836,4 +837,195 @@ test("dock Connect Apps icon button opens the 2-column catalog and Manage Plugin
   expect(backBtn.textContent).toContain("Connect Apps");
   backBtn.click();
   await vi.waitFor(() => expect(sheet.querySelector("input.dm-connectors-search")).not.toBeNull());
+});
+
+test("sidebar tiles and hover previews show already-outputted replies and never display unsent drafts or user prompts", async () => {
+  const { model, box, button, device } = await setupDock();
+  let hiPhase: "done" | "followup_thinking" = "done";
+  let freshLiveText = "";
+
+  device.serve(
+    "agent",
+    adaptAgentView(async (call, raw) => {
+      const args = (raw ?? {}) as Record<string, unknown>;
+      if (call === "state") return { key: "ok" };
+      if (call === "bots-status") {
+        return {
+          bots: [
+            {
+              bot: "hi",
+              owner: "did:zu:writer",
+              job: "job-hi",
+              state: hiPhase === "done" ? "done" : "running",
+              unread: 0,
+              memoryCount: 0,
+              routineCount: 0,
+              lastSummary: "Ready to monitor schedules.",
+              updatedAt: 1000,
+            },
+            {
+              bot: "fresh",
+              owner: "did:zu:writer",
+              job: "job-fresh",
+              state: "running",
+              unread: 0,
+              memoryCount: 0,
+              routineCount: 0,
+              updatedAt: 1200,
+            },
+          ],
+        };
+      }
+      if (call === "bot-home") {
+        const bot = String(args.bot ?? "");
+        if (bot === "hi") {
+          return {
+            bot: "hi",
+            owner: "did:zu:writer",
+            job: "job-hi",
+            state: hiPhase === "done" ? "done" : "running",
+            unread: 0,
+            memoryCount: 0,
+            routineCount: 0,
+            updatedAt: 1000,
+          };
+        }
+        if (bot === "fresh") {
+          return {
+            bot: "fresh",
+            owner: "did:zu:writer",
+            job: "job-fresh",
+            state: "running",
+            unread: 0,
+            memoryCount: 0,
+            routineCount: 0,
+            updatedAt: 1200,
+          };
+        }
+        return { bot, owner: "did:zu:writer", unread: 0, memoryCount: 0, routineCount: 0 };
+      }
+      if (call === "list") {
+        return {
+          jobs: [
+            {
+              job: "job-hi",
+              bot: "hi",
+              owner: "did:zu:writer",
+              role: "general",
+              state: hiPhase === "done" ? "done" : "running",
+              ask: "Initial user question",
+              steps: 1,
+              tokens: 80,
+              createdAt: 900,
+              updatedAt: hiPhase === "done" ? 1000 : 1500,
+            },
+            {
+              job: "job-fresh",
+              bot: "fresh",
+              owner: "did:zu:writer",
+              role: "general",
+              state: "running",
+              ask: "First user prompt without reply",
+              steps: 0,
+              tokens: 10,
+              createdAt: 1100,
+              updatedAt: freshLiveText ? 1600 : 1200,
+            },
+          ],
+        };
+      }
+      if (call === "view") {
+        const job = String(args.job ?? "");
+        if (job === "job-hi") {
+          const entries = [
+            { entryId: 1, at: 910, kind: "user", text: "Initial user question" },
+            { entryId: 2, at: 990, kind: "assistant", mode: "final", text: "Ready to monitor schedules." },
+            ...(hiPhase === "followup_thinking" ? [{ entryId: 3, at: 1500, kind: "user", text: "Follow-up user input" }] : []),
+          ];
+          return {
+            job: "job-hi",
+            revision: hiPhase === "done" ? 2 : 3,
+            meta: {
+              owner: "did:zu:writer",
+              bot: "hi",
+              role: "general",
+              state: hiPhase === "done" ? "done" : "running",
+              ask: hiPhase === "done" ? "Initial user question" : "Follow-up user input",
+              ...(hiPhase === "done" ? { text: "Ready to monitor schedules." } : {}),
+              steps: 1,
+              tokens: 80,
+              createdAt: 900,
+              updatedAt: hiPhase === "done" ? 1000 : 1500,
+            },
+            entries,
+            hasMoreBefore: false,
+          };
+        }
+        if (job === "job-fresh") {
+          return {
+            job: "job-fresh",
+            revision: freshLiveText ? 2 : 1,
+            meta: {
+              owner: "did:zu:writer",
+              bot: "fresh",
+              role: "general",
+              state: "running",
+              ask: "First user prompt without reply",
+              steps: 0,
+              tokens: 10,
+              createdAt: 1100,
+              updatedAt: freshLiveText ? 1600 : 1200,
+            },
+            ...(freshLiveText ? { live: { phase: "responding", text: freshLiveText } } : {}),
+            entries: [{ entryId: 1, at: 1110, kind: "user", text: "First user prompt without reply" }],
+            hasMoreBefore: false,
+          };
+        }
+      }
+      return { jobs: [], bots: [], items: [] };
+    }),
+  );
+
+  await model.commands.saveBot.run({ id: "hi", name: "hi", icon: "clepsydra:aegean" });
+  await model.commands.saveBot.run({ id: "fresh", name: "fresh", icon: "stylus:teal" });
+  await model.commands.configure.run({ bot: "hi", mainBot: "demos", pinnedBots: ["demos"], refresh: true });
+  await device.settle();
+
+  const hiTile = await button('.dm-dock [data-bot-id="hi"]');
+  const freshTile = await button('.dm-dock [data-bot-id="fresh"]');
+  await vi.waitFor(() => expect(hiTile.querySelector(".dm-dock-snippet")?.textContent).toBe("Ready to monitor schedules."));
+  expect(freshTile.querySelector(".dm-dock-snippet")).toBeNull();
+
+  const input = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, "能");
+  input?.dispatchEvent(new Event("input", { bubbles: true }));
+  await vi.waitFor(() => expect(input?.value).toBe("能"));
+  expect(hiTile.querySelector(".dm-dock-snippet")?.textContent).toBe("Ready to monitor schedules.");
+  expect(hiTile.textContent).not.toContain("Draft:");
+
+  freshTile.click();
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("fresh"));
+  expect(hiTile.querySelector(".dm-dock-snippet")?.textContent).toBe("Ready to monitor schedules.");
+  expect(freshTile.querySelector(".dm-dock-snippet")).toBeNull();
+
+  hiTile.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  await vi.waitFor(() => expect(box.querySelector('[data-dock-preview="hi"]')).not.toBeNull());
+  expect(box.querySelector('[data-dock-preview="hi"]')?.textContent).toContain("Ready to monitor schedules.");
+  expect(box.querySelector('[data-dock-preview="hi"]')?.textContent).not.toContain("Draft:");
+  expect(box.querySelector('[data-dock-preview="hi"]')?.textContent).not.toContain("能");
+
+  hiTile.click();
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().activeBot.id).toBe("hi"));
+  await vi.waitFor(() => expect((box.querySelector(".dm-capsule-input") as HTMLTextAreaElement).value).toBe("能"));
+
+  hiPhase = "followup_thinking";
+  freshLiveText = "Streamed first paragraph.\n\nSecond unfinished line";
+  await model.commands.configure.run({ bot: "hi", refresh: true });
+  await model.commands.open.run({ job: "job-fresh" });
+  await device.settle();
+
+  await vi.waitFor(() => {
+    expect(hiTile.querySelector(".dm-dock-snippet")?.textContent).toBe("Ready to monitor schedules.");
+    expect(freshTile.querySelector(".dm-dock-snippet")?.textContent).toBe("Streamed first paragraph.");
+  });
 });

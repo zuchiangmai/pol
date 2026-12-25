@@ -127,7 +127,6 @@
   .dm-dock-label { display:grid; grid-template-columns:minmax(0,1fr); gap:2px; text-align:start; min-width:0; max-width:100%; }
   .dm-dock-label > span, .dm-dock-heading span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dm-dock-snippet { color:var(--ui-muted); font-weight:400; font-size:13px; line-height:1.5; }
-  .dm-dock-snippet[data-draft] { color:var(--ui-clay); }
   .dm-dock-section, .dm-dock-members { width:100%; display:flex; flex-direction:column; align-items:center; gap:3px; }
   .dm-dock-heading { display:flex; background:transparent; cursor:pointer; align-items:center; width:100%; gap:6px; border:0; border-radius:var(--ui-radius-lg); padding:6px; min-height:40px; font:inherit; font-size:13px; font-weight:600; color:var(--ui-muted); }
   .dm-dock-heading svg { width:15px; height:15px; flex-shrink:0; }

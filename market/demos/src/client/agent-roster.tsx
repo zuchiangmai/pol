@@ -30,8 +30,6 @@ interface AgentRosterProps {
   readonly botGroups?: Readonly<Record<string, string>>;
   readonly workRooms?: readonly VisibleWorkRoom[] | undefined;
   readonly ownerDisplay?: string | undefined;
-  readonly currentDraft: string;
-  readonly draftsByBot: Readonly<Record<string, string>>;
   readonly botStatuses: Readonly<Record<string, DemosBotStatus>>;
   readonly tasks: readonly DemosTaskSummary[];
   readonly configure: DemosFace["configure"];
@@ -79,12 +77,9 @@ function resolveBotPresence(
     status?.state === "running" || status?.state === "queued" || botTasks.some((tk) => tk.state === "running" || tk.state === "queued");
   const unread = status?.unread ?? 0;
   const presence: PresenceTone = needsAttention ? "attention" : isRunning || unread > 0 ? "active" : "idle";
-  const latest = botTasks.reduce<DemosTaskSummary | undefined>(
-    (prev, task) => (!prev || task.updatedAt > prev.updatedAt ? task : prev),
-    undefined,
-  );
-  const summary = (status?.lastSummary?.trim() || latest?.ask)
-    ?.replace(/^(?:\s*#+\s*|\s*[-*]\s+\[[ xX]\]\s*)/gm, "")
+  const summary = status?.lastSummary
+    ?.trim()
+    .replace(/^(?:\s*#+\s*|\s*[-*]\s+\[[ xX]\]\s*)/gm, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 120);
@@ -407,8 +402,6 @@ export function AgentRosterDock({
   botGroups = {},
   workRooms,
   ownerDisplay,
-  currentDraft,
-  draftsByBot,
   botStatuses,
   tasks,
   configure,
@@ -465,11 +458,6 @@ export function AgentRosterDock({
     }
   }, [contextMenu]);
 
-  const draftTextForBot = (botId: string): string => {
-    const raw = botId === activeBot.id ? currentDraft : (draftsByBot[botId] ?? "");
-    return raw.trim();
-  };
-
   const openBotContextMenu = (botId: string, anchorEl: HTMLButtonElement): void => {
     cancelPress();
     anchor.current = anchorEl;
@@ -514,7 +502,6 @@ export function AgentRosterDock({
     const isCurrent = !activeWorkRoomId && activeBot.id === bot.id;
     const isPinned = pinnedSet.has(bot.id);
     const isManualUnread = unreadSet.has(bot.id);
-    const draft = draftTextForBot(bot.id);
     const isMenuOpen = contextMenu?.botId === bot.id;
     const meta = resolveBotPresence(bot.id, botStatuses[bot.id], tasks, Boolean(attentionBots?.has(bot.id)));
 
@@ -632,9 +619,9 @@ export function AgentRosterDock({
         {bot.pending ? <Unsent pending={true} /> : null}
         <span className="dm-dock-label">
           <span dir="auto">{title}</span>
-          {!isPinned && (draft || meta.needsAttention || meta.summary) ? (
-            <span className="dm-dock-snippet" data-draft={draft ? "true" : undefined} dir="auto">
-              {draft ? `${t("Draft:")} ${draft}` : meta.needsAttention ? t("Needs attention") : meta.summary}
+          {!isPinned && (meta.needsAttention || meta.summary) ? (
+            <span className="dm-dock-snippet" dir="auto">
+              {meta.needsAttention ? t("Needs attention") : meta.summary}
             </span>
           ) : null}
         </span>
@@ -652,7 +639,6 @@ export function AgentRosterDock({
   const groupNames = [...groups.keys()].filter(Boolean);
 
   const previewBot = hovered && !contextMenu ? bots.find((b) => b.id === hovered.botId) : undefined;
-  const previewDraft = previewBot ? draftTextForBot(previewBot.id) : "";
   const previewMeta = previewBot
     ? resolveBotPresence(previewBot.id, botStatuses[previewBot.id], tasks, Boolean(attentionBots?.has(previewBot.id)))
     : undefined;
@@ -882,15 +868,9 @@ export function AgentRosterDock({
             </span>
             <span className="dm-dock-preview-title">{botTitleOf(previewBot, t)}</span>
           </div>
-          {previewDraft || previewSnippet ? (
+          {previewSnippet ? (
             <div className="dm-dock-preview-body" dir="auto">
-              {previewDraft !== "" ? (
-                <>
-                  <span className="dm-dock-preview-draft">{t("Draft:")}</span> {previewDraft}
-                </>
-              ) : (
-                previewSnippet
-              )}
+              {previewSnippet}
             </div>
           ) : null}
         </div>

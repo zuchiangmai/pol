@@ -210,9 +210,15 @@ export function createBrainOperations(deps: {
         const parsedHome = parseBotStatusItem(homeRes);
         if (parsedHome) {
           const statusKey = memoryScope(resolved.owner, botId);
+          const prevStatus = getLocal().botStatuses.get(statusKey);
+          const keepSummary =
+            parsedHome.lastSummary === undefined &&
+            prevStatus?.lastSummary !== undefined &&
+            (!parsedHome.job || !prevStatus.job || prevStatus.job === parsedHome.job);
           const nextStatuses = new Map(getLocal().botStatuses);
           nextStatuses.set(statusKey, {
             ...parsedHome,
+            ...(keepSummary && prevStatus.lastSummary ? { lastSummary: prevStatus.lastSummary } : {}),
             owner: parsedHome.owner || resolved.owner,
             ...(markRead ? { unread: 0 } : {}),
           });

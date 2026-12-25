@@ -3026,8 +3026,8 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
     const zuTileAfterSwitch = box.querySelector('[data-bot-id="zu"]') as HTMLButtonElement;
     zuTileAfterSwitch.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     await vi.waitFor(() => expect(box.querySelector('[data-dock-preview="zu"]')).not.toBeNull());
-    expect(box.querySelector('[data-dock-preview="zu"]')?.textContent).toContain("Draft:");
-    expect(box.querySelector('[data-dock-preview="zu"]')?.textContent).toContain("Help me set up a routine.");
+    expect(box.querySelector('[data-dock-preview="zu"]')?.textContent).not.toContain("Draft:");
+    expect(box.querySelector('[data-dock-preview="zu"]')?.textContent).not.toContain("Help me set up a routine.");
 
     const polTileActive = box.querySelector('[data-bot-id="demos"]') as HTMLButtonElement;
     polTileActive.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
