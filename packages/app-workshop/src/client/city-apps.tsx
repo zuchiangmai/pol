@@ -1,6 +1,7 @@
 // The words of `t`: pol-embassy.
 
 import type { CityNow, Source, SourceHook } from "@pol/ui";
+import { EmptyState } from "@pol/ui-kit/page-state";
 import { Switch } from "@pol/ui-kit/switch";
 import { type ReactNode, useState } from "react";
 import type { Market } from "../model.ts";
@@ -52,7 +53,7 @@ export function CityApps({ useCity, useMarket, say, setDefault, setDesk, setDown
       setBusy("");
     }
   };
-  if (apps.length === 0) return <p className="em-quiet">{t("No apps in Workshop yet")}</p>;
+  if (apps.length === 0) return <EmptyState title={t("No apps in Workshop yet.")} />;
   return (
     <>
       {closed ? <p className="em-quiet">{t("This city has closed. Its apps can no longer be changed.")}</p> : null}

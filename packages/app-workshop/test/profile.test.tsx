@@ -152,7 +152,7 @@ test("with no network the workshop opens from local records and in-memory shippe
   expect(box.querySelector(".ws-list .err")).toBeNull();
   expect(box.querySelector(".apptitle")?.textContent).toBe("工坊");
   ctx.layout.go("/workshop/installed");
-  await vi.waitFor(() => expect(box.querySelector(".ws-list .empty")?.textContent).toBe("还没有。"));
+  await vi.waitFor(() => expect(box.querySelector(".ws-list .ui-empty-title")?.textContent).toBe("还没有安装应用。"));
   expect(box.querySelector(".ws-list .ws-system")?.getAttribute("href")).toBe("/workshop/system");
 }, 30_000);
 

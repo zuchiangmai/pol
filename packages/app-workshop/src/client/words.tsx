@@ -1,7 +1,6 @@
 import type { Shipped } from "@pol/apps";
 import type { T } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
-import type { ReactNode } from "react";
 import { POL } from "../model.ts";
 
 export type Say = (domain: string) => T;
@@ -62,11 +61,27 @@ export function serviceTitle(say: Say, name: string): string {
   }
 }
 
-export function pluginName(say: Say, p: Shipped): ReactNode {
+function formatPlainName(slug: string): string {
+  const cleaned = slug
+    .replace(/^@[^/]+\//, "")
+    .replace(/^svc\./, "")
+    .replace(/[-_./]+/g, " ")
+    .trim();
+  return cleaned ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1) : slug;
+}
+
+export function systemServiceTitle(say: Say, id: string): string {
+  const part = partTitle(say, id);
+  if (part !== undefined) return part;
+  const svc = serviceTitle(say, id);
+  return svc !== id ? svc : formatPlainName(id);
+}
+
+export function pluginName(say: Say, p: Shipped): string {
   return (
     partTitle(say, p.id) ??
     pluginTitle(say, p.title) ??
-    (p.title === p.name.replace(/^@pol\//, "") ? <code>{p.title}</code> : say("os")(p.title))
+    (p.title === p.name.replace(/^@pol\//, "") ? formatPlainName(p.title) : say("os")(p.title))
   );
 }
 
@@ -75,8 +90,42 @@ function partTitle(say: Say, id: string): string | undefined {
   switch (id) {
     case "log":
       return tW("Runtime log", PLUGIN);
+    case "keys":
+      return tW("Signing", PLUGIN);
+    case "confirm":
+      return tW("Confirmation", PLUGIN);
+    case "services":
+      return tW("Service table", PLUGIN);
+    case "env":
+      return tW("Variables", PLUGIN);
+    case "views":
+      return tW("Slots", PLUGIN);
+    case "data":
+      return tW("Data", PLUGIN);
     case "data-health":
       return tW("Health data", PLUGIN);
+    case "link":
+      return tW("Connection", PLUGIN);
+    case "host":
+      return tW("Server connection", PLUGIN);
+    case "store":
+      return tW("Records", PLUGIN);
+    case "sync":
+      return tW("Sync", PLUGIN);
+    case "files":
+      return tW("Files", PLUGIN);
+    case "near":
+      return say("near")("Same Network", { $ctx: "manifest.name" });
+    case "projections":
+      return tW("Projections", PLUGIN);
+    case "city":
+      return tW("City", PLUGIN);
+    case "clock":
+      return tW("Clock", PLUGIN);
+    case "random":
+      return tW("Random numbers", PLUGIN);
+    case "ui":
+      return tW("Interface", PLUGIN);
     case "garden":
       return say("garden")("Garden");
     case "upgrade":
@@ -179,7 +228,7 @@ export function partSummary(say: Say, p: Shipped): string {
     case "roster":
       return tW("Syncs which apps you installed, removed, or disabled across your devices.", ABOUT);
     case "uiCity":
-      return tW("The current city’s session scope, city panel, and status labels.", ABOUT);
+      return tW("Manages the current city session, header bar, and status.", ABOUT);
     case "uiIdentity":
       return tW("Identities on this device: create, switch accounts, sign out, connect, and recover.", ABOUT);
     case "layout":
@@ -187,10 +236,7 @@ export function partSummary(say: Say, p: Shipped): string {
     case "ui-theme":
       return tW("Light and dark appearance, plus icons and graphics on screen.", ABOUT);
     case "registration":
-      return tW(
-        "Checks with the PLC directory that this device’s identity is registered, and re-registers before sending to any city.",
-        ABOUT,
-      );
+      return tW("Keeps this device’s identity registered before sending records.", ABOUT);
     case "locale":
       return tW("Interface text in your chosen language.", ABOUT);
     case "names":
@@ -198,12 +244,9 @@ export function partSummary(say: Say, p: Shipped): string {
     case "places":
       return tW("Cities saved on this device, their addresses, and background sync for cities you belong to.", ABOUT);
     case "pod":
-      return tW(
-        "One Pod per account: mediated access between apps and shared data, unified tables, home-city sync, and local archiving.",
-        ABOUT,
-      );
+      return tW("Manages shared personal records, city sync, and local backups.", ABOUT);
     case "ui-renderer":
-      return tW("Slot registry and React renderer.", ABOUT);
+      return tW("Draws pages and app views on screen.", ABOUT);
     default:
       return say("os")(p.summary);
   }

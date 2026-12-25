@@ -267,7 +267,7 @@ test("已装 is one list with no switches: what waits is said in the row, and wh
   expect(page.box.querySelector(".ws-list [role=switch]")).toBeNull();
   const line = page.box.querySelector<HTMLAnchorElement>(".ws-list .ws-system");
   expect(line?.getAttribute("href")).toBe("/workshop/system");
-  expect(line?.textContent).toBe(`随 pol 附带的系统组件 · ${data.SHIPPED.length} 个`);
+  expect(line?.textContent).toBe(`内置系统组件 · ${data.SHIPPED.length} 个`);
   await act(async () => page.sources.at.set(at("system")));
   const parts = [...page.box.querySelectorAll<HTMLAnchorElement>(".ws-detail .item > a")].map((a) => a.getAttribute("href"));
   expect(parts).toContain("/workshop/installed/views");
