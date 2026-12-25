@@ -1914,6 +1914,9 @@ test("pol:plugin-update verifies SHA-256, serves overridden plugins offline with
   expect(await a.load(model2)).toBe("events-model-v2");
   expect(await a.load(view2)).toBe("events-view-v2");
 
+  c.network.set("/plugins/index.json", new Response('{"abi":1,"plugins":[]}', { headers: { "Content-Type": "application/json" } }));
+  expect(await a.load("/plugins/index.json")).toBe('{"abi":1,"plugins":[]}');
+
   c.network.set(model3, bootJs("events-model-v3"));
   c.network.set(view3, bootJs("events-view-v3"));
   const v3Ack = await a.rawMessage({
@@ -1923,6 +1926,7 @@ test("pol:plugin-update verifies SHA-256, serves overridden plugins offline with
     modules: { "@pol-market/events": [model3], "@pol-view/events": [view3] },
     files: { [model3]: eventHash("events-model-v3"), [view3]: eventHash("events-view-v3") },
     lazy: [],
+    descriptor: { abi: 1, name: "events", rev: rev3 },
   });
   expect(v3Ack?.ok).toBe(true);
   expect(c.stored.has(model2)).toBe(false);
@@ -1930,9 +1934,33 @@ test("pol:plugin-update verifies SHA-256, serves overridden plugins offline with
   expect(c.stored.has(model3)).toBe(true);
   expect(c.stored.has(view3)).toBe(true);
 
-  c.network.set("/plugins/index.json", new Response('{"abi":1,"plugins":[]}', { headers: { "Content-Type": "application/json" } }));
-  expect(await a.load("/plugins/index.json")).toBe('{"abi":1,"plugins":[]}');
+  const revPoll = "444444444444444444444444";
+  const pollModel = `/assets/plugins/${revPoll}/@pol-market/poll/client.js`;
+  const pollView = `/assets/plugins/${revPoll}/@pol-view/poll/client.js`;
+  c.network.set(pollModel, bootJs("poll-model-v1"));
+  c.network.set(pollView, bootJs("poll-view-v1"));
+  const pollAck = await a.rawMessage({
+    type: "pol:plugin-update",
+    name: "poll",
+    rev: revPoll,
+    modules: { "@pol-market/poll": [pollModel], "@pol-view/poll": [pollView] },
+    files: { [pollModel]: eventHash("poll-model-v1"), [pollView]: eventHash("poll-view-v1") },
+    lazy: [],
+    descriptor: { abi: 1, name: "poll", rev: revPoll },
+  });
+  expect(pollAck?.ok).toBe(true);
+
   c.network.clear();
-  expect(await a.load("/plugins/index.json")).toBe('{"abi":1,"plugins":[]}');
+  expect(await a.message("open", eventIds)).toBe(true);
+  expect(await a.message("install", eventIds)).toBe(true);
+  expect(await a.message("open", ["@pol-market/poll", "@pol-view/poll"])).toBe(true);
+  expect(await a.load(pollModel)).toBe("poll-model-v1");
+  expect(JSON.parse((await a.load("/plugins/index.json")) ?? "{}")).toEqual({
+    abi: 1,
+    plugins: [
+      { abi: 1, name: "events", rev: rev3 },
+      { abi: 1, name: "poll", rev: revPoll },
+    ],
+  });
   expect(await a.load("/plugins/entries/events.json")).toBeUndefined();
 });

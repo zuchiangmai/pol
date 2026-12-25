@@ -7,6 +7,7 @@ import { parsePluginDescriptor } from "@pol/contract/market";
 import { expect, test } from "vitest";
 import { deployPluginToDir, rollbackPluginInDir } from "../../../scripts/deploy-plugin.ts";
 import { buildSinglePlugin } from "../plugin-build.ts";
+import { releaseGraph } from "../release-assets.ts";
 
 const MARKET_ROOT = resolve(import.meta.dirname, "../../../market");
 
@@ -50,14 +51,15 @@ test("concurrent single-plugin deploys never contend, rollback restores previous
     const originalSrc = await readFile(clockIndex, "utf8");
     await writeFile(clockIndex, `${originalSrc}\nexport const __polHotSwapMarker = "v2";\n`);
 
-    const shellBootAssets = { "/assets/index-12345678.js": "sha256-shell", "/assets/city-kernel-12345678.js": "sha256-kernel" };
-    const shellHtml = '<!doctype html><main id="app"></main><script type="application/json" id="boot-assets">{}</script>';
-    const shellStamp = () => createHash("sha256").update(JSON.stringify(shellBootAssets)).update(shellHtml).digest("hex").slice(0, 16);
-    const stampBefore = shellStamp();
+    const platformPlugin = releaseGraph().platform();
+    const loadPlatform = platformPlugin.load as (id: string) => string | null;
+    const virtualPlatformBefore = loadPlatform("\0virtual:pol-platform");
+    expect(virtualPlatformBefore).not.toContain("@pol-market/");
+    expect(virtualPlatformBefore).not.toContain("@pol-view/");
 
     const clockDesc2 = await buildSinglePlugin("clock", buildClockV2, { compress: true, marketDir: tempMarket });
     expect(clockDesc2.rev).not.toBe(clockDesc1.rev);
-    expect(shellStamp()).toBe(stampBefore);
+    expect(loadPlatform("\0virtual:pol-platform")).toBe(virtualPlatformBefore);
 
     const dep2 = await deployPluginToDir({ plugin: "clock", buildDir: buildClockV2, pluginsDir, keep: 3 });
     expect(dep2.rev).toBe(clockDesc2.rev);

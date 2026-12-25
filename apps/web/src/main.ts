@@ -126,8 +126,15 @@ const fetchInitialPluginCatalog = async (): Promise<PluginCatalogPayload> => {
   try {
     const res = await fetch("/plugins/index.json", { cache: "no-cache" });
     if (!res.ok) return { abi: WEB_PLATFORM_ABI, plugins: [] };
+    const copy = !DEV && !readOnlyCrawler && "caches" in globalThis ? res.clone() : undefined;
     const parsed = parsePluginCatalog(await res.json());
     if (!parsed || parsed.abi !== WEB_PLATFORM_ABI) return { abi: WEB_PLATFORM_ABI, plugins: [] };
+    if (copy) {
+      void globalThis.caches
+        .open("pol-page-v2")
+        .then((cache) => cache.put("/plugins/index.json", copy))
+        .catch(() => undefined);
+    }
     return parsed;
   } catch {
     return { abi: WEB_PLATFORM_ABI, plugins: [] };
@@ -577,6 +584,7 @@ const bootCityPage = async (): Promise<App> => {
               integrity: Object.fromEntries(Object.entries(plugin.files).map(([path, info]) => [path, info.integrity])),
               external: plugin.external,
               lazy: plugin.lazy,
+              descriptor: plugin,
             });
             for (const [key, loader] of Object.entries(release.modules)) {
               if (!Object.hasOwn(liveModules, key)) liveModules[key] = () => staleChunks.guard(loader);

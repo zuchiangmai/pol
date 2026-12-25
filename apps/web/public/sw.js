@@ -248,7 +248,7 @@ function command({ type, release, ids }, client) {
   });
 }
 
-function updatePluginOverride({ name, rev, modules, files, lazy }) {
+function updatePluginOverride({ name, rev, modules, files, lazy, descriptor }) {
   return update(async (cache, state, garbage) => {
     if (typeof name !== "string" || !name || typeof rev !== "string" || !rev) throw new Error("Invalid plugin update");
     if (!modules || typeof modules !== "object" || !files || typeof files !== "object") throw new Error("Invalid plugin update");
@@ -261,6 +261,25 @@ function updatePluginOverride({ name, rev, modules, files, lazy }) {
     const previous = overrides.plugins?.[name];
     overrides.plugins = { ...(overrides.plugins ?? {}), [name]: { rev, modules, files, lazy: nextLazy } };
     await cache.put(PLUGINS_INDEX, Response.json(overrides));
+    const activeVersion = state.current ? state.versions[state.current] : undefined;
+    if (activeVersion) {
+      const superseded = new Set(Object.keys(previous?.files ?? {}).filter((oldPath) => !Object.hasOwn(files, oldPath)));
+      for (const oldPath of superseded) delete activeVersion.files[oldPath];
+      activeVersion.modules = { ...activeVersion.modules, ...modules };
+      activeVersion.files = { ...activeVersion.files, ...files };
+      activeVersion.lazy = [...new Set([...(activeVersion.lazy ?? []).filter((item) => !superseded.has(item)), ...nextLazy])];
+    }
+    if (descriptor && typeof descriptor === "object" && descriptor.name === name) {
+      const keptCatalog = await (await cache.match("/plugins/index.json", ANY))?.json().catch(() => undefined);
+      const baseCatalog =
+        keptCatalog && typeof keptCatalog === "object" && Array.isArray(keptCatalog.plugins)
+          ? keptCatalog
+          : { abi: typeof descriptor.abi === "number" ? descriptor.abi : 1, plugins: [] };
+      const mergedPlugins = [...baseCatalog.plugins.filter((item) => item?.name !== name), descriptor].sort((a, b) =>
+        a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+      );
+      await cache.put("/plugins/index.json", Response.json({ ...baseCatalog, plugins: mergedPlugins }));
+    }
     if (previous?.files) {
       for (const oldPath of Object.keys(previous.files)) {
         if (!Object.hasOwn(files, oldPath)) garbage.add(oldPath);

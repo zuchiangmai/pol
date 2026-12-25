@@ -26,6 +26,7 @@ export interface PluginUpdatePayload {
   readonly modules: Readonly<Record<string, readonly string[]>>;
   readonly files: Readonly<Record<string, string>>;
   readonly lazy: readonly string[];
+  readonly descriptor?: unknown;
 }
 
 /** Input accepted by `createPageRelease().applyPlugin` to hot-swap or add a plugin at runtime. */
@@ -37,6 +38,7 @@ export interface ApplyPluginInput {
   readonly external?: Readonly<Record<string, readonly string[]>>;
   readonly modules?: Readonly<Record<string, readonly string[]>>;
   readonly lazy?: readonly string[];
+  readonly descriptor?: unknown;
 }
 
 export interface PageFiles {
@@ -201,6 +203,7 @@ export function createPageRelease(release: WebBootRelease, files: PageFiles) {
       modules: modulesForPlugin(input),
       files: { ...input.integrity },
       lazy: [...(input.lazy ?? [])],
+      ...(input.descriptor !== undefined ? { descriptor: input.descriptor } : {}),
     });
     for (const [path, digest] of Object.entries(input.integrity)) {
       liveIntegrity.set(path, digest);
