@@ -2,16 +2,36 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { field, fields, type LiveFields } from "@pol/boot/config";
 import { CORS } from "@pol/boot/http";
+import {
+  type ActionOutcome,
+  type CommandEnv,
+  type CommandMeta,
+  commandDescriptorOf,
+  commandToolsJsonSchema,
+  isCommandSpec,
+} from "@pol/contract/outcome";
 import { type AgentJobState, description as agentDescription, type PolTurnEntryKind } from "@pol/contract/svc/agent";
 import { description as demosDescription } from "@pol/contract/svc/demos";
 import { CITY_FEED_AGENT, CITY_RECAP_AGENT, CITY_REPLAY_AGENT } from "@pol/contract/svc/workflow";
 import type {} from "@pol/host";
 import type {} from "@pol/host/http";
 import { createDemosHttpHandler, DemosServer, type DemosThreadMessage, type DemosThreadState, ensureAgentIdentity } from "@pol/srv-demos";
-import { type CallContext, isWho, KeyState, keyCalls, operatedCity, provider, SvcFailure, type Who } from "@pol/svc-kit";
+import {
+  type AiSubCapability,
+  type CallContext,
+  isWho,
+  KeyState,
+  keyCalls,
+  operatedCity,
+  provider,
+  SvcFailure,
+  type Who,
+} from "@pol/svc-kit";
+import { fromJson, isValue, isValueMap, toJson, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import {
   createPolMcpConnector,
+  type DemosWireContext,
   deliverClientSignedEnvelope,
   isPrivateRecordType,
   type RegisteredPluginTool,
@@ -87,29 +107,112 @@ export interface CityAssigningEditor {
   progress(city: string, me: string, now: number, read?: unknown): readonly unknown[];
 }
 
+export interface AgentCommandEnv extends CommandEnv {
+  readonly personalJob?: string;
+  readonly ownsPersonalJob?: (id: string) => boolean;
+  readonly city: string;
+  readonly asker: string;
+  readonly signal: AbortSignal;
+}
+
 export interface AgentToolRegistration {
+  readonly publicRead?: boolean;
+  readonly personal?: boolean;
+  readonly plugin?: string;
   readonly name: string;
+  readonly who?: Who;
+  readonly capability?: AiSubCapability;
   readonly description?: string;
   readonly parameters?: Record<string, unknown>;
-  execute(args: Record<string, unknown>, env: { asker: string }): Promise<unknown>;
+  readonly command?: CommandMeta & {
+    run(input: Record<string, unknown>, env: AgentCommandEnv): Promise<ActionOutcome<unknown>>;
+  };
+  execute?(args: Record<string, unknown>, env: { asker: string }): Promise<unknown>;
 }
 
 export class AgentToolsService extends Service {
   private readonly pluginTools: Map<string, RegisteredPluginTool>;
+  private readonly cityName: string;
 
-  constructor(ctx: Context, pluginTools: Map<string, RegisteredPluginTool>) {
+  constructor(ctx: Context, pluginTools: Map<string, RegisteredPluginTool>, cityName: string) {
     super(ctx, "tools");
     this.pluginTools = pluginTools;
+    this.cityName = cityName;
   }
 
   register(spec: AgentToolRegistration): () => void {
     return this.ctx.effect(() => {
-      this.pluginTools.set(spec.name, {
-        name: spec.name,
-        ...(spec.description !== undefined ? { description: spec.description } : {}),
-        ...(spec.parameters !== undefined ? { parameters: spec.parameters } : {}),
-        execute: (args, askerDid) => spec.execute(args, { asker: askerDid }),
-      });
+      const cmd = spec.command;
+      if (cmd && isCommandSpec(cmd as unknown)) {
+        const plugin = spec.plugin?.trim() || "pol";
+        const runCommand = cmd.run.bind(cmd);
+        const descriptor = commandDescriptorOf(cmd);
+        const [schema] = commandToolsJsonSchema(plugin, { [spec.name]: descriptor });
+        const readOnly = !(schema?.effect === "write" || schema?.confirm === true);
+        this.pluginTools.set(spec.name, {
+          name: spec.name,
+          description: schema?.description ?? spec.description ?? descriptor.doc,
+          parameters: (schema?.inputSchema ?? spec.parameters ?? { type: "object" }) as Record<string, unknown>,
+          readOnly,
+          execute: async (rawInput: Record<string, unknown>, wireCtx: DemosWireContext) => {
+            if (spec.who && !isWho(this.ctx, this.cityName, wireCtx.askerId, spec.who)) {
+              throw new Error(`Caller lacks required role (${spec.who}) for ${spec.name}.`);
+            }
+            if (spec.personal && wireCtx.ownerId !== wireCtx.askerId) {
+              throw new Error("Use your own personal assistant for this command.");
+            }
+            if (!readOnly && !wireCtx.hasLocalGrant) {
+              return {
+                requiresDeviceWork: {
+                  summary: `Approve running ${plugin}/${spec.name}`,
+                  payload: {
+                    kind: "pol_plugin_command",
+                    plugin,
+                    tool: spec.name,
+                    ownerDid: wireCtx.ownerId,
+                    askerDid: wireCtx.askerId,
+                    arguments: rawInput,
+                  },
+                },
+              };
+            }
+            const parsed = fromJson(rawInput);
+            if (!isValueMap(parsed)) throw new Error("Command arguments must be an object.");
+            const argProblem = valueProblem(descriptor.args, parsed);
+            if (argProblem) throw new Error(argProblem);
+            const signal = AbortSignal.timeout(60_000);
+            const outcome = await runCommand(parsed, {
+              app: plugin,
+              city: this.cityName,
+              asker: wireCtx.askerId,
+              signal,
+              ...(spec.personal
+                ? {
+                    personalJob: wireCtx.threadId,
+                    ownsPersonalJob: (id: string) => id === wireCtx.threadId && wireCtx.ownerId === wireCtx.askerId,
+                  }
+                : {}),
+            });
+            if (!outcome.ok) {
+              return { ...outcome.error, error: outcome.error.messageKey };
+            }
+            const data = outcome.data ?? null;
+            if (!isValue(data) || (descriptor.ret && valueProblem(descriptor.ret, data))) {
+              throw new Error("Invalid plugin command output.");
+            }
+            return toJson(data);
+          },
+        });
+      } else if (typeof spec.execute === "function") {
+        const execFn = spec.execute.bind(spec);
+        this.pluginTools.set(spec.name, {
+          name: spec.name,
+          ...(spec.description !== undefined ? { description: spec.description } : {}),
+          ...(spec.parameters !== undefined ? { parameters: spec.parameters } : {}),
+          readOnly: true,
+          execute: (args, wireCtx) => execFn(args, { asker: wireCtx.askerId }),
+        });
+      }
       return () => {
         this.pluginTools.delete(spec.name);
       };
@@ -238,7 +341,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
   });
   demosRef = demos;
 
-  new AgentToolsService(ctx, pluginTools);
+  new AgentToolsService(ctx, pluginTools, city);
 
   const workReceipts = new Map<string, CityWorkReceipt>();
   const cityWork: CityWorkService = {
@@ -798,18 +901,74 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
     return entries;
   };
 
+  const viewRevisionTracker = new Map<string, { sig: string; rev: number }>();
+  const nextViewRevision = (job: string, sig: string, minFloor: number): number => {
+    const prev = viewRevisionTracker.get(job);
+    if (prev && prev.sig === sig) return Math.max(prev.rev, minFloor);
+    const rev = Math.max((prev?.rev ?? 0) + 1, minFloor);
+    viewRevisionTracker.set(job, { sig, rev });
+    return rev;
+  };
+
   const buildAgentViewSnapshot = async (job: string, limit: number, asker: string, isStreamFrame: boolean) => {
     const view = await getThreadOrNone(job, limit);
     if (view.thread.ownerId !== asker && view.thread.ownerId !== city) throw new SvcFailure("deny");
-    const pendingDevice = demos.devices.pending({ ownerId: view.thread.ownerId, threadId: job })[0];
-    const pendingQuestion = demos.engine.artifactsAndQuestions.listPendingQuestions(job)[0];
-    const entries = buildAgentEntries(view.messages);
+    const [pendingDevice, pendingQuestion, runSnap] = await Promise.all([
+      Promise.resolve(demos.devices.pending({ ownerId: view.thread.ownerId, threadId: job })[0]),
+      Promise.resolve(demos.engine.artifactsAndQuestions.listPendingQuestions(job)[0]),
+      demos.engine.inspectThreadRun(job, limit),
+    ]);
+
+    const entries =
+      runSnap.entries.length > 0
+        ? runSnap.entries.map((e) => ({
+            entryId: e.entryId,
+            kind: e.kind as PolTurnEntryKind,
+            at: e.at,
+            ...(e.requestId ? { requestId: e.requestId } : {}),
+            ...(e.text !== undefined ? { text: e.text } : {}),
+            ...(e.mode !== undefined ? { mode: e.mode } : {}),
+            ...(e.callId !== undefined ? { callId: e.callId } : {}),
+            ...(e.tool !== undefined ? { tool: e.tool } : {}),
+            ...(e.isError ? { isError: true } : {}),
+            ...(e.data !== undefined ? { data: e.data } : {}),
+          }))
+        : buildAgentEntries(view.messages);
+
     const lastAssistant = [...entries].reverse().find((e) => e.kind === "assistant");
     const st = toAgentJobState(view.thread.state, pendingDevice !== undefined);
     const artifacts = demos.artifacts.list({ ownerId: view.thread.ownerId, threadId: job });
-    const revision = view.cursor * 2 + (st === "running" ? 0 : 1);
+    const tokens = Math.max(view.thread.tokens, runSnap.tokens);
+    const livePayload =
+      st === "running"
+        ? runSnap.live
+          ? {
+              phase: runSnap.live.phase,
+              ...(runSnap.live.text !== undefined ? { text: runSnap.live.text } : {}),
+              ...(runSnap.live.tools ? { tools: runSnap.live.tools.map((t) => ({ ...t })) } : {}),
+              ...(runSnap.live.retryAt !== undefined ? { retryAt: runSnap.live.retryAt } : {}),
+              ...(runSnap.live.compacting !== undefined ? { compacting: runSnap.live.compacting } : {}),
+            }
+          : { phase: "thinking" as const }
+        : st === "waiting_approval" && runSnap.live?.tools?.length
+          ? { phase: "tool" as const, tools: runSnap.live.tools.map((t) => ({ ...t })) }
+          : undefined;
+    const revSig = JSON.stringify([
+      view.cursor,
+      st,
+      tokens,
+      entries.length,
+      entries.at(-1)?.entryId ?? 0,
+      livePayload ?? null,
+      pendingDevice?.workId ?? "",
+      pendingQuestion?.questionId ?? "",
+      artifacts.map((a) => `${a.artifactId}:${a.version}`),
+    ]);
+    const revision = nextViewRevision(job, revSig, view.cursor * 2 + (st === "running" ? 0 : 1));
+
     return {
       job,
+      ...(runSnap.conversationId !== undefined ? { conversationId: runSnap.conversationId } : {}),
       revision,
       meta: {
         state: st,
@@ -817,15 +976,15 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
         bot: view.thread.botId,
         role: "general",
         steps: entries.filter((e) => e.kind === "tool_call").length,
-        tokens: view.thread.tokens,
+        tokens,
         createdAt: view.thread.createdAt,
         updatedAt: view.thread.updatedAt,
         ...(lastAssistant?.text ? { text: lastAssistant.text } : {}),
-        ...(isStreamFrame ? {} : { pollMs: st === "running" ? 400 : 5000 }),
+        ...(isStreamFrame ? {} : { pollMs: st === "running" ? 350 : 5000 }),
       },
       entries,
-      hasMoreBefore: false,
-      ...(st === "running" ? { live: { phase: "thinking" } } : {}),
+      hasMoreBefore: runSnap.hasMoreBefore,
+      ...(livePayload ? { live: livePayload } : {}),
       ...(pendingDevice
         ? {
             pending: {
@@ -923,12 +1082,29 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       },
       async entries(args, c) {
         const asker = requireCaller(c);
-        const view = await getThreadOrNone(args.job, Number(args.limit ?? 100));
+        const limit = Number(args.limit ?? 100);
+        const view = await getThreadOrNone(args.job, limit);
         if (view.thread.ownerId !== asker && view.thread.ownerId !== city) throw new SvcFailure("deny");
+        const runSnap = await demos.engine.inspectThreadRun(args.job, limit);
+        const entries =
+          runSnap.entries.length > 0
+            ? runSnap.entries.map((e) => ({
+                entryId: e.entryId,
+                kind: e.kind as PolTurnEntryKind,
+                at: e.at,
+                ...(e.requestId ? { requestId: e.requestId } : {}),
+                ...(e.text !== undefined ? { text: e.text } : {}),
+                ...(e.mode !== undefined ? { mode: e.mode } : {}),
+                ...(e.callId !== undefined ? { callId: e.callId } : {}),
+                ...(e.tool !== undefined ? { tool: e.tool } : {}),
+                ...(e.isError ? { isError: true } : {}),
+                ...(e.data !== undefined ? { data: e.data } : {}),
+              }))
+            : buildAgentEntries(view.messages);
         return {
           job: args.job,
-          entries: buildAgentEntries(view.messages),
-          hasMoreBefore: false,
+          entries,
+          hasMoreBefore: runSnap.hasMoreBefore,
           hasMoreAfter: false,
         };
       },
@@ -940,7 +1116,9 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
             questionId: args.callId,
             answer: args.input ?? (args.allow ? "yes" : "no"),
           });
-          return { job: args.job, state: toAgentJobState(res.state, false) };
+          const st = toAgentJobState(res.state, false);
+          if (args.requestId) receipts.set(args.requestId, { operation: "approve", job: args.job, state: st, createdAt: Date.now() });
+          return { job: args.job, state: st };
         }
         await demos.devices.submit({
           workId: args.callId,
@@ -948,11 +1126,13 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
           ...(args.input !== undefined ? { signedPayloadJson: args.input } : {}),
         });
         const view = await demos.threads.get({ threadId: args.job, limit: 1 });
-        return { job: args.job, state: toAgentJobState(view.thread.state, false) };
+        const st = toAgentJobState(view.thread.state, false);
+        if (args.requestId) receipts.set(args.requestId, { operation: "approve", job: args.job, state: st, createdAt: Date.now() });
+        return { job: args.job, state: st };
       },
       async say(args, c) {
         const asker = requireCaller(c);
-        const view = await demos.threads.get({ threadId: args.job, limit: 1 });
+        const view = await getThreadOrNone(args.job, 1);
         if (view.thread.ownerId !== asker && !(view.thread.ownerId === city && isCoord(asker))) {
           throw new SvcFailure("deny");
         }
@@ -965,15 +1145,18 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
           ...(args.soul !== undefined ? { soul: args.soul } : {}),
           ...(args.requestId !== undefined ? { requestId: args.requestId } : {}),
         });
-        return { job: args.job, state: toAgentJobState(res.state, false) };
+        const st = toAgentJobState(res.state, false);
+        if (args.requestId) receipts.set(args.requestId, { operation: "say", job: args.job, state: st, createdAt: Date.now() });
+        return { job: args.job, state: st };
       },
       async stop(args, c) {
         const asker = requireCaller(c);
-        const view = await demos.threads.get({ threadId: args.job, limit: 1 });
+        const view = await getThreadOrNone(args.job, 1);
         if (view.thread.ownerId !== asker && !(view.thread.ownerId === city && isCoord(asker))) {
           throw new SvcFailure("deny");
         }
         await demos.threads.stop({ threadId: args.job });
+        if (args.requestId) receipts.set(args.requestId, { operation: "stop", job: args.job, state: "stopped", createdAt: Date.now() });
         return { job: args.job, state: "stopped" };
       },
       async list(args, c) {
@@ -1006,8 +1189,25 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       },
       async receipt(args) {
         const hit = receipts.get(args.requestId);
-        if (!hit) return { found: false };
-        return { found: true, operation: hit.operation, job: hit.job, state: hit.state, createdAt: hit.createdAt };
+        if (hit) {
+          const liveState = await demos.engine.computeThreadState(hit.job).catch(() => undefined);
+          return {
+            found: true,
+            operation: hit.operation,
+            job: hit.job,
+            state: liveState ? toAgentJobState(liveState, false) : hit.state,
+            createdAt: hit.createdAt,
+          };
+        }
+        const dbHit = demos.engine.collab.findThreadByRequestId(args.requestId);
+        if (!dbHit) return { found: false };
+        return {
+          found: true,
+          operation: "say",
+          job: dbHit.threadId,
+          state: toAgentJobState(dbHit.state, false),
+          createdAt: dbHit.createdAt,
+        };
       },
       async "bot-home"(args, c) {
         const ownerId = resolveReadOwner(c, args.owner);
@@ -1304,22 +1504,27 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
           if (snap.meta.state !== "running" && snap.meta.state !== "queued") {
             return;
           }
-          await new Promise<void>((resolve) => {
-            let settled = false;
-            let timer: ReturnType<typeof setTimeout> | undefined;
-            const done = () => {
-              if (settled) return;
-              settled = true;
-              if (timer !== undefined) clearTimeout(timer);
-              offMsg();
-              signal.removeEventListener("abort", done);
-              resolve();
-            };
-            const offMsg = demos.engine.collab.onThreadMessage(args.job, done);
-            signal.addEventListener("abort", done, { once: true });
-            timer = setTimeout(done, 350);
-            timer.unref?.();
-          });
+          let wake: (() => void) | undefined;
+          const offObserve = await demos.engine.observeThreadProgress(args.job, () => wake?.());
+          try {
+            await new Promise<void>((resolve) => {
+              let settled = false;
+              let timer: ReturnType<typeof setTimeout> | undefined;
+              const done = () => {
+                if (settled) return;
+                settled = true;
+                if (timer !== undefined) clearTimeout(timer);
+                signal.removeEventListener("abort", done);
+                resolve();
+              };
+              wake = done;
+              signal.addEventListener("abort", done, { once: true });
+              timer = setTimeout(done, 400);
+              timer.unref?.();
+            });
+          } finally {
+            offObserve();
+          }
         }
       },
     },

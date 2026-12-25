@@ -283,10 +283,18 @@ describe("@pol/srv-demos zero-business-code harness", () => {
       const sent = await server.threads.send({
         ownerId: "owner_a",
         text: "Read external items, attach report, and propose publishing.",
+        requestId: "req_turn_1",
       });
       const idleState = await server.waitForThreadIdle(sent.threadId);
       expect(idleState).toBe("idle");
       expect(mcpCalls).toEqual(["read_items"]);
+
+      const runSnap = await server.engine.inspectThreadRun(sent.threadId);
+      const userEntry = runSnap.entries.find((e) => e.kind === "user");
+      expect(userEntry?.text).toBe("Read external items, attach report, and propose publishing.");
+      expect(userEntry?.requestId).toBe("req_turn_1");
+      const toolEntry = runSnap.entries.find((e) => e.kind === "tool_call");
+      expect(toolEntry?.detail).toContain("mcp · read_items, publish_item");
 
       const afterFirstTurn = await server.threads.get({ threadId: sent.threadId });
       const lastBotMsg = [...afterFirstTurn.messages].reverse().find((m) => m.role === "bot");

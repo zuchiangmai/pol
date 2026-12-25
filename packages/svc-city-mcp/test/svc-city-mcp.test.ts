@@ -2,12 +2,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import { Storage as HostStorage } from "@pol/host";
+import { Storage as HostStorage, madeBlobs, openBlob } from "@pol/host";
 import { DemosServer, ensureAgentIdentity } from "@pol/srv-demos";
-import { bodyCid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord } from "@pol/zu";
-import type { Context } from "cordis";
+import { bodyCid, type Cid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, utf8 } from "@pol/zu";
+import { Context } from "cordis";
 import { afterEach, describe, expect, it } from "vitest";
-import { createPolMcpConnector, hasActiveSiteGrant, SITE_GRANT_TYPE, SITE_REVOKE_TYPE } from "../src/pol-mcp.ts";
+import { AgentToolsService } from "../src/index.ts";
+import { createPolMcpConnector, hasActiveSiteGrant, type RegisteredPluginTool, SITE_GRANT_TYPE, SITE_REVOKE_TYPE } from "../src/pol-mcp.ts";
 
 const tempDirs: string[] = [];
 
@@ -64,7 +65,7 @@ describe("@pol/svc-city-mcp Pol MCP server & application adapter", () => {
       },
       cities: {
         city: () => cityDid,
-        state: () => ({ roles: new Map([[ownerDid, new Set(["coordinator"])]]) }),
+        state: () => ({ residents: new Set([ownerDid]), roles: new Map([[ownerDid, new Set(["coordinator"])]]) }),
       },
       svc: {
         services: {
@@ -159,6 +160,109 @@ describe("@pol/svc-city-mcp Pol MCP server & application adapter", () => {
       ownerStore.put(recordCid(revokeHeader), encode(revokeHeader), revokeHeader);
       expect(hasActiveSiteGrant(storage, ownerDid, agentIdentity.agentDid)).toBe(false);
     } finally {
+      await demos.close();
+      storage.close();
+    }
+  });
+
+  it("supports Pol command.run plugin tool registration without spec.execute errors and reads Zu blobs via blobs_read", async () => {
+    const root = makeTempDir();
+    const storage = new HostStorage(root);
+    const cityDid = "did:zu:testcity0000000000000000";
+    const ownerDid = "did:zu:owner1000000000000000000";
+
+    const blobs = madeBlobs(storage, "test-marks");
+    const transcriptCid = blobs.put(utf8("Speaker 1: Welcome to ZuChiangMai Recap Day!"), 1000);
+
+    const pluginTools = new Map<string, RegisteredPluginTool>();
+    const mockCtx = new Context();
+    Object.assign(mockCtx, {
+      records: {
+        storage,
+        openBlob: (c: Cid) => openBlob(storage.root, c),
+        deliver: async () => ({}),
+      },
+      cities: {
+        city: () => cityDid,
+        state: () => ({ residents: new Set([ownerDid]), roles: new Map([[ownerDid, new Set(["coordinator"])]]) }),
+      },
+      svc: {
+        services: {
+          of: () => [],
+          get: () => undefined,
+        },
+      },
+    });
+
+    const toolsSvc = new AgentToolsService(mockCtx, pluginTools, cityDid);
+    const unregister = toolsSvc.register({
+      plugin: "venue",
+      name: "venue_events",
+      who: "resident",
+      capability: "records",
+      publicRead: true,
+      command: {
+        doc: "List venue events ready for recap.",
+        effect: "read",
+        args: { type: "map", fields: { limit: { type: "integer" } } },
+        ret: { type: "map", req: ["count"], fields: { count: { type: "integer" } } },
+        run: async (input) => ({
+          ok: true,
+          data: { count: typeof input.limit === "number" ? input.limit : 2 },
+        }),
+      },
+    });
+
+    const faux = fauxProvider();
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const fauxModel = faux.getModel();
+
+    let demosRef!: DemosServer;
+    const polMcp = createPolMcpConnector({
+      ctx: mockCtx,
+      serviceName: "agent",
+      pluginTools,
+      signWithAgentSecret: async (oId, bId, bytes) => ensureAgentIdentity(demosRef.engine.vault, oId, bId).sign(bytes),
+    });
+
+    const demos = await DemosServer.open({
+      dataDir: join(root, "demos"),
+      models,
+      defaultModel: { provider: fauxModel.provider, modelId: fauxModel.id },
+      mcpServers: [polMcp],
+    });
+    demosRef = demos;
+
+    try {
+      let observedRes: unknown;
+      faux.setResponses([
+        fauxAssistantMessage(
+          fauxToolCall("codemode", {
+            code: `
+              const venueRes = await mcp({ action: "call", server: "pol", tool: "plugin_venue_events", args: { limit: 3 } });
+              const blobRes = await mcp({ action: "call", server: "pol", tool: "blobs_read", args: { cid: "${transcriptCid.toString()}" } });
+              return { venueText: venueRes.text, blobText: blobRes.text };
+            `,
+          }),
+          { stopReason: "toolUse" },
+        ),
+        (context) => {
+          observedRes = context.messages.findLast((m) => m.role === "toolResult");
+          return fauxAssistantMessage(fauxText("Read venue events and transcript blob."));
+        },
+      ]);
+
+      const turn = await demos.threads.send({
+        ownerId: ownerDid,
+        text: "Check recap materials.",
+      });
+      await demos.waitForThreadIdle(turn.threadId);
+      const serialized = JSON.stringify(observedRes);
+      expect(serialized).toMatch(/count[^0-9]*3/);
+      expect(serialized).toContain("Welcome to ZuChiangMai Recap Day!");
+    } finally {
+      unregister();
       await demos.close();
       storage.close();
     }

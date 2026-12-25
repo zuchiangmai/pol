@@ -14,6 +14,10 @@ export {
 export {
   DemosHarness,
   type DemosHarnessOptions,
+  type DemosLiveProgress,
+  type DemosLiveToolProgress,
+  type DemosThreadRunSnapshot,
+  type DemosTranscriptEntry,
   selectActiveModel,
 } from "./harness.ts";
 export {

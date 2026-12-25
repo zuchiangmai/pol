@@ -111,7 +111,7 @@ export class SqliteMarkdownMemoryStore {
     const path = input.path ?? "MEMORY.md";
     const targetBot = input.scope === "user" ? "__shared__" : input.botId;
     const now = input.now ?? Date.now();
-    this.#db.exec("BEGIN IMMEDIATE");
+    this.#db.exec("SAVEPOINT demos_commit_doc");
     try {
       const existing = this.readDoc(input.ownerId, input.scope, targetBot, path);
       if (input.expectedRevision !== undefined) {
@@ -137,7 +137,7 @@ export class SqliteMarkdownMemoryStore {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(input.ownerId, input.scope, targetBot, path, nextRev, input.content, input.actorId, now);
-      this.#db.exec("COMMIT");
+      this.#db.exec("RELEASE SAVEPOINT demos_commit_doc");
       return {
         ownerId: input.ownerId,
         scope: input.scope,
@@ -148,7 +148,7 @@ export class SqliteMarkdownMemoryStore {
         updatedAt: now,
       };
     } catch (err) {
-      this.#db.exec("ROLLBACK");
+      this.#db.exec("ROLLBACK TO SAVEPOINT demos_commit_doc; RELEASE SAVEPOINT demos_commit_doc");
       throw err;
     }
   }

@@ -461,7 +461,7 @@ export class CollabStore {
       if (existing) return { message: mapMessageRow(existing), duplicate: true };
     }
     const now = opts.now ?? Date.now();
-    this.#db.exec("BEGIN IMMEDIATE");
+    this.#db.exec("SAVEPOINT demos_append_msg");
     let created: DemosThreadMessage;
     try {
       const threadRow = this.#db.prepare("SELECT next_seq, title FROM demos_threads WHERE thread_id = ?").get(opts.threadId) as
@@ -487,7 +487,7 @@ export class CollabStore {
       this.#db
         .prepare("UPDATE demos_threads SET next_seq = ?, title = ?, updated_at = ? WHERE thread_id = ?")
         .run(seq + 1, nextTitle, now, opts.threadId);
-      this.#db.exec("COMMIT");
+      this.#db.exec("RELEASE SAVEPOINT demos_append_msg");
       created = {
         seq,
         messageId,
@@ -500,7 +500,7 @@ export class CollabStore {
         blocks: opts.blocks,
       };
     } catch (err) {
-      this.#db.exec("ROLLBACK");
+      this.#db.exec("ROLLBACK TO SAVEPOINT demos_append_msg; RELEASE SAVEPOINT demos_append_msg");
       throw err;
     }
     this.#notifyListeners(opts.threadId, created);
@@ -649,6 +649,43 @@ export class CollabStore {
       });
     }
     return formatChatDigest(items);
+  }
+
+  listUserRequestIds(threadId: string): { seq: number; requestId: string; text: string }[] {
+    const rows = this.#db
+      .prepare(
+        "SELECT seq, request_id, blocks_json FROM demos_messages WHERE thread_id = ? AND role = 'user' AND request_id IS NOT NULL ORDER BY seq ASC",
+      )
+      .all(threadId) as { seq: number; request_id: string; blocks_json: string }[];
+    const out: { seq: number; requestId: string; text: string }[] = [];
+    for (const r of rows) {
+      let text = "";
+      try {
+        const blocks = JSON.parse(r.blocks_json) as MessageBlock[];
+        text = blocks
+          .filter((b): b is Extract<MessageBlock, { kind: "text" }> => b.kind === "text")
+          .map((b) => b.text)
+          .join("\n");
+      } catch {}
+      out.push({ seq: Number(r.seq), requestId: String(r.request_id), text });
+    }
+    return out;
+  }
+
+  findThreadByRequestId(requestId: string): { threadId: string; state: DemosThreadState; createdAt: number } | undefined {
+    const row = this.#db
+      .prepare(
+        `SELECT m.thread_id, m.created_at, t.state
+         FROM demos_messages m
+         JOIN demos_threads t ON t.thread_id = m.thread_id
+         WHERE m.request_id = ?
+         ORDER BY m.created_at DESC LIMIT 1`,
+      )
+      .get(requestId) as { thread_id: string; created_at: number; state: string } | undefined;
+    if (!row) return undefined;
+    const st = row.state;
+    const state: DemosThreadState = st === "running" || st === "waiting_input" || st === "failed" || st === "stopped" ? st : "idle";
+    return { threadId: String(row.thread_id), state, createdAt: Number(row.created_at) };
   }
 
   onThreadMessage(threadId: string, listener: (msg: DemosThreadMessage) => void): () => void {

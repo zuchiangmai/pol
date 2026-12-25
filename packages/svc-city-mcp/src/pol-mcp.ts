@@ -35,11 +35,21 @@ import type { Context } from "cordis";
 export const SITE_GRANT_TYPE = "site/grant";
 export const SITE_REVOKE_TYPE = "site/revoke";
 
+export interface DemosWireContext {
+  readonly ownerId: string;
+  readonly askerId: string;
+  readonly botId: string;
+  readonly threadId: string;
+  readonly agentDid: string;
+  readonly hasLocalGrant: boolean;
+}
+
 export interface RegisteredPluginTool {
   readonly name: string;
   readonly description?: string;
   readonly parameters?: Record<string, unknown>;
-  execute(args: Record<string, unknown>, askerDid: string): Promise<unknown>;
+  readonly readOnly?: boolean;
+  execute(args: Record<string, unknown>, wireCtx: DemosWireContext): Promise<unknown>;
 }
 
 const READ_ONLY_CALL_NAMES = new Set([
@@ -277,15 +287,6 @@ function lookupMemberProfile(storage: Storage, did: string): { handle?: string; 
   };
 }
 
-interface DemosWireContext {
-  readonly ownerId: string;
-  readonly askerId: string;
-  readonly botId: string;
-  readonly threadId: string;
-  readonly agentDid: string;
-  readonly hasLocalGrant: boolean;
-}
-
 function extractWireContext(
   rawArgs: Record<string, unknown>,
   defaultCity: string,
@@ -339,6 +340,22 @@ export function createPolMcpConnector(opts: {
             query: { type: "string" },
             limit: { type: "integer", minimum: 1, maximum: 100 },
           },
+        },
+        annotations: { readOnlyHint: true },
+      },
+      {
+        name: "blobs_read",
+        description:
+          "Read content-addressed Zu blob bytes by CID (e.g. transcript, caption, markdown, or metadata blobs referenced as { $link: '<cid>' } in arc/item, arc/article, or feed/post records).",
+        inputSchema: {
+          type: "object",
+          properties: {
+            cid: { type: "string" },
+            maxBytes: { type: "integer", minimum: 1, maximum: 2097152 },
+            offset: { type: "integer", minimum: 0 },
+            encoding: { type: "string", enum: ["utf8", "base64"] },
+          },
+          required: ["cid"],
         },
         annotations: { readOnlyHint: true },
       },
@@ -406,7 +423,7 @@ export function createPolMcpConnector(opts: {
         name: `plugin_${pt.name}`,
         description: pt.description ?? `Plugin tool ${pt.name}`,
         inputSchema: (pt.parameters ?? { type: "object" }) as McpTool["inputSchema"],
-        annotations: { readOnlyHint: true },
+        annotations: { readOnlyHint: pt.readOnly !== false },
       });
     }
     return baseTools;
@@ -488,6 +505,50 @@ export function createPolMcpConnector(opts: {
       return { structuredContent: payload, text: JSON.stringify(payload, null, 2) };
     }
 
+    if (toolName === "blobs_read") {
+      const cidRaw = typeof args.cid === "string" ? args.cid.trim() : "";
+      if (!cidRaw) return { isError: true, text: "cid is required." };
+      let parsedCid: Cid;
+      try {
+        parsedCid = Cid.parse(cidRaw);
+      } catch {
+        return { isError: true, text: `Invalid blob CID: ${cidRaw}` };
+      }
+      const opened = await ctx.records.openBlob(parsedCid);
+      if (!opened) {
+        return { isError: true, text: `Blob not held on this city host: ${cidRaw}` };
+      }
+      try {
+        const rawMax = args.maxBytes !== undefined ? Number(args.maxBytes) : 131_072;
+        const maxBytes = Math.max(1, Math.min(2_097_152, Number.isFinite(rawMax) ? Math.trunc(rawMax) : 131_072));
+        const rawOffset = args.offset !== undefined ? Number(args.offset) : 0;
+        const offset = Math.max(0, Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0);
+        const sliceLen = Math.max(0, Math.min(maxBytes, opened.size - offset));
+        const buf = Buffer.alloc(sliceLen);
+        let readBytes = 0;
+        while (readBytes < sliceLen) {
+          const r = await opened.file.read(buf, readBytes, sliceLen - readBytes, offset + readBytes);
+          if (r.bytesRead === 0) break;
+          readBytes += r.bytesRead;
+        }
+        const encoding = args.encoding === "base64" ? "base64" : "utf8";
+        const content = encoding === "base64" ? buf.subarray(0, readBytes).toString("base64") : buf.subarray(0, readBytes).toString("utf8");
+        const payload = {
+          _untrusted: true,
+          cid: cidRaw,
+          totalBytes: opened.size,
+          offset,
+          readBytes,
+          truncated: offset + readBytes < opened.size,
+          encoding,
+          content,
+        };
+        return { structuredContent: payload, text: JSON.stringify(payload, null, 2) };
+      } finally {
+        await opened.file.close();
+      }
+    }
+
     if (toolName === "roles_list") {
       const targetCity = resolveCity(args.city);
       const roleFilter = args.role === "coordinator" || args.role === "resident" ? args.role : undefined;
@@ -500,7 +561,8 @@ export function createPolMcpConnector(opts: {
         handle?: string;
         name?: string;
       }[] = [];
-      for (const did of cityState.roles.keys()) {
+      const candidateDids = new Set<string>([...cityState.roles.keys(), ...(cityState.residents ?? [])]);
+      for (const did of candidateDids) {
         const isCoord = isWho(ctx, targetCity, did, "coordinator");
         const isRes = isWho(ctx, targetCity, did, "resident");
         if (!isCoord && !isRes) continue;
@@ -676,8 +738,11 @@ export function createPolMcpConnector(opts: {
     if (toolName.startsWith("plugin_")) {
       const pt = pluginTools.get(toolName.slice("plugin_".length));
       if (!pt) return { isError: true, text: `Unknown plugin tool: ${toolName}` };
-      const res = await pt.execute(args, wireCtx.askerId);
-      const out = { _untrusted: true, result: toJsonValue(res) };
+      const res = await pt.execute(args, wireCtx);
+      if (isPlainObject(res) && isPlainObject(res.requiresDeviceWork)) {
+        return { structuredContent: res, text: JSON.stringify(res, null, 2) };
+      }
+      const out = { _untrusted: pt.readOnly !== false, result: toJsonValue(res) };
       return { structuredContent: out, text: JSON.stringify(out, null, 2) };
     }
 
@@ -751,7 +816,7 @@ export function createPolMcpConnector(opts: {
   return {
     name: "pol",
     description:
-      "Pol city & personal records (records_query, records_publish, roles_list) and 18 city host services (services_list, service_call).",
+      "Pol city & personal records (records_query, blobs_read, records_publish, roles_list), plugin_* domain commands, and city host services (services_list, service_call).",
     transport: {
       kind: "custom",
       open: openTransport,
