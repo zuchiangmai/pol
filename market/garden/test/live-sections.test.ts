@@ -20,7 +20,7 @@ const draft = (changes: Partial<StudioDraft> = {}): StudioDraft => ({
 });
 const block = (collection: string, open: string) =>
   `<section class="mine" data-garden-portfolio="${collection}" data-limit="3" hidden><h2 data-collection-title></h2><div data-output></div><template><li><${open} class="row" data-open><time data-date></time><b data-title></b><i data-summary></i><span data-action></span></${open}></li></template></section>`;
-const retired = `<!doctype html><html><head><title>Alice</title></head><body><header><button data-garden-portfolio="articles" hidden></button></header><main><h1>Alice</h1>${block("events", 'button type="button"')}${block("articles", "a")}</main></body></html>`;
+const retired = `<!doctype html><html><head><title>Alice</title><style>[data-garden-portfolio="events"] [data-open]{display:grid}</style></head><body><header><button data-garden-portfolio="articles" hidden></button></header><main><h1>Alice</h1>${block("events", "button")}${block("articles", "a")}</main><script>document.querySelector('[data-open] data-garden-portfolio')</script></body></html>`;
 
 async function published(studio: StudioDraft, later: boolean): Promise<string> {
   const { files } = bakeStaticSite(studio, []);
@@ -95,7 +95,8 @@ test("a saved draft in a built-in or generated style loses the retired lists whe
     expect(studio?.homeTemplate.match(/\{\{#events\}\}/g)).toHaveLength(1);
     expect(studio?.homeTemplate.match(/\{\{#articles\}\}/g)).toHaveLength(1);
   }
-  expect(generated?.homeTemplate).toContain('<section class="mine">');
+  expect(generated?.homeTemplate).toContain('<section class="mine" data-live-list="events">');
+  expect(generated?.homeTemplate).toContain('[data-live-list="events"] [data-open]{display:grid}');
 });
 
 test("a page someone brought keeps its retired lists until they update them, and its own design after", async () => {
@@ -105,8 +106,9 @@ test("a page someone brought keeps its retired lists until they update them, and
   const updated = upgradeStudioWithArticlesSection(source);
   expect(source.externalHtml).toBe(retired);
   expect(inspectStudioPublicationSupport(updated).status).toBe("connected");
-  expect(updated.externalHtml).toContain('<section class="mine">');
-  expect(updated.externalHtml).not.toMatch(/data-garden-portfolio|data-output|data-limit|<template/);
+  expect(updated.externalHtml).toContain('<section class="mine" data-live-list="events">');
+  expect(updated.externalHtml).toContain('[data-live-list="events"] [data-open]{display:grid}');
+  expect(updated.externalHtml).not.toMatch(/data-limit|<template/);
   const page = await published(updated, true);
   expect(page).toContain("<h1>Alice at work</h1>");
   expect(page.match(/class="row"/g)).toHaveLength(2);

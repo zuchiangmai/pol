@@ -68,15 +68,13 @@ function reviveSection(section: ElementNode, collection: Collection, titles: Tit
   const template = elements.find(({ name }) => name === "template");
   const output = elements.find(({ attributes }) => Object.hasOwn(attributes, "data-output"));
   const { gate } = ROWS[collection];
-  for (const { attributes } of elements) {
-    delete attributes["data-garden-portfolio"];
-    delete attributes["data-limit"];
-  }
+  delete section.attributes["data-garden-portfolio"];
+  delete section.attributes["data-limit"];
   delete section.attributes.hidden;
+  section.attributes["data-live-list"] = collection;
   const title = elements.find(({ attributes }) => Object.hasOwn(attributes, "data-collection-title"));
   const [heading] = nodesOf(titles[collection]);
   if (title && heading?.type === ELEMENT_NODE) {
-    delete title.attributes["data-collection-title"];
     Object.assign(title.attributes, heading.attributes);
     title.children = heading.children;
   }
@@ -90,7 +88,6 @@ function reviveSection(section: ElementNode, collection: Collection, titles: Tit
       if (at >= 0) parent.children.splice(at, 1, ...(output ? [] : rows));
     }
   }
-  if (output) delete output.attributes["data-output"];
   return [...nodesOf(`{{#${gate}}}`), section, ...nodesOf(`{{/${gate}}}`)];
 }
 
@@ -113,6 +110,10 @@ function reviveLists(html: string, titles: Titles): string {
     });
   };
   visit(tree);
+  walkSync(tree, (node, parent) => {
+    if (node.type !== TEXT_NODE || parent?.type !== ELEMENT_NODE || parent.name.toLowerCase() !== "style") return;
+    node.value = node.value.replaceAll("data-garden-portfolio", "data-live-list");
+  });
   return renderSync(tree);
 }
 

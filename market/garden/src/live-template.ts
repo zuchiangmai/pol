@@ -88,7 +88,7 @@ export function bakeTemplate(template: string, values: Frame): string {
 }
 
 export function hasRetiredBlock(html: string): boolean {
-  return /\sdata-garden-portfolio\b/.test(html);
+  return /\sdata-garden-portfolio\b/.test(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ""));
 }
 
 export function showsLive(template: string, collection: "articles" | "events"): boolean {
