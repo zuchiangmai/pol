@@ -2,7 +2,7 @@ import { SHIPPED_APPS } from "@pol/contract/routes";
 import type { MainProps, Source } from "@pol/ui";
 import { backTitle, fmt, v02AppTitle } from "@pol/ui/helpers";
 import { PageBar, Picture, ShellPage } from "@pol/ui-kit/page-bar";
-import { EmptyState, PageSkeleton } from "@pol/ui-kit/page-state";
+import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { LinkOpen } from "../model.ts";
 import { addressOf, pageOf } from "./address.ts";
@@ -69,7 +69,7 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
   if (view.status === "opening") {
     return (
       <ShellPage bar={bar} line={line}>
-        <PageSkeleton label={title} />
+        <SectionSkeleton variant="cards" rows={2} label={title} />
       </ShellPage>
     );
   }
