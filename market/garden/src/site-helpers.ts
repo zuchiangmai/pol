@@ -61,18 +61,17 @@ export interface FromRead {
   readonly exhibits: readonly Exhibit[];
 }
 
-export function formatEventDateLabel(ms: number, tz?: string): string {
+export function eventDate(ms: number, tz: string | undefined): string {
   if (!Number.isFinite(ms) || ms <= 0) return "";
+  const options = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
+  let format: Intl.DateTimeFormat;
   try {
-    return new Intl.DateTimeFormat("zh-CN", {
-      ...(tz ? { timeZone: tz } : {}),
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(ms);
+    format = new Intl.DateTimeFormat("en-US", { ...options, timeZone: tz || "UTC" });
   } catch {
-    return new Date(ms).toISOString().slice(0, 10);
+    format = new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
   }
+  const parts = Object.fromEntries(format.formatToParts(ms).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 export function resolveFeaturedHandles(records: readonly Item<FeaturedRecord>[], city: CityView): readonly string[] {

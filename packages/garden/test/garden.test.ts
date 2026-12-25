@@ -913,6 +913,70 @@ test("a city-signed 4-file theme fills an unclaimed visa: templates stay private
   expect(idx.resolveGardenSite?.(seatDid(seat))).toMatchObject({ handle: "andy", active: true });
 });
 
+test("a published homepage lists events added later, in the words and selection its owner chose", async () => {
+  await start();
+  const [alice, bob] = [await person(), await person()];
+  await signIn(bob);
+  await signIn(alice);
+  await appoint(alice.did);
+  await take("alice");
+  const home = utf8(
+    "<!doctype html><html><body>{{#hasEvents}}{{#events}}<p>{{title}}|{{date}}|{{place}}|{{note}}</p>{{/events}}{{/hasEvents}}</body></html>",
+  );
+  const ref = blobCid(home);
+  const files = {
+    "/home.html": {
+      hash: ref.toString(),
+      mime: "text/html",
+      size: home.length,
+      blob: { $type: "blob", ref, mime: "text/html", size: home.length },
+    },
+  };
+  const publish = (events?: ValueMap) =>
+    granted(["site/index"], (s) =>
+      s.write({ type: "site/index", key: "site", to: city, body: { kind: "static", files, ...(events ? { events } : {}) } }),
+    );
+  const event = (key: string, title: string, start: number, more: ValueMap = {}) => ({
+    type: "ev/event",
+    key,
+    to: city,
+    body: { title, start, end: start + 3_600_000, tz: "Asia/Tokyo", place: "Hall", about: "", scope: "public", ...more },
+  });
+  const listed = async () => {
+    const html = await (await fetch(`${origin}/.well-known/pol-garden/site/alice`)).text();
+    return [...html.matchAll(/<p>([^<]*)<\/p>/g)].map(([, row]) => row).sort();
+  };
+  await publish();
+  const opts: HostOptions = {
+    storage: host.ctx.get("records")?.storage as HostOptions["storage"],
+    keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+  };
+  await vi.waitFor(async () => expect(await putBlob(opts, ref, new Blob([home.slice()]).stream(), home.length)).toBe("stored"));
+  await vi.waitFor(async () => expect((await fetch(`${origin}/.well-known/pol-garden/site/alice`)).status).toBe(200));
+  expect(await listed()).toEqual([]);
+
+  const late = Date.UTC(2027, 0, 2, 20);
+  await granted(["ev/event"], async (s) => {
+    await s.write(event("walk", "Morning walk", late));
+    await s.write(event("dinner", "Dinner", late));
+  });
+  await signIn(bob, false);
+  await granted(["ev/event"], async (s) => {
+    await s.write(event("forum", "Forum", late, { agenda: [{ at: 0, title: "Opening", who: "Alice", by: alice.did }] }));
+    await s.write(event("other", "Someone else", late));
+  });
+  await vi.waitFor(async () =>
+    expect(await listed()).toEqual(["Dinner|2027-01-03|Hall|", "Forum|2027-01-03|Hall|", "Morning walk|2027-01-03|Hall|"]),
+  );
+
+  await signIn(alice, false);
+  await publish({
+    [`${alice.did}~dinner`]: { hidden: true },
+    [`${alice.did}~walk`]: { title: "Dawn walk", place: "River", date: "January", note: "Bring water" },
+  });
+  await vi.waitFor(async () => expect(await listed()).toEqual(["Dawn walk|January|River|Bring water", "Forum|2027-01-03|Hall|"]));
+});
+
 function webpVp8x(w: number, h: number): Uint8Array {
   const b = Buffer.alloc(30);
   b.write("RIFF", 0);

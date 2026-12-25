@@ -386,7 +386,7 @@ test("Studio surfaces opt-in upgrade preview for custom-unconnected HTML without
 
   await act(async () => frame.box.querySelector<HTMLButtonElement>("[data-studio-upgrade-preview]")?.click());
   await act(async () => frame.box.querySelector<HTMLButtonElement>("[data-studio-upgrade-apply]")?.click());
-  await vi.waitFor(() => expect(studios.getSnapshot().externalHtml).toContain('data-garden-portfolio="articles"'));
+  await vi.waitFor(() => expect(studios.getSnapshot().externalHtml).toContain("{{#articles}}"));
 
   act(() => {
     studios.set({

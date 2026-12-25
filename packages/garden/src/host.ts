@@ -1480,19 +1480,28 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         if (!involved) continue;
         const slug = eventSlug(ev, pubIdx.eventCodes);
         const end = eventEndOf(ev);
+        const picked = isMap(index?.events) ? index.events[ev.ref] : undefined;
+        const choice = isMap(picked) ? picked : {};
+        const chosen = (name: "title" | "place" | "date" | "note"): string => {
+          const value = choice[name];
+          return typeof value === "string" ? value.trim() : "";
+        };
+        const place = chosen("place") || ev.body.place;
         const evInput: GardenEventInput = {
           ref: ev.ref,
           slug,
           path: `/events/${slug}`,
-          title: ev.body.title,
+          title: chosen("title") || ev.body.title,
+          ...(chosen("date") ? { dateLabel: chosen("date") } : {}),
+          ...(chosen("note") ? { note: chosen("note") } : {}),
           ...(ev.body.about ? { about: ev.body.about } : {}),
           start: ev.body.start,
           end,
           ...(ev.body.tz ? { tz: ev.body.tz } : {}),
-          ...(ev.body.place ? { place: ev.body.place } : {}),
+          ...(place ? { place } : {}),
           ended: end < cityCtx.now,
         };
-        events.push(evInput);
+        if (choice.hidden !== true) events.push(evInput);
         eventByRef.set(ev.ref, evInput);
         addHandleIndex(handlesByEventRef, ev.ref, who);
       }

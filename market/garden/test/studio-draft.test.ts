@@ -3,12 +3,18 @@ import { start } from "@pol/app-kit/testing";
 import { appWords } from "@pol/locale/words";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { Env } from "../src/client/store.ts";
 import { Studio } from "../src/client/studio.tsx";
 import * as garden from "../src/index.ts";
 import type { GardenModel } from "../src/model.ts";
-import { applyStudioTextEdit, bakeStaticSite, createStudioArticleDraft, defaultStudioDraft } from "../src/static-baker.ts";
+import {
+  applyStudioTextEdit,
+  bakeStaticSite,
+  createStudioArticleDraft,
+  defaultStudioDraft,
+  upgradeStudioWithArticlesSection,
+} from "../src/static-baker.ts";
 import { faceOf } from "./screens/draw.tsx";
 
 const me = "did:zu:author";
@@ -16,7 +22,7 @@ const page = (title: string) => ({
   path: "index.html",
   type: "text/html",
   bytes: new TextEncoder().encode(
-    `<!doctype html><html><head><meta property="og:image" content="cover.jpg"></head><body><h1>${title}</h1><img src="./assets/portrait.png?v=4" onerror="hide()"><button data-garden-portfolio="events"></button></body></html>`,
+    `<!doctype html><html><head><meta property="og:image" content="cover.jpg"></head><body><h1>${title}</h1><img src="./assets/portrait.png?v=4" onerror="hide()"></body></html>`,
   ),
 });
 const portrait = { path: "assets/portrait.png", type: "image/png", bytes: new Uint8Array([1, 2, 3]) };
@@ -159,7 +165,7 @@ test("Studio keeps hidden links off the homepage after export, publish and reope
   await unwrapOutcome(c.setCard.run({ name: "Writer", links }));
   const home = async (m: GardenModel) => {
     const { draft } = await unwrapOutcome(m.commands.studioDraft.run({ includeFiles: true }));
-    return new TextDecoder().decode(draft.files.find((f) => f.path === "/index.html")?.bytes);
+    return new TextDecoder().decode(draft.files.find((f) => f.path === "/home.html")?.bytes);
   };
   expect(await home(model)).toContain("https://public.example");
   await unwrapOutcome(c.setStudioLinks.run({ links: [] }));
@@ -167,7 +173,7 @@ test("Studio keeps hidden links off the homepage after export, publish and reope
   await unwrapOutcome(c.generateStudio.run({ prompt: "Use a letter layout" }));
   expect(await home(model)).not.toContain("https://public.example");
   await unwrapOutcome(c.publish.run({ mode: "studio" }));
-  const hash = model.sources.garden.getSnapshot().lastUpload?.body.files?.["/index.html"]?.hash;
+  const hash = model.sources.garden.getSnapshot().lastUpload?.body.files?.["/home.html"]?.hash;
   const published = hash && device.files.get(hash);
   if (!published) throw new Error("Missing published homepage");
   expect(new TextDecoder().decode(published.bytes)).not.toContain("https://public.example");
@@ -246,7 +252,7 @@ test("brand-new and imported Studio sites have zero sample articles and publish 
   await unwrapOutcome(c.takeName.run({ name: "writer" }));
   expect(model.sources.studio.getSnapshot().articles).toEqual([]);
   await unwrapOutcome(c.publish.run({ mode: "studio" }));
-  expect(Object.keys(device.records("site/index").at(-1)?.body?.files ?? {})).toEqual(["/index.html"]);
+  expect(Object.keys(device.records("site/index").at(-1)?.body?.files ?? {})).toEqual(["/home.html"]);
   expect(device.records("site/page")).toEqual([]);
 
   await unwrapOutcome(c.import.run({ format: "studio", files: [page("Imported Clean")] }));
@@ -340,7 +346,7 @@ test("publishStudioSite excludes draft-only, deleted-article, and replaced-avata
     readonly coverSnap?: { readonly coverCid?: string };
   };
   const publishedPaths = Object.keys(indexBody?.files ?? {}).sort();
-  expect(publishedPaths).toEqual(["/index.html", "/live-post/index.html", newAvatarImg.path, sharedImg.path].sort());
+  expect(publishedPaths).toEqual(["/home.html", "/live-post/index.html", newAvatarImg.path, sharedImg.path].sort());
   expect(publishedPaths).not.toContain(draftOnlyImg.path);
   expect(publishedPaths).not.toContain(deletedOnlyImg.path);
   expect(publishedPaths).not.toContain(oldAvatarImg.path);
@@ -459,9 +465,9 @@ test("standalone Studio article drafts and their images never leak into Publish 
     readonly files?: Readonly<Record<string, { readonly cid?: string }>>;
   };
   const publishedPaths = Object.keys(indexBody?.files ?? {});
-  expect(publishedPaths).toEqual(["/index.html"]);
+  expect(publishedPaths).toEqual(["/home.html"]);
   expect(publishedPaths).not.toContain(secretPath);
-  const homeCid = indexBody?.files?.["/index.html"]?.cid ?? "";
+  const homeCid = indexBody?.files?.["/home.html"]?.cid ?? "";
   const homeBytes = homeCid ? await device.ctx.files.read(homeCid) : undefined;
   const homeText = homeBytes ? new TextDecoder().decode(homeBytes) : "";
   expect(homeText).not.toContain("Confidential Working Draft");
@@ -587,5 +593,89 @@ test("an uploaded four-file site can be edited and published again without losin
   expect(listed()).toEqual(["/assets/portrait.png", "/cover.jpg", ...pages]);
   const { draft } = await unwrapOutcome(c.studioDraft.run({ includeFiles: true }));
   expect(read(draft.files, "/home.html")).toContain("<h1>Corrected</h1>");
+  device.dispose();
+});
+
+test("typing in Studio is kept at once, so a field never falls back to its earlier text", async () => {
+  const device = start(garden, { me, offline: true, hangHost: true });
+  const model = device.model<GardenModel>("garden");
+  await model.changeStudio((cur) => ({ ...cur, profile: { ...cur.profile, name: "A" } }));
+  const field = { value: "Al" };
+  void model.changeStudio((cur) => ({ ...cur, profile: { ...cur.profile, name: field.value } }));
+  field.value = "A";
+  expect(model.sources.studio.getSnapshot().profile.name).toBe("Al");
+  device.dispose();
+});
+
+const outdated = {
+  ...page(""),
+  bytes: new TextEncoder().encode(
+    '<!doctype html><html><head><title>Alice</title></head><body><main><h1>Alice</h1><section data-garden-portfolio="events" hidden><h2 data-collection-title></h2><template><button data-open><b data-title></b></button></template><div data-output></div></section></main></body></html>',
+  ),
+};
+
+test("a page whose lists no longer update is refused with the reason until its owner updates the lists", async () => {
+  const device = start(garden, { me, residents: [me] });
+  const model = device.model<GardenModel>("garden");
+  const c = model.commands;
+  await unwrapOutcome(c.takeName.run({ name: "alice" }));
+  const refusal = {
+    ok: false,
+    error: { messageKey: "This page’s event and article lists no longer update. Update the lists, then publish." },
+  };
+  expect(await c.import.run({ format: "static", files: [outdated] })).toMatchObject(refusal);
+  await unwrapOutcome(c.import.run({ format: "studio", files: [outdated] }));
+  expect(await c.publish.run({ mode: "studio" })).toMatchObject(refusal);
+  expect(device.records("site/index")).toEqual([]);
+  await model.changeStudio(upgradeStudioWithArticlesSection);
+  await unwrapOutcome(c.publish.run({ mode: "studio" }));
+  expect(Object.keys(device.records("site/index")[0]?.body?.files ?? {})).toEqual(["/home.html"]);
+  const { draft } = await unwrapOutcome(c.studioDraft.run({ includeFiles: true }));
+  expect(read(draft.files, "/home.html")).toContain("{{#events}}");
+  device.dispose();
+});
+
+test("the events an owner hides or rewords are published with the site and survive an upload", async () => {
+  const device = start(garden, { me, residents: [me, "did:zu:bob"] });
+  const begins = Date.UTC(2027, 0, 2, 20);
+  const event = (key: string, by: string, more = {}) =>
+    device.seed(by, {
+      type: "ev/event",
+      key,
+      to: "did:zu:city",
+      body: { title: key, start: begins, end: begins + 1, tz: "Asia/Tokyo", place: "Hall", about: "", ...more },
+    });
+  event("walk", me);
+  event("dinner", me);
+  event("forum", "did:zu:bob", { agenda: [{ at: begins, title: "Opening", who: "Alice", by: me }] });
+  event("elsewhere", "did:zu:bob");
+  const model = device.model<GardenModel>("garden");
+  const c = model.commands;
+  await unwrapOutcome(c.takeName.run({ name: "alice" }));
+  await model.openStudio();
+  const listed = () => model.sources.garden.getSnapshot().hostedEvents;
+  await vi.waitFor(() =>
+    expect(
+      listed()
+        .map(({ title }) => title)
+        .sort(),
+    ).toEqual(["dinner", "forum", "walk"]),
+  );
+  expect(listed()[0]).toMatchObject({ date: "2027-01-03", place: "Hall", note: "", enabled: true });
+  const [walk, dinner, forum] = ["walk", "dinner", "forum"].map((title) => listed().find((one) => one.title === title)?.id ?? "");
+  await model.changeStudio((cur) => applyStudioTextEdit(cur, { bind: `event:${walk}:title`, value: "Dawn walk" }));
+  await model.changeStudio((cur) => ({
+    ...cur,
+    eventOverrides: {
+      ...cur.eventOverrides,
+      [dinner ?? ""]: { enabled: false },
+      [forum ?? ""]: { enabled: true, note: " Opening talk " },
+    },
+  }));
+  const chosen = { [walk ?? ""]: { title: "Dawn walk" }, [dinner ?? ""]: { hidden: true }, [forum ?? ""]: { note: "Opening talk" } };
+  await unwrapOutcome(c.publish.run({ mode: "studio" }));
+  expect(device.records("site/index")[0]?.body?.events).toEqual(chosen);
+  await unwrapOutcome(c.import.run({ format: "static", files: [...live("Uploaded"), portrait, cover] }));
+  expect(device.records("site/index")[0]?.body?.events).toEqual(chosen);
   device.dispose();
 });

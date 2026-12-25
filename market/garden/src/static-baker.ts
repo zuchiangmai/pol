@@ -1,7 +1,8 @@
 import Mustache from "mustache";
 import { type DocumentNode, ELEMENT_NODE, type ElementNode, parse, renderSync, TEXT_NODE, walkSync } from "ultrahtml";
 import { cleanCardLinks } from "./draft.ts";
-import { renderLiveHome, showsLive } from "./live-template.ts";
+import { livePage, liveTemplate } from "./live-sections.ts";
+import { bakeTemplate, hasRetiredBlock, LiveList, type LiveWork, renderLiveHome, showsLive } from "./live-template.ts";
 import type {
   CardLink,
   CoverSnap,
@@ -73,11 +74,9 @@ const SHARED_CARD_EXTRA_CSS = (accent: string, dark: boolean): string => `
     }
     .cur-list li { margin-bottom: 4px; }
     .cur-list a { color: ${accent}; text-decoration: none; border-bottom: 1px dashed ${accent}; }
-    .sec-links, .garden-article-links { display: flex; flex-wrap: wrap; gap: 10px 14px; font-size: 13px; }
-    .sec-links a, .garden-article-links a { color: ${accent}; text-decoration: none; }
-    .sec-links a:hover, .garden-article-links a:hover { text-decoration: underline; }
-    a.card { text-decoration: none; }
-    button.ev-row { width: 100%; background: none; border-top: 0; border-left: 0; border-right: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    a.card, a.ev-row { color: inherit; text-decoration: none; }
+    a.card:hover h3, a.ev-row:hover strong { color: ${accent}; }
+    .more { display: inline-block; margin-top: 10px; color: ${accent}; font-size: 12.5px; }
 `;
 
 const COMMON_POST_TEMPLATE = (bg: string, ink: string, accent: string, dark: boolean): string => `<!doctype html>
@@ -154,45 +153,18 @@ const COMMON_POST_TEMPLATE = (bg: string, ink: string, accent: string, dark: boo
 </body>
 </html>`;
 
-const PORTFOLIO_ARTICLES_SECTION = `<section class="sec" data-garden-articles data-garden-portfolio="articles" data-limit="3" hidden>
-      <div class="sec-head"><h2 data-collection-title></h2><div class="sec-links" data-garden-article-links></div></div>
-      <template>
-        <a class="card" data-open>
-          <div class="meta"><time data-date></time></div>
-          <h3 data-title></h3>
-          <p data-summary></p>
-        </a>
-      </template>
-      <div class="grid" data-output></div>
-    </section>`;
-
-const PORTFOLIO_EVENTS_SECTION = `<section class="sec" data-garden-agenda data-garden-portfolio="events" hidden>
-      <div class="sec-head"><h2 data-collection-title></h2></div>
-      <template>
-        <button type="button" class="ev-row" data-open>
-          <div>
-            <strong data-title></strong>
-            <div class="ev-sub" data-action></div>
-          </div>
-          <time class="meta" data-date></time>
-        </button>
-      </template>
-      <div data-output></div>
-    </section>`;
-
-const SECTIONS_BODY = (readColor: string): string => `
-    ${PORTFOLIO_ARTICLES_SECTION}
+const SECTIONS_BODY = `
     {{#hasArticles}}
     <section class="sec" data-section="articles">
       <div class="sec-head"><h2 data-bind="profile.secArticlesTitle">{{profile.secArticlesTitle}}</h2></div>
       <div class="grid">
         {{#articles}}
-        <article class="card" data-article-card="{{id}}">
+        <a class="card" href="{{&href}}" data-open-article="{{id}}">
           <div class="meta">{{#pinned}}<span class="pin">精选</span>{{/pinned}}{{date}}</div>
-          <h3 data-bind="article:{{id}}:title">{{title}}</h3>
-          <p data-bind="article:{{id}}:summary">{{summary}}</p>
-          <div style="margin-top:10px;"><a href="{{&href}}" data-open-article="{{id}}" style="color:${readColor};font-size:12.5px;text-decoration:none;">阅读全文 →</a></div>
-        </article>
+          <h3>{{title}}</h3>
+          <p>{{summary}}</p>
+          <span class="more">阅读全文 →</span>
+        </a>
         {{/articles}}
       </div>
     </section>
@@ -219,19 +191,18 @@ const SECTIONS_BODY = (readColor: string): string => `
     </section>
     {{/hasCurations}}
 
-    ${PORTFOLIO_EVENTS_SECTION}
     {{#hasEvents}}
     <section class="sec" data-section="events">
       <div class="sec-head"><h2 data-bind="profile.secEventsTitle">{{profile.secEventsTitle}}</h2></div>
       <div>
         {{#events}}
-        <div class="ev-row">
+        <a class="ev-row" href="{{&actionHref}}">
           <div>
             <strong data-bind="event:{{id}}:title">{{title}}</strong>
-            <div class="ev-sub"><span data-bind="event:{{id}}:place">{{place}}</span>{{#note}} · <span data-bind="event:{{id}}:note">{{note}}</span>{{/note}}</div>
+            <div class="ev-sub">{{#hasPlace}}<span data-bind="event:{{id}}:place">{{place}}</span>{{/hasPlace}}{{#note}} <span data-bind="event:{{id}}:note">{{note}}</span>{{/note}}</div>
           </div>
           <span class="meta" data-bind="event:{{id}}:date">{{date}}</span>
-        </div>
+        </a>
         {{/events}}
       </div>
     </section>
@@ -297,7 +268,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
       </nav>
       {{/hasLinks}}
     </header>
-    ${SECTIONS_BODY("#2f6f55")}
+    ${SECTIONS_BODY}
   </main>
 </body>
 </html>`,
@@ -380,7 +351,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
       </nav>
       {{/hasLinks}}
     </header>
-    ${SECTIONS_BODY("#a6402c")}
+    ${SECTIONS_BODY}
   </main>
 </body>
 </html>`,
@@ -456,7 +427,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
     {{/hasLinks}}
   </header>
   <main class="page">
-    ${SECTIONS_BODY("#ffd482")}
+    ${SECTIONS_BODY}
   </main>
 </body>
 </html>`,
@@ -531,7 +502,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
         <circle cx="98" cy="134" r="21" fill="none" stroke="#F4B90B" />
       </svg>
     </header>
-    ${SECTIONS_BODY("#2f6f55")}
+    ${SECTIONS_BODY}
   </main>
 </body>
 </html>`,
@@ -596,7 +567,7 @@ export const FOUNDATION_STYLES: readonly FoundationStyle[] = [
       </nav>
       {{/hasLinks}}
     </header>
-    ${SECTIONS_BODY("#1f5f8b")}
+    ${SECTIONS_BODY}
   </main>
 </body>
 </html>`,
@@ -738,7 +709,7 @@ export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?
       tagline,
       secArticlesTitle: "文章",
       secCurationsTitle: "我的策展",
-      secEventsTitle: "我主持的活动",
+      secEventsTitle: "活动",
     },
     textOverrides: {},
     articles: [],
@@ -753,6 +724,11 @@ export function defaultStudioDraft(seed: { readonly name?: string; readonly bio?
 }
 
 const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x);
+
+function currentTemplate(template: string, builtIn: FoundationStyle | undefined): string {
+  if (!hasRetiredBlock(template)) return template;
+  return builtIn ? builtIn.homeTemplate : liveTemplate(template, [], "");
+}
 
 export function studioFrom(raw: unknown): StudioDraft | null {
   if (!isObj(raw) || raw.v !== 1 || typeof raw.homeTemplate !== "string" || typeof raw.postTemplate !== "string") return null;
@@ -873,7 +849,7 @@ export function studioFrom(raw: unknown): StudioDraft | null {
     bg: typeof raw.bg === "string" ? raw.bg : st.bg,
     ink: typeof raw.ink === "string" ? raw.ink : st.ink,
     accent: typeof raw.accent === "string" ? raw.accent : st.accent,
-    homeTemplate: raw.homeTemplate,
+    homeTemplate: currentTemplate(raw.homeTemplate, raw.styleId === st.id ? st : undefined),
     postTemplate: raw.postTemplate,
     ...(typeof raw.externalHtml === "string" ? { externalHtml: raw.externalHtml } : {}),
     ...(raw.externalLive === true ? { externalLive: true } : {}),
@@ -986,7 +962,8 @@ const PREVIEW_BRIDGE = `<style data-garden-studio="1">
   document.addEventListener("blur",function(e){composing=false;emit(e.target,true);},true);
   document.addEventListener("click",function(e){
     var art=e.target&&e.target.closest&&e.target.closest("[data-open-article]");
-    if(art){e.preventDefault();parent.postMessage({type:"garden:open-article",id:art.getAttribute("data-open-article")},"*");}
+    if(art){e.preventDefault();parent.postMessage({type:"garden:open-article",id:art.getAttribute("data-open-article")},"*");return;}
+    if(e.target&&e.target.closest&&e.target.closest('a[href="#"]'))e.preventDefault();
   },true);
 })();
 </script>`;
@@ -1055,11 +1032,14 @@ export function transformStaticPageHtml(
   const { cleanHtml } = validateStaticHtml(rawHtml);
   const ast = parse(cleanHtml);
   let seq = 0;
+  const openers = new Set<unknown>();
 
-  walkSync(ast, (node) => {
+  walkSync(ast, (node, parent) => {
     if (node.type !== ELEMENT_NODE) return;
     const tag = (node.name ?? "").toLowerCase();
     const attrs = node.attributes ?? {};
+    const inOpener = parent !== undefined && openers.has(parent);
+    if (inOpener || (tag === "a" && Object.hasOwn(attrs, "data-open-article"))) openers.add(node);
     delete attrs.contenteditable;
     delete attrs.spellcheck;
     delete attrs["data-edit-id"];
@@ -1102,9 +1082,9 @@ export function transformStaticPageHtml(
       delete attrs["data-section"];
     }
 
-    if (EDITABLE_TEXT_TAGS.has(tag) && hasDirectNonEmptyText(node)) {
-      seq += 1;
+    if (!inOpener && EDITABLE_TEXT_TAGS.has(tag) && hasDirectNonEmptyText(node)) {
       if (node.children.some((child) => child.type === TEXT_NODE && child.value.includes("{{"))) return;
+      seq += 1;
       const editId = `txt-${tag}-${seq}`;
       applyTextOverrides(node, textOverrides, editId);
       if (opts.preview) {
@@ -1158,7 +1138,12 @@ export function bakeStaticSite(
   studio: StudioDraft,
   hostedEvents: readonly HostedEventItem[],
   links: readonly CardLink[] = [],
-  opts: { readonly preview?: boolean; readonly mediaUrls?: Readonly<Record<string, string>>; readonly now?: number } = {},
+  opts: {
+    readonly preview?: boolean;
+    readonly mediaUrls?: Readonly<Record<string, string>>;
+    readonly works?: readonly LiveWork[];
+    readonly now?: number;
+  } = {},
 ): BakedStaticSite {
   const preview = opts.preview === true;
   const resolvedAll = resolveStudioArticleSlugs(studio.articles);
@@ -1224,16 +1209,14 @@ export function bakeStaticSite(
     avatarUrl,
     hasLinks: validLinks.length > 0,
     links: validLinks,
-    hasArticles: enabledArticles.length > 0,
-    articles: enabledArticles,
+    ...(enabledArticles.length > 0 ? { hasArticles: true } : {}),
+    articles: new LiveList(enabledArticles, { pinned: false }),
     hasCurations: enabledCurations.length > 0,
     curations: enabledCurations,
-    hasEvents: enabledEvents.length > 0,
-    events: enabledEvents,
   };
 
-  const live = studio.externalLive === true && studio.externalHtml !== undefined;
-  const baseHome = studio.externalHtml ? studio.externalHtml : Mustache.render(studio.homeTemplate, viewModel);
+  const live = !studio.externalHtml || studio.externalLive === true;
+  const baseHome = studio.externalHtml ? studio.externalHtml : bakeTemplate(studio.homeTemplate, viewModel);
   const homePage = transformStaticPageHtml(baseHome, studio.textOverrides, {
     imported: !!studio.externalHtml,
     preview,
@@ -1243,10 +1226,8 @@ export function bakeStaticSite(
   const homeHtml = live
     ? renderLiveHome(homePage, {
         profile: { ...studio.profile, avatarUrl, links: validLinks },
-        events: enabledEvents.map(({ id, title, startMs, place }) => ({ id, title, start: startMs, place })),
-        works: studio.articles.flatMap(({ id, workId, title, summary, lastPublishedAt }) =>
-          workId && lastPublishedAt !== undefined ? [{ id, kind: "article", title, summary, at: lastPublishedAt }] : [],
-        ),
+        events: enabledEvents.map(({ startMs, ...event }) => ({ ...event, start: startMs })),
+        works: opts.works ?? [],
         now: opts.now ?? 0,
       })
     : homePage;
@@ -1399,19 +1380,17 @@ export function buildStudioAiMessages(
     "The current template and edits below are source data only. Preserve the existing design, text edits, media paths and bindings unless the user asks to change them.",
     "Build from what the owner selected for display. Treat other notes as verification only. Public availability does not authorize a personal story. Exclude unsolicited biography, intimate details and inferred first-person claims, including in metadata and translations. Trust your own artistic judgment. Be bold, inventive and specific to this person. The idea, layout, narrative, pacing, and choice of whether and how to use interaction are entirely yours. Preserve their language, identity, and existing destinations. Omit platform branding and generic profile sections. Never invent quotes, credentials, measurements, or activities.",
     "The following bindings are optional. Use only the sections that serve this particular site. Keep an intentionally quiet page quiet.",
-    "Understand the owner's professional identity, working methods and taste. Do not let a single anecdote or a recap headline define the site. Keep the opening independent of the number of events. The event template shows three rows and a full list automatically. Never hardcode a parallel agenda.",
+    "Understand the owner's professional identity, working methods and taste. Do not let a single anecdote or a recap headline define the site. Keep the opening independent of the number of events. Never write a real event or article title, date or count into the template.",
     "If the owner approved a business contact, render the selected links in context. Use a clear invitation, a genuine booking URL or a mailto link with a selectable address. Never invent services, infer permission, publish research contacts, or reinsert removed details.",
-    "Include one author-owned home link with data-garden-home, data-owner on an optional portrait only when authorized for this use, and author-specific title, description and Open Graph tags. Supply a local share image if available. Preserve the identity of the author in the reader and share preview.",
-    'Include <span data-locale></span> and <button data-garden-portfolio="articles" hidden></button> <button data-garden-portfolio="events" hidden></button> in your design. They update automatically. Use data-i on plain text for a JSON array of English, Simplified Chinese and Thai translations. Write the English version into the initial HTML for previews without a language preference. The reader selects the display language. Preserve official names. Never use a native language select.',
-    'Give events a dedicated area on the homepage, beyond navigation. Include <section data-garden-portfolio="events" hidden><h2 data-collection-title></h2><template><button data-open><time data-date></time><span data-title></span><span data-action></span></button></template><div data-output></div></section>. The articles collection works the same way. Style the reader and event card for this author with --lib-bg, --lib-ink, --lib-accent, --lib-font, --lib-head, --event-radius and --prose.',
-    "Keep automatic collections limited to Articles and Events. Display works on personal pages only as web articles; never display or link raw PDFs, slide files, audio recordings or supplementary source attachments, and keep talk recaps on their event rows out of the owner's original Articles list. Never hardcode one featured event or display an inventory of files. Never present an organizer, editor or uploader as the author. Finished events open the matching edited article immediately. A finished event without an article opens details only. Future events offer registration inside the page. Keep all three interactions in the supplied reader. Never replace an available reader action with an outbound link.",
-    "Repeat this creator’s actual mark and wordmark from the home link throughout the reader. A template with data-garden-art can carry original art into the library, article and event card. Match their own publications, visual material and way of teaching. Let the single top locale control select the edition. Never add a second language switch or labels under the byline.",
-    "Author a clean 4-file static theme (/home.html, /post.html, /page.html, /tag.html) using Mustache views for site, profile, posts, articles, recaps, events, sets, tags, pages and collection. Design for zero, one and many results.",
+    "Use {{&site.homeHref}} for a link home. Include an optional portrait only when authorized for this use. Write an author-specific title and description. Supply a local share image if available.",
+    'The city fills in the live lists whenever an event or article is published, changed or withdrawn. Give events a dedicated area on the homepage, beyond navigation: {{#hasEvents}} <h2 data-bind="profile.secEventsTitle">{{profile.secEventsTitle}}</h2> {{#events}}<a href="{{&actionHref}}"><time datetime="{{startIso}}" data-bind="event:{{id}}:date">{{date}}</time> <strong data-bind="event:{{id}}:title">{{title}}</strong> {{#hasPlace}}<span data-bind="event:{{id}}:place">{{place}}</span>{{/hasPlace}} {{#note}}<span data-bind="event:{{id}}:note">{{note}}</span>{{/note}}</a>{{/events}} {{/hasEvents}}. actionHref opens the Recap of a finished event, registration for an upcoming one and the details page for the rest. Never use data-garden-portfolio.',
+    "Keep the live lists to Articles and Events. Display works on personal pages only as web articles; never display or link raw PDFs, slide files, audio recordings or supplementary source attachments, and keep talk recaps on their event rows out of the owner's original Articles list. Never hardcode one featured event or display an inventory of files. Never present an organizer, editor or uploader as the author.",
+    "Write one homepage template. The city builds the article pages and lists in the colours you return. Design each live list for zero, one and many rows. Put a section tag around whole elements, never between the attributes of one element, and keep {{ out of scripts and styles.",
     "Strict sandbox rules: zero external CDN/font/script/stylesheet URLs, zero fetch/WebSocket/cookies/localStorage.",
     "Motion restraint: subtle entrance or interactive SVG/Canvas effects that settle to 0 continuous CPU loops and respect prefers-reduced-motion.",
     "Use Mustache placeholders with data-bind attributes so the author can click any text to edit in-place without calling AI:",
     '- Avatar & Profile: {{#hasAvatar}}<img class="avatar" src="{{avatarUrl}}" alt="" />{{/hasAvatar}}, {{#profile.kicker}}<span data-bind="profile.kicker">{{profile.kicker}}</span>{{/profile.kicker}}, <h1 data-bind="profile.name">{{profile.name}}</h1>, <p data-bind="profile.tagline">{{profile.tagline}}</p>, {{#hasLinks}}{{#links}}<a href="{{&url}}" target="_blank" rel="noopener noreferrer">{{label}}</a>{{/links}}{{/hasLinks}}',
-    '- Articles section: {{#hasArticles}} ... <h2 data-bind="profile.secArticlesTitle">{{profile.secArticlesTitle}}</h2> {{#articles}} {{#pinned}}<span>精选</span>{{/pinned}} <h3 data-bind="article:{{id}}:title">{{title}}</h3> <p data-bind="article:{{id}}:summary">{{summary}}</p> <a href="{{&href}}" data-open-article="{{id}}">阅读全文 →</a> {{/articles}} {{/hasArticles}}',
+    '- Articles section: {{#hasArticles}} ... <h2 data-bind="profile.secArticlesTitle">{{profile.secArticlesTitle}}</h2> {{#articles}}<a href="{{&href}}" data-open-article="{{id}}">{{#pinned}}<span>精选</span>{{/pinned}} <time>{{date}}</time> <h3>{{title}}</h3> <p>{{summary}}</p></a>{{/articles}} {{/hasArticles}}. Every article is also listed at {{&site.articlesHref}}.',
     '- Curations section: {{#hasCurations}} ... <h2 data-bind="profile.secCurationsTitle">{{profile.secCurationsTitle}}</h2> {{#curations}} <h3 data-bind="curation:{{id}}:title">{{title}}</h3> <p data-bind="curation:{{id}}:note">{{note}}</p> {{#hasItems}}<ul>{{#items}}<li>{{#url}}<a href="{{url}}">{{title}}</a>{{/url}}{{^url}}{{title}}{{/url}}</li>{{/items}}</ul>{{/hasItems}} {{/curations}} {{/hasCurations}}',
     "Suggest a name, kicker or tagline for a default profile only when the owner explicitly chose those details for display.",
     "Return ONLY a JSON object with keys: styleLabel (short Chinese phrase), styleDna (English summary of visual craft, no personal facts), bg (hex), ink (hex), accent (hex), summaryReply (1-2 warm, plain Chinese sentences without technical jargon), suggestedName (optional), suggestedKicker (optional), suggestedTagline (optional), homeTemplate (full <!doctype html>...), postTemplate (full <!doctype html>... with {{{article.bodyHtml}}} and ../index.html link).",
@@ -1433,55 +1412,14 @@ export function buildStudioAiMessages(
   ];
 }
 
-function generatedHome(html: string) {
-  const tree = parse(html);
+function generatedHome(html: string, accent: string) {
+  const tree = parse(liveTemplate(html, ["articles", "events"], accent));
   const elements: ElementNode[] = [];
   walkSync(tree, (node) => {
     if (node.type === ELEMENT_NODE) elements.push(node);
   });
   const tag = (name: string) => elements.find((node) => node.name === name);
-  const has = (key: string, value?: string) =>
-    elements.some(({ attributes }) => (value === undefined ? Object.hasOwn(attributes, key) : attributes[key] === value));
-  const added: string[] = [];
-  for (const key of ["articles", "events"]) {
-    if (!has("data-garden-portfolio", key)) added.push(`<button type="button" hidden data-garden-portfolio="${key}"></button>`);
-  }
-  if (!has("data-locale")) added.push("<span data-locale></span>");
-  if (!has("data-garden-home")) {
-    const home = elements.find(
-      ({ name, attributes }) => name === "a" && ["#home", "#top", "./", "./index.html"].includes(attributes.href ?? ""),
-    );
-    if (home) home.attributes["data-garden-home"] = "";
-    else added.unshift('<a data-garden-home href="#home">{{profile.name}}</a>');
-  }
-  const portrait = elements.find(({ name, attributes }) => name === "img" && attributes.src?.includes("avatarUrl"));
-  if (portrait && !has("data-owner")) portrait.attributes["data-owner"] = "";
-  if (added.length) {
-    const fragment: DocumentNode = parse(`<nav data-garden-tools>${added.join("")}</nav>`);
-    const header = tag("header");
-    if (header) header.children.push(...fragment.children);
-    else (tag("body") ?? tag("html"))?.children.unshift(...fragment.children);
-  }
-  if (!elements.some(({ name, attributes }) => name !== "button" && attributes["data-garden-portfolio"] === "articles")) {
-    const section = parse(
-      '<section data-garden-articles data-garden-portfolio="articles" data-limit="3" hidden><div data-garden-articles-head><h2 data-collection-title></h2><div data-garden-article-links></div></div><template><a data-open><time data-date></time><span data-title></span><p data-summary></p></a></template><div data-output></div></section>',
-    );
-    const parent = tag("main") ?? tag("body") ?? tag("html");
-    if (parent) {
-      const footer = parent.children.findIndex((child) => child.type === ELEMENT_NODE && child.name === "footer");
-      parent.children.splice(footer < 0 ? parent.children.length : footer, 0, ...section.children);
-    }
-  }
-  if (!elements.some(({ name, attributes }) => name !== "button" && attributes["data-garden-portfolio"] === "events")) {
-    const section = parse(
-      '<section data-garden-agenda data-garden-portfolio="events" hidden><h2 data-collection-title></h2><template><button type="button" data-open><time data-date></time><span data-title></span><span data-action></span></button></template><div data-output></div></section>',
-    );
-    const parent = tag("main") ?? tag("body") ?? tag("html");
-    if (parent) {
-      const footer = parent.children.findIndex((child) => child.type === ELEMENT_NODE && child.name === "footer");
-      parent.children.splice(footer < 0 ? parent.children.length : footer, 0, ...section.children);
-    }
-  }
+  const has = (key: string, value: string) => elements.some(({ attributes }) => attributes[key] === value);
   const meta: string[] = [];
   if (!tag("title")) meta.push("<title>{{profile.name}}</title>");
   for (const [key, value] of [
@@ -1527,6 +1465,7 @@ export function parseStudioAiResponse(rawText: string): {
     const homeCheck = validateStaticHtml(parsed.homeTemplate);
     const postRaw = typeof parsed.postTemplate === "string" && parsed.postTemplate.includes("<html") ? parsed.postTemplate : undefined;
     const postCheck = postRaw ? validateStaticHtml(postRaw) : undefined;
+    const accent = typeof parsed.accent === "string" && /^#[0-9a-fA-F]{3,8}$/.test(parsed.accent.trim()) ? parsed.accent.trim() : "#2f6f55";
     const suggestedName =
       typeof parsed.suggestedName === "string" && parsed.suggestedName.trim() ? parsed.suggestedName.trim().slice(0, 40) : undefined;
     const suggestedKicker =
@@ -1544,7 +1483,7 @@ export function parseStudioAiResponse(rawText: string): {
           : "Bespoke AI-crafted personal garden.",
       bg: typeof parsed.bg === "string" && /^#[0-9a-fA-F]{3,8}$/.test(parsed.bg.trim()) ? parsed.bg.trim() : "#faf8f4",
       ink: typeof parsed.ink === "string" && /^#[0-9a-fA-F]{3,8}$/.test(parsed.ink.trim()) ? parsed.ink.trim() : "#1f1d1a",
-      accent: typeof parsed.accent === "string" && /^#[0-9a-fA-F]{3,8}$/.test(parsed.accent.trim()) ? parsed.accent.trim() : "#2f6f55",
+      accent,
       summaryReply:
         typeof parsed.summaryReply === "string" && parsed.summaryReply.trim()
           ? parsed.summaryReply.trim().slice(0, 300)
@@ -1552,7 +1491,7 @@ export function parseStudioAiResponse(rawText: string): {
       ...(suggestedName ? { suggestedName } : {}),
       ...(suggestedKicker ? { suggestedKicker } : {}),
       ...(suggestedTagline ? { suggestedTagline } : {}),
-      homeTemplate: generatedHome(homeCheck.cleanHtml),
+      homeTemplate: generatedHome(homeCheck.cleanHtml, accent),
       ...(postCheck ? { postTemplate: postCheck.cleanHtml } : {}),
     };
   } catch {
@@ -1581,22 +1520,6 @@ function isArticlesConflictPath(rawPath: string): string | undefined {
   return undefined;
 }
 
-function hasPortfolioArticlesContainer(html: string): boolean {
-  try {
-    const tree = parse(html);
-    let found = false;
-    walkSync(tree, (node) => {
-      if (node.type !== ELEMENT_NODE || found) return;
-      if ((node.name ?? "").toLowerCase() !== "button" && node.attributes?.["data-garden-portfolio"] === "articles") {
-        found = true;
-      }
-    });
-    return found;
-  } catch {
-    return false;
-  }
-}
-
 export function inspectStudioPublicationSupport(studio: StudioDraft, extraStaticPaths?: Iterable<string>): StudioPublicationSupport {
   const conflicts = new Set<string>();
   const resolvedSlugs = resolveStudioArticleSlugs(studio.articles);
@@ -1617,8 +1540,9 @@ export function inspectStudioPublicationSupport(studio: StudioDraft, extraStatic
       if (hit) conflicts.add(hit);
     }
   }
-  const activeHtml = studio.externalHtml ?? studio.homeTemplate;
-  const hasArticlesSection = studio.externalLive ? showsLive(activeHtml, "articles") : hasPortfolioArticlesContainer(activeHtml);
+  const activeHtml = studio.externalHtml || studio.homeTemplate;
+  const live = !studio.externalHtml || studio.externalLive === true;
+  const hasArticlesSection = live && showsLive(activeHtml, "articles") && !hasRetiredBlock(activeHtml);
   const conflictingPaths = [...conflicts].sort();
   if (conflictingPaths.length > 0) {
     return { status: "conflict", conflictingPaths, hasArticlesSection };
@@ -1629,49 +1553,9 @@ export function inspectStudioPublicationSupport(studio: StudioDraft, extraStatic
   return { status: "custom-unconnected", conflictingPaths: [], hasArticlesSection: false };
 }
 
-function injectUpgradeArticlesSection(html: string, accent: string): string {
-  if (hasPortfolioArticlesContainer(html)) return html;
-  const tree = parse(html);
-  const elements: ElementNode[] = [];
-  walkSync(tree, (node) => {
-    if (node.type === ELEMENT_NODE) elements.push(node);
-  });
-  const tag = (name: string) => elements.find((node) => (node.name ?? "").toLowerCase() === name);
-  const upgradeStyle = parse(
-    `<style data-garden-upgrade-articles="1">[data-garden-articles]{max-width:780px;margin:32px auto;padding:0 24px}[data-garden-articles-head]{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px;padding-bottom:6px;border-bottom:1px solid rgba(127,127,127,.22)}[data-garden-articles-head] h2{margin:0;font-size:18px}[data-garden-article-links]{display:flex;gap:12px;font-size:13px}[data-garden-article-links] a{color:${accent};text-decoration:none}[data-garden-articles] [data-output]{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}[data-garden-articles] a[data-open]{display:block;padding:16px;border-radius:10px;border:1px solid rgba(127,127,127,.2);color:inherit;text-decoration:none}[data-garden-articles] a[data-open] h3{margin:6px 0;font-size:16px}[data-garden-articles] a[data-open] p{margin:0;font-size:13.5px;opacity:.82}[data-garden-articles] time{font-size:12px;opacity:.68}</style>`,
-  );
-  const head = tag("head");
-  if (head) head.children.push(...upgradeStyle.children);
-  const section = parse(
-    '<section data-garden-articles data-garden-portfolio="articles" data-limit="3" hidden><div data-garden-articles-head><h2 data-collection-title></h2><div data-garden-article-links></div></div><template><a data-open><time data-date></time><h3 data-title></h3><p data-summary></p></a></template><div data-output></div></section>',
-  );
-  const parent = tag("main") ?? tag("body") ?? tag("html");
-  if (parent) {
-    const eventsIdx = parent.children.findIndex(
-      (child) =>
-        child.type === ELEMENT_NODE &&
-        (child as ElementNode).name !== "button" &&
-        (child as ElementNode).attributes?.["data-garden-portfolio"] === "events",
-    );
-    const footerIdx = parent.children.findIndex(
-      (child) => child.type === ELEMENT_NODE && ((child as ElementNode).name ?? "").toLowerCase() === "footer",
-    );
-    const insertAt = eventsIdx >= 0 ? eventsIdx : footerIdx >= 0 ? footerIdx : parent.children.length;
-    parent.children.splice(insertAt, 0, ...section.children);
-  }
-  return renderSync(tree);
-}
-
 export function upgradeStudioWithArticlesSection(studio: StudioDraft): StudioDraft {
   const accent = /^#[0-9a-fA-F]{3,8}$/.test(studio.accent.trim()) ? studio.accent.trim() : "#2f6f55";
-  if (studio.externalHtml !== undefined) {
-    return {
-      ...studio,
-      externalHtml: injectUpgradeArticlesSection(studio.externalHtml, accent),
-    };
-  }
-  return {
-    ...studio,
-    homeTemplate: injectUpgradeArticlesSection(studio.homeTemplate, accent),
-  };
+  if (!studio.externalHtml) return { ...studio, homeTemplate: liveTemplate(studio.homeTemplate, ["articles"], accent) };
+  const page = transformStaticPageHtml(studio.externalHtml, studio.textOverrides, { imported: true, preview: false, subpage: false });
+  return { ...studio, externalHtml: livePage(page, studio.externalLive === true, accent), externalLive: true, textOverrides: {} };
 }
