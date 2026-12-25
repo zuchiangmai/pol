@@ -57,6 +57,7 @@ declare module "cordis" {
   }
   interface Events {
     "apps/changed"(): void;
+    "apps/catalog"(): void;
     "apps/model"(id: string): void;
     "apps/carried"(): void;
     "apps/chosen"(): void;
@@ -553,6 +554,10 @@ export class AppsService extends Service {
       if (await this.hotSwapApp(item.updated, item.previous, item.wasClient)) {
         swapped.push(item.updated.name);
       }
+    }
+    if (!this.disposed) {
+      if (!rosterChanged) this.changed();
+      this.home.emit("apps/catalog");
     }
     return swapped;
   }

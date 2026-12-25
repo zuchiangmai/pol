@@ -1,7 +1,7 @@
 import { type ClockLike, cell, clockNow, derive, keepFields, localReady, readSite, sameData } from "@pol/app-kit";
 import type { AppStatus, Shipped as ShippedRow } from "@pol/apps";
 import { type City, readCityLocal } from "@pol/contract/city";
-import { DEFAULT_TYPE, DESK_TYPE, isCityBoard, type Listing, marketOf, TAKEDOWN_TYPE } from "@pol/contract/market";
+import { DEFAULT_TYPE, DESK_TYPE, isCityBoard, type Listing, marketOf, type ShippedCatalog, TAKEDOWN_TYPE } from "@pol/contract/market";
 import type { ProjectionSource, ProjectionState } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
 import { hasRole, INVITE_TYPE, isValueMap, ROLE_TYPE } from "@pol/zu";
@@ -79,6 +79,33 @@ function sameShippedRows(a: readonly ShippedRow[], b: readonly ShippedRow[]): bo
   return sameData(a, b);
 }
 
+function sameShippedCatalog(a: ShippedCatalog, b: ShippedCatalog): boolean {
+  if (a === b) return true;
+  if (a.listings.length !== b.listings.length || a.defaults.size !== b.defaults.size || a.catalogued.size !== b.catalogued.size) {
+    return false;
+  }
+  for (const id of a.defaults) if (!b.defaults.has(id)) return false;
+  for (const id of a.catalogued) if (!b.catalogued.has(id)) return false;
+  for (let i = 0; i < a.listings.length; i++) {
+    const left = a.listings[i];
+    const right = b.listings[i];
+    if (!left || !right) return false;
+    if (
+      left.id !== right.id ||
+      left.cid !== right.cid ||
+      left.version !== right.version ||
+      left.title !== right.title ||
+      left.summary !== right.summary ||
+      left.desk !== right.desk ||
+      !sameData(left.grants, right.grants) ||
+      !sameData(left.services, right.services)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 interface CitySide {
   readonly city: string;
   readonly read: boolean;
@@ -141,7 +168,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   const sliceStatusCell = cell<ProjectionState>({ ready: false });
   const sideCell = cell<CitySide>(EMPTY_SIDE);
   const actionErrorCell = cell<string | undefined>(undefined);
-  const shipped = ctx.apps.catalog();
+  const shippedCell = cell<ShippedCatalog>(ctx.apps.catalog());
 
   const listingsByCity = new Map<string, ProjectionSource<readonly HeldRecord[]>>();
   let boundCity = "";
@@ -205,9 +232,18 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     return src;
   };
 
-  const optionals = new Map<string, readonly string[]>(shipped.optional);
+  const optionals = new Map<string, readonly string[]>(shippedCell.getSnapshot().optional);
   const pendingOptionals = new Set<string>();
   const optionalsTick = cell(0);
+  let openedAt = 0;
+  const syncShippedCatalog = (): boolean => {
+    const next = ctx.apps.catalog();
+    for (const [cid, list] of next.optional) optionals.set(cid, list);
+    if (sameShippedCatalog(shippedCell.getSnapshot(), next)) return false;
+    shippedCell.set(next);
+    openedAt = 0;
+    return true;
+  };
   const trySyncOptional = (l: Listing): readonly string[] | undefined => {
     if (l.services.length === 0) return [];
     const cached = optionals.get(l.cid);
@@ -231,15 +267,14 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     optionals.set(l.cid, opt);
     return opt;
   };
-  let openedAt = 0;
   let readPromise: Promise<void> | undefined;
   let again: { markOpened: boolean } | undefined;
 
   let lastMarket: Market = EMPTY;
 
   const market = derive(
-    [sliceRecordsCell, sliceStatusCell, citiesCell, sideCell, meCell, actionErrorCell, optionalsTick],
-    (records, sliceStatus, citiesSnap, side, did, actionError): Market => {
+    [sliceRecordsCell, sliceStatusCell, citiesCell, sideCell, meCell, actionErrorCell, optionalsTick, shippedCell],
+    (records, sliceStatus, citiesSnap, side, did, actionError, _optTick, currentShipped): Market => {
       if (!side.read && !side.loading && actionError === undefined) return lastMarket;
       const city = citiesSnap.shown;
       if (side.city !== city || !side.town) {
@@ -254,11 +289,11 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       }
 
       const held = marketOf(city, records, side.town.state);
-      const ours = city === home ? shipped.listings : [];
+      const ours = city === home ? currentShipped.listings : [];
       const coordinator = did !== undefined && hasRole(side.town.state, did, "coordinator");
       const offered = (l: Listing) => l.publisher !== POL || !isCityBoard(l.name) || coordinator;
       const own = ours.filter((l) => offered(l) && !held.takenDown.has(l.id));
-      const builtIn = own.filter((l) => shipped.defaults.has(l.id) && !held.notDefault.has(l.id)).map((l) => l.id);
+      const builtIn = own.filter((l) => currentShipped.defaults.has(l.id) && !held.notDefault.has(l.id)).map((l) => l.id);
       const deskOf = (l: Listing): boolean => (held.deskShown.has(l.id) ? true : held.deskHidden.has(l.id) ? false : l.desk !== false);
       const withDesk = (l: Listing): Listing => {
         const on = deskOf(l);
@@ -391,6 +426,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   async function readOnce(markOpened: boolean): Promise<void> {
     const city = citiesCell.getSnapshot().shown;
     if (!city) return;
+    syncShippedCatalog();
     actionErrorCell.set(undefined);
     sideCell.set(keepFields(sideCell.getSnapshot(), { ...sideCell.getSnapshot(), loading: true, error: undefined }));
     try {
@@ -398,7 +434,9 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       const [records, read] = await Promise.all([readListingRecords(city, listingsSrc, markOpened), townOf(city)]);
       if (!live || city !== citiesCell.getSnapshot().shown) return;
       watchShown(city);
-      if (city === home && shipped.catalogued.size > 0) ctx.apps.retire(shipped.catalogued);
+      syncShippedCatalog();
+      const currentShipped = shippedCell.getSnapshot();
+      if (city === home && currentShipped.catalogued.size > 0) ctx.apps.retire(currentShipped.catalogued);
       const held = marketOf(city, records, read.state);
       const dynamicOptionals = held.listings.filter((l) => trySyncOptional(l) === undefined);
       const [names] = await Promise.all([
@@ -477,10 +515,17 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     if (market.getSnapshot().read) reread();
   });
   ctx.on("apps/changed", looked);
+  ctx.on("apps/catalog", () => {
+    if (!live) return;
+    if (syncShippedCatalog()) {
+      looked();
+      if (citiesCell.getSnapshot().shown === home) reread();
+    }
+  });
   ctx.on("apps/chosen", looked);
   ctx.on("internal/service", looked);
 
-  if (home !== "" && shipped.listings.length > 0) {
+  if (home !== "" && shippedCell.getSnapshot().listings.length > 0) {
     void read(false);
   }
 
@@ -525,6 +570,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
   }
 
   const openAction = async (): Promise<void> => {
+    syncShippedCatalog();
     looked();
     if (readPromise) {
       await readPromise;
@@ -557,7 +603,8 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
         l = listing(id);
       }
       if (!l && citiesCell.getSnapshot().shown === home) {
-        l = shipped.listings.find((x) => x.id === id && !market.getSnapshot().takenDown.has(x.id));
+        syncShippedCatalog();
+        l = shippedCell.getSnapshot().listings.find((x) => x.id === id && !market.getSnapshot().takenDown.has(x.id));
       }
       if (!l || (isCityBoard(l.id) && !market.getSnapshot().coordinator)) return "This app isn’t in the Workshop.";
       await ctx.apps.install(l, citiesCell.getSnapshot().shown, l.grants);
@@ -596,7 +643,9 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
       if (hasNow()) return { status: "installed" };
       const shown = citiesCell.getSnapshot().shown;
       if (shown === home) {
-        const builtIn = shipped.listings.find((l) => (id ? l.id === id : l.name === name));
+        syncShippedCatalog();
+        const currentShipped = shippedCell.getSnapshot();
+        const builtIn = currentShipped.listings.find((l) => (id ? l.id === id : l.name === name));
         if (
           builtIn &&
           !market.getSnapshot().takenDown.has(builtIn.id) &&
@@ -605,7 +654,7 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
           const missing = await missingServicesOf(builtIn);
           if (missing.length === 0) {
             if (ctx.apps.choices()[builtIn.id]?.on === false) return { status: "confirm", listing: builtIn };
-            const isDefault = Boolean(shipped.defaults.has(builtIn.id) && !market.getSnapshot().takenDown.has(builtIn.id));
+            const isDefault = Boolean(currentShipped.defaults.has(builtIn.id) && !market.getSnapshot().takenDown.has(builtIn.id));
             await ctx.apps.install(builtIn, home, builtIn.grants, isDefault);
             looked();
             return { status: "installed" };
