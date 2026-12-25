@@ -415,6 +415,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
 
   let studio: StudioDraft = defaultStudioDraft({ now: ctx.clock.now() });
   let studioKept = false;
+  let publishedHome: string | undefined;
   let studioMediaUrls: Readonly<Record<string, string>> = {};
   let uploadedStaticSnapshot: { readonly rev: number; readonly listed: Readonly<Record<string, FileRef>> } | undefined;
   const studioPast: { readonly patches: Patch[]; readonly inversePatches: Patch[] }[] = [];
@@ -513,7 +514,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }));
     const nextMediaFiles: Record<string, FileRef> = {};
     for (const [path, ref] of Object.entries(activeFiles)) {
-      if (/\.html?$/i.test(path)) continue;
+      if (/\.html?$/i.test(path) && (publishedHome === undefined || path === "/home.html" || path === "/index.html")) continue;
       nextMediaFiles[path] = ref;
     }
     if (cardAvatar && avatarPath && !nextMediaFiles[avatarPath]) {
@@ -542,10 +543,36 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
+  const openPublishedSite = async (): Promise<void> => {
+    await waitForLocalRead();
+    if (studioKept) return;
+    const head = headOf(personOf(me()));
+    if (!head || head.body.off || head.body.kind !== "static") return;
+    const listed = listedOf(head);
+    const entry = siteEntryPath(Object.keys(listed));
+    const hash = entry && listed[entry]?.hash;
+    if (!hash || head.cid === publishedHome) return;
+    const bytes = (await files.read(hash)) ?? (await files.read(hash));
+    if (studioKept) return;
+    if (!bytes) throw new Error("Can’t read this file.");
+    publishedHome = head.cid;
+    studio = {
+      ...studio,
+      styleId: "imported",
+      styleLabel: "自定义上传网页",
+      externalHtml: validateStaticHtml(new TextDecoder().decode(bytes)).cleanHtml,
+      externalLive: entry === "/home.html",
+    };
+    uploadedStaticSnapshot = { rev: studio.rev, listed };
+    hydrateStudioFromRecords(personOf(me()));
+    say();
+  };
+
   const settleDraft = (): void => {
     if (!opened || publishing) return;
     const mine = personOf(me());
     hydrateStudioFromRecords(mine);
+    if (studioSlicesOpened) void openPublishedSite().catch(() => undefined);
     const pub = gardenPub();
     if (!kept && pub) {
       draft = publishedDraft(pub, mine);
@@ -1405,7 +1432,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const generateStudioSite = async (input: StudioGenerateInput): Promise<void> => {
-    await loaded;
+    await openPublishedSite();
     const prompt = input.prompt.trim();
     if (studio.externalHtml) throw refusal("Open this webpage in Assistant to make changes.");
     if (!prompt && !input.inspireDna) throw refusal("Couldn’t update this design.");
@@ -1525,7 +1552,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     await waitForLocalRead();
     if (handle() === "") throw new Error(NO_NAME);
     await ensureStudioSlices();
-    follow(reads.getSnapshot());
+    await openPublishedSite();
     publishing = true;
     say();
     try {
@@ -1733,7 +1760,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const owner = me();
     if (includeFiles) {
       await ensureStudioSlices();
-      follow(reads.getSnapshot());
+      await openPublishedSite();
     }
     const { rev } = studio;
     checkStudio(rev, owner);
@@ -3007,7 +3034,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     async openStudio() {
       await waitForLocalRead();
       await ensureStudioSlices();
-      follow(reads.getSnapshot());
+      await openPublishedSite().catch(() => undefined);
       await hydrateStudioMediaUrls();
       say();
     },

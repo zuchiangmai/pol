@@ -1119,6 +1119,7 @@ test("two-device replay never resurrects draft-reverted or deleted legacy Studio
 
   for (const queryAll of [false, true]) {
     const deviceB = start(garden, { me: AUTHOR, residents: [AUTHOR] });
+    for (const { bytes, type } of deviceA.files.values()) await deviceB.ctx.files.put(bytes, type);
     const replayed = await deviceA.ctx.store.query(queryAll ? { all: true } : {});
     for (const rec of replayed) {
       if (rec.body !== undefined) {
