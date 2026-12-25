@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { field, fields, type LiveFields } from "@pol/boot/config";
 import { CORS } from "@pol/boot/http";
 import {
@@ -832,8 +832,38 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
     },
   });
 
-  const rosters = new Map<string, { revision: string; state: string }>();
-  const studies = new Map<string, { revision: string; state: string }>();
+  const uiStatePath = join(storage.root, "demos", "ui-state.json");
+  const loadPersistedUiMaps = (): {
+    rosters: Map<string, { revision: string; state: string }>;
+    studies: Map<string, { revision: string; state: string }>;
+  } => {
+    try {
+      const raw = JSON.parse(readFileSync(uiStatePath, "utf8")) as {
+        rosters?: Record<string, { revision: string; state: string }>;
+        studies?: Record<string, { revision: string; state: string }>;
+      };
+      return {
+        rosters: new Map(Object.entries(raw.rosters ?? {})),
+        studies: new Map(Object.entries(raw.studies ?? {})),
+      };
+    } catch {
+      return { rosters: new Map(), studies: new Map() };
+    }
+  };
+  const { rosters, studies } = loadPersistedUiMaps();
+  const persistUiMaps = (): void => {
+    try {
+      mkdirSync(dirname(uiStatePath), { recursive: true });
+      writeFileSync(
+        uiStatePath,
+        JSON.stringify({
+          rosters: Object.fromEntries(rosters),
+          studies: Object.fromEntries(studies),
+        }),
+        { mode: 0o600 },
+      );
+    } catch {}
+  };
   const receipts = new Map<string, { operation: string; job: string; state: AgentJobState; createdAt: number }>();
 
   const buildAgentEntries = (messages: readonly DemosThreadMessage[]) => {
@@ -984,6 +1014,13 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
         : st === "waiting_approval" && runSnap.live?.tools?.length
           ? { phase: "tool" as const, tools: runSnap.live.tools.map((t) => ({ ...t })) }
           : undefined;
+    const failureText =
+      st === "failed"
+        ? runSnap.runFailure?.detail?.trim() ||
+          (runSnap.runFailure ? `Run ended without answer (${runSnap.runFailure.reason}).` : undefined)
+        : undefined;
+    const failureKind = st === "failed" && runSnap.runFailure?.reason === "turn_limit" ? "no_progress" : undefined;
+    const stopReasonText = st === "stopped" ? runSnap.runFailure?.detail?.trim() || "stopped by user" : undefined;
     const revSig = JSON.stringify([
       view.cursor,
       st,
@@ -991,6 +1028,8 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       entries.length,
       entries.at(-1)?.entryId ?? 0,
       livePayload ?? null,
+      failureText ?? "",
+      stopReasonText ?? "",
       pendingDevice?.workId ?? "",
       pendingQuestion?.questionId ?? "",
       compiled.deliverables.map((d) => `${d.id}:${d.kind}:${d.title}:${d.blobs?.length ?? 0}`),
@@ -1010,7 +1049,12 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
         tokens,
         createdAt: view.thread.createdAt,
         updatedAt: view.thread.updatedAt,
+        inChat: true,
+        hasBackgroundOrigin: false,
         ...(lastAssistant?.text ? { text: lastAssistant.text } : {}),
+        ...(failureText ? { error: failureText } : {}),
+        ...(failureKind ? { errorKind: failureKind } : {}),
+        ...(stopReasonText ? { stopReason: stopReasonText } : {}),
         ...(isStreamFrame ? {} : { pollMs: st === "running" ? 350 : 5000 }),
       },
       entries,
@@ -1453,6 +1497,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
         if (cur?.revision && args.base !== cur.revision) return { ...cur, conflict: true };
         const next = { revision: randomUUID().slice(0, 10), state: args.state };
         rosters.set(asker, next);
+        persistUiMaps();
         return { ...next, conflict: false };
       },
       async "study-read"(args, c) {
@@ -1469,6 +1514,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
         }
         const next = { revision: randomUUID().slice(0, 10), state: args.state };
         studies.set(key, next);
+        persistUiMaps();
         return { ...next, learned: "[]", pending: false, conflict: false };
       },
       async "pass-list"() {

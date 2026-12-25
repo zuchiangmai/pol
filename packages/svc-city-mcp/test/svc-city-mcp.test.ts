@@ -383,4 +383,44 @@ Visceral fat around abdominal organs carries the strongest metabolic signal.
       storage.close();
     }
   });
+
+  it("settles unanswered model failures to failed state with runFailure detail instead of silently returning idle", async () => {
+    const root = makeTempDir();
+    const faux = fauxProvider();
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const fauxModel = faux.getModel();
+
+    const demos = await DemosServer.open({
+      dataDir: join(root, "demos"),
+      models,
+      defaultModel: { provider: fauxModel.provider, modelId: fauxModel.id },
+    });
+
+    try {
+      faux.setResponses([
+        fauxAssistantMessage([], {
+          stopReason: "error",
+          errorMessage: "Upstream provider returned 400 invalid request",
+        }),
+      ]);
+
+      const turn = await demos.threads.send({
+        ownerId: "did:zu:owner1000000000000000000",
+        text: "Trigger upstream failure.",
+      });
+      const finalState = await demos.waitForThreadIdle(turn.threadId);
+      expect(finalState).toBe("failed");
+
+      const threadView = await demos.threads.get({ threadId: turn.threadId, limit: 10 });
+      expect(threadView.thread.state).toBe("failed");
+
+      const runSnap = await demos.engine.inspectThreadRun(turn.threadId, 10);
+      expect(runSnap.runFailure).toBeDefined();
+      expect(runSnap.runFailure?.reason).toBe("model_error");
+      expect(runSnap.runFailure?.detail).toContain("Upstream provider returned 400");
+    } finally {
+      await demos.close();
+    }
+  });
 });

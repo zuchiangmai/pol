@@ -73,11 +73,17 @@ export interface DemosTranscriptEntry {
   readonly data?: string;
 }
 
+export interface DemosRunFailure {
+  readonly reason: string;
+  readonly detail?: string;
+}
+
 export interface DemosThreadRunSnapshot {
   readonly conversationId?: number;
   readonly entries: readonly DemosTranscriptEntry[];
   readonly hasMoreBefore: boolean;
   readonly live?: DemosLiveProgress;
+  readonly runFailure?: DemosRunFailure;
   readonly tokens: number;
 }
 
@@ -528,7 +534,14 @@ export class DemosHarness {
                   }
                   const tokens = await instanceRef.threadTokens(scope.threadId);
                   const pendingQ = artifactsAndQuestions.listPendingQuestions(scope.threadId);
-                  const settledState: DemosThreadState = pendingQ.length > 0 ? "waiting_input" : "idle";
+                  const settledState: DemosThreadState =
+                    pendingQ.length > 0
+                      ? "waiting_input"
+                      : end.kind === "unanswered"
+                        ? end.reason === "aborted"
+                          ? "stopped"
+                          : "failed"
+                        : "idle";
                   collab.updateThreadMeta(scope.threadId, { state: settledState, tokens });
                 }
               })();
@@ -655,7 +668,7 @@ export class DemosHarness {
         agent: {
           model: active.model,
           thinkingLevel: active.thinkingLevel,
-          maxTurns: 80,
+          maxTurns: 160,
           instructions: composeInstructions(opts.soul ?? bot.soul),
         },
       },
@@ -993,11 +1006,20 @@ export class DemosHarness {
       };
     }
 
+    const runFailure: DemosRunFailure | undefined =
+      liveDoc?.run === undefined && liveDoc?.runFailure !== undefined
+        ? {
+            reason: liveDoc.runFailure.reason,
+            ...(liveDoc.runFailure.detail ? { detail: liveDoc.runFailure.detail } : {}),
+          }
+        : undefined;
+
     return {
       conversationId: primaryCtx.conversationId,
       entries,
       hasMoreBefore: page.next !== undefined,
       ...(live ? { live } : {}),
+      ...(runFailure ? { runFailure } : {}),
       tokens,
     };
   }
