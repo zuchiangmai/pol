@@ -5,7 +5,7 @@ import { deviceActions } from "./device-actions.ts";
 export const AGENT_ROLE_IDS: readonly AgentRoleId[] = ["general", "editor", "curator", "clerk"];
 
 const GARDEN_SKILL_LINE =
-  '- /opt/pol-agent/skills/garden-creator-site/SKILL.md: personal sites. New: pol_garden_design. Deliver via pol_deliver_draft (report, {"garden":true}, index.html and assets).';
+  '- /opt/pol-agent/skills/garden-creator-site/SKILL.md: personal sites. New: pol_garden_design. Deliver via pol_deliver_draft (report, {"garden":true}, home/post/page/tag.html and assets).';
 
 function skillCatalog(includeGarden: boolean): string {
   return [

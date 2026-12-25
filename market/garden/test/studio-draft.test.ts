@@ -526,3 +526,66 @@ test("standalone Studio article drafts and their images never leak into Publish 
   expect(markup).not.toMatch(/Copy link|复制链接/);
   device.dispose();
 });
+
+const themed = (path: string, html: string) => ({ path, type: "text/html", bytes: new TextEncoder().encode(html) });
+const live = (title: string) => [
+  themed(
+    "home.html",
+    `<!doctype html><html><head><title>${title}</title></head><body><h1>${title}</h1><img src="cover.jpg">{{#hasEvents}}{{#events}}<p>{{title}}</p><a href="{{&actionHref}}">{{actionLabel}}</a>{{/events}}{{/hasEvents}}</body></html>`,
+  ),
+  themed("post.html", '<html><body><img src="assets/portrait.png"><article>{{{post.bodyHtml}}}</article></body></html>'),
+  themed("page.html", "<html><body>{{{page.bodyHtml}}}</body></html>"),
+  themed("tag.html", "<html><body>{{#collection.posts}}{{title}}{{/collection.posts}}</body></html>"),
+];
+const pages = ["/home.html", "/page.html", "/post.html", "/tag.html"];
+const read = (files: readonly { readonly path: string; readonly bytes: Uint8Array }[], path: string) =>
+  new TextDecoder().decode(files.find((file) => file.path === path)?.bytes);
+
+test("a four-file site keeps its live lists from preview through editing, publishing and the next revision", async () => {
+  const device = start(garden, { me, residents: [me] });
+  const model = device.model<GardenModel>("garden");
+  const c = model.commands;
+  await unwrapOutcome(c.takeName.run({ name: "alice" }));
+  const files = [...live("First edition"), portrait, cover, { ...portrait, path: "unrelated.png" }];
+  const { html } = await unwrapOutcome(c.previewStudio.run({ files }));
+  expect(html).toContain("<p>Sample workshop</p>");
+  expect(html).toContain("Read recap");
+  expect(html).toContain('src="data:image/jpeg;base64,BAUG"');
+  expect(html).not.toContain("{{");
+  await unwrapOutcome(c.import.run({ format: "studio", files: [page("Old snapshot"), ...files] }));
+  await model.changeStudio((cur) => applyStudioTextEdit(cur, { editId: "txt-h1-1", value: "Edited {{title}}" }));
+  const studio = model.sources.studio.getSnapshot();
+  const event = { id: "talk", title: "Real talk", date: "2026-12-20", startMs: 1, place: "", note: "", enabled: true };
+  const inStudio = bakeStaticSite(studio, [event], [], { preview: true }).homeHtml;
+  expect(inStudio).toContain("Real talk");
+  expect(inStudio).not.toMatch(/Sample workshop|contenteditable="plaintext-only"[^>]*>Real talk/);
+  const { draft } = await unwrapOutcome(c.studioDraft.run({ includeFiles: true }));
+  expect(draft.files.map(({ path }) => path).sort()).toEqual(["/assets/portrait.png", "/cover.jpg", ...pages]);
+  await unwrapOutcome(c.publish.run({ mode: "studio" }));
+  const listed = device.records("site/index")[0]?.body?.files ?? {};
+  expect(Object.keys(listed).sort()).toEqual(["/assets/portrait.png", "/cover.jpg", ...pages]);
+  const home = read(draft.files, "/home.html");
+  expect(home).toContain("Edited &#123;&#123;title}}");
+  expect(home).toContain("{{#hasEvents}}{{#events}}<p>{{title}}</p>");
+  expect(home).not.toMatch(/data-edit-id|Sample|Old snapshot/);
+  await unwrapOutcome(c.import.run({ format: "studio", files: [page("Plain page")] }));
+  await unwrapOutcome(c.publish.run({ mode: "studio" }));
+  expect(Object.keys(device.records("site/index")[0]?.body?.files ?? {})).toEqual(["/index.html"]);
+  device.dispose();
+});
+
+test("an uploaded four-file site can be edited and published again without losing its templates", async () => {
+  const device = start(garden, { me, residents: [me] });
+  const model = device.model<GardenModel>("garden");
+  const c = model.commands;
+  await unwrapOutcome(c.takeName.run({ name: "alice" }));
+  await unwrapOutcome(c.import.run({ format: "static", files: [...live("Uploaded"), portrait, cover] }));
+  const listed = () => Object.keys(device.records("site/index")[0]?.body?.files ?? {}).sort();
+  expect(listed()).toEqual(["/assets/portrait.png", "/cover.jpg", ...pages]);
+  await model.changeStudio((cur) => applyStudioTextEdit(cur, { editId: "txt-h1-1", value: "Corrected" }));
+  await unwrapOutcome(c.publish.run({ mode: "studio" }));
+  expect(listed()).toEqual(["/assets/portrait.png", "/cover.jpg", ...pages]);
+  const { draft } = await unwrapOutcome(c.studioDraft.run({ includeFiles: true }));
+  expect(read(draft.files, "/home.html")).toContain("<h1>Corrected</h1>");
+  device.dispose();
+});

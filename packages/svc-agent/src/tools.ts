@@ -1472,7 +1472,8 @@ export function createBuiltinTools(opts: BuiltinToolOptions): readonly AgentTool
             },
             garden: {
               type: "boolean",
-              description: "For a Garden website report, set true and attach index.html plus its assets in files.",
+              description:
+                "For a Garden website report, set true and attach home.html, post.html, page.html, tag.html and their assets in files.",
             },
             workKind: { type: "string", enum: ["recap", "article"] },
             eventRef: { type: "string", maxLength: 600, description: "Only the matching Archive event reference, when supplied." },

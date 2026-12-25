@@ -223,6 +223,18 @@ test("bypassing the CLI manifest cannot attach private source notes or HTML page
   expect(s.keepBlob).not.toHaveBeenCalled();
 });
 
+test("a live site is reviewed and delivered as its four templates with their assets", async () => {
+  const s = setup(true);
+  const files = ["home.html", "post.html", "page.html", "tag.html", "cover.jpg"].map((name) => ({ path: "out/" + name }));
+  s.capture.hashes = files.map(() => s.capture.hashes[0]!);
+  s.callModel.mockResolvedValueOnce(result(pass));
+  await expect(
+    s.tool("deliver_draft").execute({ kind: "report", title: "Site", body: { garden: true }, files }, s.ctx),
+  ).resolves.toMatchObject({ ok: true });
+  expect(s.callModel.mock.calls[0]![0].messages[0]?.content).toContain('Rows titled "Sample"');
+  expect(s.keepBlob).toHaveBeenCalledTimes(files.length);
+});
+
 test("a scoped review keeps both opening views and adds the real section in all three languages on each device", async () => {
   const s = setup(true);
   const details = Array.from({ length: 6 }, (_, i) => "data:image/jpeg;base64,/9j/AA" + i + "=");

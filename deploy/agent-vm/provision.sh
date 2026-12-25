@@ -94,9 +94,9 @@ done
   kit=/opt/pol-agent/skills/garden-creator-site
   node "$kit/scripts/site.mjs" init site
   printf '%s' '{"name":"Test","tagline":"Preview"}' > site/profile.json
-  printf '%s' '<html><head><title>Test</title></head><body><h1>Test</h1><button data-garden-portfolio="events" hidden></button></body></html>' > site/home.html
+  printf '%s' '<html><head><title>Test</title></head><body><header><span data-locale></span></header><h1>Test</h1>{{#events}}<p>{{title}}</p>{{/events}}</body></html>' > site/home.html
   node "$kit/scripts/site.mjs" build site
-  node "$kit/files.mjs" site/dist | jq -e '.[0].path == "site/dist/index.html"' >/dev/null
+  node "$kit/files.mjs" site/dist | jq -e '.[0].path == "site/dist/home.html"' >/dev/null
   node "$kit/capture.mjs" site/dist screenshots
   test -s screenshots/desktop.jpg
   test -s screenshots/mobile.jpg

@@ -1,0 +1,100 @@
+<style>
+:where([data-locale]) *{box-sizing:border-box}
+:where([data-locale]) button{background:transparent;appearance:none;border:0;color:inherit;cursor:pointer}
+:where([data-locale]) [hidden]{display:none!important}
+:where([data-locale]) :focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.loc{display:inline-flex;align-items:center;position:relative;vertical-align:middle;color:var(--lib-ink,var(--ink,#141718));font:500 15px/1.3 var(--lib-font,"Helvetica Neue",Arial,sans-serif);text-align:left;z-index:12}
+.loc button.loc-trigger{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0;text-decoration:none;white-space:nowrap;letter-spacing:0;font:500 14px var(--lib-font,"Helvetica Neue",Arial,sans-serif);color:inherit}
+.loc-trigger svg{flex:none;width:17px;height:17px}
+.loc button.loc-trigger:hover,.loc-trigger[aria-expanded=true]{color:var(--lib-accent,var(--tint,#1e4885));text-decoration:none}
+.loc .loc-choices{position:absolute;right:-9px;top:calc(100% + 6px);z-index:15;display:grid;width:180px;border-radius:var(--event-radius,13px);box-shadow:0 10px 42px #0002,0 2px 4px #0001;padding:6px;background:var(--lib-bg,var(--paper,#f7f6f1));color:var(--lib-ink,var(--ink,#141718));border:1px solid var(--lib-rule,color-mix(in srgb,var(--lib-ink,var(--ink,#141718)) 22%,transparent));overflow:hidden}
+.loc .loc-choices button{padding:0 14px;display:flex;gap:12px;justify-content:space-between;align-items:center;min-height:46px;text-align:left;font-size:15px;line-height:1.5;text-decoration:none;letter-spacing:0;white-space:nowrap;border-radius:var(--event-radius,7px)}
+.loc .loc-choices button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--lib-accent,var(--tint,#1e4885)) 8%,var(--lib-bg,var(--paper,#f7f6f1)));text-decoration:none}
+.loc .loc-choices button:focus-visible{outline-offset:-3px}
+.loc .loc-choices button[aria-checked=true]{color:var(--lib-accent,var(--tint,#1e4885));font-weight:600}
+@media(max-width:760px){.loc button.loc-trigger{font-size:13px;gap:4px}}
+@media(max-width:395px){.loc-trigger svg{width:15px;height:15px}}
+@media(max-width:355px){.loc-trigger svg{display:none}}
+</style>
+<span class="loc"><button type="button" aria-haspopup="menu" class="loc-trigger" aria-expanded="false" aria-label="Language, English"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><ellipse cx="10" cy="10" rx="3.4" ry="8"></ellipse><path d="M2 10h16"></path></svg><span>EN</span></button><span class="loc-choices" role="menu" hidden><button type="button" data-lang-index="0" lang="en" role="menuitemradio" aria-checked="true">English<span aria-hidden="true">✓</span></button><button type="button" data-lang-index="1" lang="zh-Hans" role="menuitemradio" aria-checked="false">简体中文<span aria-hidden="true"></span></button><button type="button" data-lang-index="2" lang="th" role="menuitemradio" aria-checked="false">ไทย<span aria-hidden="true"></span></button></span></span>
+<script>(()=>{
+const all=(s,r=document)=>Array.from(r.querySelectorAll(s)),codes=["en","zh-Hans","th"],keys=["en","zh","th"],base="{{&site.basePath}}";
+const root=document.documentElement,inner=location.pathname.startsWith(base+"/")&&location.pathname!==base+"/";
+const at=x=>Math.max(0,keys.indexOf(String(x||"en").split(/[-_]/)[0].toLowerCase()));
+const asked=/(?:^|[?&])garden-lang=(en|zh|th)(?:&|$)/i.exec(location.search)?.[1],device=at(navigator.language);
+let chosen=!!asked,lang=asked?at(asked):inner?at(root.lang):device;
+const words={
+ Articles:["Articles","文章","บทความ"],Events:["Events","活动","กิจกรรม"],
+ Recap:["Recap","回顾稿","บทสรุป"],Article:["Article","文章","บทความ"],Page:["Page","页面","หน้า"],
+ Speaker:["Speaker","讲者","วิทยากร"],Editor:["Editor","编辑","บรรณาธิการ"],Author:["Author","作者","ผู้เขียน"],
+ "Read recap":["Read recap","读回顾稿","อ่านบทสรุป"],Register:["Register","报名","ลงทะเบียน"],"Event details":["Event details","活动详情","รายละเอียดกิจกรรม"],
+ upcoming:["Upcoming","即将举行","เร็ว ๆ นี้"],live:["Live now","正在进行","กำลังดำเนินการ"],past:["Past","已结束","จบแล้ว"]
+};
+for(const e of all("[data-word]")){
+ const w=e.textContent.trim(),n=/^(\d+) (?:posts?|parts?)$/.exec(w);
+ if(n)e.dataset.i=JSON.stringify([w,n[1]+" 篇",n[1]+" รายการ"]);else if(Object.hasOwn(words,w))e.dataset.i=JSON.stringify(words[w]);
+}
+const put=(q,on)=>{q.delete("article");q.delete("garden-lang");if(on)q.set("garden-lang",keys[lang]);return q};
+const carry=()=>{
+ const on=lang>0||(chosen&&device>0);
+ for(const a of all("a[href]")){
+  const h=a.getAttribute("href");
+  if(!base||(h!==base&&!h.startsWith(base+"/")&&!h.startsWith(base+"?")&&!h.startsWith(base+"#")))continue;
+  const u=new URL(h,location.href),rest=u.pathname.slice(base.length).replace(/^\/|\/$/g,""),q=put(u.searchParams,on);
+  if(on&&rest&&!/[/.]/.test(rest))q.set("article",codes[lang]);
+  a.setAttribute("href",u.pathname+u.search+u.hash);
+ }
+};
+const show=()=>{
+ for(const e of all("[data-i]")){let t;try{t=JSON.parse(e.dataset.i)}catch{continue}if(Array.isArray(t))e.textContent=t[lang]||t[0]}
+ for(const r of all(".loc")){
+  const b=r.querySelector(".loc-trigger");
+  b.setAttribute("aria-label",["Language, English","语言，简体中文","ภาษา ไทย"][lang]);
+  b.lastElementChild.textContent=["EN","中文","ไทย"][lang];
+  all("[data-lang-index]",r).forEach((o,i)=>{o.setAttribute("aria-checked",String(i===lang));o.lastElementChild.textContent=i===lang?"✓":""});
+ }
+ for(const e of all("time[data-date]")){
+  const d=new Date(e.dateTime);
+  if(!Number.isFinite(d.getTime()))continue;
+  const f=z=>new Intl.DateTimeFormat(["en-GB","zh-CN","th-TH-u-ca-gregory"][lang],{day:"numeric",month:"short",year:"numeric",timeZone:z}).format(d);
+  try{e.textContent=f(e.dataset.tz||"UTC")}catch{e.textContent=f("UTC")}
+ }
+ if(!inner)root.lang=codes[lang];
+ carry();
+ window.dispatchEvent(new CustomEvent("site:locale",{detail:{locale:codes[lang]}}));
+};
+const pick=()=>{
+ chosen=true;
+ show();
+ if(!inner){try{const u=new URL(location.href);put(u.searchParams,true);history.replaceState(null,"",u)}catch{}return}
+ const eds=all("link[rel=alternate][hreflang]"),is=f=>eds.find(e=>f(e.hreflang.toLowerCase())),code=codes[lang].toLowerCase();
+ const ed=is(l=>l===code)||is(l=>l.split("-")[0]===keys[lang])||is(l=>l==="x-default"),here=new URL(location.href);
+ const text=ed?new URL(ed.href).searchParams.get("article"):null;
+ put(here.searchParams,true);
+ if(text)here.searchParams.set("article",text);
+ here.hash="";
+ location.assign(here);
+};
+const shut=x=>{for(const r of all(".loc"))if(r!==x){r.querySelector(".loc-choices").hidden=true;r.querySelector(".loc-trigger").setAttribute("aria-expanded","false")}};
+document.addEventListener("click",e=>{
+ const r=e.target.closest(".loc");
+ if(!r)return shut();
+ const m=r.querySelector(".loc-choices"),b=r.querySelector(".loc-trigger"),o=e.target.closest("[data-lang-index]");
+ if(o){lang=Number(o.dataset.langIndex);shut();pick();b.focus({preventScroll:true})}
+ else if(e.target.closest(".loc-trigger")){m.hidden=!m.hidden;b.setAttribute("aria-expanded",String(!m.hidden));if(!m.hidden)m.querySelector("[aria-checked=true]").focus({preventScroll:true})}
+});
+document.addEventListener("focusin",e=>{if(!e.target.closest(".loc"))shut()});
+document.addEventListener("keydown",e=>{
+ const r=e.target.closest(".loc");
+ if(!r)return;
+ const m=r.querySelector(".loc-choices"),b=r.querySelector(".loc-trigger"),o=all("button",m);
+ if(e.key==="Escape"&&!m.hidden){e.preventDefault();shut();b.focus({preventScroll:true})}
+ else if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){
+  e.preventDefault();
+  if(m.hidden)b.click();
+  const i=o.indexOf(document.activeElement);
+  o[e.key==="Home"?0:e.key==="End"?2:(i+(e.key==="ArrowDown"?1:-1)+3)%3].focus({preventScroll:true});
+ }
+});
+show();
+})();</script>

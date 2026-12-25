@@ -16,10 +16,12 @@ import {
   refusal,
   resolveCityDid,
   SITE_NAME,
+  SITE_THEME_PAGES,
   type Space,
   seatDid,
   seatKey,
   seatOffice,
+  siteEntryPath,
   type TapeQuote,
   translationLang,
 } from "@pol/app-kit";
@@ -44,6 +46,7 @@ import {
   WORDS,
 } from "./draft.ts";
 import type { Files } from "./files.ts";
+import { renderSampleHome } from "./live-template.ts";
 import { htmlToManuscript, manuscriptToHtml, type ResolvedEditorImage } from "./manuscript-html.ts";
 import type {
   Block,
@@ -180,19 +183,16 @@ function normalizeSitePath(raw: string): string | null {
 }
 
 function studioSource(list: readonly SiteFile[]) {
-  const assets: SiteFile[] = [];
-  let home: string | undefined;
+  const files = new Map<string, SiteFile>();
   for (const file of list) {
     const path = normalizeSitePath(file.path);
-    if (!path) continue;
-    if (path === "/index.html") {
-      home ??= validateStaticHtml(new TextDecoder().decode(file.bytes)).cleanHtml;
-    } else {
-      assets.push({ path, bytes: file.bytes, type: mimeForFile(path, file.type) });
-    }
+    if (path && !files.has(path)) files.set(path, { path, bytes: file.bytes, type: mimeForFile(path, file.type) });
   }
+  const entry = siteEntryPath(files.keys());
+  const page = entry && files.get(entry);
+  const home = page && validateStaticHtml(new TextDecoder().decode(page.bytes)).cleanHtml;
   if (!home?.trim()) throw refusal("The top folder needs an index.html file.");
-  return { home, assets };
+  return { home, live: entry === "/home.html", assets: [...files.values()].filter(({ path }) => path !== entry && path !== "/index.html") };
 }
 
 function checkedLinks(links: readonly CardLink[]): CardLink[] {
@@ -1146,7 +1146,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       totalBytes += f.bytes.byteLength;
       clean.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
     }
-    if (!clean.some((f) => f.path === "/index.html")) throw refusal("The top folder needs an index.html file.");
+    if (!siteEntryPath(clean.map((f) => f.path))) throw refusal("The top folder needs an index.html file.");
     return { clean, totalBytes };
   };
   const keepAll = async (clean: readonly SiteFileIn[]): Promise<Record<string, FileRef>> => {
@@ -1490,7 +1490,19 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
   };
 
-  const bakeStudio = () => bakeStaticSite(studio, hostedEventsNow(), personOf(me()).card?.body.links ?? []);
+  const themePagesOf = async ({ externalHtml, externalLive, mediaFiles }: StudioDraft) => {
+    const pages: { readonly path: string; readonly ref: FileRef; readonly html: string }[] = [];
+    if (externalHtml === undefined || !externalLive) return pages;
+    for (const path of SITE_THEME_PAGES) {
+      const ref = mediaFiles[path];
+      if (!ref) continue;
+      const bytes = await files.read(ref.hash);
+      if (!bytes) throw new Error("Can’t read this file.");
+      pages.push({ path, ref, html: new TextDecoder().decode(bytes) });
+    }
+    return pages;
+  };
+  const bakeStudio = () => bakeStaticSite(studio, hostedEventsNow(), personOf(me()).card?.body.links ?? [], { now: ctx.clock.now() });
 
   const publishStudioSite = async (): Promise<PublishResult> => {
     if (publishing) return { status: "refused", reason: "busy" };
@@ -1525,7 +1537,10 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       if (room && room.used + totalBytes > room.quota) {
         throw refusal("Not enough storage. This server gives you {mb} MB.", { mb: Math.floor(room.quota / MB) });
       }
+      const theme = passthroughListed ? [] : await themePagesOf(studio);
+      htmlPages.push(...theme.map(({ html }) => ({ entryDir: "/", html })));
       const publicMedia = passthroughListed ? {} : await publicStudioMedia(studio, htmlPages, (cid) => files.read(cid));
+      for (const { path, ref } of theme) publicMedia[path] = ref;
       const listed: Record<string, FileRef> = { ...publicMedia, ...(passthroughListed ?? {}) };
       for (const f of allFiles) {
         const keptRef = remember(await files.keep(f.bytes, f.mime));
@@ -1655,26 +1670,30 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       }
       const listed = listedOf(head);
       const media: Record<string, FileRef> = {};
-      let indexRef: FileRef | undefined;
+      const refs = new Map<string, FileRef>();
       for (const [rawPath, ref] of Object.entries(listed)) {
         const path = normalizeSitePath(rawPath);
         if (!path) continue;
-        if (path === "/index.html") {
-          indexRef ??= ref;
-        } else if (STUDIO_ASSET_EXT.test(path)) {
-          media[path] = ref;
-        }
+        if (/\.html?$/i.test(path)) refs.set(path, ref);
+        else if (STUDIO_ASSET_EXT.test(path)) media[path] = ref;
       }
-      if (!indexRef) {
+      const entry = siteEntryPath(refs.keys());
+      if (!entry) {
         throw refusal("This reserved visa doesn’t have a published webpage yet.");
       }
       const readWithRetry = async (hash: string): Promise<Uint8Array | undefined> => (await files.read(hash)) ?? (await files.read(hash));
-      const homeBytes = await readWithRetry(indexRef.hash);
-      if (!homeBytes) throw new Error("Can’t read this file.");
+      const pages: SiteFile[] = [];
+      for (const path of entry === "/home.html" ? SITE_THEME_PAGES : [entry]) {
+        const ref = refs.get(path);
+        if (!ref) continue;
+        const bytes = await readWithRetry(ref.hash);
+        if (!bytes) throw new Error("Can’t read this file.");
+        pages.push({ path, bytes, type: "text/html" });
+      }
       const assetEntries = Object.entries(media);
       let selected: readonly SiteFile[];
-      if (assetEntries.length + 1 <= STUDIO_DRAFT_MAX_FILES) {
-        const list: SiteFile[] = [{ path: "/index.html", bytes: homeBytes, type: "text/html" }];
+      if (assetEntries.length + pages.length <= STUDIO_DRAFT_MAX_FILES) {
+        const list = [...pages];
         for (const [path, ref] of assetEntries) {
           const bytes = await readWithRetry(ref.hash);
           if (!bytes) throw new Error("Can’t read this file.");
@@ -1682,7 +1701,11 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         }
         selected = list;
       } else {
-        const linked = await linkedFiles(new TextDecoder().decode(homeBytes), media, readWithRetry);
+        const linked = await linkedFiles(
+          pages.map(({ path, bytes }) => ({ path, html: new TextDecoder().decode(bytes) })),
+          media,
+          readWithRetry,
+        );
         selected = linked.slice(0, STUDIO_DRAFT_MAX_FILES);
       }
       return { owner, rev: 0, ...(seatHandle ? { handle: seatHandle } : {}), files: selected };
@@ -1694,20 +1717,25 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     }
     const { rev } = studio;
     checkStudio(rev, owner);
-    const selected = includeFiles ? await linkedFiles(bakeStudio().homeHtml, studio.mediaFiles, (cid) => files.read(cid)) : [];
+    const selected: SiteFile[] = [];
+    if (includeFiles) {
+      const [home] = bakeStudio().files;
+      const pages = [...(home ? [{ path: home.path, html: new TextDecoder().decode(home.bytes) }] : []), ...(await themePagesOf(studio))];
+      selected.push(...(await linkedFiles(pages, studio.mediaFiles, (cid) => files.read(cid))));
+    }
     checkStudio(rev, owner);
     return { owner, rev, files: selected };
   };
 
   const previewStudio = (list: readonly SiteFile[]): string => {
-    const { home, assets } = studioSource(list);
-    const html = transformStaticPageHtml(home, {}, { preview: false, subpage: false });
+    const { home, live, assets } = studioSource(list);
+    const html = transformStaticPageHtml(live ? renderSampleHome(home, ctx.clock.now()) : home, {}, { preview: false, subpage: false });
     return previewDocument(html, assets);
   };
 
   const importStudioFiles = async (list: readonly SiteFile[], expectedRev = studio.rev, expectedOwner = me()): Promise<number> => {
     checkStudio(expectedRev, expectedOwner);
-    const { home, assets } = studioSource(list);
+    const { home, live, assets } = studioSource(list);
     const mediaFiles = studioDependencies(studio);
     const nextUrls = Object.fromEntries(Object.entries(studioMediaUrls).filter(([path]) => mediaFiles[path]));
     for (const f of assets) {
@@ -1727,6 +1755,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       styleId: "imported",
       styleLabel: "自定义上传网页",
       externalHtml: home,
+      externalLive: live,
       textOverrides: {},
       mediaFiles,
       turns: [
@@ -1971,18 +2000,19 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       } catch (err) {
         throw passOn(err);
       }
-      let homeHtml: string | undefined;
+      let source: Pick<ReturnType<typeof studioSource>, "home" | "live"> | undefined;
       try {
-        homeHtml = studioSource(list).home;
+        source = studioSource(list);
       } catch {
-        const homeRef = listed["/index.html"] ?? listed["index.html"];
+        const entry = siteEntryPath(Object.keys(listed));
+        const homeRef = entry && listed[entry];
         const homeBytes = homeRef ? await files.read(homeRef.hash) : undefined;
-        if (homeBytes) homeHtml = new TextDecoder().decode(homeBytes);
+        if (homeBytes) source = { home: new TextDecoder().decode(homeBytes), live: entry === "/home.html" };
       }
-      if (homeHtml !== undefined) {
+      if (source) {
         const nextMediaFiles: Record<string, FileRef> = { ...studioDependencies(studio) };
         for (const [path, ref] of Object.entries(listed)) {
-          if (path === "/index.html" || path === "index.html") continue;
+          if (path === "/index.html" || (source.live && path === "/home.html")) continue;
           nextMediaFiles[path] = ref;
         }
         studioMediaUrls = Object.fromEntries(
@@ -1999,7 +2029,8 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           },
           styleId: "imported",
           styleLabel: "自定义上传网页",
-          externalHtml: homeHtml,
+          externalHtml: source.home,
+          externalLive: source.live,
           textOverrides: {},
           mediaFiles: nextMediaFiles,
           articles: studio.articles.filter(

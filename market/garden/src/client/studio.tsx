@@ -205,12 +205,13 @@ export function Studio({
   );
 
   const bakedPreview = useMemo(
-    () => bakeStaticSite(previewTargetStudio, g.hostedEvents, effectiveLinks, { preview: true, mediaUrls: previewMediaUrls }),
+    () =>
+      bakeStaticSite(previewTargetStudio, g.hostedEvents, effectiveLinks, { preview: true, mediaUrls: previewMediaUrls, now: Date.now() }),
     [previewTargetStudio, g.hostedEvents, effectiveLinks, previewMediaUrls],
   );
 
   const bakedClean = useMemo(
-    () => bakeStaticSite(studio, g.hostedEvents, effectiveLinks, { preview: false }),
+    () => bakeStaticSite(studio, g.hostedEvents, effectiveLinks, { preview: false, now: Date.now() }),
     [studio, g.hostedEvents, effectiveLinks],
   );
 

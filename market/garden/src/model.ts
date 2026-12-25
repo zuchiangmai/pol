@@ -256,6 +256,7 @@ export interface StudioDraft {
   readonly homeTemplate: string;
   readonly postTemplate: string;
   readonly externalHtml?: string;
+  readonly externalLive?: boolean;
   readonly profile: StudioProfile;
   readonly links?: readonly CardLink[];
   readonly textOverrides: Readonly<Record<string, string>>;

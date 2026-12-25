@@ -1,66 +1,26 @@
 <!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Garden · Local test</title>
+<title>Garden · Local preview</title>
 <style>
-*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:grid;grid-template-rows:auto 1fr;font:14px system-ui,sans-serif;background:#182023;color:white}
-header{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 16px}header b{margin-right:auto;font-size:13px}nav{display:flex;flex-wrap:wrap;gap:6px}
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:grid;grid-template-rows:1fr auto;font:14px system-ui,sans-serif;background:#182023;color:white}
+footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 16px}footer b{margin-right:auto;font-size:13px}
 button{font:inherit;min-height:36px;padding:4px 11px;border:1px solid #637276;border-radius:5px;background:none;color:inherit;cursor:pointer}
-button[aria-pressed=true]{background:white;color:#182023}
-body.testing{grid-template-rows:1fr auto}body.testing header{grid-row:2}body:not(.testing){grid-template-rows:1fr}body:not(.testing) header,output:empty{display:none}output{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:3;max-width:90%;width:max-content;background:#182023;color:white;padding:10px 16px;box-shadow:0 6px 20px #0003;pointer-events:none}iframe{width:100%;height:100%;min-height:0;display:block;border:0;background:white}
-@media(max-width:520px){header{gap:5px;padding:8px}button{padding:4px 8px;font-size:12px}}
+button[aria-pressed=true]{background:white;color:#182023}iframe{width:100%;height:100%;min-height:0;display:block;border:0;background:white}
 </style></head>
 <body>
-<header><b>Local test · Fictional content</b>
-<nav aria-label="Data"><button type="button" data-state="empty">Empty</button><button type="button" data-state="future">Upcoming</button><button type="button" data-state="live">Live</button><button type="button" data-state="past">Past</button><button type="button" data-state="published" aria-pressed="true">Published</button><button type="button" data-state="editorial">Editorial</button><button type="button" data-state="withdrawn">Withdraw</button><button type="button" data-state="twenty">20</button><button type="button" data-state="hundred">100</button></nav>
-</header><output aria-live="polite"></output>
 <iframe title="Site" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"></iframe>
+<footer><b>Local preview. The city fills in real events and works after publishing.</b>
+<button type="button" data-view="sample">Sample</button><button type="button" data-view="empty">Empty</button><button type="button" data-view="many">20 events</button></footer>
 <script>
-const frame=document.querySelector('iframe'),out=document.querySelector('output');
-function toggle(){
- const testing=location.hash==='#test';
- document.body.classList.toggle('testing',testing);
- publish();
+const {views,sources}=__PREVIEW__;
+const frame=document.querySelector("iframe"),buttons=[...document.querySelectorAll("[data-view]")];
+const local=(html)=>html
+ .replace(/(\b(?:src|href)\s*=\s*["']|\burl\(\s*["']?)(?:\.\/)?([^"')]+)(?=["')])/gi,(whole,before,path)=>Object.hasOwn(sources,path)?before+sources[path]:whole)
+ .replace(/<head\b[^>]*>/i,(tag)=>tag+'<base href="./dist/">');
+function show(view){
+ frame.srcdoc=local(views[view]);
+ for(const button of buttons)button.setAttribute("aria-pressed",String(button.dataset.view===view));
 }
-window.addEventListener('hashchange',toggle);
-let language=navigator.language.startsWith('zh')?1:navigator.language.startsWith('th')?2:0;
-const local=(en,zh,th)=>[en,zh,th][language];
-window.addEventListener('message',e=>{
- if(e.source!==frame.contentWindow||e.data?.type!=='preview-language')return;
- const code=['en','zh-Hans','th'].indexOf(e.data.locale);
- if(code>=0&&code!==language){language=code;publish()}
-});
-let stage='published';
-const now=Date.now(),h=3600000;
-const event=(id,title,at)=>({id:`event/${id}`,title,at,end:at+h,allDay:false,zone:'UTC',place:local('Test location','模拟地点','สถานที่ทดสอบ'),about:local('This event exists only in the local test.','此活动只用于本地测试。','กิจกรรมนี้มีไว้สำหรับการทดสอบเท่านั้น'),ended:at+h<now,canAttend:at>now,articles:[]});
-const article=(key,title,lang,editorial)=>({id:`article/${key}?article=${lang||''}`,kind:'article',title,lang,at:now-5*h,...(editorial?{editorial:true}:{})});
-const editions=[article('after','Test article'),article('after','测试文章','zh-Hans')];
-const compilations=[article('compiled','Compiled talk notes','',true),article('compiled','公开分享整理稿','zh-Hans',true)];
-function publish(){
- out.textContent='';
- const repeat=local('Test event','模拟活动','กิจกรรมทดสอบ');
- const future=event('next',repeat,now+24*h);
- const live=Object.assign(event('now',repeat,now-15*60000),{canAttend:true});
- const past=event('last',repeat,now-48*h);
- const earlier=event('earlier',local('Earlier event','早期活动','กิจกรรมก่อนหน้า'),now-96*h);
- if(stage==='published')past.articles=editions;
- if(stage==='editorial')past.articles=compilations;
- const events=location.hash!=='#test'||stage==='empty'?[]:stage==='future'?[future]:stage==='live'?[live]:stage==='past'?[past]:[future,past,earlier];
- if(location.hash==='#test'&&(stage==='twenty'||stage==='hundred')){
-  const count=stage==='twenty'?20:100;
-  for(let i=4;i<=count;i++)events.push(event('past-'+i,repeat+' '+i,now-i*48*h));
- }
- frame.contentWindow?.postMessage({type:'garden-preview',stage,locale:['en','zh-Hans','th'][language],events,articles:[]},'*');
-}
-toggle();
-document.querySelector('nav').onclick=e=>{
- const next=e.target.dataset.state;
- if(!next)return;
- stage=next;
- for(const button of document.querySelectorAll("nav button"))button.setAttribute("aria-pressed",String(next===button.dataset.state));
- publish();
-};
-frame.onload=()=>{publish()};
-const siteUrl=URL.createObjectURL(new Blob([__PREVIEW_DOCUMENT__],{type:'text/html;charset=utf-8'}));
-frame.src=siteUrl;
-window.addEventListener('pagehide',e=>{if(!e.persisted)URL.revokeObjectURL(siteUrl)});
+for(const button of buttons)button.onclick=()=>show(button.dataset.view);
+show("sample");
 </script></body></html>

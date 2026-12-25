@@ -167,7 +167,7 @@ export async function publicStudioMedia(
 }
 
 export async function linkedFiles(
-  home: string,
+  pages: readonly { readonly path: string; readonly html: string }[],
   media: Readonly<Record<string, FileRef>>,
   read: (cid: string) => Promise<Uint8Array | undefined>,
 ): Promise<readonly SiteFile[]> {
@@ -176,8 +176,11 @@ export async function linkedFiles(
     if (media[path]) selected.add(path);
     return undefined;
   };
-  rewriteSiteAssets(home, "/", include);
-  const list: SiteFile[] = [{ path: "/index.html", bytes: new TextEncoder().encode(home), type: "text/html" }];
+  const list: SiteFile[] = [];
+  for (const { path, html } of pages) {
+    rewriteSiteAssets(html, "/", include);
+    list.push({ path, bytes: new TextEncoder().encode(html), type: "text/html" });
+  }
   for (const path of selected) {
     const ref = media[path];
     if (!ref) continue;

@@ -1,4 +1,4 @@
-import { type ActionOutcome, hashCommandInput, type Infer, s } from "@pol/app-kit";
+import { type ActionOutcome, hashCommandInput, type Infer, s, siteBundlePaths, siteEntryPath } from "@pol/app-kit";
 import type { DemosCtx } from "./bus.ts";
 import {
   type DemosAttachment,
@@ -107,22 +107,7 @@ function renderMarkdownPreviewHtml(title: string, markdown: string): string {
 }
 
 function sitePaths(paths: readonly string[]) {
-  if (paths.length > MAX_FILES || paths.some((path) => path.length > 512 || /[\\?#%:\p{Cc}]/u.test(path))) return;
-  const list = paths.map((path) => path.replace(/^\//, ""));
-  const indexes = list.filter((path) => /(^|\/)index\.html$/.test(path));
-  if (indexes.length !== 1 || !indexes[0]) return;
-  const prefix = indexes[0].slice(0, -"index.html".length);
-  if (list.some((path) => !path.startsWith(prefix) || path.split("/").some((part) => !part || part.startsWith(".")))) return;
-  const normalized = list.map((path) => `/${path.slice(prefix.length)}`);
-  if (
-    new Set(normalized).size !== list.length ||
-    normalized.some(
-      (path) =>
-        path !== "/index.html" && !/\.(?:avif|gif|ico|jpe?g|png|svg|webp|woff2?|ttf|otf|css|m?js|mp4|webm|mp3|ogg|wav)$/i.test(path),
-    )
-  )
-    return;
-  return normalized;
+  return paths.length > MAX_FILES ? undefined : siteBundlePaths(paths);
 }
 
 export function gardenBlobs(d: DemosDeliverable) {
@@ -134,6 +119,7 @@ export function gardenBlobs(d: DemosDeliverable) {
 
 export function gardenAttachments(files: readonly (Omit<DemosAttachment, "name"> & { path: string })[]): DemosAttachment[] {
   const mapping: { name: string; path: string }[] = [];
+  const entry = siteEntryPath(files.map(({ path }) => path));
   const attachments = files.map(({ path, ...attachment }, i) => {
     const filename = path
       .slice(path.lastIndexOf("/") + 1)
@@ -141,7 +127,7 @@ export function gardenAttachments(files: readonly (Omit<DemosAttachment, "name">
       .slice(-120);
     const direct = /^\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,120}$/.test(path);
     const name =
-      path === "/index.html"
+      path === entry
         ? "Selected-Garden.html"
         : direct && !/^\/(Selected-Garden\.|garden-file-)/i.test(path)
           ? path.slice(1)
@@ -233,7 +219,7 @@ export function gardenActions(
         result = await readFile();
       }
       if (!result.ok) {
-        console.error("Garden preview", "file read failed", result.error.code, blob.path === "/index.html" ? "page" : "asset");
+        console.error("Garden preview", "file read failed", result.error.code, blob.path.endsWith(".html") ? "page" : "asset");
         return;
       }
       if (!isPlainRecord(result.data) || !(result.data.bytes instanceof Uint8Array) || result.data.bytes.length !== blob.size) {

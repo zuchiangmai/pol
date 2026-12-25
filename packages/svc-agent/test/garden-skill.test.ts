@@ -72,37 +72,39 @@ test("the staged Garden kit builds and checks a portable site outside a checkout
     writeFileSync(join(site, "public/cover.jpg"), Buffer.from([255, 216, 255, 217]));
     writeFileSync(
       join(site, "home.html"),
-      '<!doctype html><html><head><title>Proof</title></head><body><a data-garden-home>{{profile.name}}</a><span data-locale></span><p data-intro>Hello</p><section data-garden-portfolio="events" hidden></section><button data-garden-portfolio="articles" hidden>Articles</button></body></html>',
+      '<!doctype html><html><head><title>Proof</title></head><body><header><h1>{{profile.name}}</h1><span data-locale></span></header><p data-intro>Hello</p>{{#hasEvents}}{{#events}}<a href="{{&actionHref}}">{{title}}</a>{{/events}}{{/hasEvents}}</body></html>',
     );
     node(script, "build", "site");
-    const index = join(site, "dist/index.html");
+    const index = join(site, "dist/home.html");
     const html = readFileSync(index, "utf8");
-    expect(html).not.toContain("garden:portfolio:v1");
-    expect(html).toContain('data-garden-portfolio="events"');
+    expect(html).toContain("<h1>Proof</h1>");
+    expect(html).toContain("{{#hasEvents}}{{#events}}");
+    expect(html).not.toContain("Sample");
     expect(html).toContain("สวัสดี");
     expect(html).toContain("./cover.jpg");
     const preview = readFileSync(join(site, "preview.html"), "utf8");
     expect(preview).toContain("<iframe");
-    expect(preview).not.toContain("garden:portfolio");
-    expect(preview).not.toContain("PORTFOLIO_BRIDGE");
-    expect(preview).toContain('data-state="twenty"');
-    expect(preview).toContain('data-state="hundred"');
+    expect(preview).toContain("Sample workshop");
+    expect(preview).toContain("Sample event 20");
     const files = () => JSON.parse(node(join(kit, "files.mjs"), "site/dist")) as { path: string }[];
     const built = files();
-    expect(built[0]).toEqual({ path: "site/dist/index.html" });
+    expect(built[0]).toEqual({ path: "site/dist/home.html" });
     expect(built.map((f) => f.path).sort()).toEqual([
       "site/dist/cover.jpg",
       "site/dist/home.html",
-      "site/dist/index.html",
       "site/dist/page.html",
       "site/dist/post.html",
       "site/dist/tag.html",
     ]);
     for (const tpl of ["home.html", "post.html", "page.html", "tag.html"]) {
       const tplText = readFileSync(join(site, "dist", tpl), "utf8");
-      expect(tplText).not.toContain("garden:portfolio:v1");
-      expect(tplText).not.toContain("PORTFOLIO_BRIDGE");
+      expect(tplText).toContain('data-lang-index="2"');
+      expect(tplText).toContain('base="{{&site.basePath}}"');
     }
+    const home = readFileSync(join(site, "home.html"), "utf8");
+    writeFileSync(join(site, "home.html"), home.replace("</body>", '<section data-garden-portfolio="events" hidden></section></body>'));
+    expect(() => node(script, "build", "site")).toThrow("{{#hasEvents}}");
+    writeFileSync(join(site, "home.html"), home);
     const profile = JSON.parse(readFileSync(join(site, "profile.json"), "utf8"));
     const bind = (links: unknown[]) => {
       writeFileSync(join(site, "profile.json"), JSON.stringify({ ...profile, links }));
@@ -132,24 +134,28 @@ test("the staged Garden kit builds and checks a portable site outside a checkout
     writeFileSync(join(inputs, "Selected-Garden.html"), html);
     writeFileSync(join(inputs, "garden-file-1-cover.jpg"), "selected image");
     writeFileSync(join(inputs, "private.jpg"), "unrelated attachment");
-    const select = (path: string) => {
+    const select = (path: string, entry = "/home.html") => {
       writeFileSync(
         join(inputs, "Selected-Garden.json"),
         JSON.stringify([
-          { name: "Selected-Garden.html", path: "/index.html" },
+          { name: "Selected-Garden.html", path: entry },
           { name: "garden-file-1-cover.jpg", path },
         ]),
       );
       return node(join(kit, "files.mjs"), "--restore").trim();
     };
     const dir = select("/photos/cover.jpg");
-    const revision = join(cwd, dir, "index.html");
+    const revision = join(cwd, dir, "home.html");
     expect(readFileSync(revision, "utf8")).toBe(html);
     expect(readFileSync(join(cwd, dir, "photos/cover.jpg"), "utf8")).toBe("selected image");
     writeFileSync(revision, html.replace("Hello", "New text"));
-    expect(JSON.parse(node(join(kit, "files.mjs"), dir))).toEqual([{ path: `${dir}/index.html` }, { path: `${dir}/photos/cover.jpg` }]);
+    expect(JSON.parse(node(join(kit, "files.mjs"), dir))).toEqual([{ path: `${dir}/home.html` }, { path: `${dir}/photos/cover.jpg` }]);
     expect(readFileSync(join(inputs, "Selected-Garden.html"), "utf8")).toBe(html);
     expect(() => select("/../outside.jpg")).toThrow("Unexpected file");
+    const plain = select("/cover.jpg", "/index.html");
+    expect(JSON.parse(node(join(kit, "files.mjs"), plain))[0]).toEqual({ path: `${plain}/index.html` });
+    writeFileSync(join(cwd, plain, "index.html"), '<button data-garden-portfolio="events" hidden></button>');
+    expect(() => node(join(kit, "files.mjs"), plain)).toThrow("live templates");
 
     writeFileSync(index, html.replace("</head>", '<script src="https://example.test/x.js"></script></head>'));
     expect(files).toThrow("external-script");

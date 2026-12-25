@@ -1,6 +1,7 @@
 import Mustache from "mustache";
 import { type DocumentNode, ELEMENT_NODE, type ElementNode, parse, renderSync, TEXT_NODE, walkSync } from "ultrahtml";
 import { cleanCardLinks } from "./draft.ts";
+import { renderLiveHome, showsLive } from "./live-template.ts";
 import type {
   CardLink,
   CoverSnap,
@@ -875,6 +876,7 @@ export function studioFrom(raw: unknown): StudioDraft | null {
     homeTemplate: raw.homeTemplate,
     postTemplate: raw.postTemplate,
     ...(typeof raw.externalHtml === "string" ? { externalHtml: raw.externalHtml } : {}),
+    ...(raw.externalLive === true ? { externalLive: true } : {}),
     profile,
     ...(raw.links === undefined ? {} : { links: Array.isArray(raw.links) ? cleanCardLinks(raw.links) : [] }),
     textOverrides,
@@ -1001,7 +1003,7 @@ function hasDirectNonEmptyText(node: { children?: unknown[] }): boolean {
 }
 
 function plainText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("{{", "&#123;&#123;");
 }
 
 function applyTextOverrides(node: ElementNode, edits: Readonly<Record<string, string>>, key: string): void {
@@ -1102,6 +1104,7 @@ export function transformStaticPageHtml(
 
     if (EDITABLE_TEXT_TAGS.has(tag) && hasDirectNonEmptyText(node)) {
       seq += 1;
+      if (node.children.some((child) => child.type === TEXT_NODE && child.value.includes("{{"))) return;
       const editId = `txt-${tag}-${seq}`;
       applyTextOverrides(node, textOverrides, editId);
       if (opts.preview) {
@@ -1155,7 +1158,7 @@ export function bakeStaticSite(
   studio: StudioDraft,
   hostedEvents: readonly HostedEventItem[],
   links: readonly CardLink[] = [],
-  opts: { readonly preview?: boolean; readonly mediaUrls?: Readonly<Record<string, string>> } = {},
+  opts: { readonly preview?: boolean; readonly mediaUrls?: Readonly<Record<string, string>>; readonly now?: number } = {},
 ): BakedStaticSite {
   const preview = opts.preview === true;
   const resolvedAll = resolveStudioArticleSlugs(studio.articles);
@@ -1229,20 +1232,31 @@ export function bakeStaticSite(
     events: enabledEvents,
   };
 
+  const live = studio.externalLive === true && studio.externalHtml !== undefined;
   const baseHome = studio.externalHtml ? studio.externalHtml : Mustache.render(studio.homeTemplate, viewModel);
-  const homeHtml = transformStaticPageHtml(baseHome, studio.textOverrides, {
+  const homePage = transformStaticPageHtml(baseHome, studio.textOverrides, {
     imported: !!studio.externalHtml,
     preview,
     subpage: false,
     ...(opts.mediaUrls ? { mediaUrls: opts.mediaUrls } : {}),
   });
+  const homeHtml = live
+    ? renderLiveHome(homePage, {
+        profile: { ...studio.profile, avatarUrl, links: validLinks },
+        events: enabledEvents.map(({ id, title, startMs, place }) => ({ id, title, start: startMs, place })),
+        works: studio.articles.flatMap(({ id, workId, title, summary, lastPublishedAt }) =>
+          workId && lastPublishedAt !== undefined ? [{ id, kind: "article", title, summary, at: lastPublishedAt }] : [],
+        ),
+        now: opts.now ?? 0,
+      })
+    : homePage;
 
   const articleHtmlBySlug: Record<string, string> = {};
   const enc = new TextEncoder();
   const files: SiteFile[] = [
     {
-      path: "/index.html",
-      bytes: enc.encode(homeHtml),
+      path: live ? "/home.html" : "/index.html",
+      bytes: enc.encode(homePage),
       type: "text/html; charset=utf-8",
     },
   ];
@@ -1604,7 +1618,7 @@ export function inspectStudioPublicationSupport(studio: StudioDraft, extraStatic
     }
   }
   const activeHtml = studio.externalHtml ?? studio.homeTemplate;
-  const hasArticlesSection = hasPortfolioArticlesContainer(activeHtml);
+  const hasArticlesSection = studio.externalLive ? showsLive(activeHtml, "articles") : hasPortfolioArticlesContainer(activeHtml);
   const conflictingPaths = [...conflicts].sort();
   if (conflictingPaths.length > 0) {
     return { status: "conflict", conflictingPaths, hasArticlesSection };

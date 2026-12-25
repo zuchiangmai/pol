@@ -1,13 +1,15 @@
+import { siteEntryPath } from "@pol/app-kit";
+import { renderSampleHome } from "../../live-template.ts";
 import type { SiteFile } from "../../model.ts";
 import { rewriteCssUrls, rewriteSiteAssets } from "../../site-assets.ts";
 import { guessMime, readZip, writeZip } from "../../zip-archive.ts";
 
 export { guessMime, readZip, writeZip };
 
-export function buildStaticPreview(list: readonly SiteFile[], entryPath = "/index.html"): { readonly document: string; close(): void } {
+export function buildStaticPreview(list: readonly SiteFile[]): { readonly document: string; close(): void } {
   const byPath = new Map<string, SiteFile>();
   for (const f of list) byPath.set(f.path, f);
-  const entry = byPath.get(entryPath) ?? byPath.get("/index.html");
+  const entry = byPath.get(siteEntryPath(byPath.keys()) ?? "");
   if (!entry) throw new Error("The top folder needs an index.html file.");
 
   const entryDir = entry.path.slice(0, entry.path.lastIndexOf("/") + 1) || "/";
@@ -31,7 +33,8 @@ export function buildStaticPreview(list: readonly SiteFile[], entryPath = "/inde
     return url;
   };
 
-  const rawHtml = new TextDecoder().decode(entry.bytes);
+  const page = new TextDecoder().decode(entry.bytes);
+  const rawHtml = entry.path === "/home.html" ? renderSampleHome(page, Date.now()) : page;
   return {
     document: rewriteSiteAssets(rawHtml, entryDir, blobForPath),
     close() {
