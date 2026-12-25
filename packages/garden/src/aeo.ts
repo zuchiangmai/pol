@@ -33,7 +33,6 @@ import {
 
 const MAX_LLMS_FEATURED_WORKS_ITEMS = 50;
 const MAX_LLMS_EVENTS_ITEMS = 30;
-const MAX_LLMS_CREATORS_ITEMS = 50;
 const MAX_LLMS_FULL_WORKS_ITEMS = 25;
 const MAX_LLMS_FULL_BYTES = 500_000;
 const MAX_FEED_ITEMS = 50;
@@ -152,7 +151,7 @@ export async function buildCityLlmsTxt(
     }
   }
 
-  const gardens = city.activeGardens().slice(0, MAX_LLMS_CREATORS_ITEMS);
+  const gardens = city.activeGardens();
   if (gardens.length > 0) {
     lines.push("", "## Resident Creators");
     for (const g of gardens) {
