@@ -186,7 +186,7 @@ export class DemosVmPool {
     if (this.#skillsRoot && existsSync(this.#skillsRoot) && !this.#syncedWorkspaces.has(baseDir)) {
       const destSkills = join(baseDir, ".agents", "skills");
       mkdirSync(destSkills, { recursive: true });
-      cpSync(this.#skillsRoot, destSkills, { recursive: true, force: false });
+      cpSync(this.#skillsRoot, destSkills, { recursive: true, force: true });
       this.#syncedWorkspaces.add(baseDir);
     }
     return baseDir;

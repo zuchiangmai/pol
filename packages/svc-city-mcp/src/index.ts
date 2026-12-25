@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { field, fields, type LiveFields } from "@pol/boot/config";
 import { CORS } from "@pol/boot/http";
@@ -27,8 +28,9 @@ import {
   SvcFailure,
   type Who,
 } from "@pol/svc-kit";
-import { fromJson, isValue, isValueMap, toJson, valueProblem } from "@pol/zu";
+import { fromJson, isValue, isValueMap, toHex, toJson, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
+import { compileThreadDeliverables } from "./deliverables.ts";
 import {
   createPolMcpConnector,
   type DemosWireContext,
@@ -319,6 +321,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
   const storage = ctx.records.storage;
   const pluginTools = new Map<string, RegisteredPluginTool>();
 
+  const demosBlobs = ctx.records.madeBlobs("demos-blobs");
   let demosRef!: DemosServer;
   const polMcp = createPolMcpConnector({
     ctx,
@@ -328,6 +331,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       const id = ensureAgentIdentity(demosRef.engine.vault, ownerId, botId);
       return id.sign(bytes);
     },
+    resolveWorkspaceDir: (ownerId, botId) => demosRef.engine.vmPool.botWorkspaceDir(ownerId, botId),
   });
 
   const demos = await DemosServer.open({
@@ -919,25 +923,52 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       demos.engine.inspectThreadRun(job, limit),
     ]);
 
+    const artifacts = demos.artifacts.list({ ownerId: view.thread.ownerId, threadId: job });
+    const compiled = compileThreadDeliverables({
+      artifacts,
+      readBytes: (artifactId) => demos.engine.artifactsAndQuestions.readArtifactBytes(artifactId)?.bytes,
+      workspaceDir: demos.engine.vmPool.botWorkspaceDir(view.thread.ownerId, view.thread.botId),
+      blobsStore: demosBlobs,
+      hostBlobSize: (cid) =>
+        statSync(join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString()), { throwIfNoEntry: false })?.size,
+    });
+
     const entries =
       runSnap.entries.length > 0
-        ? runSnap.entries.map((e) => ({
-            entryId: e.entryId,
-            kind: e.kind as PolTurnEntryKind,
-            at: e.at,
-            ...(e.requestId ? { requestId: e.requestId } : {}),
-            ...(e.text !== undefined ? { text: e.text } : {}),
-            ...(e.mode !== undefined ? { mode: e.mode } : {}),
-            ...(e.callId !== undefined ? { callId: e.callId } : {}),
-            ...(e.tool !== undefined ? { tool: e.tool } : {}),
-            ...(e.isError ? { isError: true } : {}),
-            ...(e.data !== undefined ? { data: e.data } : {}),
-          }))
+        ? runSnap.entries.flatMap((e) => {
+            const baseEntry = {
+              entryId: e.entryId * 2,
+              kind: e.kind as PolTurnEntryKind,
+              at: e.at,
+              ...(e.requestId ? { requestId: e.requestId } : {}),
+              ...(e.text !== undefined ? { text: e.text } : {}),
+              ...(e.mode !== undefined ? { mode: e.mode } : {}),
+              ...(e.callId !== undefined ? { callId: e.callId } : {}),
+              ...(e.tool !== undefined ? { tool: e.tool } : {}),
+              ...(e.isError ? { isError: true } : {}),
+              ...(e.data !== undefined ? { data: e.data } : {}),
+            };
+            const deliv = e.artifactId ? compiled.latestByArtifactId.get(e.artifactId) : undefined;
+            if (!deliv) return [baseEntry];
+            return [
+              baseEntry,
+              {
+                entryId: e.entryId * 2 + 1,
+                kind: "deliverable" as PolTurnEntryKind,
+                at: e.at,
+                text: deliv.title,
+                data: JSON.stringify({
+                  id: deliv.id,
+                  kind: deliv.kind,
+                  title: deliv.title,
+                }),
+              },
+            ];
+          })
         : buildAgentEntries(view.messages);
 
     const lastAssistant = [...entries].reverse().find((e) => e.kind === "assistant");
     const st = toAgentJobState(view.thread.state, pendingDevice !== undefined);
-    const artifacts = demos.artifacts.list({ ownerId: view.thread.ownerId, threadId: job });
     const tokens = Math.max(view.thread.tokens, runSnap.tokens);
     const livePayload =
       st === "running"
@@ -962,13 +993,13 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       livePayload ?? null,
       pendingDevice?.workId ?? "",
       pendingQuestion?.questionId ?? "",
-      artifacts.map((a) => `${a.artifactId}:${a.version}`),
+      compiled.deliverables.map((d) => `${d.id}:${d.kind}:${d.title}:${d.blobs?.length ?? 0}`),
     ]);
     const revision = nextViewRevision(job, revSig, view.cursor * 2 + (st === "running" ? 0 : 1));
 
     return {
       job,
-      ...(runSnap.conversationId !== undefined ? { conversationId: runSnap.conversationId } : {}),
+      ...(runSnap.conversationId !== undefined ? { conversationId: runSnap.conversationId * 1000 + 2 } : {}),
       revision,
       meta: {
         state: st,
@@ -1003,29 +1034,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
             },
           }
         : {}),
-      deliverables: artifacts.map((a) => {
-        let previewText = a.description;
-        try {
-          const loaded = demos.artifacts.get({ artifactId: a.artifactId, includeContent: true });
-          if (loaded.textPreview?.trim()) previewText = loaded.textPreview;
-        } catch {}
-        return {
-          id: a.artifactId,
-          kind: "report",
-          title: `${a.name} (v${a.version})`,
-          summary: a.description,
-          body: JSON.stringify({
-            title: `${a.name} (v${a.version})`,
-            markdown: previewText,
-            text: previewText,
-            artifactId: a.artifactId,
-            name: a.name,
-            version: a.version,
-            mime: a.mime,
-          }),
-          createdAt: a.createdAt,
-        };
-      }),
+      deliverables: compiled.deliverables,
     };
   };
 
@@ -1086,20 +1095,47 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
         const view = await getThreadOrNone(args.job, limit);
         if (view.thread.ownerId !== asker && view.thread.ownerId !== city) throw new SvcFailure("deny");
         const runSnap = await demos.engine.inspectThreadRun(args.job, limit);
+        const artifacts = demos.artifacts.list({ ownerId: view.thread.ownerId, threadId: args.job });
+        const compiled = compileThreadDeliverables({
+          artifacts,
+          readBytes: (artifactId) => demos.engine.artifactsAndQuestions.readArtifactBytes(artifactId)?.bytes,
+          workspaceDir: demos.engine.vmPool.botWorkspaceDir(view.thread.ownerId, view.thread.botId),
+          blobsStore: demosBlobs,
+          hostBlobSize: (cid) =>
+            statSync(join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString()), { throwIfNoEntry: false })?.size,
+        });
         const entries =
           runSnap.entries.length > 0
-            ? runSnap.entries.map((e) => ({
-                entryId: e.entryId,
-                kind: e.kind as PolTurnEntryKind,
-                at: e.at,
-                ...(e.requestId ? { requestId: e.requestId } : {}),
-                ...(e.text !== undefined ? { text: e.text } : {}),
-                ...(e.mode !== undefined ? { mode: e.mode } : {}),
-                ...(e.callId !== undefined ? { callId: e.callId } : {}),
-                ...(e.tool !== undefined ? { tool: e.tool } : {}),
-                ...(e.isError ? { isError: true } : {}),
-                ...(e.data !== undefined ? { data: e.data } : {}),
-              }))
+            ? runSnap.entries.flatMap((e) => {
+                const baseEntry = {
+                  entryId: e.entryId * 2,
+                  kind: e.kind as PolTurnEntryKind,
+                  at: e.at,
+                  ...(e.requestId ? { requestId: e.requestId } : {}),
+                  ...(e.text !== undefined ? { text: e.text } : {}),
+                  ...(e.mode !== undefined ? { mode: e.mode } : {}),
+                  ...(e.callId !== undefined ? { callId: e.callId } : {}),
+                  ...(e.tool !== undefined ? { tool: e.tool } : {}),
+                  ...(e.isError ? { isError: true } : {}),
+                  ...(e.data !== undefined ? { data: e.data } : {}),
+                };
+                const deliv = e.artifactId ? compiled.latestByArtifactId.get(e.artifactId) : undefined;
+                if (!deliv) return [baseEntry];
+                return [
+                  baseEntry,
+                  {
+                    entryId: e.entryId * 2 + 1,
+                    kind: "deliverable" as PolTurnEntryKind,
+                    at: e.at,
+                    text: deliv.title,
+                    data: JSON.stringify({
+                      id: deliv.id,
+                      kind: deliv.kind,
+                      title: deliv.title,
+                    }),
+                  },
+                ];
+              })
             : buildAgentEntries(view.messages);
         return {
           job: args.job,

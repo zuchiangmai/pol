@@ -360,7 +360,7 @@ export class DemosServer {
         const loaded = engine.artifactsAndQuestions.readArtifactBytes(artifactId);
         if (!loaded) throw new Error(`Artifact ${artifactId} not found.`);
         const contentBase64 = Buffer.from(loaded.bytes).toString("base64");
-        const textPreview = isTextMime(loaded.artifact.mime) ? Buffer.from(loaded.bytes).toString("utf8").slice(0, 4000) : undefined;
+        const textPreview = isTextMime(loaded.artifact.mime) ? Buffer.from(loaded.bytes).toString("utf8").slice(0, 262_144) : undefined;
         return {
           artifact: loaded.artifact,
           contentBase64,
@@ -371,7 +371,7 @@ export class DemosServer {
         const loaded = engine.artifactsAndQuestions.readArtifactBytes(artifactId);
         if (!loaded) throw new Error(`Artifact ${artifactId} not found.`);
         const contentBase64 = Buffer.from(loaded.bytes).toString("base64");
-        const textPreview = isTextMime(loaded.artifact.mime) ? Buffer.from(loaded.bytes).toString("utf8").slice(0, 4000) : undefined;
+        const textPreview = isTextMime(loaded.artifact.mime) ? Buffer.from(loaded.bytes).toString("utf8").slice(0, 262_144) : undefined;
         return {
           artifactId: loaded.artifact.artifactId,
           name: loaded.artifact.name,

@@ -12,8 +12,8 @@ Use this skill to stage or sync pending-review `Recap` works, standalone `Articl
 Work in four explicit phases: stage draft & media, inspect connected accounts & queue slots, coordinate human-confirmed channel publishing, and verify `ZuPost` sync & `post/note` receipts.
 
 1. Query source works and events first through `codemode`:
-   - `connectors.call("city", "records_query", { type: "arc/article" | "arc/item" | "ev/event", byDid?, keyPrefix?, query?, limit? })`
-2. Stage or update pending-review drafts in `Post` via `connectors.call("city", "service_call", { service: "social", call: "<operation>", arguments: { ... } })` and surface readable copy decks from `/workspace/bots/<botId>/work/post/` to chat via `attach_artifact({ path, name, kind, description })`. Verify the returned receipt before claiming staging succeeded:
+   - `await mcp({ action: "call", server: "pol", tool: "records_query", args: { type: "arc/article" | "arc/item" | "ev/event", byDid?, keyPrefix?, query?, limit? } })`
+2. Stage or update pending-review drafts in `Post` via `await mcp({ action: "call", server: "pol", tool: "service_call", args: { service: "social", call: "<operation>", arguments: { ... } } })` and surface readable copy decks from `work/post/` to chat via `attach_artifact({ path, name, kind, description })`. Verify the returned receipt before claiming staging succeeded:
    - **Attribution & figure invariants (0209 / 0211)**:
      - Keep real `Speaker` credits in `speakers` for a `Recap` (`Author` for an original `Article`), record community staff editorial work in structured `contributor` DID metadata and agent execution in `via`, and **never** put the city, city assistant, community staff, or agents in `creator`.
      - Rendered slides carry `mediaPath`, `slide`, and an informative `caption`; on-site room photos (`asset`) omit `caption` (zero visible caption); never generate synthetic images for a `Recap`.
@@ -29,12 +29,12 @@ Work in four explicit phases: stage draft & media, inspect connected accounts & 
 
 ## 2. Inspect Connected Accounts, Draft State & Scheduling Slots
 
-1. Call `connectors.call("city", "service_call", { service: "social", call: "accounts", arguments: {} })` to check connected platforms (`x`, `ins`, `fb`, `threads`, `bsky`, `farcaster`), account ownership (`me`, `city`, `delegated`), `handle`, `broken` status, and `queued` counts.
-2. Call `connectors.call("city", "service_call", { service: "social", call: "list", arguments: {} })` (and `call: "show"` with draft `id` or short `code`) to inspect:
+1. Call `await mcp({ action: "call", server: "pol", tool: "service_call", args: { service: "social", call: "accounts", arguments: {} } })` to check connected platforms (`x`, `ins`, `fb`, `threads`, `bsky`, `farcaster`), account ownership (`me`, `city`, `delegated`), `handle`, `broken` status, and `queued` counts.
+2. Call `await mcp({ action: "call", server: "pol", tool: "service_call", args: { service: "social", call: "list", arguments: {} } })` (and `call: "show"` with draft `id` or short `code`) to inspect:
    - `drafts`: `id`, `code`, `segmentCount`, `targets`, `scheduledAt`, `updatedAt`, `event`, `from`;
    - `slotTimes`: configured daily `HH:MM` queue slots;
    - `posted`: existing signed published posts and `receiptCount`.
-3. **Human-in-the-loop rule (0220)**: never auto-select a social account, schedule a queue time, auto-send, or publish publicly unless the coordinator or owner has explicitly confirmed that target account and action (ask via `ask_user({ prompt, options })` whenever confirmation is missing).
+3. **Human-in-the-loop rule (0220)**: never auto-select a social account, schedule a queue time, auto-send, or publish publicly unless the coordinator or owner has explicitly confirmed that target account and action (ask via `ask_user({ question, options })` whenever confirmation is missing).
 
 ## 3. Coordinate Publishing: Direct `Post` Channels vs `ZuPost` Extension
 
@@ -61,8 +61,8 @@ Work in four explicit phases: stage draft & media, inspect connected accounts & 
 Never confuse a staged pending-review draft with a live publication:
 
 1. **Check `Post` Draft & Receipt Summary**:
-   - Call `connectors.call("city", "service_call", { service: "social", call: "list", arguments: {} })` and `call: "show"` to inspect `drafts` (`id` / `code`, `updatedAt`, `from`/`event`) and `posted` (`key`, `code`, `by`, `at`, `pending`, `receiptCount`, `event`, `from`). `pending: false` confirms the city host has committed the signed record.
+   - Call `await mcp({ action: "call", server: "pol", tool: "service_call", args: { service: "social", call: "list", arguments: {} } })` and `call: "show"` to inspect `drafts` (`id` / `code`, `updatedAt`, `from`/`event`) and `posted` (`key`, `code`, `by`, `at`, `pending`, `receiptCount`, `event`, `from`). `pending: false` confirms the city host has committed the signed record.
 2. **Verify Public `post/note` Receipt URLs**:
-   - Call `connectors.call("city", "records_query", { type: "post/note", byDid?, keyPrefix?, query: "<title or keyword>", limit: 20 })` via `codemode` and inspect `body.receipts` (`[{ platform, id, url, handle, owner }]`).
+   - Call `await mcp({ action: "call", server: "pol", tool: "records_query", args: { type: "post/note", byDid?, keyPrefix?, query: "<title or keyword>", limit: 20 } })` via `codemode` and inspect `body.receipts` (`[{ platform, id, url, handle, owner }]`).
 3. **Report Exact Channel Status**:
    - Distinguish `draft_ready_in_post`, `external_draft_staged`, `receipt_pending_sync`, and `published_verified`, citing exact draft short codes, `noteKey`, `receiptCount`, and live `https://...` receipt URLs.

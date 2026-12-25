@@ -15,11 +15,11 @@ Every personal Garden site represents an individual creator. Treat consent, attr
 - Never invent or imitate a first-person owner voice, manifesto, or promotional bio.
 - Keep the opening independent of item counts ("8 talks", "4 essays"), institutional name-dropping, or temporary headlines so the page remains whole even if live collections empty out or records are withdrawn.
 - When permitted material is sparse, build a quiet, complete, well-proportioned small work rather than padding with filler copy or speculative sections.
-- Call `ask_user({ prompt, options })` with 2–4 concrete options only when a genuine ambiguity blocks accurate delivery (for example: disambiguating two speakers with the same name, confirming which prior revision to edit, or checking whether a contact link is meant to be public).
+- Call `ask_user({ question, options })` with 2–4 concrete options only when a genuine ambiguity blocks accurate delivery (for example: disambiguating two speakers with the same name, confirming which prior revision to edit, or checking whether a contact link is meant to be public).
 
 ## 3. Work Taxonomy & Attribution Invariants
 
-Query verified records through `codemode` (`connectors.call("city", "records_query", { type, byDid?, keyPrefix?, query?, limit? })`) and enforce exact credit boundaries:
+Query verified records through `codemode` (`await mcp({ action: "call", server: "pol", tool: "records_query", args: { type, byDid?, keyPrefix?, query?, limit? } })`) and enforce exact credit boundaries:
 
 - **`Article` (`Author`)**: A standalone original authored by the site owner. Eligible for the `Articles` collection (`data-garden-portfolio="articles"`). Never label an `Article` a `Write-up`, `Manuscript`, or `Editorial adaptation`.
 - **`Recap` (`Speaker`)**: A reviewed editorial edition of a recorded talk or panel where the site owner holds verified `Speaker` attribution (with human editorial work recorded in `contributor` metadata; never credit the city, staff, or an agent as `creator`). Attaches only to its matching past event row in `Events` (`data-garden-portfolio="events"`) and opens directly in the in-site reader. Never mix `Recap` works into `Articles`.

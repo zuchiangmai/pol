@@ -69,6 +69,7 @@ export interface DemosTranscriptEntry {
   readonly tool?: string;
   readonly isError?: boolean;
   readonly detail?: string;
+  readonly artifactId?: string;
   readonly data?: string;
 }
 
@@ -927,6 +928,15 @@ export class DemosHarness {
         if (msg?.role !== "toolResult") continue;
         const isError = msg.isError === true;
         const detail = callDetails.get(msg.toolCallId)?.detail;
+        let artifactId: string | undefined;
+        if (!isError && msg.toolName === "attach_artifact") {
+          try {
+            const parsedOut = JSON.parse(contentText(msg.content)) as { artifactId?: unknown };
+            if (typeof parsedOut?.artifactId === "string" && parsedOut.artifactId) {
+              artifactId = parsedOut.artifactId;
+            }
+          } catch {}
+        }
         entries.push({
           entryId,
           kind: "tool_result",
@@ -935,7 +945,8 @@ export class DemosHarness {
           tool: msg.toolName,
           ...(isError ? { isError: true } : {}),
           ...(detail ? { detail } : {}),
-          data: JSON.stringify({ ok: !isError, ...(detail ? { detail } : {}) }),
+          ...(artifactId ? { artifactId } : {}),
+          data: JSON.stringify({ ok: !isError, ...(detail ? { detail } : {}), ...(artifactId ? { artifactId } : {}) }),
         });
       }
     }

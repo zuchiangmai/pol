@@ -7,6 +7,7 @@ import { DemosServer, ensureAgentIdentity } from "@pol/srv-demos";
 import { bodyCid, type Cid, encode, randomSecretKey, recordCid, secretKeySigner, signRecord, utf8 } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, describe, expect, it } from "vitest";
+import { compileThreadDeliverables } from "../src/deliverables.ts";
 import { AgentToolsService } from "../src/index.ts";
 import { createPolMcpConnector, hasActiveSiteGrant, type RegisteredPluginTool, SITE_GRANT_TYPE, SITE_REVOKE_TYPE } from "../src/pol-mcp.ts";
 
@@ -263,6 +264,121 @@ describe("@pol/svc-city-mcp Pol MCP server & application adapter", () => {
       expect(serialized).toContain("Welcome to ZuChiangMai Recap Day!");
     } finally {
       unregister();
+      await demos.close();
+      storage.close();
+    }
+  });
+
+  it("compiles YAML-frontmatter Recap Markdown into clean post_article deliverables with promoted slide image blobs, stripped raw frontmatter/materials dumps, and deduplicated versions", async () => {
+    const root = makeTempDir();
+    const storage = new HostStorage(root);
+    const blobs = madeBlobs(storage, "demos-blobs");
+    const demos = await DemosServer.open({ dataDir: join(root, "demos") });
+
+    try {
+      const ownerDid = "did:zu:owner1000000000000000000";
+      const thread = demos.threads.create({ ownerId: ownerDid, botId: "demos", isHome: true });
+      const ws = demos.engine.vmPool.botWorkspaceDir(ownerDid, "demos");
+
+      const { mkdirSync, writeFileSync } = await import("node:fs");
+      mkdirSync(join(ws, "work", "deck"), { recursive: true });
+      const pngBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+      writeFileSync(join(ws, "work", "deck", "slide-03.png"), pngBytes);
+
+      demos.engine.artifactsAndQuestions.saveArtifact({
+        ownerId: ownerDid,
+        threadId: thread.threadId,
+        botId: "demos",
+        name: "events.md",
+        artifactKind: "document",
+        mime: "text/markdown",
+        description: "Old events v1",
+        bytes: utf8("# Recent Events\n\n- Old item"),
+      });
+      demos.engine.artifactsAndQuestions.saveArtifact({
+        ownerId: ownerDid,
+        threadId: thread.threadId,
+        botId: "demos",
+        name: "events.md",
+        artifactKind: "document",
+        mime: "text/markdown",
+        description: "Fresh events v2",
+        bytes: utf8("# Recent ZuChiangMai Events\n\n- Body Composition Workshop"),
+      });
+
+      const recapMd = `---
+workKind: recap
+title: "What Your Weight Is Made Of: Body Composition Through the Holidays"
+subtitle: "Tristan Maruyama on reading InBody, Seca and DEXA results"
+lead: "Two people can step on the same scale and carry very different health risks."
+event: "did:zu:qhg2xyodgman7majdi4moqzt~sola-3n4xhuquu2roi"
+lang: en
+speakers:
+  - name: "Tristan Maruyama"
+    roleName: "Speaker"
+---
+
+# What Your Weight Is Made Of: Body Composition Through the Holidays
+
+Two people can step on the same scale and carry very different health risks. Muscle and fat play different roles in long-term health.
+
+![Visceral vs subcutaneous fat distribution across DEXA scans](work/deck/slide-03.png)
+
+## Fat is not one tissue
+
+Visceral fat around abdominal organs carries the strongest metabolic signal.
+
+---
+
+**Materials:** venue recording 73:36 (\`tape/take\` 0d62f0a271545283fd8bd83198e4c3a9); transcript (\`arc/tr\` 54ea22f3e2fdb92a2100eb529c4d9b84-en).
+`;
+
+      demos.engine.artifactsAndQuestions.saveArtifact({
+        ownerId: ownerDid,
+        threadId: thread.threadId,
+        botId: "demos",
+        name: "body-composition-recap.md",
+        artifactKind: "markdown",
+        mime: "text/markdown",
+        description: "Recap v1 — Body Composition",
+        bytes: utf8(recapMd),
+      });
+
+      const artifacts = demos.artifacts.list({ ownerId: ownerDid, threadId: thread.threadId });
+      expect(artifacts.length).toBe(3);
+
+      const compiled = compileThreadDeliverables({
+        artifacts,
+        readBytes: (id) => demos.engine.artifactsAndQuestions.readArtifactBytes(id)?.bytes,
+        workspaceDir: ws,
+        blobsStore: blobs,
+        hostBlobSize: () => undefined,
+      });
+
+      expect(compiled.deliverables.length).toBe(2);
+      const recapDeliv = compiled.deliverables.find((d) => d.kind === "post_article");
+      expect(recapDeliv).toBeDefined();
+      expect(recapDeliv?.title).toBe("What Your Weight Is Made Of: Body Composition Through the Holidays");
+      expect(recapDeliv?.title).not.toContain(".md");
+      expect(recapDeliv?.blobs?.length).toBe(1);
+      expect(recapDeliv?.blobs?.[0]?.mime).toBe("image/png");
+
+      const parsedBody = JSON.parse(recapDeliv?.body ?? "{}") as {
+        workKind?: string;
+        lead?: string;
+        speakers?: string[];
+        blocks?: { kind: string; text?: string; slide?: number; cid?: string }[];
+      };
+      expect(parsedBody.workKind).toBe("recap");
+      expect(parsedBody.speakers).toEqual(["Tristan Maruyama"]);
+      expect(parsedBody.lead).toBe("Tristan Maruyama on reading InBody, Seca and DEXA results");
+      expect(JSON.stringify(parsedBody.blocks)).not.toContain("workKind: recap");
+      expect(JSON.stringify(parsedBody.blocks)).not.toContain("tape/take");
+      expect(parsedBody.blocks?.some((b) => b.kind === "image" && b.slide === 3 && Boolean(b.cid))).toBe(true);
+
+      const reportDeliv = compiled.deliverables.find((d) => d.kind === "report");
+      expect(reportDeliv?.title).toBe("Recent ZuChiangMai Events");
+    } finally {
       await demos.close();
       storage.close();
     }

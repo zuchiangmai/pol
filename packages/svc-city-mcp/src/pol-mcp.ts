@@ -1,5 +1,7 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
 import {
   isJsonRpcRequest,
   type JsonRpcMessage,
@@ -315,8 +317,9 @@ export function createPolMcpConnector(opts: {
   serviceName: string;
   pluginTools: Map<string, RegisteredPluginTool>;
   signWithAgentSecret: (ownerId: string, botId: string, bytes: Uint8Array) => Promise<Uint8Array>;
+  resolveWorkspaceDir?: (ownerId: string, botId: string) => string;
 }): McpConnectorSpec {
-  const { ctx, serviceName, pluginTools, signWithAgentSecret } = opts;
+  const { ctx, serviceName, pluginTools, signWithAgentSecret, resolveWorkspaceDir } = opts;
 
   const resolveCity = (override?: unknown): string => {
     if (typeof override === "string" && override.trim()) return override.trim();
@@ -346,7 +349,7 @@ export function createPolMcpConnector(opts: {
       {
         name: "blobs_read",
         description:
-          "Read content-addressed Zu blob bytes by CID (e.g. transcript, caption, markdown, or metadata blobs referenced as { $link: '<cid>' } in arc/item, arc/article, or feed/post records).",
+          "Read content-addressed Zu blob bytes by CID (e.g. transcript, caption, markdown, PDF deck, or photo blobs referenced in arc/tr, arc/deck, arc/item, arc/article, or feed/post). Pass stageToPath (e.g. 'inputs/deck.pdf') to stage large binary PDFs/audio directly into your workspace.",
         inputSchema: {
           type: "object",
           properties: {
@@ -354,6 +357,7 @@ export function createPolMcpConnector(opts: {
             maxBytes: { type: "integer", minimum: 1, maximum: 2097152 },
             offset: { type: "integer", minimum: 0 },
             encoding: { type: "string", enum: ["utf8", "base64"] },
+            stageToPath: { type: "string" },
           },
           required: ["cid"],
         },
@@ -519,6 +523,45 @@ export function createPolMcpConnector(opts: {
         return { isError: true, text: `Blob not held on this city host: ${cidRaw}` };
       }
       try {
+        const stageRaw = typeof args.stageToPath === "string" ? args.stageToPath.trim() : "";
+        let stagedPath: string | undefined;
+        if (stageRaw) {
+          if (!resolveWorkspaceDir) {
+            return { isError: true, text: "Workspace staging is unavailable on this connector." };
+          }
+          const cleanRel = stageRaw
+            .replace(/^\/workspace\/bots\/[^/]+\/+/, "")
+            .replace(/^\/workspace\/+/, "")
+            .replace(/^(?:\.\/)+/, "");
+          if (!cleanRel || isAbsolute(cleanRel) || cleanRel.split("/").includes("..")) {
+            return { isError: true, text: `Invalid stageToPath: ${stageRaw}` };
+          }
+          const wsRoot = realpathSync(resolveWorkspaceDir(wireCtx.ownerId, wireCtx.botId));
+          const dest = resolve(wsRoot, cleanRel);
+          if (dest !== wsRoot && !dest.startsWith(`${wsRoot}/`)) {
+            return { isError: true, text: `stageToPath escapes workspace: ${stageRaw}` };
+          }
+          const fullBuf = Buffer.alloc(opened.size);
+          let copied = 0;
+          while (copied < opened.size) {
+            const r = await opened.file.read(fullBuf, copied, opened.size - copied, copied);
+            if (r.bytesRead === 0) break;
+            copied += r.bytesRead;
+          }
+          mkdirSync(dirname(dest), { recursive: true });
+          writeFileSync(dest, fullBuf.subarray(0, copied));
+          stagedPath = cleanRel;
+          if (args.maxBytes === undefined && args.encoding === undefined && opened.size > 262_144) {
+            const stagedOnly = {
+              _untrusted: true,
+              cid: cidRaw,
+              totalBytes: opened.size,
+              stagedPath,
+            };
+            return { structuredContent: stagedOnly, text: JSON.stringify(stagedOnly, null, 2) };
+          }
+        }
+
         const rawMax = args.maxBytes !== undefined ? Number(args.maxBytes) : 131_072;
         const maxBytes = Math.max(1, Math.min(2_097_152, Number.isFinite(rawMax) ? Math.trunc(rawMax) : 131_072));
         const rawOffset = args.offset !== undefined ? Number(args.offset) : 0;
@@ -541,6 +584,7 @@ export function createPolMcpConnector(opts: {
           readBytes,
           truncated: offset + readBytes < opened.size,
           encoding,
+          ...(stagedPath ? { stagedPath } : {}),
           content,
         };
         return { structuredContent: payload, text: JSON.stringify(payload, null, 2) };

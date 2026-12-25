@@ -1,6 +1,6 @@
 # Build, Verify, and Deliver a Garden Draft
 
-Work inside `/workspace/bots/<botId>/` and set `SKILL_DIR` in each `bash` call to this `garden-creator-site` skill directory (where `scripts/files.mjs` and `scripts/capture.mjs` live). Use fresh working paths for every site (for example `work/site` and `work/screens`).
+Work inside `` and set `SKILL_DIR` in each `bash` call to this `garden-creator-site` skill directory (where `scripts/files.mjs` and `scripts/capture.mjs` live). Use fresh working paths for every site (for example `work/site` and `work/screens`).
 
 ## 1. Restore an Existing Site for Revision
 
@@ -10,7 +10,7 @@ Check `inputs/Selected-Garden.json` when revising a selected draft. With a selec
 node "$SKILL_DIR/scripts/files.mjs" --restore
 ```
 
-It prints a fresh `revision-*` directory containing `index.html` and the selected assets in their original subdirectories. Without a selection manifest, copy only the target site's latest delivered directory to a fresh revision path (or clarify via `ask_user({ prompt, options })` if ambiguous). Never copy unrelated workspace inputs into a site directory.
+It prints a fresh `revision-*` directory containing `index.html` and the selected assets in their original subdirectories. Without a selection manifest, copy only the target site's latest delivered directory to a fresh revision path (or clarify via `ask_user({ question, options })` if ambiguous). Never copy unrelated workspace inputs into a site directory.
 
 Inspect sections selectively without dumping binary/base64 payloads, edit the revision directory directly with `edit` / `write`, and proceed to **Inspect and Deliver**.
 
@@ -71,12 +71,12 @@ Use `read` to visually inspect `work/screens/desktop.jpg` and `work/screens/mobi
 1. **Surface the preview deliverable** to chat via `attach_artifact` (re-attaching the same `name` automatically increments `v1 -> v2`):
    ```json
    {
-     "path": "/workspace/bots/<botId>/work/site/dist/index.html",
+     "path": "work/site/dist/index.html",
      "name": "personal-garden-site",
      "kind": "html",
      "description": "Personal Garden site draft verified across EN/ZH/TH on desktop and mobile."
    }
    ```
 2. **Publish to live Garden records only upon explicit owner request** via `codemode`:
-   - Call `connectors.call("city", "records_publish", { type: "site/page" | "site/work" | "site/index", key, body })`.
+   - Call `await mcp({ action: "call", server: "pol", tool: "records_publish", args: { type: "site/page" | "site/work" | "site/index", key, body } })`.
    - When `agentDid` holds an active `site/grant`, the connector signs offline immediately; otherwise it parks a `DeviceWork` user signature card for the owner to approve on their device.

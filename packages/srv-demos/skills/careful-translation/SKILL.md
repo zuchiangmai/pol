@@ -15,9 +15,9 @@ Use this skill for zero-omission translation of standalone `Recap` works (`workK
 
 1. Execute every translation in four distinct stages: (1) full read & glossary lock, (2) batched zero-omission translation, (3) 1:1 block & completeness audit, and (4) Sepia prose polish.
 2. Read the entire source work from first line to final line before translating anything:
-   - For workspace files (`transcript-cues.json`, JSON blocks, or Markdown drafts under `/workspace/bots/<botId>/`), read through the final line using `read` line ranges.
-   - For city or personal records, query via `codemode` using `connectors.call("city", "records_query", { type: "arc/article" | "arc/item", keyPrefix?, query?, limit? })` and inspect existing language editions first.
-3. Write `/workspace/bots/<botId>/work/translation-glossary.json` locking:
+   - For workspace files (`transcript-cues.json`, JSON blocks, or Markdown drafts under ``), read through the final line using `read` line ranges.
+   - For city or personal records, query via `codemode` using `await mcp({ action: "call", server: "pol", tool: "records_query", args: { type: "arc/article" | "arc/item", keyPrefix?, query?, limit? } })` and inspect existing language editions first.
+3. Write `work/translation-glossary.json` locking:
    - **Voice & register**: speaker or author tone, level of formality, and rhetorical rhythm;
    - **Terminology table**: exact source-to-target mappings for technical terms, protocol primitives, organization names, and proper nouns (keep established identifiers intact; add a brief first-mention parenthetical source term only when needed for clarity);
    - **Source structure**: exact `blockCount` (or `cueCount`), block `kind` sequence (`heading`, `paragraph`, `quote`, `image`, `divider`), rendered slide figure indices (`slide` + `mediaPath`), and on-site room photo `asset` numbers.
@@ -26,7 +26,7 @@ Use this skill for zero-omission translation of standalone `Recap` works (`workK
 
 Never translate a long `Recap`, `Article`, or `Replay` transcript in a single unbatched pass that risks truncation or mid-piece compression, and never overwrite an existing human-edited language edition.
 
-1. Partition long works into deterministic batches in `/workspace/bots/<botId>/work/` (`3-4` `heading` sections or `40-60` `Replay` transcript cues per batch file `tr-batch-01.json`, `tr-batch-02.json`, ...; if delegating batches via `subagent`, pass `translation-glossary.json` verbatim to lock terminology across all batches). For `zh-Hant`, convert character forms cleanly from verified `zh-Hans` when available.
+1. Partition long works into deterministic batches in `work/` (`3-4` `heading` sections or `40-60` `Replay` transcript cues per batch file `tr-batch-01.json`, `tr-batch-02.json`, ...; if delegating batches via `subagent`, pass `translation-glossary.json` verbatim to lock terminology across all batches). For `zh-Hant`, convert character forms cleanly from verified `zh-Hans` when available.
 2. Translate every sentence, technical caveat, counterexample, and Q&A exchange in full. Never summarize a multi-sentence argument into a shorter digest.
 3. Keep `Recap` and `Article` reader prose completely clean:
    - Translate `title`, optional `subtitle` (`<= 160` chars), and `lead` accurately while preserving `workKind` (`"recap"` or `"article"`) and confirmed `speakers`;
@@ -37,7 +37,7 @@ Never translate a long `Recap`, `Article`, or `Replay` transcript in a single un
 
 ## 3. Strict 1:1 Structural & Completeness Audit
 
-After assembling `/workspace/bots/<botId>/work/translated.json`, run a `python3` verification script via `bash` before delivery:
+After assembling `work/translated.json`, run a `python3` verification script via `bash` before delivery:
 
 1. **Count & sequence parity**: assert `len(source_blocks) == len(target_blocks)` (or `len(source_cues) == len(target_cues)`) and assert the ordered sequence of block `kind`, `level`, `slide`, and `asset` fields matches the source 100%, with zero captions on `asset` room photos.
 2. **Density & tail check**: flag any block whose length drops unexpectedly (`< 0.30` ratio on CJK-from-Latin or `< 0.35` word-to-char ratio on Latin-from-CJK) and verify the final block or cue matches the end of the source. Re-translate any shortchanged block in full.
@@ -55,6 +55,6 @@ Read the assembled translation end-to-end and strip translationese and AI tells 
 
 ## 5. Deliver & Publish
 
-- Write the verified translated `Recap`, standalone `Article`, or `Replay` transcript to `/workspace/bots/<botId>/outputs/<slug>-<lang>.md` (or `.json` for cue files), locking block order, rendered slide captions, and omitted room-photo captions 1:1 with the source edition.
+- Write the verified translated `Recap`, standalone `Article`, or `Replay` transcript to `outputs/<slug>-<lang>.md` (or `.json` for cue files), locking block order, rendered slide captions, and omitted room-photo captions 1:1 with the source edition.
 - Deliver the finished file via `attach_artifact({ path, name, kind, description })` (re-attaching the same `name` after revisions creates `v2`, `v3`, etc.).
-- When explicitly asked to publish the translated edition to city or personal records, call `connectors.call("city", "records_publish", { type: "arc/article" | "arc/item", key?, body: { ... } })`.
+- When explicitly asked to publish the translated edition to city or personal records, call `await mcp({ action: "call", server: "pol", tool: "records_publish", args: { type: "arc/article" | "arc/item", key?, body: { ... } } })`.
