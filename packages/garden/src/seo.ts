@@ -32,6 +32,18 @@ export function siteOf(endpoint: string | undefined): string | undefined {
   }
 }
 
+export function retiredHandleHost(hostHeader: string | null, site: string | undefined): boolean {
+  if (hostHeader === null) return false;
+  const host = hostHeader.trim().toLowerCase().replace(/:\d+$/, "");
+  if (host === "test.zuchiangmai.com") return true;
+  if (site === undefined) return false;
+  try {
+    return host === `test.${new URL(site).hostname.toLowerCase()}`;
+  } catch {
+    return false;
+  }
+}
+
 const MAX_MANUSCRIPT_CACHE_ITEMS = 512;
 const MAX_ARTICLE_BYTES = 524_288;
 

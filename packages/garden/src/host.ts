@@ -53,7 +53,6 @@ import {
 } from "@pol/app-kit/kinds";
 import { ConfigIssue, type Field, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
-import { retiredHandleHost } from "@pol/city-head/head";
 import { iconTypeOf, pictureSize } from "@pol/contract/logo";
 import { recordSlug } from "@pol/contract/routes";
 import type { PersonStore } from "@pol/host";
@@ -99,6 +98,7 @@ import {
   prefersMarkdown,
   type ResolvedPersonRef,
   resolveWorkCredits,
+  retiredHandleHost,
   type SeoCityContext,
   siteOf,
   workCreditsPerson,
