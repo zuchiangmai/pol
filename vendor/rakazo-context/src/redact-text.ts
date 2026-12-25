@@ -1,3 +1,5 @@
+import { createSecretMatcher } from "./secret-matcher.ts";
+
 const REDACTED_MARKER = "[redacted]";
 const MIN_SECRET_LINE_LENGTH = 16;
 const STRING_FIELD = /("([\w.-]+)"\s*:\s*)"(?:[^"\\]|\\.)*"/g;
@@ -21,27 +23,13 @@ function protectedValues(secrets: Iterable<string>): string[] {
 export function redactSecrets(value: string, secrets: readonly string[]): string {
   const needles = protectedValues(secrets);
   if (needles.length === 0 || !value) return value;
-  const spans: Array<[number, number]> = [];
-  for (const needle of needles) {
-    let from = 0;
-    while (from <= value.length - needle.length) {
-      const index = value.indexOf(needle, from);
-      if (index === -1) break;
-      spans.push([index, index + needle.length]);
-      from = index + 1;
-    }
-  }
-  if (spans.length === 0) return value;
-  spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const merged: Array<[number, number]> = [];
-  for (const span of spans) {
-    const last = merged.at(-1);
-    if (last && span[0] < last[1]) last[1] = Math.max(last[1], span[1]);
-    else merged.push([span[0], span[1]]);
-  }
+  return maskRanges(value, createSecretMatcher(needles).ranges(value));
+}
+
+function maskRanges(value: string, ranges: readonly (readonly [number, number])[]): string {
   let output = "";
   let offset = 0;
-  for (const [start, end] of merged) {
+  for (const [start, end] of ranges) {
     output += `${value.slice(offset, start)}${REDACTED_MARKER}`;
     offset = end;
   }
@@ -88,4 +76,62 @@ export function redactKeptToolText(text: string, secrets: readonly string[]): st
     (field, prefix: string, name: string) =>
       CREDENTIAL_NAME.test(name) && !PAGINATION_TOKEN.test(name) ? `${prefix}"[redacted]"` : field,
   );
+}
+
+/** Masks secrets in text that arrives in chunks, also a secret cut in two by a chunk's end. */
+export interface StreamingRedactor {
+  /** The masked text that is final now. The last characters are held back while a secret may still start in them. */
+  push(chunk: string): string;
+  /** What is still held back, masked: call it once the stream ended. */
+  finish(): string;
+}
+
+export function createStreamingRedactor(secrets: readonly string[]): StreamingRedactor {
+  const values = protectedValues(secrets);
+  const matcher = createSecretMatcher(values);
+  const maxLength = values.reduce((longest, value) => Math.max(longest, value.length), 0);
+  let buffer = "";
+  let covered = 0;
+
+  const drain = (final: boolean) => {
+    let output: string;
+    if (values.length === 0) {
+      output = buffer;
+      buffer = "";
+    } else {
+      // A match a later chunk completes starts in the last maxLength - 1 units, so text before
+      // that is final. A stretch reaching past it is shown now and its rest kept as `covered`: a
+      // later match starting inside it extends the same placeholder, so nothing is held for long.
+      const cut = final ? buffer.length : Math.max(0, buffer.length - maxLength + 1);
+      let offset = covered;
+      output = "";
+      for (const [start, end] of matcher.ranges(buffer)) {
+        if (start >= cut) break;
+        if (start >= offset) output += `${buffer.slice(offset, start)}${REDACTED_MARKER}`;
+        offset = Math.max(offset, end);
+      }
+      output += buffer.slice(Math.min(offset, cut), cut);
+      covered = Math.max(0, offset - cut);
+      buffer = buffer.slice(cut);
+    }
+    // No-secret path emits the whole buffer; hold a trailing high until the next chunk.
+    if (!final && endsWithHighSurrogate(output)) {
+      buffer = output.slice(-1) + buffer;
+      output = output.slice(0, -1);
+    }
+    return output;
+  };
+
+  return {
+    push(chunk) {
+      buffer += chunk;
+      return drain(false);
+    },
+    finish: () => drain(true),
+  };
+}
+
+function endsWithHighSurrogate(value: string): boolean {
+  const code = value.charCodeAt(value.length - 1);
+  return code >= 0xd800 && code <= 0xdbff;
 }

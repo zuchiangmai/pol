@@ -9,6 +9,10 @@
     "./reply": "./src/reply.ts",
     "./attachments": "./src/attachments.ts",
     "./errors": "./src/errors.ts",
-    "./helper-prompt": "./src/helper-prompt.ts"
+    "./helper-prompt": "./src/helper-prompt.ts",
+    "./agent-skill": "./src/agent-skill.ts"
+  },
+  "dependencies": {
+    "yaml": "2.9.0"
   }
 }
