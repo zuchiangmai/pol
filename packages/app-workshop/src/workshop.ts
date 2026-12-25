@@ -248,10 +248,18 @@ export function workshopOf(ctx: Context, config: WorkshopConfig): WorkshopModel 
     if (l.services.length === 0) return [];
     const cached = optionals.get(l.cid);
     if (cached !== undefined) return cached;
+    if (l.optional !== undefined) {
+      optionals.set(l.cid, l.optional);
+      return l.optional;
+    }
     if (l.publisher === POL) {
       const opt = scanOptionalServices(l.code) ?? [];
       optionals.set(l.cid, opt);
       return opt;
+    }
+    if (l.code === "") {
+      optionals.set(l.cid, []);
+      return [];
     }
     const scanned = scanOptionalServices(l.code);
     if (scanned !== undefined) {

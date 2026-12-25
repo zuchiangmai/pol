@@ -43,6 +43,7 @@ test("OpeningPage renders SectionSkeleton instead of PageSkeleton while opening"
     path: "/events",
     search: "",
     hash: "",
+    from: undefined,
     move: 1,
     moved: false,
     y: 0,

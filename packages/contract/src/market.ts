@@ -1,6 +1,6 @@
 import { evaluateBundle, type InspectedBundle, inspectBundleInWorker } from "@pol/boot/sandbox";
 import * as zu from "@pol/zu";
-import { base32Encode, Cid, type CityState, hasRole, RAW, sha256, utf8, type ValueMap } from "@pol/zu";
+import { type BlobRef, base32Encode, Cid, type CityState, hasRole, isBlobRef, RAW, sha256, utf8, type Value, type ValueMap } from "@pol/zu";
 import type { HeldRecord } from "./records.ts";
 import * as sourceContract from "./source.ts";
 import { v } from "./view.ts";
@@ -25,6 +25,21 @@ export const WITHDRAWAL_TYPE = "app/withdrawal";
 export const TAKEDOWN_TYPE = "app/takedown";
 export const DEFAULT_TYPE = "app/default";
 export const DESK_TYPE = "app/desk";
+
+/** Maximum byte size for a single-file resident bundle kept inline in `app/listing.code`; larger or chunked apps use RASL blobs. */
+export const INLINE_LISTING_CODE_MAX = 16_384;
+
+const CHUNK_PATH = /^\.\/[A-Za-z0-9_./-]+\.[cm]?js$/;
+
+/** Normalizes a relative bundle chunk specifier (for example `"panel.js"` -> `"./panel.js"`), or returns `undefined` if unsafe. */
+export function normalizeChunkPath(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (trimmed === "") return undefined;
+  const prefixed = trimmed.startsWith("./") ? trimmed : trimmed.startsWith("/") || trimmed.startsWith(".") ? trimmed : `./${trimmed}`;
+  if (!CHUNK_PATH.test(prefixed)) return undefined;
+  if (prefixed.includes("..") || prefixed.includes("//")) return undefined;
+  return prefixed;
+}
 
 /** Version of the fixed web platform module ABI shared between the Pol shell and dynamic market plugins. */
 export const WEB_PLATFORM_ABI = 1;
@@ -116,6 +131,18 @@ export interface Listing {
   readonly notes: string;
   /** The bundle: script text that evaluates to (require) => exports. */
   readonly code: string;
+  /** Content-addressed entry bundle blob when `code` is stored in RASL instead of inline. */
+  readonly bundle?: BlobRef;
+  /** Stringified CID of `bundle`, when present. */
+  readonly bundleCid?: string;
+  /** Combined byte size of `bundle` and all `chunks`, when stored as RASL blobs. */
+  readonly bundleSize?: number;
+  /** Additional relative JS chunks (`./<path>.js`) stored as content-addressed RASL blobs. */
+  readonly chunks?: Readonly<Record<string, BlobRef>>;
+  /** Stringified CIDs of `chunks`, keyed by normalized relative path. */
+  readonly chunkCids?: Readonly<Record<string, string>>;
+  /** Optional city services declared by this listing so Workshop avoids loading bundles while browsing. */
+  readonly optional?: readonly string[];
   /** What the app asks for, by service: its row's intercept once the person agrees. */
   readonly grants: Readonly<Record<string, unknown>>;
   /** The city services it uses, such as "llm" (0120). */
@@ -296,14 +323,35 @@ export const isPicture = (icon: string): boolean => icon.startsWith("p-");
 
 /** The body a listing is written with. */
 export function listingBody(
-  input: Omit<Listing, "id" | "cid" | "publisher" | "at" | "services" | "category" | "icon" | "color" | "notes" | "for" | "desk"> &
+  input: Omit<
+    Listing,
+    | "id"
+    | "cid"
+    | "publisher"
+    | "at"
+    | "services"
+    | "category"
+    | "icon"
+    | "color"
+    | "notes"
+    | "for"
+    | "desk"
+    | "bundleCid"
+    | "bundleSize"
+    | "chunkCids"
+  > &
     Partial<Pick<Listing, "services" | "category" | "icon" | "color" | "notes" | "for" | "desk">>,
 ): ValueMap {
   const audience = audienceOf(input.for);
+  const chunkEntries = input.chunks ? Object.entries(input.chunks) : [];
   return {
     ...(input.notes ? { notes: input.notes } : {}),
     ...(audience.length > 0 ? { for: audience } : {}),
     ...(input.desk === false ? { desk: false } : {}),
+    ...(input.bundle ? { bundle: input.bundle } : {}),
+    ...(chunkEntries.length > 0 ? { chunks: Object.fromEntries(chunkEntries) as ValueMap } : {}),
+    ...(input.types && input.types.length > 0 ? { types: input.types.map((t) => ({ ...t })) } : {}),
+    ...(input.optional !== undefined ? { optional: [...input.optional] } : {}),
     name: input.name,
     title: input.title,
     summary: input.summary,
@@ -327,6 +375,63 @@ export function parseListing(held: HeldRecord): Listing | undefined {
   const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
     allowed.includes(value as T) ? (value as T) : fallback;
   const services = Array.isArray(body.services) ? body.services.filter((x): x is string => typeof x === "string") : [];
+  let bundle: BlobRef | undefined;
+  let bundleCid: string | undefined;
+  let bundleSize: number | undefined;
+  if (body.bundle !== undefined && isBlobRef(body.bundle as Value)) {
+    bundle = body.bundle as BlobRef;
+    bundleCid = bundle.ref.toString();
+    bundleSize = Number(bundle.size);
+  }
+  let chunks: Record<string, BlobRef> | undefined;
+  let chunkCids: Record<string, string> | undefined;
+  if (isPlainRecord(body.chunks)) {
+    const parsedChunks: Record<string, BlobRef> = {};
+    const parsedChunkCids: Record<string, string> = {};
+    let extraBytes = 0;
+    let valid = true;
+    for (const [k, v] of Object.entries(body.chunks)) {
+      if (normalizeChunkPath(k) !== k || !isBlobRef(v as Value)) {
+        valid = false;
+        break;
+      }
+      const ref = v as BlobRef;
+      parsedChunks[k] = ref;
+      parsedChunkCids[k] = ref.ref.toString();
+      extraBytes += Number(ref.size);
+    }
+    if (valid && Object.keys(parsedChunks).length > 0) {
+      chunks = parsedChunks;
+      chunkCids = parsedChunkCids;
+      bundleSize = (bundleSize ?? 0) + extraBytes;
+    }
+  }
+  let types: Listing["types"];
+  if (Array.isArray(body.types)) {
+    const validTypes: NonNullable<Listing["types"]>[number][] = [];
+    for (const item of body.types) {
+      if (!isPlainRecord(item)) continue;
+      if (
+        typeof item.type !== "string" ||
+        typeof item.word !== "string" ||
+        typeof item.reach !== "string" ||
+        typeof item.growth !== "string"
+      ) {
+        continue;
+      }
+      validTypes.push({
+        type: item.type,
+        word: item.word,
+        reach: item.reach,
+        growth: item.growth,
+        ...(typeof item.sign === "string" ? { sign: item.sign } : {}),
+        ...(typeof item.key === "string" ? { key: item.key } : {}),
+      });
+    }
+    if (validTypes.length > 0) types = validTypes;
+  }
+  const optional =
+    Array.isArray(body.optional) && body.optional.every((x): x is string => typeof x === "string") ? [...body.optional] : undefined;
   return {
     id: appId(header.by, name),
     cid: held.cid.toString(),
@@ -337,6 +442,10 @@ export function parseListing(held: HeldRecord): Listing | undefined {
     version,
     notes: typeof body.notes === "string" ? body.notes : "",
     code,
+    ...(bundle && bundleCid !== undefined && bundleSize !== undefined ? { bundle, bundleCid, bundleSize } : {}),
+    ...(chunks && chunkCids ? { chunks, chunkCids } : {}),
+    ...(types ? { types } : {}),
+    ...(optional !== undefined ? { optional } : {}),
     grants: grants as Record<string, unknown>,
     services,
     category: pick(body.category, CATEGORIES, "工具"),
@@ -525,10 +634,14 @@ export function manifestFromExports(exports: unknown): Manifest {
 }
 
 /** Evaluates a trusted bundle via its factory and reads its manifest; throws ManifestError when it is not a plugin. */
-export function manifestOf(code: string, shared: Readonly<Record<string, unknown>> = MARKET_SHARED): Manifest {
+export function manifestOf(
+  code: string,
+  shared: Readonly<Record<string, unknown>> = MARKET_SHARED,
+  chunks?: Readonly<Record<string, string>>,
+): Manifest {
   let exports: unknown;
   try {
-    exports = evaluateBundle("manifest", code, { shared, print: () => {} });
+    exports = evaluateBundle("manifest", code, { shared, print: () => {}, ...(chunks ? { chunks } : {}) });
   } catch (err) {
     throw new ManifestError(err instanceof Error ? err.message : String(err));
   }
@@ -538,7 +651,7 @@ export function manifestOf(code: string, shared: Readonly<Record<string, unknown
 /** Evaluates an untrusted bundle inside an isolated Worker with preemptive timeout and reads its manifest. */
 export async function manifestOfInWorker(
   code: string,
-  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number } = {},
+  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number; readonly chunks?: Readonly<Record<string, string>> } = {},
 ): Promise<Manifest> {
   let inspected: InspectedBundle;
   try {
@@ -672,9 +785,15 @@ export function optionalFromExports(exports: unknown): readonly string[] {
 }
 
 /** The city services a trusted bundle names in `inject.optional`; empty when it names none or cannot be read. */
-export function optionalOf(code: string, shared: Readonly<Record<string, unknown>> = MARKET_SHARED): readonly string[] {
+export function optionalOf(
+  code: string,
+  shared: Readonly<Record<string, unknown>> = MARKET_SHARED,
+  chunks?: Readonly<Record<string, string>>,
+): readonly string[] {
   try {
-    const exports = evaluateBundle("manifest", code, { shared, print: () => {} }) as { inject?: unknown } | null;
+    const exports = evaluateBundle("manifest", code, { shared, print: () => {}, ...(chunks ? { chunks } : {}) }) as {
+      inject?: unknown;
+    } | null;
     return extractOptionalServices(exports?.inject);
   } catch {
     return [];
@@ -684,7 +803,7 @@ export function optionalOf(code: string, shared: Readonly<Record<string, unknown
 /** Reads `inject.optional` city services of an untrusted bundle inside an isolated Worker without main-thread execution. */
 export async function optionalOfInWorker(
   code: string,
-  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number } = {},
+  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number; readonly chunks?: Readonly<Record<string, string>> } = {},
 ): Promise<readonly string[]> {
   try {
     const inspected = await inspectBundleInWorker(code, options);

@@ -2,7 +2,7 @@ import { cell, unwrapOutcome } from "@pol/app-kit";
 import type { AppsService } from "@pol/apps";
 import { boot, type Profile } from "@pol/boot";
 import { appId, type ShippedEntry } from "@pol/contract/market";
-import type { ProjectionSource, ProjectionUnit } from "@pol/contract/projection";
+import type { ProjectionSource, ProjectionState, Unit } from "@pol/contract/projection";
 import { deviceModules } from "@pol/device";
 import type { Context } from "cordis";
 import { afterEach, expect, test } from "vitest";
@@ -48,14 +48,14 @@ function makeStubServices() {
         verify: async () => true,
       });
       ctx.provide("projections", {
-        register<S, V>(unit: ProjectionUnit<S, V>): ProjectionSource<V> {
+        register<S, V>(unit: Unit<S, V>): ProjectionSource<V> {
           const value = cell(unit.view(unit.init()));
-          const status = cell({ ready: true, syncing: false, stale: false, error: undefined });
+          const status = cell<ProjectionState>({ ready: true, syncing: false });
           return {
             getSnapshot: () => value.getSnapshot(),
             subscribe: (fn: () => void) => value.subscribe(fn),
             status,
-            settled: async () => {},
+            settled: async () => value.getSnapshot(),
             dispose: () => {},
           };
         },

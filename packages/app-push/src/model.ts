@@ -29,6 +29,7 @@ export interface Code {
   readonly file: string;
   readonly size: number;
   readonly text: string;
+  readonly chunks?: Readonly<Record<string, string>>;
   readonly manifest: Manifest | undefined;
 }
 
@@ -44,11 +45,13 @@ export interface Details {
 export interface NewApp extends Details {
   readonly name: string;
   readonly code: string;
+  readonly chunks?: Readonly<Record<string, string>>;
 }
 
 export interface Change extends Details {
   readonly notes: string;
   readonly code?: string | undefined;
+  readonly chunks?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface PushModel {

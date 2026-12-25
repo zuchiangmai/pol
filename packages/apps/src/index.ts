@@ -73,6 +73,8 @@ export interface Installed {
   readonly version: string;
   readonly listing: string;
   readonly code: string;
+  readonly bundleCid?: string;
+  readonly chunkCids?: Readonly<Record<string, string>>;
   readonly grants: Readonly<Record<string, unknown>>;
   readonly services?: readonly string[];
   readonly byDefault: boolean;
@@ -1019,11 +1021,55 @@ export class AppsService extends Service {
     return this.modulesOf(app)?.object === objectOf(app.name) ? this.files : undefined;
   }
 
+  private blobFileReader(): { read(cid: string): Promise<Uint8Array | undefined> } | undefined {
+    const svc = this.ctx.get("files", false) as { read?: unknown } | undefined;
+    return svc && typeof svc.read === "function" ? (svc as { read(cid: string): Promise<Uint8Array | undefined> }) : undefined;
+  }
+
+  private hasBlobBundle(app: Installed): boolean {
+    return Boolean((app.bundleCid || (app.chunkCids && Object.keys(app.chunkCids).length > 0)) && this.blobFileReader());
+  }
+
+  private async resolveAppBundle(app: Installed): Promise<{ readonly code: string; readonly chunks?: Readonly<Record<string, string>> }> {
+    const reader = this.blobFileReader();
+    const dec = new TextDecoder();
+    let code = app.code;
+    if (code === "" && app.bundleCid) {
+      const bytes = await reader?.read(app.bundleCid);
+      if (!bytes) throw new AppsError("App files are unavailable on this device.");
+      code = dec.decode(bytes);
+    }
+    if (code === "") throw new AppsError(`pol does not carry ${app.name}`);
+    const chunkEntries = app.chunkCids ? Object.entries(app.chunkCids) : [];
+    if (chunkEntries.length === 0) return { code };
+    const decoded = await Promise.all(
+      chunkEntries.map(async ([path, cid]) => {
+        const bytes = await reader?.read(cid);
+        if (!bytes) throw new AppsError("App files are unavailable on this device.");
+        return [path, dec.decode(bytes)] as const;
+      }),
+    );
+    return { code, chunks: Object.fromEntries(decoded) };
+  }
+
+  private async prefetchBlobBundle(app: Installed): Promise<boolean> {
+    const reader = this.hasBlobBundle(app) ? this.blobFileReader() : undefined;
+    if (!reader) return false;
+    const cids = [...(app.bundleCid ? [app.bundleCid] : []), ...Object.values(app.chunkCids ?? {})];
+    const results = await Promise.all(cids.map((cid) => reader.read(cid)));
+    return results.every((bytes) => bytes !== undefined);
+  }
+
   async download(id: string): Promise<void> {
     const app = this.roster.apps.find((entry) => entry.id === id && this.visible(entry));
     const files = app && this.filesFor(app);
-    if (!app || !files) throw new AppsError("App files are unavailable on this device.");
-    await files.prefetch(app.name);
+    if (app && files) {
+      await files.prefetch(app.name);
+      return;
+    }
+    if (!app || !this.hasBlobBundle(app) || !(await this.prefetchBlobBundle(app))) {
+      throw new AppsError("App files are unavailable on this device.");
+    }
   }
 
   warm(id: string): void {
@@ -1066,7 +1112,7 @@ export class AppsService extends Service {
   private statusOf(app: Installed): AppStatus {
     return {
       ...app,
-      ...(this.filesFor(app) ? { downloadable: true } : {}),
+      ...(this.filesFor(app) || this.hasBlobBundle(app) ? { downloadable: true } : {}),
       uiKey: this.modulesOf(app)?.object === objectOf(app.name) ? app.name : app.id,
       error: this.errors.get(app.id),
       waiting: this.waiting.get(app.id)?.more,
@@ -1155,9 +1201,15 @@ export class AppsService extends Service {
   private async domainDepsOf(app: Installed, includeOptional: boolean): Promise<readonly string[]> {
     const modName = this.modulesOf(app)?.object;
     if (!modName) {
-      if (app.code === "" || !app.code.includes("domain.")) return [];
+      if (app.code === "" && !app.bundleCid) return [];
       try {
-        const inspected = await inspectBundleInWorker(app.code, this.workerTimeoutMs > 0 ? { timeoutMs: this.workerTimeoutMs } : {});
+        const bundle = await this.resolveAppBundle(app);
+        const mentionsDomain = bundle.code.includes("domain.") || Object.values(bundle.chunks ?? {}).some((src) => src.includes("domain."));
+        if (!mentionsDomain) return [];
+        const inspected = await inspectBundleInWorker(bundle.code, {
+          ...(this.workerTimeoutMs > 0 ? { timeoutMs: this.workerTimeoutMs } : {}),
+          ...(bundle.chunks ? { chunks: bundle.chunks } : {}),
+        });
         return extractDomainDeps(inspected.inject, includeOptional).filter((dep) => dep !== app.name);
       } catch {
         return [];
@@ -1253,6 +1305,8 @@ export class AppsService extends Service {
       version: listing.version,
       listing: listing.cid,
       code: listing.code,
+      ...(listing.bundleCid ? { bundleCid: listing.bundleCid } : {}),
+      ...(listing.chunkCids && Object.keys(listing.chunkCids).length > 0 ? { chunkCids: { ...listing.chunkCids } } : {}),
       grants,
       services: [...services],
       byDefault,
@@ -1280,6 +1334,14 @@ export class AppsService extends Service {
       }
     }
     const previous = this.roster.apps.find((a) => a.id === app.id);
+    if (this.hasBlobBundle(app) && (enabled || chosen)) {
+      const ok = await this.prefetchBlobBundle(app);
+      if (!this.isEpoch(app.id, epoch)) return;
+      if (!ok) {
+        if (previous && !chosen) return;
+        throw new AppsError("App files are unavailable on this device.");
+      }
+    }
     const wasRow = Boolean(this.loader?.store[rowId(app.id)] || this.mounts.has(app.id) || this.unmounting.has(app.id));
     const wasClient = Boolean(this.loader?.store[clientRowId(app.id)]);
     const teardown = wasRow || wasClient ? this.unmount(app.id) : undefined;
@@ -1859,16 +1921,18 @@ export class AppsService extends Service {
       const modName = client ? this.modulesOf(app)?.client : this.modulesOf(app)?.object;
       if (!modName) {
         if (client) throw new AppsError(`no client for ${app.name}`);
-        if (app.code === "") throw new AppsError(`pol does not carry ${app.name}`);
+        const bundle = await this.resolveAppBundle(app);
+        if (!mount.current()) throw new AppsError(`${app.name} was unmounted`);
         const previous = this.preparedWorkers.get(id);
         if (previous) {
           this.preparedWorkers.delete(id);
           await previous.dispose();
           if (!mount.current()) throw new AppsError(`${app.name} was unmounted`);
         }
-        const prepared = await prepareWorkerPlugin(app.name, app.code, {
+        const prepared = await prepareWorkerPlugin(app.name, bundle.code, {
           publisher: app.publisher,
           print,
+          ...(bundle.chunks ? { chunks: bundle.chunks } : {}),
           ...(this.workerTimeoutMs > 0 ? { timeoutMs: this.workerTimeoutMs } : {}),
           validateInject: (inject) => {
             const old = outdated(inject);

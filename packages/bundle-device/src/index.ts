@@ -92,7 +92,10 @@ export const bundle = {
         id: "app-push",
         name: "@pol/app-push",
         config: { city: "", label: "This city" },
-        intercept: { keys: { types: ["app/listing", "app/withdrawal"] } },
+        intercept: {
+          keys: { types: ["app/listing", "app/withdrawal"] },
+          files: { write: ["text/javascript", "application/javascript"] },
+        },
       },
     },
     {
