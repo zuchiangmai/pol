@@ -38,7 +38,8 @@
       "id": "head",
       "config": {
         "page": "site/index.html",
-        "noindex": true
+        "noindex": true,
+        "pluginsDir": "/srv/pol-plugins"
       }
     },
     {

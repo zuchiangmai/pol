@@ -406,15 +406,21 @@ test.each(CONFIGS)("release metadata and missing chunks never fall through to th
   ]) {
     const route = resolveLocation(blocks, uri);
     expect(route?.body, uri).toContain('add_header Cache-Control "public, max-age=31536000, immutable";');
-    if (path.endsWith(".inc") && uri.startsWith("/assets/plugins/")) {
+    if (uri.startsWith("/assets/plugins/")) {
       expect(route?.body, uri).toContain("root /srv/pol-plugins/store;");
       expect(route?.body, uri).toContain("try_files $uri @release_plugin_asset;");
       const releasePlugin = blocks.find((block) => block.pattern === "@release_plugin_asset");
-      expect(releasePlugin?.body).toContain("try_files $uri @previous_asset;");
+      expect(releasePlugin?.body).toContain(path.endsWith(".inc") ? "try_files $uri @previous_asset;" : "try_files $uri @asset_missing;");
     } else {
       expect(route?.body, uri).toContain(path.endsWith(".inc") ? "try_files $uri @previous_asset;" : "try_files $uri @asset_missing;");
     }
   }
+  const pluginIndex = resolveLocation(blocks, "/plugins/index.json");
+  expect(pluginIndex?.kind, path).toBe("exact");
+  expect(pluginIndex?.body, path).toContain("rewrite ^ /.well-known/pol-head/plugins? break;");
+  expect(pluginIndex?.body, path).toContain("error_page 400 403 404 405 429 500 502 503 504 = @plugins_as_built;");
+  const pluginsFallback = blocks.find((block) => block.pattern === "@plugins_as_built");
+  expect(pluginsFallback?.body, path).toContain("try_files /plugins/index.json =404;");
 });
 
 test("only the production server may read the previously active site's hashed assets on rollback", () => {
