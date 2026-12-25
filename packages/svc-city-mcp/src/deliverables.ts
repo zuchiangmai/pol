@@ -76,7 +76,7 @@ export function parseMarkdownFrontmatter(markdown: string): ParsedFrontmatter {
       if (key === "speakers") {
         if (rest.startsWith("[") && rest.endsWith("]")) {
           try {
-            const arr = JSON.parse(rest) as unknown;
+            const arr: unknown = JSON.parse(rest);
             if (Array.isArray(arr)) {
               for (const item of arr) {
                 if (typeof item === "string" && item.trim()) speakers.push(item.trim());
@@ -428,7 +428,7 @@ export function compileThreadDeliverables(opts: {
       const jsonText = rawBytes ? Buffer.from(rawBytes).toString("utf8") : "{}";
       let parsed: Record<string, unknown> | undefined;
       try {
-        const candidate = JSON.parse(jsonText) as unknown;
+        const candidate: unknown = JSON.parse(jsonText);
         if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
           parsed = candidate as Record<string, unknown>;
         }

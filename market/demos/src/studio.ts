@@ -121,6 +121,7 @@ import {
   probeAgentReceipt,
 } from "./outbox-sync.ts";
 import { canReceiveInPost, childDrafts, sameArticle, verifiedArticle } from "./recap-delivery.ts";
+import { signRequested } from "./record-sign.ts";
 import { recoveryFor } from "./recovery.ts";
 import { callAgentView, mergeListedJobSummary, mergeRemoteViewSnapshot, type RemoteAgentViewPayload } from "./remote.ts";
 import { createRosterSync, personalBotKey, preferredApps } from "./roster-sync.ts";
@@ -3760,6 +3761,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!input.skip && (!access?.current() || separateAccess(target) || (allow && !isQuestion && grantsNarrowed(target))))
         return changedGrants();
       if (!isQuestion && overrideInput === undefined) submitted = access;
+      if (allow && !isQuestion) overrideInput = (await signRequested(ctx.store, target.pending?.input)) ?? overrideInput;
       await outbox.loadScope(jobScope);
       const approvePayload = { job: target.job, callId, allow, input: overrideInput ?? "" };
       const expectedHash = hashCommandInput(approvePayload);

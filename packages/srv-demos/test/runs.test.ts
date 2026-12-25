@@ -28,7 +28,7 @@ describe("a stopped thread", () => {
 
 describe("a command's live output", () => {
   it("hides a key that arrives in two pieces", async () => {
-    const server = await openServer(() => say("ok"));
+    const server = await openServer(() => say("ok"), { localCommands: true });
     server.engine.vault.putSecret("alice", "demos", "API_KEY", "hunter2-secret-value");
     server.engine.vmPool.botWorkspaceDir("alice", "demos");
     const env = server.engine.vmPool.resolveEnv({ ownerId: "alice", botId: "demos" });

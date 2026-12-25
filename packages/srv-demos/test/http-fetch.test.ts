@@ -1,28 +1,6 @@
-import type { PinnedAnswer, requestPinned } from "@pol/public-net";
 import { describe, expect, it } from "vitest";
-import { type HttpFetchNet, httpFetch } from "../src/index.ts";
-import { call, openServer, say, shownTexts } from "./support.ts";
-
-interface Sent {
-  readonly url: string;
-  readonly address: string;
-  readonly method: string;
-  readonly headers: Readonly<Record<string, string>>;
-}
-
-function fakeNet(
-  answers: Readonly<Record<string, Partial<PinnedAnswer> & { text?: string }>>,
-  names: Readonly<Record<string, string>> = {},
-) {
-  const sent: Sent[] = [];
-  const request: typeof requestPinned = async (url, address, opts) => {
-    sent.push({ url: url.toString(), address: address.address, method: opts.method ?? "GET", headers: opts.headers });
-    const { text = "", ...answer } = answers[url.toString()] ?? { status: 404 };
-    return { status: 200, type: "text/plain", bytes: new TextEncoder().encode(text), ...answer };
-  };
-  const net: HttpFetchNet = { lookup: async (host) => [{ address: names[host] ?? "1.1.1.1", family: 4 }], request };
-  return { net, sent };
-}
+import { httpFetch } from "../src/index.ts";
+import { call, fakeNet, openServer, say, shownTexts } from "./support.ts";
 
 describe("http_fetch", () => {
   it("refuses every address inside, however it is written, and plain http", async () => {

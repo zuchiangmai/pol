@@ -36,6 +36,14 @@ export interface MemoryScopeResolution {
   readonly ownerId: string;
   readonly botId: string;
   readonly botOnly?: boolean;
+  /** Whether the owner asks. Someone else sees only the memory of a Bot that many people share, and changes none. */
+  readonly forOwner: boolean;
+}
+
+const PRIVATE_MEMORY = "This Bot's memory is private to its owner, who is not the one asking.";
+
+function memoryClosed(scope: MemoryScopeResolution): boolean {
+  return !scope.forOwner && scope.botOnly !== true;
 }
 
 const CREDENTIAL_PATTERNS = [
@@ -347,6 +355,9 @@ export function createRakazoMemoryExtension(
     replay: "safe",
     async execute(args, api) {
       const scope = resolveScope(Number(api.conversationId));
+      if (!scope.forOwner) {
+        return { output: [{ type: "text", text: "Only this Bot's owner can change what it remembers." }], isError: true };
+      }
       const today = latestEndedDate(new Date());
       const ops = args.operations.map((o) => {
         const memScope: MemoryScope | undefined = o.scope === "user" || o.scope === "bot" ? o.scope : undefined;
@@ -378,6 +389,7 @@ export function createRakazoMemoryExtension(
     replay: "safe",
     async execute(args, api) {
       const scope = resolveScope(Number(api.conversationId));
+      if (memoryClosed(scope)) return { output: [{ type: "text", text: PRIVATE_MEMORY }], isError: true };
       const text = store.recall({
         ownerId: scope.ownerId,
         botId: scope.botId,
@@ -394,6 +406,7 @@ export function createRakazoMemoryExtension(
     sections: [
       section("memory", (input) => {
         const scope = resolveScope(Number(input.conversationId));
+        if (memoryClosed(scope)) return undefined;
         return store.loadPromptText({
           ownerId: scope.ownerId,
           botId: scope.botId,

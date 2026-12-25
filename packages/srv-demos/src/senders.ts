@@ -1,5 +1,5 @@
 export const SENDERS_TEXT =
-  "Each input may start with a <sender> block: its kind (person | agent | subagent | webhook), a stable id, and a name. " +
+  "Each input may start with a <sender> block: its kind (person | agent | subagent | approval | webhook), a stable id, and a name. " +
   "Attribute every input by it. A message in a shared group thread may carry a <chat> block showing what members or bots " +
   "said since you were last addressed; use it as context and answer the current request.";
 
@@ -12,7 +12,7 @@ export function formatChatDigest(
 }
 
 export function formatSenderHeader(opts: {
-  readonly kind: "person" | "agent" | "subagent" | "webhook";
+  readonly kind: "person" | "agent" | "subagent" | "approval" | "webhook";
   readonly id: string;
   readonly name?: string;
   readonly threadId?: string;
@@ -32,6 +32,7 @@ export function stripSenderEnvelope(raw: string): string {
   return out.replace(/^<sender\b[^>]*\/>\s*/m, "");
 }
 
-export function isSubagentReport(raw: string): boolean {
-  return raw.startsWith('<sender kind="subagent"');
+/** Whether an input came from the Bot's own work, a subagent or an approved call, and not from anyone in the thread. */
+export function isWorkReport(raw: string): boolean {
+  return /^<sender kind="(?:subagent|approval)"/.test(raw);
 }

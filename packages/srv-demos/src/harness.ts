@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type AssistantMessage, contentText, type Models, type ModelThinkingLevel } from "@earendil-works/pi-ai";
@@ -31,22 +31,26 @@ import { NodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/no
 import type { SshTarget } from "@earendil-works/pi-env";
 import { callFailed, resultStatus } from "pi-roam-parts";
 import {
+  type ActsFor,
   type BotMessage,
   type BotMessageDelivery,
   type BotRef,
   botKey,
   CollabStore,
+  type ConversationScope,
   type DemosThreadState,
+  type DemosThreadSummary,
   type MessageBlock,
 } from "./collab.ts";
 import { BotHistoryIndex } from "./history.ts";
 import type { HttpFetchNet } from "./http-fetch.ts";
 import { SqliteMarkdownMemoryStore } from "./memory/index.ts";
+import { mentioned } from "./mentions.ts";
 import { RoutineAndSkillManager, resolvePortableSkillsDir } from "./routines.ts";
-import { formatSenderHeader, isSubagentReport, stripSenderEnvelope } from "./senders.ts";
-import { type DemosDeviceWorkRecord, type McpConnectorSpec, ToolGate } from "./tool-gate.ts";
+import { formatSenderHeader, isWorkReport, stripSenderEnvelope } from "./senders.ts";
+import { type DemosDeviceWorkRecord, type DeviceWorkResult, type McpConnectorSpec, ToolGate } from "./tool-gate.ts";
 import { ArtifactAndQuestionStore, installTwelvePrimitives, QuestionSignal } from "./tools.ts";
-import { AgentSecretVault, DemosVmPool } from "./vm-pool.ts";
+import { AgentSecretVault, DemosVmPool, type WorkspaceScope } from "./vm-pool.ts";
 
 const SYSTEM_BASE_INSTRUCTIONS =
   "You are a persistent personal and collaborative Agent running on a durable harness.\n" +
@@ -97,6 +101,10 @@ export interface DemosThreadRunSnapshot {
   readonly live?: DemosLiveProgress;
   readonly runFailure?: DemosRunFailure;
   readonly tokens: number;
+}
+
+function workspaceOf({ ownerId, botId, threadId, forOwner }: ConversationScope): WorkspaceScope {
+  return { ownerId, botId, ...(forOwner ? {} : { guestThreadId: threadId }) };
 }
 
 function clampSingleLine(raw: string, maxLen = 220): string {
@@ -175,10 +183,12 @@ export interface DemosHarnessOptions {
   readonly exeToken?: string;
   readonly exePool?: string;
   readonly sshTargetFactory?: (botKey: string) => SshTarget | undefined;
-  readonly onDeviceWorkSubmitted?: (
-    item: DemosDeviceWorkRecord,
-    res: { approve: boolean; signedPayloadJson?: string },
-  ) => Promise<void> | void;
+  /** Runs commands on this machine, unconfined, when there is no cloud computer. For development only. */
+  readonly localCommands?: boolean;
+  /** Checks and delivers a record that the owner signed on their own device to approve `item`. */
+  readonly onSigned?: (item: DemosDeviceWorkRecord, signedPayloadJson: string) => Promise<DeviceWorkResult>;
+  /** Whether someone may act for an owner other than themselves. Without it, nobody may. */
+  readonly actsFor?: ActsFor;
   /** How `http_fetch` resolves and requests an address; tests replace it. */
   readonly httpNet?: HttpFetchNet;
 }
@@ -209,6 +219,7 @@ export class DemosHarness {
   readonly #pendingRunEnds = new Set<Promise<void>>();
   readonly #contexts = new Map<string, Promise<unknown>>();
   #deliveries: Promise<unknown> = Promise.resolve();
+  #recovery: Promise<unknown> = Promise.resolve();
   #closed = false;
 
   private constructor(opts: {
@@ -251,7 +262,7 @@ export class DemosHarness {
     const piStorage = await SqliteStorage.open(new NodeSqliteDatabase(db), { prefix: "pi_" });
 
     const skillsRoot = opts.skillsDir ?? resolvePortableSkillsDir();
-    const collab = new CollabStore(db);
+    const collab = new CollabStore(db, opts.actsFor);
     const memory = new SqliteMarkdownMemoryStore(db);
     const history = new BotHistoryIndex(db);
     const vault = new AgentSecretVault(db, opts.dataDir);
@@ -266,6 +277,7 @@ export class DemosHarness {
           }
         : {}),
       ...(opts.sshTargetFactory ? { sshTargetFactory: opts.sshTargetFactory } : {}),
+      ...(opts.localCommands ? { localCommands: true } : {}),
     });
 
     const appendThreadBlock = (threadId: string, ownerId: string, botId: string, block: MessageBlock) => {
@@ -284,12 +296,14 @@ export class DemosHarness {
       collab.updateMessageBlock(threadId, predicate, updater);
     };
 
+    let instanceRef!: DemosHarness;
     const toolGate = new ToolGate({
       db,
       vault,
       appendThreadBlock,
       updateThreadBlock,
-      ...(opts.onDeviceWorkSubmitted ? { onDeviceWorkSubmitted: opts.onDeviceWorkSubmitted } : {}),
+      ...(opts.onSigned ? { onSigned: opts.onSigned } : {}),
+      onDecided: (work) => instanceRef.#tellDecision(work),
       ...(opts.httpNet ? { httpNet: opts.httpNet } : {}),
     });
     if (opts.mcpServers) {
@@ -303,7 +317,6 @@ export class DemosHarness {
       updateThreadBlock,
     });
 
-    let instanceRef!: DemosHarness;
     const routines = new RoutineAndSkillManager({
       db,
       ...(skillsRoot !== undefined ? { skillsDir: skillsRoot } : {}),
@@ -323,6 +336,18 @@ export class DemosHarness {
 
     const resolveScope = (conversationId: number) => collab.resolveConversationScope(conversationId);
 
+    const staged = new Set<string>();
+    const stageThreadFiles = (scope: ConversationScope) => {
+      const posted = artifactsAndQuestions.listArtifacts({ ownerId: scope.ownerId, threadId: scope.threadId });
+      for (const { artifactId, name } of posted.reverse()) {
+        const key = JSON.stringify([scope.ownerId, scope.botId, artifactId]);
+        if (staged.has(key)) continue;
+        const loaded = artifactsAndQuestions.readArtifactBytes(artifactId);
+        if (loaded) vmPool.writeWorkspaceFile(workspaceOf(scope), join("inputs", basename(name)), loaded.bytes);
+        staged.add(key);
+      }
+    };
+
     const registry = createRegistry();
     const imageProcessor = await createNodePiImages();
 
@@ -336,7 +361,7 @@ export class DemosHarness {
       collab,
       deliverBotMessage: (message) => instanceRef.deliverBotMessage(message),
       resolveScope,
-      resolveWorkspaceDir: (ownerId, botId) => vmPool.botWorkspaceDir(ownerId, botId),
+      resolveWorkspaceDir: (scope) => vmPool.botWorkspaceDir(scope.ownerId, scope.botId, workspaceOf(scope).guestThreadId),
       renderSkillsPrompt: (scope) => routines.renderSkillsPrompt(scope.ownerId, scope.botId),
       onSubagentCreated: (parentConvId, childConvId) => collab.bindSubagent(parentConvId, childConvId),
       onThreadWaitingInput: (threadId, waiting) => {
@@ -374,7 +399,7 @@ export class DemosHarness {
                   if (UserEntry.is(entry)) {
                     const msg = entry.model?.[0];
                     const txt = typeof msg?.content === "string" ? msg.content : msg?.content ? contentText(msg.content) : "";
-                    if (txt && scope.threadId && !isSubagentReport(txt)) {
+                    if (txt && scope.threadId && !isWorkReport(txt)) {
                       history.indexEntry({
                         ownerId: scope.ownerId,
                         botId: scope.botId,
@@ -472,7 +497,8 @@ export class DemosHarness {
         registry,
         env: (target) => {
           const scope = resolveScope(Number(target.conversationId));
-          return vmPool.resolveEnv({ ownerId: scope.ownerId, botId: scope.botId });
+          if (!scope.forOwner) stageThreadFiles(scope);
+          return vmPool.resolveEnv(workspaceOf(scope));
         },
         settings: {
           compaction: {
@@ -510,7 +536,9 @@ export class DemosHarness {
     });
     routines.startAllCrons();
     setImmediate(() => {
-      if (!instanceRef.#closed) harness.resume();
+      if (instanceRef.#closed) return;
+      harness.resume();
+      instanceRef.#recovery = toolGate.recoverDeviceWork().catch(() => undefined);
     });
     return instanceRef;
   }
@@ -527,7 +555,10 @@ export class DemosHarness {
     return selectActiveModel(this.#defaultModel);
   }
 
-  /** A Bot's conversation in a thread, made once. Without `askerId`, whom the Bot works for stays as it is. */
+  /**
+   * A Bot's conversation in a thread, made once. Without `askerId`, whom the Bot works for stays as it is. While it
+   * still works on another person's request, the owner speaking in between does not open the owner's things to it.
+   */
   ensureBotContext(opts: BotContextRequest): Promise<{ conversationId: number; conv: Conversation }> {
     const key = JSON.stringify([opts.threadId, opts.ownerId, opts.botId]);
     const context = (this.#contexts.get(key) ?? Promise.resolve()).then(() => this.#ensureBotContext(opts));
@@ -549,8 +580,13 @@ export class DemosHarness {
       ...(opts.soul !== undefined ? { soul: opts.soul } : {}),
     });
     const existing = this.collab.getContext(opts.threadId, opts.ownerId, opts.botId);
-    const askerId = opts.askerId ?? existing?.askerId ?? opts.ownerId;
+    let askerId = opts.askerId ?? existing?.askerId ?? opts.ownerId;
     if (existing) {
+      const widens = !this.collab.isForOwner(existing.askerId, opts.ownerId) && this.collab.isForOwner(askerId, opts.ownerId);
+      if (widens) {
+        const live = await this.harness.snapshot(LiveDoc, existing.conversationId as ConversationId, BACKGROUND_CONTEXT);
+        if (live?.run !== undefined) askerId = existing.askerId;
+      }
       const conv = await this.harness.conversation(existing.conversationId as ConversationId, BACKGROUND_CONTEXT);
       if (conv) {
         this.collab.bindContext({
@@ -646,12 +682,7 @@ export class DemosHarness {
       };
     }
 
-    const targetBots = thread.isGroup
-      ? this.collab
-          .listThreadMembers(thread.threadId)
-          .filter((m): m is typeof m & { botId: string } => m.memberKind === "bot" && typeof m.botId === "string")
-          .map((m) => ({ ownerId: m.ownerId, botId: m.botId }))
-      : [{ ownerId: thread.ownerId, botId }];
+    const targetBots = thread.isGroup ? this.#botsAddressed(thread, opts.text) : [{ ownerId: thread.ownerId, botId }];
 
     let primaryConvId = 0;
     const senderHeader = formatSenderHeader({
@@ -691,6 +722,46 @@ export class DemosHarness {
     const state = await this.computeThreadState(thread.threadId);
     this.collab.updateThreadMeta(thread.threadId, { state });
     return { threadId: thread.threadId, conversationId: primaryConvId, state };
+  }
+
+  #botsAddressed(thread: DemosThreadSummary, text: string): BotRef[] {
+    const bots = this.collab.listThreadMembers(thread.threadId).flatMap((member) => {
+      const { ownerId, botId, displayName } = member;
+      if (member.memberKind !== "bot" || botId === undefined) return [];
+      return [{ ownerId, botId, names: [displayName, botId, this.collab.getBot(ownerId, botId)?.displayName ?? ""] }];
+    });
+    const named = mentioned(text, bots).map(({ ownerId, botId }) => ({ ownerId, botId }));
+    return named.length > 0 ? named : [{ ownerId: thread.ownerId, botId: thread.botId }];
+  }
+
+  async #tellDecision(work: DemosDeviceWorkRecord): Promise<void> {
+    const conv = await this.harness.conversation(work.conversationId as ConversationId, BACKGROUND_CONTEXT);
+    if (!conv) return;
+    const sender = formatSenderHeader({
+      kind: "approval",
+      id: work.workId,
+      name: `${work.connector}/${work.action}`,
+      threadId: work.threadId,
+    });
+    const requestId = `device:${work.workId}`;
+    if (work.status === "declined") {
+      const content = `${sender}\nThe owner declined this, so it did not run: ${work.summary}`;
+      const entry = { kind: "demos.declined", model: [{ role: "user" as const, content, timestamp: Date.now() }] };
+      await conv.submit({ type: "write", entry, requestId }, BACKGROUND_CONTEXT);
+      return;
+    }
+    const outcome = work.result?.ok ? "The owner approved this and it is done." : "The owner approved this, but it failed.";
+    this.collab.updateThreadMeta(work.threadId, { state: "running" });
+    await conv.submit(
+      {
+        type: "input",
+        content: `${sender}\n${outcome} ${work.summary}\n${work.result?.text ?? ""}`,
+        onAbort: "keep",
+        whenBusy: "steer",
+        requestId,
+      },
+      BACKGROUND_CONTEXT,
+    );
   }
 
   /** Delivers what `message_bot` sends, one message at a time. The same `requestId` again delivers nothing twice. */
@@ -899,7 +970,7 @@ export class DemosHarness {
         if (msg?.role !== "user") continue;
         const rawText = typeof msg.content === "string" ? msg.content : contentText(msg.content);
         const visibleText = stripSenderEnvelope(rawText);
-        if (!visibleText.trim() || isSubagentReport(rawText)) continue;
+        if (!visibleText.trim() || isWorkReport(rawText)) continue;
         const matchedReq = userReqs.find((r) => !usedReqSeqs.has(r.seq) && r.text === visibleText);
         if (matchedReq) usedReqSeqs.add(matchedReq.seq);
         entries.push({
@@ -1079,6 +1150,7 @@ export class DemosHarness {
   async close(): Promise<void> {
     this.#closed = true;
     this.routines.stopAllCrons();
+    await this.#recovery;
     await this.harness.close(BACKGROUND_CONTEXT);
     await this.piStorage.close(BACKGROUND_CONTEXT);
     await this.toolGate.close();

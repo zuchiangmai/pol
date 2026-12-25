@@ -9,10 +9,12 @@ import {
 } from "pi-session-view";
 
 export type { PiMessage, PiRunningTool, PiSessionView } from "pi-session-view";
-export { isSubagentReport, stripSenderEnvelope } from "./senders.ts";
+export { isWorkReport, stripSenderEnvelope } from "./senders.ts";
 
 const FIRST_RETRY_MS = 500;
 const LAST_RETRY_MS = 15_000;
+
+type PiResult = Extract<PiServerMessage, { type: "result" }>["result"];
 
 export interface LiveThreadOptions {
   /** Where the server's HTTP handler is mounted, without a trailing slash. */
@@ -159,8 +161,8 @@ export class LiveThread {
         signal: this.#closing.signal,
       });
       if (response.status >= 500 || response.status === 429) return undefined;
-      const result = (await response.json()) as { error?: unknown };
-      if (response.ok) return { type: "result", id, result: result as never };
+      const result = (await response.json()) as PiResult & { error?: unknown };
+      if (response.ok) return { type: "result", id, result };
       return { type: "error", id, message: typeof result.error === "string" ? result.error : `The server answered ${response.status}.` };
     } catch {
       return undefined;

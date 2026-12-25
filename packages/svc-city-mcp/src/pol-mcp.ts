@@ -1,7 +1,6 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { isAbsolute } from "node:path";
 import {
   isJsonRpcRequest,
   type JsonRpcMessage,
@@ -11,35 +10,35 @@ import {
 } from "@earendil-works/pi-mcp";
 import { createInMemoryTransportPair } from "@earendil-works/pi-mcp/testing";
 import type { PersonStore, Storage } from "@pol/host";
-import type { McpConnectorSpec } from "@pol/srv-demos";
+import type { DemosDeviceWorkRecord, DeviceWorkResult, McpConnectorSpec } from "@pol/srv-demos";
 import { isWho, operatedCity, verifyStoredPass } from "@pol/svc-kit";
 import {
+  argsOf,
+  asHeader,
   bodyCid,
   CAP_GRANT_TYPE,
   Cid,
   DRISL,
   decode,
-  ed25519DidKeyToMultikey,
   fromHex,
+  fromJson,
   type Header,
-  isHeldBack,
   isKey,
   isType,
   type PassGrant,
   passAllowsCall,
   recordCid,
-  signRecord,
+  toJson,
   type Value,
   type ValueMap,
+  valueProblem,
 } from "@pol/zu";
 import type { Context } from "cordis";
-
-export const SITE_GRANT_TYPE = "site/grant";
-export const SITE_REVOKE_TYPE = "site/revoke";
 
 export interface DemosWireContext {
   readonly ownerId: string;
   readonly askerId: string;
+  readonly forOwner: boolean;
   readonly botId: string;
   readonly threadId: string;
   readonly agentDid: string;
@@ -54,7 +53,7 @@ export interface RegisteredPluginTool {
   execute(args: Record<string, unknown>, wireCtx: DemosWireContext): Promise<unknown>;
 }
 
-const READ_ONLY_CALL_NAMES = new Set([
+const READING_CALLS = new Set([
   "check",
   "describe",
   "directory",
@@ -74,18 +73,27 @@ const READ_ONLY_CALL_NAMES = new Set([
   "status",
   "view",
 ]);
+const READING_ENDINGS = /-(?:get|list|read|state|status|view)$/;
+const SOCIAL_READS = ["queue", "replies", "keys"];
+const READING_CALLS_OF: Readonly<Record<string, readonly string[]>> = {
+  agent: ["bot-home", "checkpoints"],
+  bsky: SOCIAL_READS,
+  demos: ["artifacts-content", "devices-pending", "threads-subscribe"],
+  echo: ["job"],
+  farcaster: SOCIAL_READS,
+  fb: SOCIAL_READS,
+  geo: ["find"],
+  ins: SOCIAL_READS,
+  link: ["card"],
+  quota: ["ai-budgets", "ai-usage", "overview", "people", "person", "preview-ai-budget"],
+  sola: ["event", "group", "pull", "search-groups", "user-groups"],
+  threads: SOCIAL_READS,
+  x: SOCIAL_READS,
+};
+const PERSON_ONLY_CALLS = new Set(["agent/approve", "agent/pass-grant", "demos/devices-submit"]);
 
-function isReadOnlyServiceCall(call: string): boolean {
-  const normalized = call.trim().toLowerCase();
-  if (READ_ONLY_CALL_NAMES.has(normalized)) return true;
-  return (
-    normalized.endsWith("-list") ||
-    normalized.endsWith("-read") ||
-    normalized.endsWith("-view") ||
-    normalized.endsWith("-get") ||
-    normalized.endsWith("-state") ||
-    normalized.endsWith("-status")
-  );
+function onlyReads(service: string, call: string): boolean {
+  return READING_CALLS.has(call) || READING_ENDINGS.test(call) || READING_CALLS_OF[service]?.includes(call) === true;
 }
 
 export function isPrivateRecordType(type: string): boolean {
@@ -131,88 +139,10 @@ export function toJsonValue(value: unknown): unknown {
   return String(value);
 }
 
-function toDrislValue(value: unknown): Value {
-  if (value === null || typeof value === "boolean" || typeof value === "string" || typeof value === "bigint") return value;
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new Error("Non-finite number in DRISL value");
-    return value;
-  }
-  if (value instanceof Uint8Array) return value;
-  if (Cid.isCid(value)) return value;
-  if (Array.isArray(value)) return value.map((item) => toDrislValue(item));
-  if (isPlainObject(value)) {
-    const keys = Object.keys(value);
-    if (keys.length === 1 && typeof value.$link === "string") {
-      try {
-        return Cid.parse(value.$link);
-      } catch {}
-    }
-    const out: ValueMap = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (v !== undefined) out[k] = toDrislValue(v);
-    }
-    return out;
-  }
-  throw new Error(`Unsupported value type: ${typeof value}`);
-}
-
-export function toDrislMap(value: unknown): ValueMap {
-  if (!isPlainObject(value)) throw new Error("Expected a map object");
-  const out: ValueMap = {};
-  for (const [k, v] of Object.entries(value)) {
-    if (v !== undefined) out[k] = toDrislValue(v);
-  }
-  return out;
-}
-
-function normalizeExpiryMs(body: ValueMap | undefined): bigint | undefined {
-  if (!body) return undefined;
-  const raw = body.exp !== undefined ? body.exp : body.end;
-  if (typeof raw === "bigint") return raw;
-  if (typeof raw === "number" && Number.isFinite(raw)) return BigInt(Math.trunc(raw));
-  return undefined;
-}
-
-function extractGrantAgentDid(header: Header, body: ValueMap | undefined): string {
-  if (typeof body?.agent === "string" && body.agent.trim()) return body.agent.trim();
-  if (typeof body?.who === "string" && body.who.trim()) return body.who.trim();
-  return header.key;
-}
-
-export function hasActiveSiteGrant(storage: Storage, ownerDid: string, agentDid: string): boolean {
-  const owner = ownerDid.trim();
-  const agent = agentDid.trim();
-  if (!owner || !agent) return false;
-  const nowInt = Math.trunc(storage.now());
-  storage.releaseHeldBack(nowInt);
-  const store = storage.existing(owner);
-  if (!store) return false;
-
-  let latestGrantAt: bigint | undefined;
-  const paths = store.paths();
-  for (const p of paths) {
-    if (p.type !== SITE_GRANT_TYPE) continue;
-    const held = store.current(SITE_GRANT_TYPE, p.key);
-    if (!held || held.header.body === null || isHeldBack(held.header.at, nowInt)) continue;
-    const body = readBodyMap(storage, store, held.header);
-    if (extractGrantAgentDid(held.header, body) !== agent) continue;
-    if (body?.revoked === true || body?.active === false) continue;
-    const exp = normalizeExpiryMs(body);
-    if (exp !== undefined && exp <= BigInt(nowInt)) continue;
-    const at = BigInt(held.header.at);
-    if (latestGrantAt === undefined || at > latestGrantAt) latestGrantAt = at;
-  }
-  if (latestGrantAt === undefined) return false;
-
-  for (const p of paths) {
-    if (p.type !== SITE_REVOKE_TYPE) continue;
-    const held = store.current(SITE_REVOKE_TYPE, p.key);
-    if (!held || held.header.body === null || isHeldBack(held.header.at, nowInt)) continue;
-    const body = readBodyMap(storage, store, held.header);
-    if (extractGrantAgentDid(held.header, body) !== agent) continue;
-    if (BigInt(held.header.at) >= latestGrantAt) return false;
-  }
-  return true;
+function mapFromJson(json: unknown): ValueMap {
+  const value = fromJson(json);
+  if (!isValueMap(value)) throw new Error("Expected a map object");
+  return value;
 }
 
 function passAuthorizesRecordType(grant: PassGrant, recordType: string): boolean {
@@ -227,14 +157,12 @@ function passAuthorizesRecordType(grant: PassGrant, recordType: string): boolean
 
 function findAuthorizingPass(
   ctx: Context,
-  storage: Storage,
   city: string,
-  ownerDid: string,
-  askerDid: string,
-  agentDid: string,
+  { ownerId: ownerDid, askerId: askerDid, agentDid }: DemosWireContext,
   explicitCapRaw: string | undefined,
   predicate: (grant: PassGrant) => boolean,
 ): PassGrant | undefined {
+  const storage = ctx.records.storage;
   const nowMs = Math.trunc(storage.now());
   const allowedGivers = new Set<string>([ownerDid, askerDid]);
   if (ownerDid === city || isWho(ctx, city, ownerDid, "coordinator") || isWho(ctx, city, askerDid, "coordinator")) {
@@ -259,6 +187,24 @@ function findAuthorizingPass(
     }
   }
   return undefined;
+}
+
+const GOVERNING_TYPES = /^(?:cap|city|site\/grant|site\/revoke)(?:\/|$)/;
+
+interface ToolAnswer {
+  readonly isError?: boolean;
+  readonly structuredContent?: Record<string, unknown>;
+  readonly text: string;
+}
+
+function needsOwner(ask: {
+  readonly summary: string;
+  readonly payload: Record<string, unknown>;
+  readonly args?: Record<string, unknown>;
+  readonly signature?: boolean;
+}): ToolAnswer {
+  const structuredContent = { requiresDeviceWork: ask };
+  return { structuredContent, text: JSON.stringify(structuredContent, null, 2) };
 }
 
 function lookupMemberProfile(storage: Storage, did: string): { handle?: string; name?: string } {
@@ -289,21 +235,18 @@ function lookupMemberProfile(storage: Storage, did: string): { handle?: string; 
   };
 }
 
-function extractWireContext(
-  rawArgs: Record<string, unknown>,
-  defaultCity: string,
-): {
-  args: Record<string, unknown>;
-  wireCtx: DemosWireContext;
-} {
+function extractWireContext(rawArgs: Record<string, unknown>): { args: Record<string, unknown>; wireCtx: DemosWireContext } {
   const { _demosContext, ...cleanArgs } = rawArgs;
   const wc = isPlainObject(_demosContext) ? _demosContext : {};
-  const ownerId = typeof wc.ownerId === "string" && wc.ownerId ? wc.ownerId : defaultCity;
+  if (typeof wc.ownerId !== "string" || !wc.ownerId || typeof wc.askerId !== "string" || !wc.askerId) {
+    throw new Error("This call does not say whose Bot makes it and for whom.");
+  }
   return {
     args: cleanArgs,
     wireCtx: {
-      ownerId,
-      askerId: typeof wc.askerId === "string" && wc.askerId ? wc.askerId : ownerId,
+      ownerId: wc.ownerId,
+      askerId: wc.askerId,
+      forOwner: wc.forOwner === true,
       botId: typeof wc.botId === "string" && wc.botId ? wc.botId : "demos",
       threadId: typeof wc.threadId === "string" ? wc.threadId : "",
       agentDid: typeof wc.agentDid === "string" ? wc.agentDid : "",
@@ -316,10 +259,9 @@ export function createPolMcpConnector(opts: {
   ctx: Context;
   serviceName: string;
   pluginTools: Map<string, RegisteredPluginTool>;
-  signWithAgentSecret: (ownerId: string, botId: string, bytes: Uint8Array) => Promise<Uint8Array>;
-  resolveWorkspaceDir?: (ownerId: string, botId: string) => string;
+  stageFile?: (wireCtx: DemosWireContext, path: string, bytes: Uint8Array) => void;
 }): McpConnectorSpec {
-  const { ctx, serviceName, pluginTools, signWithAgentSecret, resolveWorkspaceDir } = opts;
+  const { ctx, serviceName, pluginTools, stageFile } = opts;
 
   const resolveCity = (override?: unknown): string => {
     if (typeof override === "string" && override.trim()) return override.trim();
@@ -389,7 +331,7 @@ export function createPolMcpConnector(opts: {
       {
         name: "records_publish",
         description:
-          "Publish a signed city or personal Zu record ({ type, key?, body }), signing offline with agentDid when granted or creating a DeviceWork sign-off card otherwise.",
+          "Publish a Zu record ({ type, key?, body }). For a person's Bot it puts a card before the owner, who signs on their own device. For a city's Bot the city signs, once a coordinator approves or a pass allows it.",
         inputSchema: {
           type: "object",
           properties: {
@@ -406,7 +348,7 @@ export function createPolMcpConnector(opts: {
       {
         name: "service_call",
         description:
-          "Invoke any Pol city host service (e.g. stt, venue, social, art, workflow), verifying cap/grant or requesting DeviceWork approval when needed.",
+          "Invoke any Pol city host service (e.g. stt, venue, social, art, workflow). A call that only reads runs at once; any other needs a pass, a grant or the owner's approval. Set requiresApproval: true to ask the owner even so.",
         inputSchema: {
           type: "object",
           properties: {
@@ -433,15 +375,12 @@ export function createPolMcpConnector(opts: {
     return baseTools;
   };
 
-  const executeTool = async (
-    toolName: string,
-    rawArgs: Record<string, unknown>,
-  ): Promise<{ isError?: boolean; structuredContent?: Record<string, unknown>; text: string }> => {
+  const executeTool = async (toolName: string, rawArgs: Record<string, unknown>): Promise<ToolAnswer> => {
     let defaultCity = "";
     try {
       defaultCity = resolveCity();
     } catch {}
-    const { args, wireCtx } = extractWireContext(rawArgs, defaultCity);
+    const { args, wireCtx } = extractWireContext(rawArgs);
 
     if (toolName === "records_query") {
       const storage = ctx.records.storage;
@@ -479,7 +418,7 @@ export function createPolMcpConnector(opts: {
           if (typeFilter && p.type !== typeFilter) continue;
           if (exactKey && p.key !== exactKey) continue;
           if (keyPrefix && !p.key.startsWith(keyPrefix)) continue;
-          if (isPrivateRecordType(p.type) && store.did !== wireCtx.ownerId && store.did !== wireCtx.askerId) continue;
+          if (isPrivateRecordType(p.type) && !(wireCtx.forOwner && store.did === wireCtx.ownerId)) continue;
           const held = store.current(p.type, p.key);
           if (!held || held.header.body === null) continue;
           if (toFilter && held.header.to !== toFilter) continue;
@@ -526,7 +465,7 @@ export function createPolMcpConnector(opts: {
         const stageRaw = typeof args.stageToPath === "string" ? args.stageToPath.trim() : "";
         let stagedPath: string | undefined;
         if (stageRaw) {
-          if (!resolveWorkspaceDir) {
+          if (!stageFile) {
             return { isError: true, text: "Workspace staging is unavailable on this connector." };
           }
           const cleanRel = stageRaw
@@ -536,11 +475,6 @@ export function createPolMcpConnector(opts: {
           if (!cleanRel || isAbsolute(cleanRel) || cleanRel.split("/").includes("..")) {
             return { isError: true, text: `Invalid stageToPath: ${stageRaw}` };
           }
-          const wsRoot = realpathSync(resolveWorkspaceDir(wireCtx.ownerId, wireCtx.botId));
-          const dest = resolve(wsRoot, cleanRel);
-          if (dest !== wsRoot && !dest.startsWith(`${wsRoot}/`)) {
-            return { isError: true, text: `stageToPath escapes workspace: ${stageRaw}` };
-          }
           const fullBuf = Buffer.alloc(opened.size);
           let copied = 0;
           while (copied < opened.size) {
@@ -548,8 +482,7 @@ export function createPolMcpConnector(opts: {
             if (r.bytesRead === 0) break;
             copied += r.bytesRead;
           }
-          mkdirSync(dirname(dest), { recursive: true });
-          writeFileSync(dest, fullBuf.subarray(0, copied));
+          stageFile(wireCtx, cleanRel, fullBuf.subarray(0, copied));
           stagedPath = cleanRel;
           if (args.maxBytes === undefined && args.encoding === undefined && opened.size > 262_144) {
             const stagedOnly = {
@@ -650,85 +583,40 @@ export function createPolMcpConnector(opts: {
       }
       let bodyMap: ValueMap;
       try {
-        bodyMap = toDrislMap(args.body);
+        bodyMap = mapFromJson(args.body);
       } catch (err) {
         return { isError: true, text: err instanceof Error ? err.message : "Record body must be a map object" };
       }
       const targetCity = resolveCity(args.to ?? args.city);
-      const storage = ctx.records.storage;
-      const isGrantType = type === SITE_GRANT_TYPE || type === SITE_REVOKE_TYPE || type === CAP_GRANT_TYPE;
-      const isPersonalSiteOrArc = !isGrantType && (type.startsWith("site/") || type.startsWith("arc/"));
+      const card = {
+        kind: "pol_record_sign",
+        ownerDid: wireCtx.ownerId,
+        askerDid: wireCtx.askerId,
+        city: targetCity,
+        type,
+        key: recordKey,
+        body: toJson(bodyMap),
+      };
+      const resolved = { ...args, key: recordKey };
+      if (wireCtx.ownerId !== resolveCity()) {
+        return needsOwner({ summary: `Sign and publish ${type} (${recordKey})`, payload: card, args: resolved, signature: true });
+      }
 
-      const siteAuthorized =
-        isPersonalSiteOrArc && (hasActiveSiteGrant(storage, wireCtx.ownerId, wireCtx.agentDid) || wireCtx.hasLocalGrant);
+      if (targetCity !== wireCtx.ownerId)
+        return { isError: true, text: `This city can only publish in its own name, not to ${targetCity}` };
       const explicitCap = typeof args.cap === "string" && args.cap.trim() ? args.cap.trim() : undefined;
-      const passAuthorized =
-        !isGrantType &&
-        findAuthorizingPass(ctx, storage, targetCity, wireCtx.ownerId, wireCtx.askerId, wireCtx.agentDid, explicitCap, (g) =>
-          passAuthorizesRecordType(g, type),
-        ) !== undefined;
-
-      if (!siteAuthorized && !passAuthorized) {
-        const reqPayload = {
-          requiresDeviceWork: {
-            summary: `Sign and publish ${type} (${recordKey}) or grant ${wireCtx.agentDid} automatic publishing`,
-            payload: {
-              kind: "pol_record_sign",
-              ownerDid: wireCtx.ownerId,
-              agentDid: wireCtx.agentDid,
-              city: targetCity,
-              type,
-              key: recordKey,
-              body: toJsonValue(bodyMap),
-              grantOption: {
-                type: SITE_GRANT_TYPE,
-                key: wireCtx.agentDid,
-                body: { agent: wireCtx.agentDid },
-              },
-            },
-          },
-        };
-        return { structuredContent: reqPayload, text: JSON.stringify(reqPayload, null, 2) };
+      const allowed =
+        wireCtx.hasLocalGrant ||
+        (wireCtx.forOwner &&
+          !GOVERNING_TYPES.test(type) &&
+          findAuthorizingPass(ctx, targetCity, wireCtx, explicitCap, (g) => passAuthorizesRecordType(g, type)) !== undefined);
+      if (!allowed) {
+        const payload = { ...card, kind: "pol_city_record" };
+        return needsOwner({ summary: `Publish ${type} (${recordKey}) in the city's name`, payload, args: resolved });
       }
-
-      const pub = ed25519DidKeyToMultikey(wireCtx.agentDid);
-      if (!pub) return { isError: true, text: `Agent DID ${wireCtx.agentDid} is not an Ed25519 did:key` };
-
-      const nowMs = Math.trunc(storage.now());
-      storage.releaseHeldBack(nowMs);
-      const agentStore = storage.existing(wireCtx.agentDid);
-      const currentHeld = agentStore?.current(type, recordKey);
-      const prev = currentHeld ? [currentHeld.cid] : [];
-      const minAt = currentHeld ? Number(BigInt(currentHeld.header.at) + 1n) : 0;
-      const at = Math.max(nowMs, minAt);
-      const fullBody: ValueMap = { ...bodyMap, delegator: wireCtx.ownerId };
-      const bCid = bodyCid(fullBody);
-
-      const header = await signRecord(
-        {
-          by: wireCtx.agentDid,
-          to: targetCity,
-          type,
-          key: recordKey,
-          at,
-          ...(prev.length > 0 ? { prev } : {}),
-          body: bCid,
-        },
-        {
-          pub,
-          sign: (bytes) => signWithAgentSecret(wireCtx.ownerId, wireCtx.botId, bytes),
-        },
-      );
-      const cid = recordCid(header).toString();
-      const delivered = await ctx.records.deliver({
-        recs: [header],
-        blocks: { [bCid.toString()]: fullBody },
-      });
-      const stat = delivered[cid] ?? "bad";
-      if (stat !== "ok") {
-        return { isError: true, text: `Record delivery refused: ${stat}` };
-      }
-      const out = { status: "signed_by_agent_did", cid, by: wireCtx.agentDid, delegator: wireCtx.ownerId, type, key: recordKey };
+      const { stat, cid } = await ctx.cities.putRecord(type, recordKey, bodyMap);
+      if (stat !== "ok" || !cid) return { isError: true, text: `Record delivery refused: ${stat}` };
+      const out = { ok: true, status: "published", cid: cid.toString(), by: wireCtx.ownerId, type, key: recordKey };
       return { structuredContent: out, text: JSON.stringify(out, null, 2) };
     }
 
@@ -739,42 +627,41 @@ export function createPolMcpConnector(opts: {
       const targetCity = resolveCity(args.city);
       const target = ctx.svc.services.get(targetCity, service);
       if (!target) return { isError: true, text: `Unknown host service: ${service}` };
-
-      const rawCallArgs = isPlainObject(args.arguments) ? args.arguments : {};
-      const callArgs = toDrislMap(rawCallArgs);
-      const requiresApproval = typeof args.requiresApproval === "boolean" ? args.requiresApproval : !isReadOnlyServiceCall(call);
-
-      if (requiresApproval) {
-        const explicitCap = typeof args.cap === "string" && args.cap.trim() ? args.cap.trim() : undefined;
-        const granted =
-          wireCtx.hasLocalGrant ||
-          findAuthorizingPass(ctx, ctx.records.storage, targetCity, wireCtx.ownerId, wireCtx.askerId, wireCtx.agentDid, explicitCap, (g) =>
-            passAllowsCall(g, service, call),
-          ) !== undefined;
-        if (!granted && args.requiresApproval === true) {
-          const reqPayload = {
-            requiresDeviceWork: {
-              summary: `Approve calling ${service}/${call} or grant ${wireCtx.agentDid} a capability pass`,
-              payload: {
-                kind: "pol_service_call",
-                ownerDid: wireCtx.ownerId,
-                askerDid: wireCtx.askerId,
-                agentDid: wireCtx.agentDid,
-                city: targetCity,
-                service,
-                call,
-                arguments: toJsonValue(callArgs),
-              },
-            },
-          };
-          return { structuredContent: reqPayload, text: JSON.stringify(reqPayload, null, 2) };
-        }
+      if (!Object.hasOwn(target.description.calls, call)) return { isError: true, text: `Service ${service} has no call ${call}` };
+      if (PERSON_ONLY_CALLS.has(`${service}/${call}`)) {
+        return { isError: true, text: `${service}/${call} is a person's decision. A Bot cannot make it.` };
       }
 
-      const data = await target.call(call, callArgs, {
-        asker: wireCtx.askerId,
-        to: targetCity,
-      });
+      const callArgs = mapFromJson(args.arguments ?? {});
+      const problem = valueProblem(argsOf(target.description, call), callArgs);
+      if (problem) return { isError: true, text: `${service}/${call}: ${problem}` };
+      const reads = onlyReads(service, call);
+      const explicitCap = typeof args.cap === "string" && args.cap.trim() ? args.cap.trim() : undefined;
+      const allowed =
+        wireCtx.hasLocalGrant ||
+        (args.requiresApproval !== true &&
+          (reads ||
+            (wireCtx.forOwner &&
+              findAuthorizingPass(ctx, targetCity, wireCtx, explicitCap, (g) => passAllowsCall(g, service, call)) !== undefined)));
+      if (!allowed) {
+        return needsOwner({
+          summary: `Approve calling ${service}/${call}`,
+          payload: {
+            kind: "pol_service_call",
+            ownerDid: wireCtx.ownerId,
+            askerDid: wireCtx.askerId,
+            agentDid: wireCtx.agentDid,
+            city: targetCity,
+            service,
+            call,
+            arguments: toJson(callArgs),
+          },
+        });
+      }
+
+      const asker = wireCtx.forOwner ? wireCtx.askerId : undefined;
+      if (target.allows && !target.allows(asker)) return { isError: true, text: `${service}/${call}: this caller is not allowed` };
+      const data = await target.call(call, callArgs, { ...(asker !== undefined ? { asker } : {}), to: targetCity });
       const out = { ok: true, result: toJsonValue(data) };
       return { structuredContent: out, text: JSON.stringify(out, null, 2) };
     }
@@ -868,20 +755,29 @@ export function createPolMcpConnector(opts: {
   };
 }
 
-export async function deliverClientSignedEnvelope(ctx: Context, signedPayloadJson: string): Promise<void> {
-  let parsed: unknown;
+export async function deliverSignedRecord(ctx: Context, work: DemosDeviceWorkRecord, signedPayloadJson: string): Promise<DeviceWorkResult> {
+  const refuse = (text: string): DeviceWorkResult => ({ ok: false, text });
+  let record: Value;
+  let body: Value;
   try {
-    parsed = JSON.parse(signedPayloadJson);
+    const { headerHex, bodyHex } = JSON.parse(signedPayloadJson) as { headerHex: string; bodyHex: string };
+    record = decode(fromHex(headerHex));
+    body = decode(fromHex(bodyHex));
   } catch {
-    return;
+    return refuse("The signed record could not be read. Nothing was published.");
   }
-  if (!isPlainObject(parsed)) return;
-  if (typeof parsed.headerHex === "string" && isPlainObject(parsed.blocks)) {
-    const header = decode(fromHex(parsed.headerHex)) as unknown as Header;
-    const blocks: Record<string, ValueMap> = {};
-    for (const [k, v] of Object.entries(parsed.blocks)) {
-      blocks[k] = toDrislMap(v);
-    }
-    await ctx.records.deliver({ recs: [header], blocks });
+  const header = asHeader(record);
+  if (typeof header === "string") return refuse(`The signed record is not a valid one: ${header}`);
+  const card = JSON.parse(work.payloadJson) as { type: string; key: string; city: string };
+  if (header.by !== work.ownerId || header.type !== card.type || header.key !== card.key || header.to !== card.city) {
+    return refuse("The signed record is not the one this card asks for. Nothing was published.");
   }
+  if (!isValueMap(body) || header.body?.toString() !== bodyCid(body).toString()) {
+    return refuse("The signature does not cover this content. Nothing was published.");
+  }
+  const cid = recordCid(header).toString();
+  const stats = await ctx.records.deliver({ recs: [record], blocks: { [header.body.toString()]: body } });
+  const stat = stats[cid] ?? "bad";
+  if (stat !== "ok") return refuse(`The host did not take the signed record: ${stat}`);
+  return { ok: true, text: JSON.stringify({ status: "published", cid, by: header.by, type: header.type, key: header.key }) };
 }

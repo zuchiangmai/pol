@@ -82,7 +82,7 @@ describe("subagents", () => {
     await closeServer(first);
 
     finish = true;
-    const second = await openServer(script, { dataDir });
+    const second = await openServer(script, { dataDir, localCommands: true });
     await until("the answer after the restart", async () =>
       (await shownTexts(second, threadId)).some((text) => text.startsWith("Result:")),
     );

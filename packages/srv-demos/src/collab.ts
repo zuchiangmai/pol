@@ -119,10 +119,16 @@ export interface ConversationScope {
   readonly threadId: string;
   readonly ownerId: string;
   readonly askerId: string;
+  /** Whether the person asking is the owner, or may act for them. Only then may the Bot use what is private to the owner. */
+  readonly forOwner: boolean;
   readonly botId: string;
+  /** Whether many people share this Bot: it has no memory of one person. */
   readonly botOnly: boolean;
   readonly isGroupThread: boolean;
 }
+
+/** Whether `askerId` may act for `ownerId`, someone else. */
+export type ActsFor = (askerId: string, ownerId: string) => boolean;
 
 export interface BotRef {
   readonly ownerId: string;
@@ -142,10 +148,12 @@ export function botKey(bot: BotRef): string {
 
 export class CollabStore {
   readonly #db: DatabaseSync;
+  readonly #actsFor: ActsFor;
   readonly #listeners = new Map<string, Set<(msg: DemosThreadMessage) => void>>();
 
-  constructor(db: DatabaseSync) {
+  constructor(db: DatabaseSync, actsFor: ActsFor = () => false) {
     this.#db = db;
+    this.#actsFor = actsFor;
     this.#db.exec(`
       CREATE TABLE IF NOT EXISTS demos_bots (
         owner_id TEXT NOT NULL,
@@ -411,6 +419,10 @@ export class CollabStore {
     }
   }
 
+  isForOwner(askerId: string, ownerId: string): boolean {
+    return askerId === ownerId || this.#actsFor(askerId, ownerId);
+  }
+
   /** Whether this owner, or a Bot of theirs, is in the thread. */
   isInThread(threadId: string, ownerId: string): boolean {
     return (
@@ -658,12 +670,15 @@ export class CollabStore {
       )
       .get(conversationId) as Record<string, unknown> | undefined;
     if (!r) return undefined;
+    const ownerId = String(r.owner_id);
+    const askerId = String(r.asker_id);
     return {
       conversationId,
       isSubagent: false,
       threadId: String(r.thread_id),
-      ownerId: String(r.owner_id),
-      askerId: String(r.asker_id),
+      ownerId,
+      askerId,
+      forOwner: this.isForOwner(askerId, ownerId),
       botId: String(r.bot_id),
       botOnly: Number(r.bot_only) === 1,
       isGroupThread: Number(r.is_group) === 1,

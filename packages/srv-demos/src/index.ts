@@ -1,4 +1,5 @@
 export {
+  type ActsFor,
   type BotMessage,
   type BotMessageDelivery,
   type BotRef,
@@ -60,6 +61,7 @@ export {
   type AgentIdentity,
   type DemosAgentGrantRecord,
   type DemosDeviceWorkRecord,
+  type DeviceWorkResult,
   ensureAgentIdentity,
   type McpConnectorSpec,
   type McpTransportSpec,
@@ -78,4 +80,6 @@ export {
 export {
   AgentSecretVault,
   DemosVmPool,
+  type WorkspaceScope,
 } from "./vm-pool.ts";
+export { pathInside } from "./workspace-files.ts";

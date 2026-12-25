@@ -1,4 +1,3 @@
-import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { latestEndedDate } from "rakazo-memory";
 import type { DemosThreadMember, DemosThreadMessage, DemosThreadState, DemosThreadSummary } from "./collab.ts";
@@ -150,7 +149,13 @@ export class DemosServer {
 
   readonly devices: {
     pending(opts: { ownerId: string; threadId?: string }): DemosDeviceWorkRecord[];
-    submit(opts: { workId: string; approve: boolean; signedPayloadJson?: string; grantScope?: string }): Promise<DemosDeviceWorkRecord>;
+    submit(opts: {
+      workId: string;
+      approve: boolean;
+      signedPayloadJson?: string;
+      grantScope?: string;
+      actorId?: string;
+    }): Promise<DemosDeviceWorkRecord>;
     grants(opts: { ownerId: string; botId?: string }): DemosAgentGrantRecord[];
     revoke(opts: { ownerId: string; grantId: string }): { revoked: boolean };
   };
@@ -385,9 +390,8 @@ export class DemosServer {
       upload: (opts) => {
         const botId = opts.botId?.trim() || "demos";
         const cleanName = basename(opts.name.trim() || "upload.bin");
-        const ws = engine.vmPool.botWorkspaceDir(opts.ownerId, botId);
         const relPath = join("inputs", cleanName);
-        writeFileSync(join(ws, relPath), opts.bytes);
+        engine.vmPool.writeWorkspaceFile({ ownerId: opts.ownerId, botId }, relPath, opts.bytes);
         const threadId = opts.threadId?.trim() || engine.collab.createThread({ ownerId: opts.ownerId, botId, isHome: true }).threadId;
         const artifact = engine.artifactsAndQuestions.saveArtifact({
           ownerId: opts.ownerId,

@@ -10,6 +10,8 @@ export interface HistoryScopeResolution {
   readonly botId: string;
   readonly threadId: string;
   readonly isGroupThread?: boolean;
+  /** Whether the owner asks. Someone else searches only the thread they ask in. */
+  readonly forOwner: boolean;
 }
 
 const TERMS_TABLE = "demos_bot_history_terms";
@@ -128,7 +130,7 @@ export class BotHistoryIndex {
     ownerId: string;
     botId: string;
     threadId?: string;
-    isGroupThread?: boolean;
+    threadOnly?: boolean;
     query?: string;
     aroundConversationId?: number;
     aroundEntryId?: number;
@@ -145,7 +147,7 @@ export class BotHistoryIndex {
     if (opts.aroundConversationId !== undefined && opts.aroundEntryId !== undefined) {
       const span = Math.max(0, Math.min(10, opts.aroundSpan ?? 2));
       const rows = (
-        opts.isGroupThread && opts.threadId
+        opts.threadOnly && opts.threadId
           ? this.#db
               .prepare(
                 `SELECT thread_id, conversation_id, entry_id, role, substr(text, 1, 4000) AS snippet, created_at
@@ -187,7 +189,7 @@ export class BotHistoryIndex {
 
     if (match === undefined) {
       const rows = (
-        opts.isGroupThread && opts.threadId
+        opts.threadOnly && opts.threadId
           ? this.#db
               .prepare(
                 `SELECT thread_id, conversation_id, entry_id, role, substr(text, 1, 360) AS snippet, created_at
@@ -209,7 +211,7 @@ export class BotHistoryIndex {
     }
 
     const rows = (
-      opts.isGroupThread && opts.threadId
+      opts.threadOnly && opts.threadId
         ? this.#db
             .prepare(
               `SELECT h.thread_id, h.conversation_id, h.entry_id, h.role, substr(h.text, 1, 360) AS snippet, h.created_at
@@ -266,7 +268,7 @@ export function createBotHistoryExtension(
         ownerId: scope.ownerId,
         botId: scope.botId,
         threadId: scope.threadId,
-        ...(scope.isGroupThread !== undefined ? { isGroupThread: scope.isGroupThread } : {}),
+        threadOnly: scope.isGroupThread === true || !scope.forOwner,
         ...(args.query !== undefined ? { query: args.query } : {}),
         ...(args.aroundConversationId !== undefined ? { aroundConversationId: args.aroundConversationId } : {}),
         ...(args.aroundEntryId !== undefined ? { aroundEntryId: args.aroundEntryId } : {}),

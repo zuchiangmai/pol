@@ -17,6 +17,7 @@ import { RemoteExecutionEnv, type SshTarget, sshConnection } from "@earendil-wor
 import { exedev, quote as shellQuote, type VM } from "@exedev/sdk";
 import { EXECUTION_LEASE_MS, resolveBotWorkspacePath, shouldSkipPortableWorkspaceFile } from "rakazo-computer";
 import { createStreamingRedactor, redactKeptToolText } from "rakazo-context";
+import { confineFiles, pathInside } from "./workspace-files.ts";
 
 export class AgentSecretVault {
   readonly #db: DatabaseSync;
@@ -123,6 +124,15 @@ function redactedOutput(onOutput: OnOutput, secrets: readonly string[]): { reado
   };
 }
 
+export interface WorkspaceScope {
+  readonly ownerId: string;
+  readonly botId: string;
+  /** The thread in which someone other than the owner asks. That work gets its own folder and none of the owner's keys. */
+  readonly guestThreadId?: string;
+}
+
+const NO_COMPUTER = "This Bot has no cloud computer, so it cannot run commands. Its files, connectors and codemode still work.";
+
 interface ActiveVmLease {
   readonly env: ExecutionEnv;
   expiresAt: number;
@@ -173,6 +183,7 @@ export class DemosVmPool {
   readonly #exeToken: string | undefined;
   readonly #exePool: string;
   readonly #sshTargetFactory: ((botKey: string) => SshTarget | undefined) | undefined;
+  readonly #localCommands: boolean;
 
   constructor(opts: {
     dataDir: string;
@@ -181,6 +192,7 @@ export class DemosVmPool {
     exeToken?: string;
     exePool?: string;
     sshTargetFactory?: (botKey: string) => SshTarget | undefined;
+    localCommands?: boolean;
   }) {
     this.#dataDir = opts.dataDir;
     this.#vault = opts.vault;
@@ -188,29 +200,37 @@ export class DemosVmPool {
     this.#exeToken = opts.exeToken?.trim() || undefined;
     this.#exePool = opts.exePool?.trim() || "demospol";
     this.#sshTargetFactory = opts.sshTargetFactory;
+    this.#localCommands = opts.localCommands === true;
   }
 
-  botWorkspaceDir(ownerId: string, botId: string): string {
-    const ownerHash = createHash("sha256").update(ownerId).digest("hex").slice(0, 12);
-    const rel = resolveBotWorkspacePath("team", `${ownerHash}-${botId}`, "outputs");
+  botWorkspaceDir(ownerId: string, botId: string, guestThreadId?: string): string {
+    const short = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
+    const guest = guestThreadId === undefined ? "" : `-guest-${short(guestThreadId)}`;
+    const rel = resolveBotWorkspacePath("team", `${short(ownerId)}-${botId}${guest}`, "outputs");
     const baseDir = join(this.#dataDir, "workspaces", dirname(rel));
     mkdirSync(join(baseDir, "outputs"), { recursive: true });
     mkdirSync(join(baseDir, "inputs"), { recursive: true });
-    if (this.#skillsRoot && existsSync(this.#skillsRoot) && !this.#syncedWorkspaces.has(baseDir)) {
+    const skillsFrom = guest ? join(this.botWorkspaceDir(ownerId, botId), ".agents", "skills") : this.#skillsRoot;
+    if (skillsFrom && existsSync(skillsFrom) && !this.#syncedWorkspaces.has(baseDir)) {
       const destSkills = join(baseDir, ".agents", "skills");
       mkdirSync(destSkills, { recursive: true });
-      cpSync(this.#skillsRoot, destSkills, { recursive: true, force: true });
+      cpSync(skillsFrom, destSkills, { recursive: true, force: true });
       this.#syncedWorkspaces.add(baseDir);
     }
     return baseDir;
   }
 
   writeCustomSkillToWorkspace(ownerId: string, botId: string, slug: string, markdown: string): void {
-    const ws = this.botWorkspaceDir(ownerId, botId);
     const safeSlug = slug.replace(/[^a-zA-Z0-9_-]/g, "-");
-    const skillDir = join(ws, ".agents", "skills", safeSlug);
-    mkdirSync(skillDir, { recursive: true });
-    writeFileSync(join(skillDir, "SKILL.md"), markdown, "utf8");
+    this.writeWorkspaceFile({ ownerId, botId }, join(".agents", "skills", safeSlug, "SKILL.md"), markdown);
+    const guests = `${this.botWorkspaceDir(ownerId, botId)}-guest-`;
+    for (const dir of this.#syncedWorkspaces) if (dir.startsWith(guests)) this.#syncedWorkspaces.delete(dir);
+  }
+
+  writeWorkspaceFile(scope: WorkspaceScope, path: string, content: string | Uint8Array): void {
+    const target = pathInside(this.botWorkspaceDir(scope.ownerId, scope.botId, scope.guestThreadId), path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
   }
 
   shouldSkipSnapshotPath(relativePath: string): boolean {
@@ -237,17 +257,18 @@ export class DemosVmPool {
     return created;
   }
 
-  resolveEnv(scope: { ownerId: string; botId: string }): ExecutionEnv {
-    const key = `${scope.ownerId}:${scope.botId}`;
+  resolveEnv(scope: WorkspaceScope): ExecutionEnv {
+    const guest = scope.guestThreadId;
+    const key = `${scope.ownerId}:${scope.botId}${guest === undefined ? "" : `:guest:${guest}`}`;
     const now = Date.now();
     const current = this.#leases.get(key);
     if (current && current.expiresAt > now) {
       current.expiresAt = now + EXECUTION_LEASE_MS;
       return current.env;
     }
-    const getSecrets = () => this.#vault.getAllEnvSecrets(scope.ownerId, scope.botId);
+    const getSecrets = () => (guest === undefined ? this.#vault.getAllEnvSecrets(scope.ownerId, scope.botId) : {});
     const sshTarget = this.#sshTargetFactory?.(key);
-    const localCwd = this.botWorkspaceDir(scope.ownerId, scope.botId);
+    const localCwd = this.botWorkspaceDir(scope.ownerId, scope.botId, guest);
     const safeBot = scope.botId.replace(/[^a-zA-Z0-9_-]/g, "_");
     const remoteCwd = posix.join("/workspace/bots", safeBot);
 
@@ -263,7 +284,11 @@ export class DemosVmPool {
       return wrapped;
     }
 
-    const baseLocalEnv = new NodeExecutionEnv({ cwd: localCwd });
+    const baseLocalEnv = confineFiles(new NodeExecutionEnv({ cwd: localCwd }), { root: localCwd, mountedAt: remoteCwd });
+    const noComputer = async (): Promise<Result<ShellExecResult, ExecutionError>> => ({
+      ok: false,
+      error: new ExecutionError("spawn_error", NO_COMPUTER),
+    });
     const exeCloudExec = this.#exeToken
       ? async (
           command: string | readonly string[],
@@ -298,7 +323,9 @@ export class DemosVmPool {
             };
           }
         }
-      : undefined;
+      : this.#localCommands
+        ? undefined
+        : noComputer;
 
     const wrapped = wrapRedactedEnv(baseLocalEnv, getSecrets, exeCloudExec);
     this.#leases.set(key, { env: wrapped, expiresAt: now + EXECUTION_LEASE_MS });

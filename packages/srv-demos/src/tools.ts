@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, extname, isAbsolute, join } from "node:path";
+import { basename, extname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { defineExtension, defineSignal, defineTool, type Extension, type Registry, section, type TaskId } from "@earendil-works/pi-durable";
@@ -21,6 +21,7 @@ import { type BotHistoryIndex, createBotHistoryExtension } from "./history.ts";
 import { createRakazoMemoryExtension, type SqliteMarkdownMemoryStore } from "./memory/index.ts";
 import { createSubagentsExtension } from "./subagents.ts";
 import type { ToolGate } from "./tool-gate.ts";
+import { pathInside } from "./workspace-files.ts";
 
 export const EXPECTED_TWELVE_PRIMITIVES = [
   "read",
@@ -398,7 +399,7 @@ function mapArtifactRow(r: Record<string, unknown>): DemosArtifactRecord {
 export function createDeliveryAndQuestionExtension(opts: {
   store: ArtifactAndQuestionStore;
   resolveScope: (conversationId: number) => ConversationScope;
-  resolveWorkspaceDir: (ownerId: string, botId: string) => string;
+  resolveWorkspaceDir: (scope: ConversationScope) => string;
   onThreadWaitingInput?: (threadId: string, waiting: boolean) => void;
 }): Extension {
   const attachArtifact = defineTool({
@@ -421,11 +422,9 @@ export function createDeliveryAndQuestionExtension(opts: {
         if (readRes.ok) bytes = readRes.value;
       }
       if (!bytes) {
-        const ws = opts.resolveWorkspaceDir(scope.ownerId, scope.botId);
-        const candidate = isAbsolute(args.path) ? args.path : join(ws, args.path);
-        if (existsSync(candidate)) {
-          bytes = readFileSync(candidate);
-        }
+        try {
+          bytes = readFileSync(pathInside(opts.resolveWorkspaceDir(scope), args.path));
+        } catch {}
       }
       if (!bytes) {
         return {
@@ -517,7 +516,7 @@ export function installTwelvePrimitives(opts: {
   collab: CollabStore;
   deliverBotMessage: (message: BotMessage) => Promise<BotMessageDelivery>;
   resolveScope: (conversationId: number) => ConversationScope;
-  resolveWorkspaceDir: (ownerId: string, botId: string) => string;
+  resolveWorkspaceDir: (scope: ConversationScope) => string;
   renderSkillsPrompt: (scope: ConversationScope) => Promise<string | undefined> | string | undefined;
   onSubagentCreated: (parentConversationId: number, childConversationId: number) => void;
   onThreadWaitingInput?: (threadId: string, waiting: boolean) => void;

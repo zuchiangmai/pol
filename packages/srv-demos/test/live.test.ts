@@ -70,11 +70,14 @@ describe("a live thread", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const server = await openServer(async (seen) => {
-      if (seen.last.role !== "toolResult") return call("bash", { command: "echo hello" });
-      await Promise.race([held, seen.hang()]);
-      return say("It printed hello.");
-    });
+    const server = await openServer(
+      async (seen) => {
+        if (seen.last.role !== "toolResult") return call("bash", { command: "echo hello" });
+        await Promise.race([held, seen.hang()]);
+        return say("It printed hello.");
+      },
+      { localCommands: true },
+    );
     const { threadId } = server.threads.create({ ownerId: "alice" });
     const net = network(server);
     const { thread, views } = open(net, threadId);
