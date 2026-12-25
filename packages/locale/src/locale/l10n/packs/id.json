@@ -3741,7 +3741,6 @@
  },
  "pol-embassy": {
   "05hry508jos": "Kota ini telah ditutup. Aplikasinya tidak dapat diubah lagi.",
-  "09zebugu6w5": "Belum ada aplikasi di Bengkel",
   "0paf36k4jqs": "Tampilkan di Beranda",
   "0wh0iabvzhd": "Pasang untuk semua orang",
   "1g975zcchfc": "Turunkan"
@@ -4118,7 +4117,6 @@
   "0orbwo2rq97": "Terlihat",
   "0st4gsntvyz": "Diterbitkan",
   "0tew9rwib3q": "Tetap berfungsi, tanpa pembaruan lagi",
-  "0wcym4vfbqp": "Belum ada app yang diterbitkan",
   "0wu6xghqzxh": "Diturunkan oleh kota ini. Versi baru tidak dapat diterbitkan.",
   "0xc3fqzc26t": "Terbitkan",
   "0xyuobm5gow": "Layanan baru ",
@@ -4420,7 +4418,6 @@
   "04128cct86i": "Memverifikasi, mengekspor, dan mengimpor semua catatan bertanda tangan",
   "04b1m929lfx": "Memberi tahu app kota tempat Anda berada dan peran Anda di sana",
   "04v10d1ikgv": "Kelola di Kedutaan",
-  "05bgptfxhfh": "Paket",
   "05sudgpqj0e": "Catatan",
   "07a4sz0mawm": "Menyimpan kunci Anda dan menandatangani setiap catatan",
   "07im0l80xnp": "Kota ini sudah ditutup. App-nya tidak dapat diubah lagi.",
@@ -4461,7 +4458,6 @@
   "1b47wy1ovic": "Setujui dan perbarui",
   "1b4fz2tk6xn": "Tulis",
   "1bafdfez28w": "Slot",
-  "1bt3iwm900j": "Bawaan pol",
   "1cgirydztgu": "Menjelajahi Bengkel {city}",
   "1dcpp4hie0a": "Membawa identitas dan catatan Anda dari versi lama ke versi ini",
   "1g2kfx4tkmv": "Jelajahi",
@@ -4499,8 +4495,7 @@
   "2aynjzpb9p1": "Layanan opsional",
   "2bti7bj98fr": "Mencatat asal setiap layanan",
   "2cnbf9ee687": "Angka acak",
-  "2fev25vbm2l": "Gambar, audio, dan file lain dari app, disimpan dulu di perangkat ini, lalu dikirim ke server kota",
-  "2g9nbs7f5v5": "Belum ada."
+  "2fev25vbm2l": "Gambar, audio, dan file lain dari app, disimpan dulu di perangkat ini, lalu dikirim ke server kota"
  },
  "polis": {},
  "post": {

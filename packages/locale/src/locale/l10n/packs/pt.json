@@ -3742,7 +3742,6 @@
  },
  "pol-embassy": {
   "05hry508jos": "Esta cidade foi encerrada. Os apps dela não podem mais ser alterados.",
-  "09zebugu6w5": "Nenhum app na Oficina ainda",
   "0paf36k4jqs": "Mostrar no Início",
   "0wh0iabvzhd": "Instalar para todos",
   "1g975zcchfc": "Tirar do ar"
@@ -4119,7 +4118,6 @@
   "0orbwo2rq97": "Visível",
   "0st4gsntvyz": "Publicado",
   "0tew9rwib3q": "Continua funcionando, sem mais atualizações",
-  "0wcym4vfbqp": "Nenhum app publicado ainda",
   "0wu6xghqzxh": "Tirado do ar por esta cidade. Não é possível publicar novas versões.",
   "0xc3fqzc26t": "Publicar",
   "0xyuobm5gow": "Novo serviço ",
@@ -4421,7 +4419,6 @@
   "04128cct86i": "Verifica, exporta e importa todos os registros assinados",
   "04b1m929lfx": "Informa aos apps em que cidade você está e sua função nela",
   "04v10d1ikgv": "Gerenciar na Embaixada",
-  "05bgptfxhfh": "Pacote",
   "05sudgpqj0e": "Registros",
   "07a4sz0mawm": "Guarda suas chaves e assina cada registro",
   "07im0l80xnp": "Esta cidade foi encerrada. Os apps dela não podem mais ser alterados.",
@@ -4462,7 +4459,6 @@
   "1b47wy1ovic": "Aprovar e atualizar",
   "1b4fz2tk6xn": "Gravar",
   "1bafdfez28w": "Slots",
-  "1bt3iwm900j": "Vem com o pol",
   "1cgirydztgu": "Navegando na Oficina de {city}",
   "1dcpp4hie0a": "Traz sua identidade e seus registros da versão antiga para esta",
   "1g2kfx4tkmv": "Explorar",
@@ -4500,8 +4496,7 @@
   "2aynjzpb9p1": "Serviço opcional",
   "2bti7bj98fr": "Anota de onde vem cada serviço",
   "2cnbf9ee687": "Números aleatórios",
-  "2fev25vbm2l": "Imagens, áudio e outros arquivos dos apps, guardados primeiro neste dispositivo e depois enviados ao servidor da cidade",
-  "2g9nbs7f5v5": "Nenhum ainda."
+  "2fev25vbm2l": "Imagens, áudio e outros arquivos dos apps, guardados primeiro neste dispositivo e depois enviados ao servidor da cidade"
  },
  "polis": {},
  "post": {

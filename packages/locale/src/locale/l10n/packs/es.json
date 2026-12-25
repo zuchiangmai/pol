@@ -3742,7 +3742,6 @@
  },
  "pol-embassy": {
   "05hry508jos": "Esta ciudad se cerró. Sus apps ya no se pueden cambiar.",
-  "09zebugu6w5": "Todavía no hay apps en el Taller",
   "0paf36k4jqs": "Mostrar en Inicio",
   "0wh0iabvzhd": "Instalar para todos",
   "1g975zcchfc": "Dejar de publicar"
@@ -4119,7 +4118,6 @@
   "0orbwo2rq97": "Visible",
   "0st4gsntvyz": "Publicada",
   "0tew9rwib3q": "Sigue funcionando, sin más actualizaciones",
-  "0wcym4vfbqp": "Todavía no hay apps publicadas",
   "0wu6xghqzxh": "Esta ciudad dejó de publicarla. No se pueden publicar versiones nuevas.",
   "0xc3fqzc26t": "Publicar",
   "0xyuobm5gow": "Servicio nuevo ",
@@ -4421,7 +4419,6 @@
   "04128cct86i": "Verifica, exporta e importa todos los registros firmados",
   "04b1m929lfx": "Indica a las apps en qué ciudad estás y tu rol en ella",
   "04v10d1ikgv": "Administrar en la Embajada",
-  "05bgptfxhfh": "Paquete",
   "05sudgpqj0e": "Registros",
   "07a4sz0mawm": "Guarda tus claves y firma cada registro",
   "07im0l80xnp": "Esta ciudad cerró. Sus apps ya no se pueden cambiar.",
@@ -4462,7 +4459,6 @@
   "1b47wy1ovic": "Aprobar y actualizar",
   "1b4fz2tk6xn": "Escribir",
   "1bafdfez28w": "Ranuras",
-  "1bt3iwm900j": "Incluida con pol",
   "1cgirydztgu": "Explorando el Taller de {city}",
   "1dcpp4hie0a": "Trae tu identidad y tus registros de la versión anterior a esta",
   "1g2kfx4tkmv": "Explorar",
@@ -4500,8 +4496,7 @@
   "2aynjzpb9p1": "Servicio opcional",
   "2bti7bj98fr": "Anota de dónde proviene cada servicio",
   "2cnbf9ee687": "Números aleatorios",
-  "2fev25vbm2l": "Imágenes, audio y otros archivos de las apps, guardados primero en este dispositivo y luego enviados al servidor de la ciudad",
-  "2g9nbs7f5v5": "Todavía no hay ninguno."
+  "2fev25vbm2l": "Imágenes, audio y otros archivos de las apps, guardados primero en este dispositivo y luego enviados al servidor de la ciudad"
  },
  "polis": {},
  "post": {

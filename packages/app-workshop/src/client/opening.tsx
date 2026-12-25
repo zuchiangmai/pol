@@ -113,7 +113,7 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
         <Err text={t("{services} not loaded in this city", { services })} />
         <div className="acts">
           <button type="button" className="btn primary" onClick={() => go("/")}>
-            {tOs("Home")}
+            {t("Home")}
           </button>
         </div>
       </ShellPage>
@@ -127,7 +127,7 @@ export function OpeningPage({ useState: useOpening, usePanelInfo, renderFactoryS
         action={
           <>
             <button type="button" className="btn primary" onClick={() => go("/")}>
-              {tOs("Home")}
+              {t("Home")}
             </button>
             <button type="button" className="btn" onClick={() => go("/workshop")}>
               {tOs("Go to Workshop")}

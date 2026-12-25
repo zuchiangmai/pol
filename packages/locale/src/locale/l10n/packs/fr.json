@@ -3742,7 +3742,6 @@
  },
  "pol-embassy": {
   "05hry508jos": "Cette ville a été fermée. Ses apps ne peuvent plus être modifiées.",
-  "09zebugu6w5": "Aucune app dans l’Atelier pour l’instant",
   "0paf36k4jqs": "Afficher dans Accueil",
   "0wh0iabvzhd": "Installer pour tous",
   "1g975zcchfc": "Annuler la publication"
@@ -4119,7 +4118,6 @@
   "0orbwo2rq97": "Visible",
   "0st4gsntvyz": "Publiée",
   "0tew9rwib3q": "Continue de fonctionner, sans mises à jour",
-  "0wcym4vfbqp": "Aucune app publiée pour l’instant",
   "0wu6xghqzxh": "Publication annulée par cette ville. Impossible de publier de nouvelles versions.",
   "0xc3fqzc26t": "Publier",
   "0xyuobm5gow": "Nouveau service ",
@@ -4421,7 +4419,6 @@
   "04128cct86i": "Vérifie, exporte et importe toutes les entrées signées",
   "04b1m929lfx": "Indique aux apps dans quelle ville vous êtes et votre rôle dans celle-ci",
   "04v10d1ikgv": "Gérer dans l’Ambassade",
-  "05bgptfxhfh": "Paquet",
   "05sudgpqj0e": "Entrées",
   "07a4sz0mawm": "Conserve vos clés et signe chaque entrée",
   "07im0l80xnp": "Cette ville a fermé. Ses apps ne peuvent plus être modifiées.",
@@ -4462,7 +4459,6 @@
   "1b47wy1ovic": "Approuver et mettre à jour",
   "1b4fz2tk6xn": "Écrire",
   "1bafdfez28w": "Emplacements",
-  "1bt3iwm900j": "Fournie avec pol",
   "1cgirydztgu": "Vous parcourez l’Atelier de {city}",
   "1dcpp4hie0a": "Transfère votre identité et vos entrées de l’ancienne version vers celle-ci",
   "1g2kfx4tkmv": "Parcourir",
@@ -4500,8 +4496,7 @@
   "2aynjzpb9p1": "Service facultatif",
   "2bti7bj98fr": "Note la provenance de chaque service",
   "2cnbf9ee687": "Nombres aléatoires",
-  "2fev25vbm2l": "Images, audio et autres fichiers des apps, conservés d’abord sur cet appareil, puis envoyés au serveur de la ville",
-  "2g9nbs7f5v5": "Aucun pour l’instant."
+  "2fev25vbm2l": "Images, audio et autres fichiers des apps, conservés d’abord sur cet appareil, puis envoyés au serveur de la ville"
  },
  "polis": {},
  "post": {

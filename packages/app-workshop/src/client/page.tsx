@@ -79,7 +79,7 @@ export function WorkshopPage({
       back={
         isSubRoute
           ? { label: say("os")("Back"), go: () => (up ? up(parentAddress) : go(parentAddress)) }
-          : { label: say("os")("Home"), go: () => go("/") }
+          : { label: t("Home"), go: () => go("/") }
       }
     />
   );
