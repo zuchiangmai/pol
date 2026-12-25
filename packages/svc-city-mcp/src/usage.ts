@@ -1,6 +1,7 @@
 import { type LiveFields, readLive } from "@pol/boot/config";
 import type { MeterModel, ModelRequest } from "@pol/srv-demos";
 import { type AiBudget, type Meter, type MeterSpec, meterChat, ProviderError, type RoutedChatRequest, runChatAdapter } from "@pol/svc-kit";
+import type { WorkLimits } from "./bot-lists.ts";
 import type { Config } from "./config.ts";
 
 export function agentMeter(config: Pick<LiveFields<Config>, "tokensPerDay" | "cityTokensPerDay" | "microsPerMillionTokens">): MeterSpec {
@@ -45,7 +46,7 @@ interface Billing {
   readonly meter: Meter;
   readonly ledger: AiBudget | undefined;
   readonly microsPerMillionTokens: () => number;
-  readonly limits?: ReadonlyMap<string, number>;
+  readonly limits?: Pick<WorkLimits, "get">;
 }
 
 export function billedModels({ city, meter, ledger, microsPerMillionTokens, limits }: Billing): MeterModel {

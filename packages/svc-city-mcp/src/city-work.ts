@@ -1,6 +1,7 @@
 import type { AgentJobState } from "@pol/contract/svc/agent";
 import type { DemosServer, DemosThreadState } from "@pol/srv-demos";
 import type { AiBudget } from "@pol/svc-kit";
+import type { WorkLimits } from "./bot-lists.ts";
 
 export interface CityWorkInput {
   readonly requestId: string;
@@ -57,7 +58,7 @@ export function cityWork(opts: {
   readonly demos: DemosServer;
   readonly ledger: AiBudget | undefined;
   readonly checkAllowance: () => void;
-  readonly limits: Map<string, number>;
+  readonly limits: WorkLimits;
 }): CityWorkService {
   const { city, demos, ledger, checkAllowance, limits } = opts;
   const { collab } = demos.engine;

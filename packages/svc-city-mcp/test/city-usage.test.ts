@@ -56,11 +56,18 @@ describe("work that the city gives its assistants", () => {
     expect(again.get("match-3")).toBeUndefined();
   });
 
-  it("stays within the money it was given", async () => {
-    const city = await openCity(makeRoot(), () => say("Done."));
-    (city.quota.ai as AiBudget).configure({ by: "test", key: CITY, revision: 0, amount: 1_000_000 });
-    workOf(city).submit({ requestId: "cheap", agentId: "recap", prompt: "Write a book.", budgetMicros: 1 });
-    await until("the refusal", () => workOf(city).get("cheap")?.state === "failed");
-    expect(workOf(city).get("cheap")).toMatchObject({ spent: 0, text: "" });
+  it("stays within the money it was given, also after a restart", async () => {
+    const root = makeRoot();
+    const first = await openCity(root, () => say("Done."));
+    (first.quota.ai as AiBudget).configure({ by: "test", key: CITY, revision: 0, amount: 1_000_000 });
+    const { job } = workOf(first).submit({ requestId: "cheap", agentId: "recap", prompt: "Write a book.", budgetMicros: 1 });
+    await until("the refusal", () => workOf(first).get("cheap")?.state === "failed");
+    expect(workOf(first).get("cheap")).toMatchObject({ spent: 0, text: "" });
+    await first.close();
+
+    const second = await openCity(root, () => say("Done."));
+    await second.demos.threads.send({ ownerId: CITY, askerId: CITY, botId: "recap", threadId: job, text: "Go on." });
+    expect(await second.demos.waitForThreadIdle(job)).toBe("failed");
+    expect(workOf(second).get("cheap")).toMatchObject({ spent: 0, text: "" });
   });
 });

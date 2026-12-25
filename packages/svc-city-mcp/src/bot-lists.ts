@@ -26,6 +26,11 @@ export interface CityRoster {
   setStatus(id: string, revision: number, status: CityAgentEntry["status"], changed?: () => void): void;
 }
 
+export interface WorkLimits {
+  get(threadId: string): number | undefined;
+  set(threadId: string, micros: number): void;
+}
+
 interface SavedList {
   readonly revision: string;
   readonly state: string;
@@ -35,6 +40,7 @@ interface Lists {
   readonly rosters: Readonly<Record<string, SavedList>>;
   readonly studies: Readonly<Record<string, SavedList>>;
   readonly cityAgents: readonly CityAgentEntry[];
+  readonly workLimits: Readonly<Record<string, number>>;
 }
 
 const BUILT_IN: readonly CityAgentEntry[] = [
@@ -42,6 +48,7 @@ const BUILT_IN: readonly CityAgentEntry[] = [
   { id: CITY_RECAP_AGENT, name: "Recap Agent", duty: "Event recap articles & group coordination", status: "active", revision: 1 },
   { id: CITY_FEED_AGENT, name: "Feed Agent", duty: "City feed highlights", status: "active", revision: 1 },
 ];
+const KEPT_LIMITS = 500;
 const STATUSES = new Set<unknown>(["active", "paused", "revoked"]);
 
 function checked(value: unknown): CityAgentEntry {
@@ -67,8 +74,8 @@ function readLists(path: string): Lists {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
-  const { rosters = {}, studies = {}, cityAgents = BUILT_IN } = JSON.parse(raw) as Partial<Lists>;
-  return { rosters, studies, cityAgents };
+  const { rosters = {}, studies = {}, cityAgents = BUILT_IN, workLimits = {} } = JSON.parse(raw) as Partial<Lists>;
+  return { rosters, studies, cityAgents, workLimits };
 }
 
 export class BotLists {
@@ -91,6 +98,16 @@ export class BotLists {
     writeFileSync(unfinished, JSON.stringify(next), { mode: 0o600 });
     renameSync(unfinished, this.#path);
     this.#lists = next;
+  }
+
+  workLimits(): WorkLimits {
+    return {
+      get: (threadId) => this.#lists.workLimits[threadId],
+      set: (threadId, micros) => {
+        const newest = Object.entries(this.#lists.workLimits).slice(1 - KEPT_LIMITS);
+        this.change({ workLimits: Object.fromEntries([...newest, [threadId, micros]]) });
+      },
+    };
   }
 
   cityRoster(city: string): CityRoster {

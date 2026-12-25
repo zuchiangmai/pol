@@ -236,7 +236,8 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
   const ownModelKey = () => keyStore.read(name) ?? cityKeys.keyOf("deepseek");
   const exeToken = readKey(config.exeTokenEnv) ?? cityKeys.keyOf("exe");
   const meter = ctx.quota.meter(agentMeter(config));
-  const limits = new Map<string, number>();
+  const lists = new BotLists(join(storage.root, "demos", "ui-state.json"));
+  const limits = lists.workLimits();
 
   const demos = await DemosServer.open({
     dataDir: join(storage.root, "demos"),
@@ -260,7 +261,6 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
 
   new AgentToolsService(ctx, pluginTools, city);
 
-  const lists = new BotLists(join(storage.root, "demos", "ui-state.json"));
   const editor = assigningEditor(storage, () => cityView(ctx, city));
   const work = cityWork({ city, demos, ledger: ctx.quota.city.ai, checkAllowance: () => meter.check(city), limits });
   new AgentHostService(ctx, work, lists.cityRoster(city), editor);
