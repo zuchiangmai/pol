@@ -26,6 +26,34 @@ export const TAKEDOWN_TYPE = "app/takedown";
 export const DEFAULT_TYPE = "app/default";
 export const DESK_TYPE = "app/desk";
 
+/** Version of the fixed web platform module ABI shared between the Pol shell and dynamic market plugins. */
+export const WEB_PLATFORM_ABI = 1;
+
+/** Content size and SHA-256 Subresource Integrity digest for a single built plugin asset file. */
+export interface PluginFileIntegrity {
+  readonly bytes: number;
+  readonly integrity: string;
+}
+
+/** Per-plugin immutable release descriptor emitted by single-plugin builds and overlaid at runtime. */
+export interface PluginDescriptor {
+  readonly abi: number;
+  readonly name: string;
+  readonly rev: string;
+  readonly entries: Readonly<Record<string, string>>;
+  readonly external: Readonly<Record<string, readonly string[]>>;
+  readonly files: Readonly<Record<string, PluginFileIntegrity>>;
+  readonly lazy: readonly string[];
+  readonly shipped: ShippedEntry;
+}
+
+/** Merged catalog of active web plugins served by the host or emitted alongside a site build. */
+export interface PluginCatalogPayload {
+  readonly abi: number;
+  readonly plugins: readonly PluginDescriptor[];
+  readonly specifierFiles?: Readonly<Record<string, readonly string[]>>;
+}
+
 /** An app's short name: its path, and half of its ID; it does not change once published (0135). */
 export const SHORT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
@@ -664,4 +692,204 @@ export async function optionalOfInWorker(
   } catch {
     return [];
   }
+}
+
+const PLUGIN_REV = /^[a-f0-9]{12,64}$/;
+const SHA256_INTEGRITY = /^sha256-[A-Za-z0-9+/=]+$/;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isSafePluginPath(path: string): boolean {
+  if (!path.startsWith("/assets/plugins/")) return false;
+  if (path.includes("\\") || path.includes("?") || path.includes("#") || path.includes("//")) return false;
+  return !path.split("/").some((segment) => segment === "..");
+}
+
+function isSafeAssetPath(path: string): boolean {
+  if (!path.startsWith("/assets/")) return false;
+  if (path.includes("\\") || path.includes("?") || path.includes("#") || path.includes("//")) return false;
+  return !path.split("/").some((segment) => segment === "..");
+}
+
+function parseShippedEntry(raw: unknown): ShippedEntry | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const { name, title, summary, version, category, icon, color, cid, grants, services } = raw;
+  if (typeof name !== "string" || !SHORT_NAME.test(name)) return undefined;
+  if (
+    typeof title !== "string" ||
+    typeof summary !== "string" ||
+    typeof version !== "string" ||
+    typeof category !== "string" ||
+    typeof icon !== "string" ||
+    typeof color !== "string" ||
+    typeof cid !== "string" ||
+    cid.length === 0
+  ) {
+    return undefined;
+  }
+  if (typeof raw.default !== "boolean" || typeof raw.desk !== "boolean") return undefined;
+  if (!Array.isArray(raw.for) || !isPlainRecord(grants) || !Array.isArray(services)) return undefined;
+  if (!services.every((item): item is string => typeof item === "string")) return undefined;
+
+  let optional: readonly string[] | undefined;
+  if (raw.optional !== undefined) {
+    if (!Array.isArray(raw.optional) || !raw.optional.every((item): item is string => typeof item === "string")) return undefined;
+    optional = [...raw.optional];
+  }
+
+  let fills: readonly string[] | undefined;
+  if (raw.fills !== undefined) {
+    if (!Array.isArray(raw.fills) || !raw.fills.every((item): item is string => typeof item === "string")) return undefined;
+    fills = [...raw.fills];
+  }
+
+  let hasTile: boolean | undefined;
+  if (raw.hasTile !== undefined) {
+    if (typeof raw.hasTile !== "boolean") return undefined;
+    hasTile = raw.hasTile;
+  }
+
+  let types: ShippedEntry["types"];
+  if (raw.types !== undefined) {
+    if (!Array.isArray(raw.types)) return undefined;
+    const parsedTypes: NonNullable<ShippedEntry["types"]>[number][] = [];
+    for (const item of raw.types) {
+      if (!isPlainRecord(item)) return undefined;
+      if (
+        typeof item.type !== "string" ||
+        typeof item.word !== "string" ||
+        typeof item.reach !== "string" ||
+        typeof item.growth !== "string"
+      ) {
+        return undefined;
+      }
+      if (item.sign !== undefined && typeof item.sign !== "string") return undefined;
+      if (item.key !== undefined && typeof item.key !== "string") return undefined;
+      parsedTypes.push({
+        type: item.type,
+        word: item.word,
+        reach: item.reach,
+        growth: item.growth,
+        ...(item.sign !== undefined ? { sign: item.sign } : {}),
+        ...(item.key !== undefined ? { key: item.key } : {}),
+      });
+    }
+    types = parsedTypes;
+  }
+
+  return {
+    name,
+    title,
+    summary,
+    version,
+    category,
+    icon,
+    color,
+    default: raw.default,
+    for: audienceOf(raw.for),
+    desk: raw.desk,
+    cid,
+    grants: grants as Readonly<Record<string, JsonValue>>,
+    services: [...services],
+    ...(optional !== undefined ? { optional } : {}),
+    ...(types !== undefined ? { types } : {}),
+    ...(fills !== undefined ? { fills } : {}),
+    ...(hasTile !== undefined ? { hasTile } : {}),
+  };
+}
+
+/** Validates an untrusted JSON value as a `PluginDescriptor` at system boundaries. */
+export function parsePluginDescriptor(raw: unknown): PluginDescriptor | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const { abi, name, rev, entries, external, files, lazy, shipped } = raw;
+  if (typeof abi !== "number" || !Number.isInteger(abi) || abi <= 0) return undefined;
+  if (typeof name !== "string" || !SHORT_NAME.test(name)) return undefined;
+  if (typeof rev !== "string" || !PLUGIN_REV.test(rev)) return undefined;
+  if (!isPlainRecord(entries) || !isPlainRecord(external) || !isPlainRecord(files) || !Array.isArray(lazy)) return undefined;
+
+  const modelId = `@pol-market/${name}`;
+  const viewId = `@pol-view/${name}`;
+  const allowedEntryIds = new Set([modelId, viewId]);
+  const parsedEntries: Record<string, string> = {};
+  for (const [id, path] of Object.entries(entries)) {
+    if (!allowedEntryIds.has(id) || typeof path !== "string" || !isSafePluginPath(path)) return undefined;
+    parsedEntries[id] = path;
+  }
+  if (!Object.hasOwn(parsedEntries, modelId)) return undefined;
+
+  const parsedExternal: Record<string, readonly string[]> = {};
+  for (const [id, specs] of Object.entries(external)) {
+    if (!allowedEntryIds.has(id) || !Array.isArray(specs)) return undefined;
+    if (!specs.every((spec): spec is string => typeof spec === "string" && spec.length > 0)) return undefined;
+    parsedExternal[id] = [...specs];
+  }
+
+  const parsedFiles: Record<string, PluginFileIntegrity> = {};
+  for (const [path, meta] of Object.entries(files)) {
+    if (!isSafePluginPath(path) || !isPlainRecord(meta)) return undefined;
+    const { bytes, integrity } = meta;
+    if (typeof bytes !== "number" || !Number.isInteger(bytes) || bytes <= 0) return undefined;
+    if (typeof integrity !== "string" || !SHA256_INTEGRITY.test(integrity)) return undefined;
+    parsedFiles[path] = { bytes, integrity };
+  }
+
+  for (const entryPath of Object.values(parsedEntries)) {
+    if (!Object.hasOwn(parsedFiles, entryPath)) return undefined;
+  }
+
+  const parsedLazy: string[] = [];
+  for (const item of lazy) {
+    if (typeof item !== "string" || !Object.hasOwn(parsedFiles, item)) return undefined;
+    parsedLazy.push(item);
+  }
+
+  const parsedShipped = parseShippedEntry(shipped);
+  if (!parsedShipped || parsedShipped.name !== name) return undefined;
+
+  return {
+    abi,
+    name,
+    rev,
+    entries: parsedEntries,
+    external: parsedExternal,
+    files: parsedFiles,
+    lazy: parsedLazy,
+    shipped: parsedShipped,
+  };
+}
+
+/** Validates an untrusted JSON value as a `PluginCatalogPayload` at system boundaries. */
+export function parsePluginCatalog(raw: unknown): PluginCatalogPayload | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const { abi, plugins, specifierFiles } = raw;
+  if (typeof abi !== "number" || !Number.isInteger(abi) || abi <= 0) return undefined;
+  if (!Array.isArray(plugins)) return undefined;
+
+  const seen = new Set<string>();
+  const parsedPlugins: PluginDescriptor[] = [];
+  for (const item of plugins) {
+    const parsed = parsePluginDescriptor(item);
+    if (!parsed || parsed.abi !== abi || seen.has(parsed.name)) return undefined;
+    seen.add(parsed.name);
+    parsedPlugins.push(parsed);
+  }
+
+  let parsedSpecifierFiles: Record<string, readonly string[]> | undefined;
+  if (specifierFiles !== undefined) {
+    if (!isPlainRecord(specifierFiles)) return undefined;
+    parsedSpecifierFiles = {};
+    for (const [spec, paths] of Object.entries(specifierFiles)) {
+      if (spec.length === 0 || !Array.isArray(paths)) return undefined;
+      if (!paths.every((path): path is string => typeof path === "string" && isSafeAssetPath(path))) return undefined;
+      parsedSpecifierFiles[spec] = [...paths];
+    }
+  }
+
+  return {
+    abi,
+    plugins: parsedPlugins,
+    ...(parsedSpecifierFiles !== undefined ? { specifierFiles: parsedSpecifierFiles } : {}),
+  };
 }
