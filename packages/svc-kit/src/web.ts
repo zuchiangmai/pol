@@ -1,8 +1,14 @@
-import { lookup as dnsLookup } from "node:dns/promises";
-import { request as httpRequest, type IncomingMessage } from "node:http";
-import { request as httpsRequest } from "node:https";
-import { isIP, type LookupFunction } from "node:net";
-import { checkUrl, isPublicAddress } from "./address.ts";
+import { isIP } from "node:net";
+import {
+  checkUrl,
+  isPublicAddress,
+  type PinnedAnswer,
+  type PublicLookupFn,
+  PublicNetError,
+  type ResolvedPublicAddress,
+  requestPinned,
+  resolvePublicAddress,
+} from "@pol/public-net";
 import { type AiBilling, billingAttempt, runPricedRequest } from "./ai-execution.ts";
 import { retryMedia } from "./ai-media.ts";
 import { SvcFailure } from "./provider.ts";
@@ -26,22 +32,10 @@ export const WEB_SEARCH_PROVIDERS = ["brave", "tavily", "exa", "bocha"] as const
 /** Identifier of a supported public web search provider. */
 export type WebSearchProviderId = (typeof WEB_SEARCH_PROVIDERS)[number];
 
-/** One resolved IP address returned by DNS lookup. */
-export interface ResolvedPublicAddress {
-  readonly address: string;
-  readonly family: number;
-}
-
-/** Injectable DNS lookup returning all resolved records for a hostname. */
-export type PublicLookupFn = (hostname: string) => Promise<readonly ResolvedPublicAddress[]>;
+export type { PublicLookupFn, ResolvedPublicAddress };
 
 /** Raw single-hop HTTP response returned by a `PublicRequester`. */
-export interface PublicHopAnswer {
-  readonly status: number;
-  readonly location?: string;
-  readonly type: string;
-  readonly bytes: Uint8Array;
-}
+export type PublicHopAnswer = PinnedAnswer;
 
 /** Injectable single-hop HTTP requester pinned to a pre-validated IP address. */
 export type PublicRequester = (
@@ -127,83 +121,25 @@ const HTML_ENTITIES: Readonly<Record<string, string>> = {
   copy: "©",
 };
 
-function defaultLookup(hostname: string): Promise<readonly ResolvedPublicAddress[]> {
-  return dnsLookup(hostname, { all: true });
-}
-
-async function resolvePublicAddress(host: string, lookupFn: PublicLookupFn): Promise<ResolvedPublicAddress> {
-  const bare = host.replace(/^\[|\]$/g, "");
-  const ipKind = isIP(bare);
-  if (ipKind) {
-    if (!isPublicAddress(bare)) throw new SvcFailure("blocked");
-    return { address: bare, family: ipKind };
-  }
-  const lower = bare.toLowerCase();
-  if (lower === "localhost" || lower.endsWith(".localhost")) {
-    throw new SvcFailure("blocked");
-  }
-  let found: readonly ResolvedPublicAddress[];
+async function checkedAddress(host: string, lookupFn: PublicLookupFn | undefined): Promise<ResolvedPublicAddress> {
   try {
-    found = await lookupFn(bare);
-  } catch {
-    throw new SvcFailure("unreachable", "the host name does not resolve");
+    return await resolvePublicAddress(host, lookupFn);
+  } catch (err) {
+    if (!(err instanceof PublicNetError)) throw err;
+    throw err.reason === "blocked" ? new SvcFailure("blocked") : new SvcFailure("unreachable", err.message);
   }
-  const first = found[0];
-  if (!first || found.some((a) => !isPublicAddress(a.address))) {
-    throw new SvcFailure("blocked");
-  }
-  return first;
 }
 
 const defaultRequester: PublicRequester = (url, address, opts) =>
-  new Promise<PublicHopAnswer>((resolve, reject) => {
-    const request = url.protocol === "https:" ? httpsRequest : httpRequest;
-    const fixedLookup: LookupFunction = (_host, options, done) => {
-      if (options.all) done(null, [{ address: address.address, family: address.family }]);
-      else done(null, address.address, address.family);
-    };
-    const req = request(
-      url,
-      {
-        method: "GET",
-        headers: {
-          "user-agent": opts.userAgent ?? DEFAULT_WEB_UA,
-          "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
-          "accept-encoding": "identity",
-        },
-        lookup: fixedLookup,
-        timeout: opts.timeoutMs,
-      },
-      (res: IncomingMessage) => {
-        const status = res.statusCode ?? 0;
-        const location = res.headers.location;
-        const type = String(res.headers["content-type"] ?? "");
-        if (status !== 200) {
-          res.resume();
-          resolve({ status, type, bytes: new Uint8Array(), ...(location ? { location } : {}) });
-          return;
-        }
-        const chunks: Buffer[] = [];
-        let size = 0;
-        let settled = false;
-        res.on("data", (chunk: Buffer) => {
-          chunks.push(chunk);
-          size += chunk.length;
-          if (size >= opts.maxBytes) res.destroy();
-        });
-        const done = () => {
-          if (settled) return;
-          settled = true;
-          resolve({ status, type, bytes: new Uint8Array(Buffer.concat(chunks).subarray(0, opts.maxBytes)) });
-        };
-        res.on("end", done);
-        res.on("close", done);
-        res.on("error", done);
-      },
-    );
-    req.on("timeout", () => req.destroy(new Error("timeout")));
-    req.on("error", reject);
-    req.end();
+  requestPinned(url, address, {
+    headers: {
+      "user-agent": opts.userAgent ?? DEFAULT_WEB_UA,
+      "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
+      "accept-encoding": "identity",
+    },
+    maxBytes: opts.maxBytes,
+    timeoutMs: opts.timeoutMs,
+    readBody: (status) => status === 200,
   });
 
 /**
@@ -213,14 +149,14 @@ const defaultRequester: PublicRequester = (url, address, opts) =>
 export async function fetchPublic(text: string, opts: FetchPublicOptions): Promise<FetchedPublic> {
   let url = checkUrl(text);
   if (!url) throw new SvcFailure("bad", "not an http or https URL");
-  const lookupFn = opts.lookupFn ?? opts.lookup ?? defaultLookup;
+  const lookupFn = opts.lookupFn ?? opts.lookup;
   const requester = opts.requester ?? defaultRequester;
   const deadline = Date.now() + opts.timeoutMs;
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
     if (opts.acceptUrl && !opts.acceptUrl(url)) throw new SvcFailure("blocked", "URL outside the requested service");
     const disallowedPort = url.protocol === "http:" ? url.port !== "" && url.port !== "80" : url.port !== "" && url.port !== "443";
     if (disallowedPort) throw new SvcFailure("blocked", "only the ports 80 and 443");
-    const address = await resolvePublicAddress(url.hostname, lookupFn);
+    const address = await checkedAddress(url.hostname, lookupFn);
     const left = deadline - Date.now();
     if (left <= 0) throw new SvcFailure("unreachable", "the page is too slow");
     let answer: PublicHopAnswer;

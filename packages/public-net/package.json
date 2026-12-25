@@ -1,0 +1,10 @@
+{
+  "name": "@pol/public-net",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Public address check and requests pinned to a checked address, for host code that fetches URLs others wrote.",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

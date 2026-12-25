@@ -10,6 +10,7 @@ export const KINDS = {
     "@pol/health-kit",
     "@pol/landing",
     "@pol/locale",
+    "@pol/public-net",
     "@pol/qr",
     "@pol/srv-demos",
     "@pol/svc-kit",

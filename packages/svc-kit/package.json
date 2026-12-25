@@ -14,6 +14,7 @@
     "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/contract": "*",
+    "@pol/public-net": "*",
     "@pol/zu": "*",
     "cordis": "*",
     "mediabunny": "1.65.2",
