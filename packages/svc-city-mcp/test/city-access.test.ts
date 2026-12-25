@@ -27,7 +27,7 @@ describe("what one resident can reach of another's", () => {
       throw new Error("no model here");
     });
     const [alice, bob, nobody] = [city.as(ALICE), city.as(BOB), city.as(undefined)];
-    const { uploadId } = await city.as(ALICE, "agent")("upload", { name: "tax.md", mime: "text/markdown", bytes: utf8("My tax return") });
+    const { uploadId } = await city.as(ALICE, "demos")("upload", { name: "tax.md", mime: "text/markdown", bytes: utf8("My tax return") });
     const { threadId } = await alice("threads-send", { text: "File it.", requestId: "req_file" });
     await city.demos.waitForThreadIdle(threadId);
 
@@ -42,11 +42,11 @@ describe("what one resident can reach of another's", () => {
     expect((await alice("artifacts-list", { threadId })).artifacts).toHaveLength(1);
 
     const receipt = { requestId: "req_file" };
-    expect(await city.as(BOB, "agent")("receipt", receipt)).toEqual({ found: false });
-    await expect(city.as(undefined, "agent")("receipt", receipt)).rejects.toMatchObject(denied);
-    expect(await city.as(ALICE, "agent")("receipt", receipt)).toMatchObject({ found: true, job: threadId });
-    await expect(city.as(undefined, "agent")("memory-list", { cityBot: true })).rejects.toMatchObject(denied);
-    await expect(city.as(undefined, "agent")("skill-list", { cityBot: true })).rejects.toMatchObject(denied);
+    expect(await city.as(BOB, "demos")("receipt", receipt)).toEqual({ found: false });
+    await expect(city.as(undefined, "demos")("receipt", receipt)).rejects.toMatchObject(denied);
+    expect(await city.as(ALICE, "demos")("receipt", receipt)).toMatchObject({ found: true, job: threadId });
+    await expect(city.as(undefined, "demos")("memory-list", { cityBot: true })).rejects.toMatchObject(denied);
+    await expect(city.as(undefined, "demos")("skill-list", { cityBot: true })).rejects.toMatchObject(denied);
   });
 
   it("shows private records only to their owner, through the owner's own Bot", async () => {
@@ -178,11 +178,11 @@ describe("calling a city service", () => {
     expect(items).toHaveLength(3);
     const workId = items[0]?.workId;
     await expect(city.as(BOB)("devices-submit", { workId, approve: true })).rejects.toMatchObject(denied);
-    await expect(city.as(ALICE, "agent")("approve", { job: "thr_other", callId: workId, allow: true })).rejects.toMatchObject({
+    await expect(city.as(ALICE, "demos")("approve", { job: "thr_other", callId: workId, allow: true })).rejects.toMatchObject({
       word: "none",
     });
-    await city.as(ALICE, "agent")("approve", { job: threadId, callId: workId, allow: true });
-    await city.as(ALICE, "agent")("approve", { job: threadId, callId: workId, allow: true });
+    await city.as(ALICE, "demos")("approve", { job: threadId, callId: workId, allow: true });
+    await city.as(ALICE, "demos")("approve", { job: threadId, callId: workId, allow: true });
     expect(calls.slice(1)).toEqual([{ call: "book", asker: ALICE }]);
   });
 
@@ -256,7 +256,7 @@ describe("running an app's command", () => {
 describe("answering a Bot's question from the page", () => {
   const openAsked = async () => {
     const city = await openCity();
-    const alice = city.as(ALICE, "agent");
+    const alice = city.as(ALICE, "demos");
     const text = JSON.stringify(["ask_user", { question: "Which day?", options: ["Monday", "Tuesday"] }]);
     const { threadId } = await city.as(ALICE)("threads-send", { text });
     const callId = await until("the question", () => city.demos.engine.artifactsAndQuestions.listPendingQuestions(threadId)[0]?.questionId);
@@ -265,7 +265,7 @@ describe("answering a Bot's question from the page", () => {
 
   it("gives the Bot the words, not the wrapping the page sends them in", async () => {
     const { city, alice, threadId, callId } = await openAsked();
-    await expect(city.as(BOB, "agent")("approve", { job: threadId, callId, allow: true })).rejects.toMatchObject(denied);
+    await expect(city.as(BOB, "demos")("approve", { job: threadId, callId, allow: true })).rejects.toMatchObject(denied);
     await alice("approve", { job: threadId, callId, allow: true, input: JSON.stringify({ answer: "Tuesday" }) });
     await city.demos.waitForThreadIdle(threadId);
     expect((await shownTexts(city.demos, threadId)).at(-1)).toBe("done: Tuesday");
@@ -284,7 +284,7 @@ describe("the lists of Bots", () => {
   it("are still there after a restart, the city's own as well as each person's", async () => {
     const root = makeRoot();
     const first = await openCity(root);
-    const rosterOf = (city: City) => (city.ctx.get("agent") as AgentHostService).cityRoster;
+    const rosterOf = (city: City) => (city.ctx.get("demos") as AgentHostService).cityRoster;
     const roster = rosterOf(first);
     const builtIn = roster.list().map(({ id }) => id);
     expect(builtIn).toHaveLength(3);
@@ -298,7 +298,7 @@ describe("the lists of Bots", () => {
     expect(() => roster.setStatus("greeter", 2, "revoked", refuse)).toThrow("work left");
     expect(roster.get("greeter")?.status).toBe("active");
     roster.setStatus("greeter", 2, "paused");
-    const { revision } = await first.as(ALICE, "agent")("roster-save", { base: "", state: "[1]" });
+    const { revision } = await first.as(ALICE, "demos")("roster-save", { base: "", state: "[1]" });
     await first.close();
 
     const second = await openCity(root);
@@ -308,7 +308,7 @@ describe("the lists of Bots", () => {
         .map(({ id }) => id),
     ).toEqual(["greeter", ...builtIn]);
     expect(rosterOf(second).get("greeter")).toMatchObject({ name: "Host", status: "paused", revision: 3 });
-    expect(await second.as(ALICE, "agent")("roster-read")).toMatchObject({ revision, state: "[1]" });
-    expect(await second.as(BOB, "agent")("roster-read")).toMatchObject({ state: "" });
+    expect(await second.as(ALICE, "demos")("roster-read")).toMatchObject({ revision, state: "[1]" });
+    expect(await second.as(BOB, "demos")("roster-read")).toMatchObject({ state: "" });
   });
 });

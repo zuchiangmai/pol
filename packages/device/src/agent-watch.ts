@@ -1,6 +1,6 @@
 import { apply, decoder, type JsonValue } from "@earendil-works/chord/delta";
 import { SseDecoder } from "@earendil-works/pi-ai/utils/sse";
-import { description as agentDescription } from "@pol/contract/svc/agent";
+import { description as agentDescription } from "@pol/contract/svc/demos";
 import {
   type Args,
   argsOf,
@@ -167,13 +167,15 @@ export async function streamServiceWatch<T extends ValueMap = ValueMap>(
   return consume<T>(res, signal, opts.service, call, output, expectedJob, next, opts.stopAtApproval);
 }
 
-export async function streamAgentView(
+export async function streamDemosView(
   opts: WatchOptions,
   args: Args<typeof agentDescription, "view">,
   next: (snapshot: ViewSnapshot) => void | Promise<void>,
 ): Promise<ViewSnapshot> {
-  return streamServiceWatch<ViewSnapshot>({ ...opts, service: "agent", description: agentDescription }, "view", args, next);
+  return streamServiceWatch<ViewSnapshot>({ ...opts, service: "demos", description: agentDescription }, "view", args, next);
 }
+
+export const streamAgentView = streamDemosView;
 
 export function serviceWatchClient(service: string, description: Description, options: () => WatchOptions): ServiceWatch {
   return (call, input, next, end) => {
@@ -202,6 +204,8 @@ export function serviceWatchClient(service: string, description: Description, op
   };
 }
 
-export function agentWatch(options: () => WatchOptions, description: Description = agentDescription): ServiceWatch {
-  return serviceWatchClient("agent", description, options);
+export function demosWatch(options: () => WatchOptions, description: Description = agentDescription, service = "demos"): ServiceWatch {
+  return serviceWatchClient(service, description, options);
 }
+
+export const agentWatch = demosWatch;

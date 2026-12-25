@@ -888,6 +888,7 @@ export class DemosHarness {
       await conv?.abort(BACKGROUND_CONTEXT, { background: true });
     }
     this.artifactsAndQuestions.withdrawPendingQuestions(threadId);
+    this.toolGate.expireThreadPendingDeviceWork(threadId);
     await Promise.allSettled([...this.#pendingRunEnds]);
     this.collab.updateThreadMeta(threadId, { state: "stopped" });
     return { threadId, state: "stopped" };

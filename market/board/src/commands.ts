@@ -8,7 +8,7 @@ import {
   type Schema,
   s,
 } from "@pol/app-kit";
-import { description as agentDescription, CITY_NOTE_LIMITS } from "@pol/contract/svc/agent";
+import { description as agentDescription, CITY_NOTE_LIMITS } from "@pol/contract/svc/demos";
 import { type BoardAction, type BoardSnapshot, description } from "@pol/contract/svc/workflow";
 import { type FieldDescription, type Ret, retOf } from "@pol/zu";
 

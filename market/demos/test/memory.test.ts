@@ -44,7 +44,7 @@ async function setup(service?: FakeService, owner = city) {
     me,
     city: owner,
     roles: ["coordinator"],
-    ...(service && { services: { agent: adaptAgentView(service) } }),
+    ...(service && { services: { demos: adaptAgentView(service) } }),
   });
   await device.settle();
   await seedContent(device);
@@ -82,7 +82,7 @@ test("equal memory IDs stay separate across Bots, deletion, service disconnect a
   await app.commands.saveMemory.run({ bot: "content", id: "style", text: "Use full names" });
   expect(app.texts()).toEqual(["Short headings", "Use full names"]);
   expect(await app.rows()).toEqual([]);
-  app.device.serve("agent", undefined);
+  app.device.serve("demos", undefined);
   await app.device.settle();
   expect(app.texts()).toEqual(["Short headings", "Use full names"]);
   await app.commands.deleteMemory.run({ id: "style" });
@@ -147,7 +147,7 @@ test("in-session local-only offline memory survives the first successful sync an
   await app.commands.saveMemory.run({ bot: "demos", id: "mem_0123456789", text: "Offline note" });
   expect(app.texts()).toEqual(["Offline note"]);
   expect(await app.rows()).toEqual([]);
-  app.device.serve("agent", adaptAgentView(agent(async () => ({ memories: [] }))));
+  app.device.serve("demos", adaptAgentView(agent(async () => ({ memories: [] }))));
   await app.device.settle();
   await app.commands.memories.run({});
   expect(app.texts()).toEqual(["Offline note"]);
@@ -162,7 +162,7 @@ test("remote deletion clears synced memory in session, while failed reads and lo
   await app.commands.saveMemory.run({ bot: "demos", id: "local", text: "Offline note" });
   let remote: ValueMap[] | undefined = [memory("demos", "Updated note", "old")];
   app.device.serve(
-    "agent",
+    "demos",
     adaptAgentView(
       agent(async (call) => {
         if (call !== "memory-list") return {};
@@ -285,7 +285,7 @@ test("only a confirmed article opening can replace a matching Bot's previous cho
         .memories.map((row) => row.id)
         .sort(),
     ).toEqual(["first", "second"]);
-    device.serve("agent", undefined);
+    device.serve("demos", undefined);
     await device.settle();
     expect((await commands.deleteMemory.run({ bot: "demos", id: "second" })).ok).toBe(false);
     expect((await commands.saveMemory.run({ bot: "demos", kind: "article", text: first.text })).ok).toBe(false);

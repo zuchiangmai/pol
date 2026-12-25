@@ -21,7 +21,7 @@ Apps use `defineCommands` to describe arguments, results, effects and handlers. 
 
 - Views subscribe to sources and invoke commands. The [device command bus](packages/apps/src/command-bus.ts) lets one plugin inspect and invoke another.
 - The CLI, [TUI](apps/cli/src/tui/session.ts) and [MCP](packages/command/src/mcp.ts) use [CommandService](packages/command/src/service.ts). The TUI generates forms. MCP serves schemas through `tools/list`. Static CLI help can run before account selection.
-- [Host plugins](packages/svc-agent/README.md) register commands with `ctx.tools.register`. Pi captures authorized tools at launch. Unloading invalidates those tools. Device installation alone grants no host access.
+- [Host plugins](packages/svc-city-mcp/src/index.ts) register commands with `ctx.tools.register`. Demos exposes authorized tools over the Pol MCP bridge. Unloading invalidates those tools. Device installation alone grants no host access.
 
 [Workshop](packages/bundle-device/src/workshop/README.md) discovers bundled entries by app ID and signed listing CID. Matching plugins share the JavaScript environment regardless of publisher. The [facade](packages/boot/src/sandbox/facade.ts) restricts Pol operations. Downloaded factories without an exact bundled entry run in a Worker and expose the same model contract. Additional grants require approval.
 

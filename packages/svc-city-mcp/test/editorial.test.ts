@@ -48,7 +48,7 @@ it("finds the events whose recap people can read, through the event, its slides 
 
 it("tells the board where each event stands: waiting, paused, withdrawn, or published as soon as the recap is there", async () => {
   const city = await openCity();
-  const { assigningEditor: editor } = city.ctx.get("agent") as AgentHostService;
+  const { assigningEditor: editor } = city.ctx.get("demos") as AgentHostService;
   const [older, newer] = [
     { event: `${ALICE}~talk`, title: "Talk", href: "", replay: "waiting" as const, updatedAt: 1 },
     { event: `${ALICE}~walk`, title: "Walk", href: "/archive/b/x", replay: "ready" as const, updatedAt: 2 },

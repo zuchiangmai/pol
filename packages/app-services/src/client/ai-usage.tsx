@@ -33,6 +33,7 @@ function name(t: T, key: string) {
       return t("Service Limits");
     case "ai":
       return t("AI Chat & Translation");
+    case "demos":
     case "agent":
       return t("Assistant");
     case "art":

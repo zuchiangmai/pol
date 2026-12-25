@@ -58,7 +58,7 @@ test("search returns small excerpts of visible messages with the same anchors as
     me,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [one] };
         if (call === "get") return one;
@@ -68,7 +68,7 @@ test("search returns small excerpts of visible messages with the same anchors as
   });
   try {
     await device.settle();
-    device.serve("agent", undefined);
+    device.serve("demos", undefined);
     device.online(false);
     const model = device.model<DemosModel>("demos");
     const { search } = model.commands;
@@ -141,7 +141,7 @@ test("search respects the current city, account, coordinator access, private his
     me,
     roles: [],
     services: {
-      agent: adaptAgentView(async (call, args) => {
+      demos: adaptAgentView(async (call, args) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") {
           const who = String(args.owner ?? "");
@@ -214,7 +214,7 @@ test("search uses the selected personal chat, keeps visible older messages, and 
     me,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, args) => {
+      demos: adaptAgentView(async (call, args) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: Object.values(records) };
         if (call === "get") return records[String(args.job)] ?? {};
@@ -260,7 +260,7 @@ function delayedHistory(count: number) {
     me,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, args) => {
+      demos: adaptAgentView(async (call, args) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs };
         if (call === "get") {

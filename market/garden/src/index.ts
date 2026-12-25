@@ -9,7 +9,7 @@ export { types } from "./types.ts";
 export const name = "garden";
 export const inject = {
   required: [...PAGE_SERVICES, "garden", "data", "random", "files"],
-  optional: ["svc.link", "svc.ai", "svc.agent", "domain.services", "commandBus"],
+  optional: ["svc.link", "svc.ai", "svc.demos", "domain.services", "commandBus"],
 } as const;
 export const grants: Grants = {
   keys: { types: [...TYPES] },

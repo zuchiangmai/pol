@@ -97,7 +97,7 @@ test("a local deletion survives device reload and restoration returns to the sam
       city,
       roles: ["coordinator"],
       services: {
-        agent: adaptAgentView(async (call, args) => {
+        demos: adaptAgentView(async (call, args) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") {
             return {
@@ -220,7 +220,7 @@ test("disconnecting Archive or Post and removing the Bot also check for rules en
     enabled: false,
   };
   dev.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call) => {
       if (call === "routine-list") return { routines: [{ ...rule }] };
       if (call === "list") return { jobs: [] };
@@ -246,7 +246,7 @@ test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot 
     city,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") {
           return {
@@ -282,7 +282,7 @@ test("stale requests never start a job for a deleted Bot or silently fall back t
   const dev = start(demos, { me, city, roles: ["coordinator"] });
   const starts: string[] = [];
   dev.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call, input) => {
       if (call === "start") {
         starts.push(String(input.bot));
@@ -457,7 +457,7 @@ test("legacy device personalBotKey(pol), sidebar prefs, stars, short-texts, and 
       city,
       roles: ["coordinator"],
       services: {
-        agent: adaptAgentView(async (method) => {
+        demos: adaptAgentView(async (method) => {
           if (method === "state") return { key: "ok", shortTexts: true };
           if (method === "roster-read") {
             return {

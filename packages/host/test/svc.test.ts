@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { description as agent } from "@pol/contract/svc/agent";
+import { description as agent } from "@pol/contract/svc/demos";
 import {
   authorize,
   Cid,
@@ -242,18 +242,18 @@ test("agent/view negotiates authorized Chord deltas and aborts an idle producer 
   await start();
   const controller = new AbortController();
   const watch = (authorization: string) =>
-    fetch(new URL("/.well-known/zu-svc/agent/view", host), {
+    fetch(new URL("/.well-known/zu-svc/demos/view", host), {
       method: "POST",
       headers: { accept: "text/event-stream", "content-type": "application/cbor", authorization },
       body: encode({ job: "j" }).slice(),
       signal: controller.signal,
     });
   try {
-    expect(await callService(host, "agent", "view", { job: "j" }, { authorization: await authorize(ALICE, host, alice) })).toEqual(
+    expect(await callService(host, "demos", "view", { job: "j" }, { authorization: await authorize(ALICE, host, alice) })).toEqual(
       baseView,
     );
     expect((await watch(await authorize(BOB, host, bob))).status).toBe(403);
-    const unauthWatch = await fetch(new URL("/.well-known/zu-svc/agent/view", host), {
+    const unauthWatch = await fetch(new URL("/.well-known/zu-svc/demos/view", host), {
       method: "POST",
       headers: { accept: "text/event-stream", "content-type": "application/cbor" },
       body: encode({ job: "j" }).slice(),
@@ -411,7 +411,7 @@ test("watch-enabled agent provider only negotiates SSE on agent/view and falls t
   });
   await start();
 
-  const startRes = await fetch(new URL("/.well-known/zu-svc/agent/start", host), {
+  const startRes = await fetch(new URL("/.well-known/zu-svc/demos/start", host), {
     method: "POST",
     headers: {
       accept: "text/event-stream",
@@ -427,7 +427,7 @@ test("watch-enabled agent provider only negotiates SSE on agent/view and falls t
   expect(callSpy.mock.calls[0]?.[0]).toBe("start");
   expect(watchSpy).not.toHaveBeenCalled();
 
-  const viewRes = await fetch(new URL("/.well-known/zu-svc/agent/view", host), {
+  const viewRes = await fetch(new URL("/.well-known/zu-svc/demos/view", host), {
     method: "POST",
     headers: {
       accept: "text/event-stream",

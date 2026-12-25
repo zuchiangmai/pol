@@ -116,7 +116,7 @@ test("retiring the quota row prevents stale access and keeps every hold and pend
   const ai = account(host);
   ai.configure({ by: payer, key: payer, revision: 0, amount: 1_000_000 });
   for (const id of ["waiting", "sent", "paid"])
-    ai.reserve({ id, service: "agent", purpose: "chat", provider: "fixture", payer, ceiling: 200_000 });
+    ai.reserve({ id, service: "demos", purpose: "chat", provider: "fixture", payer, ceiling: 200_000 });
   ai.pending("waiting", { cost: 12_345, source: "catalog", provisional: true, receipt: "test-receipt" });
   ai.settle("paid", { cost: 140_000, source: "provider" });
   await toggle(host, "quota", false);
@@ -139,7 +139,7 @@ test("twenty real loader cycles leave one agent and no idle paid requests, inclu
   process.env.POL_TEST_AI_KEY = "fixture";
   const city = await start([
     { op: "config", id: "ai", config },
-    { op: "config", id: "agent", config: assistant },
+    { op: "config", id: "demos", config: assistant },
   ]);
   if (!host) throw new Error("No test host");
   const app = host;
@@ -156,29 +156,29 @@ test("twenty real loader cycles leave one agent and no idle paid requests, inclu
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   const baseline = vi.getTimerCount();
   await toggle(app, "ai", true);
-  await toggle(app, "agent", true);
+  await toggle(app, "demos", true);
   expect(names()).toEqual([]);
   for (let cycle = 0; cycle < 20; cycle++) {
     await toggle(app, "quota", true);
-    expect(names()).toEqual(["agent", "ai", "demos", "quota"]);
-    expect(keys()).toEqual(["agent.tokens", "ai.tokens", "garden.records"]);
-    expect(app.ctx.get("agent")).toBeDefined();
+    expect(names()).toEqual(["ai", "demos", "quota"]);
+    expect(keys()).toEqual(["ai.tokens", "demos.tokens", "garden.records"]);
+    expect(app.ctx.get("demos")).toBeDefined();
     await toggle(app, "ai", false);
-    expect(names()).toEqual(["agent", "demos", "quota"]);
+    expect(names()).toEqual(["demos", "quota"]);
     await vi.advanceTimersByTimeAsync(180_000);
     await toggle(app, "ai", true);
     if (cycle % 2 === 0) {
       await vi.advanceTimersByTimeAsync(65_000);
-      await toggle(app, "agent", false);
+      await toggle(app, "demos", false);
       expect(names()).toEqual(["ai", "quota"]);
       expect(keys()).toEqual(["ai.tokens", "garden.records"]);
     }
     await toggle(app, "quota", false);
     expect(names()).toEqual([]);
     expect(closed).toHaveBeenCalledTimes(cycle + 1);
-    expect(app.ctx.get("agent")).toBeUndefined();
+    expect(app.ctx.get("demos")).toBeUndefined();
     await vi.advanceTimersByTimeAsync(65_000);
-    await toggle(app, "agent", true);
+    await toggle(app, "demos", true);
     expect(vi.getTimerCount()).toBe(baseline);
   }
   expect(calls).not.toHaveBeenCalled();

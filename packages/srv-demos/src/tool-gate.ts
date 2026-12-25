@@ -512,6 +512,22 @@ export class ToolGate {
     return rows.map(mapDeviceWorkRow);
   }
 
+  expireThreadPendingDeviceWork(threadId: string): number {
+    const rows = this.#db.prepare("SELECT * FROM demos_device_works WHERE thread_id = ? AND status = 'pending'").all(threadId) as Record<
+      string,
+      unknown
+    >[];
+    if (rows.length === 0) return 0;
+    const now = Date.now();
+    this.#db
+      .prepare("UPDATE demos_device_works SET status = 'declined', reported = 1, updated_at = ? WHERE thread_id = ? AND status = 'pending'")
+      .run(now, threadId);
+    for (const row of rows) {
+      this.#showDecision(mapDeviceWorkRow(row), "declined");
+    }
+    return rows.length;
+  }
+
   getDeviceWork(workId: string): DemosDeviceWorkRecord | undefined {
     const r = this.#db.prepare("SELECT * FROM demos_device_works WHERE work_id = ?").get(workId) as Record<string, unknown> | undefined;
     return r ? mapDeviceWorkRow(r) : undefined;

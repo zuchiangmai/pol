@@ -102,6 +102,7 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
     }
     const isSystemTarget = systemApps.has(target);
     const isCliToolTarget =
+      target === "host-demos" ||
       target === "host-agent" ||
       target === "svc" ||
       target === "host" ||

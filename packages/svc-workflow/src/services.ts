@@ -7,7 +7,7 @@ import {
   type ServiceReceipt,
   type ServiceRequest,
 } from "@pol/contract/svc/workflow";
-import type { CityRoster, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
+import type { CityRoster, CityWorkReceipt, CityWorkService } from "@pol/svc-city-mcp";
 import { SvcFailure } from "@pol/svc-kit";
 import { check, clean, cleanRequestId, hash, parseRequestId, required } from "./rules.ts";
 import type { RegistryStore } from "./store.ts";

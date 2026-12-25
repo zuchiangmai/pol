@@ -24,7 +24,7 @@ import type {
   AgentImPlatformId,
   AgentRoleId,
   AgentRoutineTriggerKind,
-} from "@pol/contract/svc/agent";
+} from "@pol/contract/svc/demos";
 import type { SlideSource } from "./adopt.ts";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
@@ -147,6 +147,8 @@ export interface DemosBot {
   readonly replyMode?: "chat" | "messages";
   readonly restored?: boolean;
   readonly preferredApps?: readonly string[];
+  readonly profile?: string;
+  readonly uses?: readonly string[];
   readonly id: string;
   readonly name: string;
   readonly icon: string;

@@ -35,7 +35,7 @@ async function setup(route = "/demos", source?: string, waiting = false, agent?:
     city,
     roles: ["coordinator"],
     services: {
-      agent: async (call, input): Promise<ValueMap> => {
+      demos: async (call, input): Promise<ValueMap> => {
         if (agent && (/^(mail|skill)-/.test(call) || (input.cityBot && call.startsWith("memory-")))) return agent(call, input);
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
@@ -545,7 +545,7 @@ test("city skill edits require the selected city assistant, a revision and revie
 
 test("team mail commands stay closed to writes when the assistant service is offline", async () => {
   const { model, device } = await setup("/demos");
-  device.serve("agent", undefined);
+  device.serve("demos", undefined);
   await device.settle();
   expect((await model.commands.teamInbox.run(scope)).ok).toBe(false);
   expect((await model.commands.teamAction.run({ ...scope, id: "m", action: "accept", confirmed: true })).ok).toBe(false);

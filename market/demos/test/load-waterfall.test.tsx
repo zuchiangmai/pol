@@ -428,7 +428,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           const startMs = Math.round(performance.now() - t0);
           const isSide = call === "roster-read" || call === "routine-list" || call === "memory-list" || call === "im-list";
           await delay(isSide ? 80 : 20);
@@ -551,7 +551,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       residents: [ADA],
       now: NOW,
       services: {
-        agent: async (call): Promise<ValueMap> => {
+        demos: async (call): Promise<ValueMap> => {
           if (call === "roster-read") {
             rosterReads += 1;
             await delay(10);
@@ -642,7 +642,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         roles: [],
         now: NOW + 30_000,
         services: {
-          agent: async (call, input): Promise<ValueMap> => {
+          demos: async (call, input): Promise<ValueMap> => {
             const startMs = Math.round(performance.now() - t0);
             if (call === "state") await delay(20);
             else if (call === "list" || call === "bots-status") await delay(60);
@@ -775,7 +775,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: [],
       now: NOW + 2_000,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "list") {
             return {
@@ -862,7 +862,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           const startMs = Math.round(performance.now() - phaseStart);
           if (phase === "known") {
             await delay(call === "view" ? 20 : 80);
@@ -1005,7 +1005,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") {
             return {
@@ -1119,7 +1119,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         roles: [],
         now: NOW,
         services: {
-          agent: async (call, input): Promise<ValueMap> => {
+          demos: async (call, input): Promise<ValueMap> => {
             if (call === "state") {
               await delay(25);
               return { key: "ok" };
@@ -1230,7 +1230,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         roles: ["coordinator"],
         now: NOW,
         services: {
-          agent: async (call, input): Promise<ValueMap> => {
+          demos: async (call, input): Promise<ValueMap> => {
             if (call === "state") {
               await delay(10);
               return { key: "ok" };
@@ -1288,7 +1288,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         roles: ["coordinator"],
         now: NOW,
         services: {
-          agent: async (call, input): Promise<ValueMap> => {
+          demos: async (call, input): Promise<ValueMap> => {
             if (call === "state") return { key: "ok" };
             if (call === "list") return { jobs: [] };
             if (call === "bots-status") return { bots: [] };
@@ -1343,7 +1343,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") {
@@ -1430,7 +1430,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: [],
       now: NOW,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") {
@@ -1494,7 +1494,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") {
@@ -1572,7 +1572,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "list") {
             return {
@@ -1726,11 +1726,11 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       const watchApp = {
         ...demosApp,
         apply(ctx: DemosCtx) {
-          const agent = ctx["svc.agent"];
+          const agent = ctx["svc.demos"];
           if (!agent) throw new Error("Missing agent service");
           demosApp.apply({
             ...ctx,
-            "svc.agent": {
+            "svc.demos": {
               ...agent,
               watch(_call, _input, next) {
                 pushFrame = (view) => void (next as (v: RemoteAgentViewPayload) => void | Promise<void>)(view);
@@ -1747,7 +1747,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         roles: [],
         now: NOW,
         services: {
-          agent: async (call): Promise<ValueMap> => {
+          demos: async (call): Promise<ValueMap> => {
             if (call === "state") return { key: "ok" };
             if (call === "list") {
               return {
@@ -1852,8 +1852,8 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       city: CITY,
       ownerEpoch: 1,
       credentialGeneration: 1,
-      services: ["agent"],
-      active: { agent: "city" },
+      services: ["demos"],
+      active: { demos: "city" },
       updatedAt: NOW,
     });
 
@@ -1869,7 +1869,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
             if (event === "services/changed") {
               listeners.push(listener as (name: string) => void);
               triggerServiceChanged = () => {
-                for (const fn of listeners) fn("agent");
+                for (const fn of listeners) fn("demos");
               };
               return () => {};
             }
@@ -1885,7 +1885,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (call === "state") {
             if (failState) throw new Error("transient 503");
             return { key: "ok" };
@@ -1970,7 +1970,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: [],
       now: NOW + 500,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") {
@@ -2038,7 +2038,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: [],
       now: NOW + 600,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") {
@@ -2122,7 +2122,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       roles: ["coordinator"],
       now: NOW + 100,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "list") {
             return {

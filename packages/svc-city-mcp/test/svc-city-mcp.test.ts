@@ -82,7 +82,7 @@ describe("@pol/svc-city-mcp Pol MCP server & application adapter", () => {
 
     const polMcp = createPolMcpConnector({
       ctx: mockCtx,
-      serviceName: "agent",
+      serviceName: "demos",
       pluginTools,
     });
 
@@ -279,6 +279,143 @@ Visceral fat around abdominal organs carries the strongest metabolic signal.
       expect(runSnap.runFailure?.detail).toContain("Upstream provider returned 400");
     } finally {
       await demos.close();
+    }
+  });
+
+  it("routes interactive content drafts to Canvas instead of chat signing cards, supports blobs_put, hides internal UI services, and expires stale approvals on new turns", async () => {
+    const root = makeTempDir();
+    const storage = new HostStorage(root);
+    const blobs = madeBlobs(storage, "demos-blobs");
+    const cityDid = "did:zu:testcity2222222222222222";
+    const ownerDid = "did:zu:ownerzzz2222222222222222";
+
+    const { provider } = await import("@pol/svc-kit");
+    const { service } = await import("@pol/zu");
+    const venueDesc = service({
+      $type: "svc",
+      v: 1,
+      name: "venue",
+      doc: "Venue booking service",
+      calls: {
+        book: {
+          doc: "Book a room",
+          args: { type: "map", req: ["room"], fields: { room: { type: "string" } } },
+          ret: { type: "map", fields: { bookingId: { type: "string" } } },
+        },
+      },
+    });
+    const venueProvider = provider(venueDesc, {
+      async book(args) {
+        return { bookingId: `bk_${String(args.room)}` };
+      },
+    });
+    const internalDemosDesc = service({
+      $type: "svc",
+      v: 1,
+      name: "demos",
+      calls: {
+        list: { args: { type: "map" }, ret: { type: "map" } },
+      },
+    });
+    const internalDemosProvider = provider(internalDemosDesc, {
+      async list() {
+        return {};
+      },
+    });
+
+    const pluginTools = new Map<string, RegisteredPluginTool>();
+    const mockCtx = new Context();
+    Object.assign(mockCtx, {
+      records: {
+        storage,
+        openBlob: (c: Cid) => openBlob(storage.root, c),
+        deliver: async () => ({}),
+      },
+      cities: {
+        city: () => cityDid,
+        state: () => ({ residents: new Set([ownerDid]), roles: new Map([[ownerDid, new Set(["coordinator"])]]) }),
+      },
+      svc: {
+        services: {
+          of: () => [venueProvider, internalDemosProvider],
+          get: (_city: string, name: string) => (name === "venue" ? venueProvider : name === "demos" ? internalDemosProvider : undefined),
+        },
+      },
+    });
+
+    let demosRef!: DemosServer;
+    const faux = fauxProvider();
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const fauxModel = faux.getModel();
+
+    const polMcp = createPolMcpConnector({
+      ctx: mockCtx,
+      serviceName: "demos",
+      pluginTools,
+      blobsStore: blobs,
+      readFile: ({ ownerId, botId }, relPath) => demosRef.engine.vmPool.readWorkspaceFile({ ownerId, botId }, relPath),
+    });
+
+    const demos = await DemosServer.open({
+      dataDir: join(root, "demos"),
+      models,
+      defaultModel: { provider: fauxModel.provider, modelId: fauxModel.id },
+      mcpServers: [polMcp],
+    });
+    demosRef = demos;
+
+    try {
+      const pngBytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      demos.engine.vmPool.writeWorkspaceFile({ ownerId: ownerDid, botId: "demos" }, "work/deck/slide-01.png", pngBytes);
+
+      let turn1Output = "";
+      faux.setResponses([
+        fauxAssistantMessage(
+          fauxToolCall("codemode", {
+            code: `
+              const svcs = await mcp({ action: "call", server: "pol", tool: "services_list", args: {} });
+              const blocked = await mcp({ action: "call", server: "pol", tool: "service_call", args: { service: "demos", call: "list", arguments: {} } });
+              const put = await mcp({ action: "call", server: "pol", tool: "blobs_put", args: { workspacePath: "work/deck/slide-01.png" } });
+              const draft = await mcp({ action: "call", server: "pol", tool: "records_publish", args: { type: "arc/article", key: "draft1", body: { title: "Draft" } } });
+              const badVenue = await mcp({ action: "call", server: "pol", tool: "service_call", args: { service: "venue", call: "book", arguments: {} } });
+              const goodVenue = await mcp({ action: "call", server: "pol", tool: "service_call", args: { service: "venue", call: "book", arguments: { room: "Main Hall" } } });
+              return { svcs: svcs.text, blocked: blocked.error, put: put.text, draft: draft.error || draft.text, badVenue: badVenue.error, goodVenue };
+            `,
+          }),
+          { stopReason: "toolUse" },
+        ),
+        (context) => {
+          turn1Output = JSON.stringify(context.messages.findLast((m) => m.role === "toolResult"));
+          return fauxAssistantMessage(fauxText("Waiting on room booking approval."));
+        },
+        fauxAssistantMessage(fauxText("Proceeding without booking.")),
+      ]);
+
+      const turn1 = await demos.threads.send({ ownerId: ownerDid, text: "Test Canvas routing and action cards." });
+      await demos.waitForThreadIdle(turn1.threadId);
+
+      expect(turn1Output).not.toContain('\\"name\\": \\"demos\\"');
+      expect(turn1Output).toContain("internal UI bridge");
+      expect(turn1Output).toContain("image/png");
+      expect(turn1Output).toContain("deliver_via_canvas");
+      expect(turn1Output).toContain("room is missing");
+
+      const pendingAfterTurn1 = demos.devices.pending({ ownerId: ownerDid, threadId: turn1.threadId });
+      expect(pendingAfterTurn1).toHaveLength(1);
+      expect(pendingAfterTurn1[0]?.summary).toContain("venue/book");
+
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await demos.threads.send({ ownerId: ownerDid, threadId: turn1.threadId, text: "Never mind, skip booking." });
+      await demos.waitForThreadIdle(turn1.threadId);
+      const lastUser = (await demos.threads.get({ threadId: turn1.threadId })).messages.findLast((m) => m.role === "user");
+      expect((lastUser?.createdAt ?? 0) > (pendingAfterTurn1[0]?.createdAt ?? 0)).toBe(true);
+
+      await demos.threads.stop({ threadId: turn1.threadId });
+      expect(demos.devices.pending({ ownerId: ownerDid, threadId: turn1.threadId })).toHaveLength(0);
+    } finally {
+      await demos.close();
+      storage.close();
     }
   });
 });

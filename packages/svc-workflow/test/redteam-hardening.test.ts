@@ -1,13 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentStore, agentDbPath, type CityWorkReceipt, type CityWorkService } from "@pol/svc-agent";
+import type { CityWorkReceipt, CityWorkService } from "@pol/svc-city-mcp";
 import { describe, expect, onTestFinished, test } from "vitest";
 import { CityBoard } from "../src/board.ts";
 import { workflowProvider } from "../src/index.ts";
 import { openKernel } from "../src/kernel/index.ts";
 import type { ServiceDriver } from "../src/services.ts";
 import { RegistryStore } from "../src/store.ts";
+import { AgentStore, agentDbPath } from "./work-fixture.ts";
 
 const CITY = "city";
 const LEAD = "lead";

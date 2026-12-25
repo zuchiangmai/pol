@@ -74,7 +74,7 @@ async function setup(read: FakeService, agent?: FakeService, route = "/demos") {
     me,
     city,
     roles: ["coordinator"],
-    services: { workflow: read, ...(agent ? { agent: adaptAgentView(agent) } : {}) },
+    services: { workflow: read, ...(agent ? { demos: adaptAgentView(agent) } : {}) },
   });
   await device.settle();
   const model = device.model<DemosModel>("demos");

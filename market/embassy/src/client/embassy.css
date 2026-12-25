@@ -439,6 +439,7 @@ a.em-k:hover { border-color: color-mix(in srgb, var(--em) 40%, var(--line)); }
 .em-cap-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .em-cap-head b { white-space: normal; overflow: visible; text-overflow: clip; }
 
+.em-rows > [data-svc="demos"],
 .em-rows > [data-svc="agent"] { align-items: flex-start; }
 .em-agent-facts { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .em-agent-facts > :nth-child(odd):not(.em-tag) { color: var(--muted); }

@@ -100,7 +100,7 @@ async function setup(plugins?: string[], initial = remote, who = me) {
     roles: ["coordinator"],
     now,
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "get") {
           if (!current) throw new Error("Offline");
           return current;
@@ -552,7 +552,7 @@ test("a conversation opens its writing job in the background and only a confirme
     roles: ["coordinator"],
     now,
     services: {
-      agent: adaptAgentView(async (call, args) => {
+      demos: adaptAgentView(async (call, args) => {
         if (call === "get")
           return args.job === "parent"
             ? parent
@@ -672,7 +672,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
     roles: ["coordinator"],
     now,
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "get") return fgRemote;
         if (call === "list") return { jobs: [] };
         return {};
@@ -1011,7 +1011,7 @@ test("an unsolicited city assignment imports once without taking over a host's f
     roles: ["coordinator"],
     now,
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "get") return assignment;
         if (call === "list")
           return { jobs: [{ ...assignment, ask: "Prepare a Recap", deliverableCount: 1, createdAt: now - 5, updatedAt: now - 1 }] };
@@ -1140,7 +1140,7 @@ test("followUp child Recap failures produce zero status rows in projectChat, whi
     roles: ["coordinator"],
     now,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "get") {

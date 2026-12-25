@@ -110,6 +110,8 @@ export interface DispatchOptions {
   readonly uiLang?: string;
   readonly bot?: string;
   readonly scope?: RequestedScope;
+  readonly profile?: string;
+  readonly uses?: readonly string[];
   readonly web?: boolean;
   readonly continueBot?: boolean;
   readonly keepSelection?: boolean;
@@ -138,6 +140,8 @@ export interface SaveBotInput {
   readonly name: string;
   readonly icon?: string;
   readonly scope?: RequestedScope;
+  readonly profile?: string;
+  readonly uses?: readonly string[];
   readonly prompt?: string;
   readonly plugins?: readonly string[];
   readonly remove?: boolean;
@@ -1429,6 +1433,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
         uiLang,
         bot: s.optional(s.doc(s.string(80), "Target Agent identifier (defaults to active Agent)")),
         scope: s.optional(s.doc(s.oneOf("self"), "Optional Personal scope override")),
+        profile: s.optional(s.doc(s.string(64), "Optional capability profile override for this turn")),
+        uses: s.optional(s.doc(s.array(s.string(64), 16), "Optional host capabilities requested for this turn")),
         web: s.optional(s.doc(s.boolean(), "Enable or disable public web search and fetching for this turn")),
         keepSelection: s.optional(s.doc(s.boolean(), "Start the task without changing the coordinator’s selected Bot")),
         continueBot: s.optional(s.doc(s.boolean(), "Continue the Agent's persistent Home Chat session")),
@@ -1501,6 +1507,8 @@ export function demosCommands(ops: DemosCommandOps, now?: () => number) {
           ...(args.uiLang && { uiLang: args.uiLang }),
           ...(args.bot !== undefined ? { bot: args.bot } : {}),
           ...(args.scope !== undefined ? { scope: args.scope } : {}),
+          ...(args.profile ? { profile: args.profile.trim() } : {}),
+          ...(args.uses ? { uses: args.uses } : {}),
           ...(args.web !== undefined ? { web: args.web } : {}),
           ...(args.keepSelection ? { keepSelection: true } : {}),
           ...(args.continueBot !== undefined ? { continueBot: args.continueBot } : {}),

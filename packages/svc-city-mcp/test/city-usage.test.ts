@@ -5,8 +5,8 @@ import type { AgentHostService } from "../src/index.ts";
 import { ALICE, BOB, CITY, makeRoot, openCity } from "./support.ts";
 
 type City = Awaited<ReturnType<typeof openCity>>;
-const used = (city: City, who: string) => city.quota.get("agent.tokens")?.used(who) ?? Number.NaN;
-const workOf = (city: City) => (city.ctx.get("agent") as AgentHostService).work;
+const used = (city: City, who: string) => city.quota.get("demos.tokens")?.used(who) ?? Number.NaN;
+const workOf = (city: City) => (city.ctx.get("demos") as AgentHostService).work;
 
 describe("the allowance of a resident", () => {
   it("counts what their Bot uses, and stops the next message with the reason before anything is sent", async () => {
@@ -16,7 +16,7 @@ describe("the allowance of a resident", () => {
       return say("Hello, Alice.");
     };
     const city = await openCity(makeRoot(), script, { tokensPerDay: 50 });
-    const alice = city.as(ALICE, "agent");
+    const alice = city.as(ALICE, "demos");
     const { job } = (await alice("start", { ask: "Hello, please say hello to me and to everyone else in the city." })) as unknown as {
       job: string;
     };

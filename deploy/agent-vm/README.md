@@ -4,12 +4,12 @@ The city host runs Pi Durable. Ordinary chat and authorized host commands can ru
 
 The host protects management tokens, signing keys and model credentials. It keeps a recoverable workspace checkpoint when a lease ends. When merging a legacy workspace, inspect the recovered files and conflict manifest before resolving competing versions. Back up the entire host data root before rollout.
 
-The backend clones computers from the environment's configured base image (`exeBaseVm` in `packages/svc-agent/src/agent.ts`).
+The backend clones computers from the environment's configured base image (`exeBaseVm` in `packages/svc-demos/src/rpc/demos.ts`).
 
 | Environment | Site | Base VM (`exeBaseVm`) | Refresh trigger |
 |---|---|---|---|
 | Preview | `https://polis.exe.xyz` | `pol-agent-base-preview` (`deploy/polis.exe.xyz/layer.json`) | Automatic on `main` CI success via `.github/workflows/refresh-agent-vm.yml` (`--auto --if-changed`, `preview` environment) or manual dispatch (`target=preview\|both`) |
-| Production | `https://zuchiangmai.com` | `pol-agent-base` (default in `packages/svc-agent/src/agent.ts`) | Automatic on `main` CI success via `.github/workflows/refresh-agent-vm.yml` (`--auto --if-changed`) after `pol-agent-base-preview` succeeds as a canary (`agent-vm-production` environment, `main`-only, no approval gate), or manual dispatch (`target=production\|both`) |
+| Production | `https://zuchiangmai.com` | `pol-agent-base` (default in `packages/svc-demos/src/rpc/demos.ts`) | Automatic on `main` CI success via `.github/workflows/refresh-agent-vm.yml` (`--auto --if-changed`) after `pol-agent-base-preview` succeeds as a canary (`agent-vm-production` environment, `main`-only, no approval gate), or manual dispatch (`target=production\|both`) |
 
 ## What the base VM holds
 
@@ -85,4 +85,4 @@ Older job VMs can predate the helper. If the program is absent but the CLI and P
 
 For public reads the VM environment inherits `POL_CITY` when the job permits online record access. The CLI returns `sync.settled=false` on incomplete synchronization. Offline jobs use `POL_LOCAL=1`. Keep owner credentials on the device and use `propose_actions` for device commands.
 
-Host city tools run inside the durable harness (`packages/svc-agent/src/pi-extensions.ts`) alongside the remote `ExecutionEnv` (`packages/svc-agent/src/pi-env.ts`).
+Host city tools run inside the durable harness (`packages/svc-demos/src/kernel/pi-extensions.ts`) alongside the remote `ExecutionEnv` (`packages/svc-demos/src/computer/pi-env.ts`).

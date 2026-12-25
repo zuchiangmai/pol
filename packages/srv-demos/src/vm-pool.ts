@@ -242,6 +242,11 @@ export class DemosVmPool {
     writeFileSync(target, content);
   }
 
+  readWorkspaceFile(scope: WorkspaceScope, path: string): Uint8Array {
+    const target = pathInside(this.botWorkspaceDir(scope.ownerId, scope.botId, scope.guestThreadId), path);
+    return new Uint8Array(readFileSync(target));
+  }
+
   shouldSkipSnapshotPath(relativePath: string): boolean {
     return shouldSkipPortableWorkspaceFile(relativePath);
   }

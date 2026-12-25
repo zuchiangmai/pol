@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, extname, isAbsolute, resolve } from "node:path";
-import type { AgentDeliverableKind } from "@pol/contract/svc/agent";
+import type { AgentDeliverableKind } from "@pol/contract/svc/demos";
 import type { MadeBlobs } from "@pol/host";
 import type { DemosArtifactRecord } from "@pol/srv-demos";
 import { Cid } from "@pol/zu";

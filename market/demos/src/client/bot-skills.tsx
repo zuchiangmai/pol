@@ -1,4 +1,4 @@
-import { CITY_NOTE_LIMITS } from "@pol/contract/svc/agent";
+import { CITY_NOTE_LIMITS } from "@pol/contract/svc/demos";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useCallback, useEffect, useRef, useState } from "react";

@@ -6,7 +6,7 @@ import {
   AGENT_ATTACHMENT_RECOMPRESS_BYTES,
   agentAttachmentMaxBytes,
   agentAttachmentMaxCount,
-} from "@pol/contract/svc/agent";
+} from "@pol/contract/svc/demos";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { createObjectUrlPool, type ObjectUrlLease, type ObjectUrlPool } from "@pol/ui/helpers";
 import { type ClipboardEvent, type DragEvent, useRef, useState } from "react";

@@ -1,5 +1,5 @@
 import { type ActionOutcome, draftSchedule, recapDelay } from "@pol/app-kit";
-import { agentAttachmentChunkBytes, agentAttachmentMaxBytes, agentAttachmentMaxCount } from "@pol/contract/svc/agent";
+import { agentAttachmentChunkBytes, agentAttachmentMaxBytes, agentAttachmentMaxCount } from "@pol/contract/svc/demos";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { cleanPluginsList, hexId } from "./bots.ts";
 import { coordinatorForbiddenOutcome, type DemosCtx, errorMessage } from "./bus.ts";
@@ -118,7 +118,7 @@ export function createBrainOperations(deps: {
   };
 
   const syncMemories = async (bot: string): Promise<void> => {
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     const resolved = resolveMemoryTarget(bot);
     if (!agent || isDisposed() || !resolved.ok) return;
     const { owner, bot: targetBot } = resolved;
@@ -157,7 +157,7 @@ export function createBrainOperations(deps: {
   };
 
   const syncBotsStatus = async (): Promise<void> => {
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent || isDisposed()) return;
     const session = deps.session();
     const active = resolveScopeOwner();
@@ -183,7 +183,7 @@ export function createBrainOperations(deps: {
 
   const syncBotHome = async (botId: string, markRead = false, current: () => boolean = () => true): Promise<string | undefined> => {
     const session = deps.session();
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent || isDisposed()) return undefined;
     const resolved = resolveBotAndOwner(botId);
     if (!resolved.ok) return undefined;
@@ -247,7 +247,7 @@ export function createBrainOperations(deps: {
 
   const syncBotRoutines = async (botId: string, current: () => boolean = () => true): Promise<void> => {
     const session = deps.session();
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent || isDisposed()) return;
     const resolved = resolveBotAndOwner(botId);
     if (!resolved.ok) return;
@@ -275,7 +275,7 @@ export function createBrainOperations(deps: {
   };
 
   const syncBotExtras = async (botId: string, current: () => boolean = () => true): Promise<void> => {
-    if (!ctx["svc.agent"] || isDisposed()) return;
+    if (!ctx["svc.demos"] || isDisposed()) return;
     await Promise.all([syncBotRoutines(botId, current), syncMemories(botId), syncMemories(SHARED_MEMORY_BOT)]);
   };
 
@@ -293,7 +293,7 @@ export function createBrainOperations(deps: {
     const learned = isLearnedMemory(input.id);
     const article = !learned && input.kind === "article";
     const topic = article ? "Article opening" : input.topic?.trim() || "General";
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     const previousScope = getLocal().memories.get(scope);
     const tempId = !learned && !article ? input.id?.trim() || `mem_${hexId(ctx.random.bytes(5))}` : undefined;
     let item: DemosMemoryItem;
@@ -381,7 +381,7 @@ export function createBrainOperations(deps: {
     if (input.dryRun === true) {
       return { ok: true, data: { deleted: false, id: input.id, dryRun: true } };
     }
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     const scope = memoryScope(resolved.owner, resolved.bot);
     const session = deps.session();
     const previousEntry = getLocal().memories.get(scope)?.get(input.id);
@@ -436,7 +436,7 @@ export function createBrainOperations(deps: {
     const schedule = input.schedule?.trim() || existing?.schedule;
     const eventType = input.eventType?.trim() || (input.schedule ? undefined : existing?.eventType);
     if (draftSchedule(schedule)) {
-      if (!ctx["svc.agent"])
+      if (!ctx["svc.demos"])
         return { ok: false, error: { code: "offline", retryable: true, messageKey: "Connect to save automatic drafts." } };
       if (input.enabled !== false && (!plugins.includes("archive") || !plugins.includes("post")))
         return { ok: false, error: { code: "forbidden", retryable: false, messageKey: "Connect Archive and Post first." } };
@@ -471,7 +471,7 @@ export function createBrainOperations(deps: {
       updatedAt: now,
     };
 
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (agent) {
       const optimisticNext = new Map(getLocal().routines);
       optimisticNext.set(tempId, localRout);
@@ -530,7 +530,7 @@ export function createBrainOperations(deps: {
     if (input.dryRun === true) {
       return { ok: true, data: { deleted: false, id: input.id, dryRun: true } };
     }
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (existing) {
       const optimisticNext = new Map(getLocal().routines);
       optimisticNext.delete(input.id);
@@ -570,7 +570,7 @@ export function createBrainOperations(deps: {
     const resolved = resolveBotAndOwner(input.bot ?? existing?.bot);
     if (!resolved.ok) return resolved.outcome;
 
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent && draftSchedule(existing?.schedule))
       return { ok: false, error: { code: "offline", retryable: true, messageKey: "Connect to preview event drafts." } };
     if (agent) {
@@ -642,7 +642,7 @@ export function createBrainOperations(deps: {
   };
 
   const syncImChannels = async (filter?: { readonly bot?: string; readonly scope?: DemosScope }): Promise<void> => {
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent || isDisposed()) return;
     const session = deps.session();
     const active = resolveScopeOwner();
@@ -705,7 +705,7 @@ export function createBrainOperations(deps: {
   const guideChannel = async (input: GuideInput, snapshot: DemosSnapshot): Promise<ActionOutcome<GuideTurn>> => {
     const target = resolveImTarget(input.bot);
     if (!target.ok) return target.outcome;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent || containsTelegramToken(JSON.stringify(input))) return connectionFailure();
     const session = deps.session();
     const bots = snapshot.bots.filter((b) => b.scope === "self").map(({ id, name }) => ({ id, name }));
@@ -735,7 +735,7 @@ export function createBrainOperations(deps: {
   const confirmChannel = async (input: ReviewInput): Promise<ActionOutcome<{ status: string }>> => {
     const target = resolveImTarget(input.bot);
     if (!target.ok) return target.outcome;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent || containsTelegramToken(JSON.stringify(input))) return connectionFailure();
     const session = deps.session();
     try {
@@ -753,7 +753,7 @@ export function createBrainOperations(deps: {
   const connectChannel = async (input: ConnectImChannelInput): Promise<ActionOutcome<{ readonly channel: DemosImChannel }>> => {
     const target = resolveImTarget(input.bot, input.scope);
     if (!target.ok) return target.outcome;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) {
       return {
         ok: false,
@@ -806,7 +806,7 @@ export function createBrainOperations(deps: {
   const toggleChannel = async (input: ToggleImChannelInput): Promise<ActionOutcome<{ readonly channel: DemosImChannel }>> => {
     const target = resolveImTarget(input.bot, input.scope);
     if (!target.ok) return target.outcome;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) {
       return {
         ok: false,
@@ -854,7 +854,7 @@ export function createBrainOperations(deps: {
     if (input.dryRun === true) {
       return { ok: true, data: { disconnected: false, dryRun: true } };
     }
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) {
       return {
         ok: false,

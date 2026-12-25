@@ -1627,7 +1627,7 @@ export function postCommands(ops: PostCommandOps) {
         blockCount: s.int(),
       }),
       run: ({ id }) =>
-        guard("Verify svc.agent or svc.ai availability and retry post.polishArticle.", async () => {
+        guard("Verify svc.demos or svc.ai availability and retry post.polishArticle.", async () => {
           const snap = await ops.readStudio();
           if (!snap.aiAvailable) {
             return {
@@ -1636,7 +1636,7 @@ export function postCommands(ops: PostCommandOps) {
                 code: "unavailable",
                 retryable: false,
                 messageKey: "AI isn’t turned on in this city.",
-                nextStep: "Enable svc.agent or svc.ai on the city host before calling post.polishArticle.",
+                nextStep: "Enable svc.demos or svc.ai on the city host before calling post.polishArticle.",
               },
             };
           }

@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { description as agent } from "@pol/contract/svc/agent";
+import { description as agent } from "@pol/contract/svc/demos";
 import { memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import {
   authorize,
@@ -252,7 +252,7 @@ describe("zu-svc did:key + cap/grant pass authentication and verification", () =
   });
 
   test("checks a delegated agent/view pass again before each event", async () => {
-    const pass = await issuePass({ can: ["agent/view"], end: nowMs + 10_000 });
+    const pass = await issuePass({ can: ["demos/view"], end: nowMs + 10_000 });
     services.load(CITY, {
       description: agent,
       allows: (asker) => asker === ALICE,
@@ -274,7 +274,7 @@ describe("zu-svc did:key + cap/grant pass authentication and verification", () =
       },
     });
     const authorization = await authorize(ASSISTANT_A, host, assistantA, { cap: pass.cid });
-    const res = await fetch(new URL("/.well-known/zu-svc/agent/view", host), {
+    const res = await fetch(new URL("/.well-known/zu-svc/demos/view", host), {
       method: "POST",
       headers: { authorization, accept: "text/event-stream", "content-type": "application/cbor" },
       body: encode({ job: "j" }).slice(),

@@ -1,4 +1,4 @@
-import type { AgentCommandEnv } from "@pol/svc-agent";
+import type { AgentCommandEnv } from "@pol/svc-city-mcp";
 import { isWho, SvcFailure } from "@pol/svc-kit";
 import type { ReplayTranscriptions, ReplayTranslations } from "@pol/svc-venue";
 import type { Context } from "cordis";

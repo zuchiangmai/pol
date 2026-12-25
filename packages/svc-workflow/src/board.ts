@@ -12,7 +12,7 @@ import {
   replaySourceQuestion,
   type WorkRoom,
 } from "@pol/contract/svc/workflow";
-import type { CityAssigningEditor, CityRoster, CityWorkReceipt, CityWorkService } from "@pol/svc-agent";
+import type { CityAssigningEditor, CityRoster, CityWorkReceipt, CityWorkService } from "@pol/svc-city-mcp";
 import { asArray, asObject, SvcFailure } from "@pol/svc-kit";
 import type { Kernel, KernelTask, Stage } from "./kernel/index.ts";
 import {

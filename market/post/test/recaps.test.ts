@@ -107,7 +107,7 @@ const finished = viewOf(comms, {
 });
 
 function editorial(agent: FakeService, coordinator = false) {
-  const device = start(postApp, { city, me, now, roles: coordinator ? ["coordinator"] : [], residents: [me], services: { agent } });
+  const device = start(postApp, { city, me, now, roles: coordinator ? ["coordinator"] : [], residents: [me], services: { demos: agent } });
   const model = drivePost(device.model<PostModel>("post"));
   const snapshot = () => model.sources.studio.getSnapshot();
   return { device, model, snapshot, drafts: () => snapshot().drafts.filter((d) => d.id.startsWith("recap-")) };
@@ -310,7 +310,7 @@ test("a declined X Article never falls back to a public thread for either recap 
     now,
     residents: [me],
     services: {
-      agent: async (method) => (method === "list" ? { jobs: [comms] } : finished),
+      demos: async (method) => (method === "list" ? { jobs: [comms] } : finished),
       x: async (method, input) => {
         if (method === "state")
           return { on: true, broken: false, authKind: "oauth", queued: 0, account: { id: "writer", handle: "writer", name: "Writer" } };
@@ -380,7 +380,7 @@ test("short-post destinations cannot publish or schedule an article recap as a t
     now,
     residents: [me],
     services: {
-      agent: async (method) => (method === "list" ? { jobs: [comms] } : finished),
+      demos: async (method) => (method === "list" ? { jobs: [comms] } : finished),
       bsky: async (method) => {
         if (method === "state")
           return { on: true, broken: false, authKind: "password", queued: 0, account: { id: "writer", handle: "writer", name: "Writer" } };
@@ -427,7 +427,7 @@ function setup(detail: ValueMap, coordinator = true, older = false) {
     if (method === "view") return detail;
     throw new Error(method);
   };
-  const device = start(postApp, { city, me, now, roles: coordinator ? ["coordinator"] : [], residents: [me], services: { agent } });
+  const device = start(postApp, { city, me, now, roles: coordinator ? ["coordinator"] : [], residents: [me], services: { demos: agent } });
   const model = drivePost(device.model<PostModel>("post"));
   return { device, model, calls, drafts: () => model.sources.studio.getSnapshot().drafts.filter((d) => d.id.startsWith("recap-")) };
 }
@@ -572,7 +572,7 @@ test("a disconnected host never blocks the local editor or a direct link", async
     await remote;
     return complete;
   };
-  const device = start(postApp, { city, me, now, roles: ["coordinator"], residents: [me], services: { agent } });
+  const device = start(postApp, { city, me, now, roles: ["coordinator"], residents: [me], services: { demos: agent } });
   const model = drivePost(device.model<PostModel>("post"));
   try {
     await device.settle();

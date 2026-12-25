@@ -324,7 +324,7 @@ export function recapInbox(
   opts: {
     ready: Promise<void>;
     active: () => boolean;
-    agent?: () => PostCtx["svc.agent"];
+    agent?: () => PostCtx["svc.demos"];
     seed: (at: number) => PostDraft;
     drafts: () => readonly PostDraft[];
     receipts: () => ReadonlyMap<string, Receipt>;
@@ -340,7 +340,7 @@ export function recapInbox(
     const view = ctx.city.now();
     const viewer = view.me,
       city = view.did;
-    const agent = opts.agent ? opts.agent() : ctx["svc.agent"];
+    const agent = opts.agent ? opts.agent() : ctx["svc.demos"];
     if (!agent || !viewer || !city) return;
     const coordinator = view.roles.includes("coordinator");
     const current = () => {

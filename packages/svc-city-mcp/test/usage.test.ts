@@ -69,7 +69,7 @@ describe("what the assistant uses", () => {
     expect(await ask(request("did:zu:alice", "did:zu:alice"), async () => given)).toBe(given);
     expect(meter.used("did:zu:alice")).toBe(700);
     expect(ai.balance("did:zu:alice")).toMatchObject({ spent: 700, held: 0, pending: 0 });
-    expect(quota.overview().meters.find((m) => m.key === "agent.tokens")).toMatchObject({ cityUsed: 700, unit: "tokens", window: "day" });
+    expect(quota.overview().meters.find((m) => m.key === "demos.tokens")).toMatchObject({ cityUsed: 700, unit: "tokens", window: "day" });
   });
 
   it("refuses the next request once the allowance is used up, and does not send it", async () => {

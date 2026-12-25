@@ -26,9 +26,17 @@ export interface CityRoster {
   setStatus(id: string, revision: number, status: CityAgentEntry["status"], changed?: () => void): void;
 }
 
+interface WorkMetaEntry {
+  readonly agentId: string;
+  readonly bot?: string;
+  readonly limit?: number;
+}
+
 export interface WorkLimits {
   get(threadId: string): number | undefined;
   set(threadId: string, micros: number): void;
+  getMeta?(threadId: string): WorkMetaEntry | undefined;
+  setMeta?(threadId: string, meta: WorkMetaEntry): void;
 }
 
 interface SavedList {
@@ -39,8 +47,9 @@ interface SavedList {
 interface Lists {
   readonly rosters: Readonly<Record<string, SavedList>>;
   readonly studies: Readonly<Record<string, SavedList>>;
-  readonly cityAgents: readonly CityAgentEntry[];
+  readonly cityAgents?: readonly CityAgentEntry[];
   readonly workLimits: Readonly<Record<string, number>>;
+  readonly workMeta?: Readonly<Record<string, WorkMetaEntry>>;
 }
 
 const BUILT_IN: readonly CityAgentEntry[] = [
@@ -74,8 +83,14 @@ function readLists(path: string): Lists {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
-  const { rosters = {}, studies = {}, cityAgents = BUILT_IN, workLimits = {} } = JSON.parse(raw) as Partial<Lists>;
-  return { rosters, studies, cityAgents, workLimits };
+  const { rosters = {}, studies = {}, cityAgents, workLimits = {}, workMeta = {} } = JSON.parse(raw) as Partial<Lists>;
+  return {
+    rosters,
+    studies,
+    ...(cityAgents !== undefined ? { cityAgents } : {}),
+    workLimits,
+    workMeta,
+  };
 }
 
 export class BotLists {
@@ -107,11 +122,17 @@ export class BotLists {
         const newest = Object.entries(this.#lists.workLimits).slice(1 - KEPT_LIMITS);
         this.change({ workLimits: Object.fromEntries([...newest, [threadId, micros]]) });
       },
+      getMeta: (threadId) => this.#lists.workMeta?.[threadId],
+      setMeta: (threadId, meta) => {
+        const newest = Object.entries(this.#lists.workMeta ?? {}).slice(1 - KEPT_LIMITS);
+        this.change({ workMeta: Object.fromEntries([...newest, [threadId, meta]]) });
+      },
     };
   }
 
   cityRoster(city: string): CityRoster {
-    const list = (): readonly CityAgentEntry[] => this.#lists.cityAgents;
+    const hasExplicit = () => this.#lists.cityAgents !== undefined;
+    const list = (): readonly CityAgentEntry[] => this.#lists.cityAgents ?? BUILT_IN;
     const get = (id: string) => list().find((entry) => entry.id === id);
     const replace = (id: string, revision: number, patch: Partial<CityAgentEntry>, changed?: () => void): CityAgentEntry => {
       const now = get(id);
@@ -134,10 +155,72 @@ export class BotLists {
       get,
       list,
       initialize: (legacy, defaults = []) => {
-        const missing = [...defaults, ...legacy].map(checked).filter(({ id }) => !get(id));
-        if (missing.length > 0) this.change({ cityAgents: [...list(), ...missing] });
+        const prior = legacy.map(checked);
+        const defEntries = defaults.map(checked);
+        const entries = hasExplicit() ? [...(this.#lists.cityAgents ?? [])] : [];
+        if (entries.length && prior.length) {
+          const saved = new Map(entries.map((entry) => [entry.id, JSON.stringify(entry)]));
+          if (prior.some((entry) => saved.get(entry.id) !== JSON.stringify(entry))) {
+            throw new SvcFailure("bad", "Check both city rosters.");
+          }
+        }
+        if (!entries.length) entries.push(...prior);
+        for (const agent of defEntries) {
+          if (!entries.some((entry) => entry.id === agent.id)) entries.unshift(agent);
+        }
+        if (entries.length > 0 || !hasExplicit()) {
+          this.change({ cityAgents: entries });
+        }
       },
-      migrateBuiltIns: () => undefined,
+      migrateBuiltIns: (defaults) => {
+        const entries = hasExplicit() ? [...(this.#lists.cityAgents ?? [])] : [];
+        const byId = new Map(entries.map((entry) => [entry.id, entry]));
+        const materials = byId.get("materials");
+        const pairing = byId.get("pairing");
+        const legacyReplay = [materials, pairing].filter((item): item is CityAgentEntry => item !== undefined);
+        const replayStatus: CityAgentEntry["status"] = !legacyReplay.length
+          ? "active"
+          : legacyReplay.some((item) => item.status === "active")
+            ? "active"
+            : legacyReplay.some((item) => item.status === "paused")
+              ? "paused"
+              : "revoked";
+        const replay: CityAgentEntry = byId.get(CITY_REPLAY_AGENT) ?? {
+          id: CITY_REPLAY_AGENT,
+          name: defaults.replay.name,
+          duty: defaults.replay.duty,
+          status: replayStatus,
+          revision: Math.max(1, materials?.revision ?? 1, pairing?.revision ?? 1),
+        };
+        const legacyEditor = byId.get("assigning-editor");
+        const recap: CityAgentEntry = byId.get(CITY_RECAP_AGENT) ?? {
+          id: CITY_RECAP_AGENT,
+          name: defaults.recap.name,
+          duty: defaults.recap.duty,
+          status: legacyEditor?.status ?? "active",
+          revision: Math.max(1, legacyEditor?.revision ?? 1),
+        };
+        const feed: CityAgentEntry = byId.get(CITY_FEED_AGENT) ?? {
+          id: CITY_FEED_AGENT,
+          name: defaults.feed.name,
+          duty: defaults.feed.duty,
+          status: "active",
+          revision: 1,
+        };
+        const reserved = new Set([CITY_REPLAY_AGENT, CITY_RECAP_AGENT, CITY_FEED_AGENT, "materials", "pairing", "assigning-editor"]);
+        const custom = entries.filter((entry) => !reserved.has(entry.id));
+        const migratedMeta = Object.fromEntries(
+          Object.entries(this.#lists.workMeta ?? {}).map(([k, v]) => [
+            k,
+            v.agentId === "materials" || v.agentId === "pairing"
+              ? { ...v, agentId: CITY_REPLAY_AGENT }
+              : v.agentId === "assigning-editor"
+                ? { ...v, agentId: CITY_RECAP_AGENT }
+                : v,
+          ]),
+        );
+        this.change({ cityAgents: [replay, recap, feed, ...custom], workMeta: migratedMeta });
+      },
       add: (agent) => {
         if (get(agent.id)) throw new SvcFailure("bad", "The city already has an assistant with this ID.");
         this.change({ cityAgents: [checked({ ...agent, status: "active", revision: 1 }), ...list()] });

@@ -4,7 +4,7 @@ import {
   agentAttachmentChunkBytes,
   agentAttachmentMaxBytes,
   agentAttachmentMaxCount,
-} from "@pol/contract/svc/agent";
+} from "@pol/contract/svc/demos";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";

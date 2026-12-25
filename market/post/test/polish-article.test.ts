@@ -208,7 +208,7 @@ test("post.polishArticle dispatches svc.agent with writing profile and synthesiz
     return {};
   };
 
-  const device = start(postApp, { me: ADA, now: NOW, services: { agent: agentSvc } });
+  const device = start(postApp, { me: ADA, now: NOW, services: { demos: agentSvc } });
   const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
 
@@ -374,7 +374,7 @@ test("post.polishArticle refuses a used-up city allowance instead of calling per
     aiCalls += 1;
     return { text: "{}", model: "personal", tokens: 1, cut: false };
   };
-  const device = start(postApp, { me: ADA, now: NOW, services: { agent: agentSvc, ai: aiSvc } });
+  const device = start(postApp, { me: ADA, now: NOW, services: { demos: agentSvc, ai: aiSvc } });
   const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   const draftId = await articleDraft(model);
@@ -408,8 +408,8 @@ test("post.polishArticle uses an already chosen personal AI source after the cit
     city: "did:zu:city",
     ownerEpoch: 0,
     credentialGeneration: 0,
-    services: ["agent", "ai"],
-    active: { agent: "city", ai: "personal-ai" },
+    services: ["demos", "ai"],
+    active: { demos: "city", ai: "personal-ai" },
     updatedAt: NOW,
   });
   const device = start(
@@ -420,7 +420,7 @@ test("post.polishArticle uses an already chosen personal AI source after the cit
         postApp.apply(ctx);
       },
     },
-    { me: ADA, now: NOW, services: { agent: agentSvc, ai: aiSvc } },
+    { me: ADA, now: NOW, services: { demos: agentSvc, ai: aiSvc } },
   );
   const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
@@ -475,7 +475,7 @@ test("post.polishSegment polls svc.agent via view with limit 1 and reads meta.te
     return {};
   };
 
-  const device = start(postApp, { me: ADA, now: NOW, services: { agent: agentSvc } });
+  const device = start(postApp, { me: ADA, now: NOW, services: { demos: agentSvc } });
   const model = drivePost(device.model<PostModel>("post"));
   await device.settle();
   calls.length = 0;

@@ -14,7 +14,7 @@ import {
   agentAttachmentMaxBytes,
   agentAttachmentMaxCount,
   description,
-} from "../src/svc/agent.ts";
+} from "../src/svc/demos.ts";
 import { description as workflowDescription } from "../src/svc/workflow.ts";
 
 test("agent service contract omits retired handoff and get RPCs and tainted fields", () => {

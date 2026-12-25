@@ -80,7 +80,7 @@ async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] 
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, args) => {
+      demos: adaptAgentView(async (call, args) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: seeded };
         if (call === "get") return seeded.find((item) => item.job === args.job) ?? {};
@@ -102,7 +102,7 @@ async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] 
   await device.settle();
   await model.commands.configure.run({ bot: "demos" });
   await device.settle();
-  device.serve("agent", undefined);
+  device.serve("demos", undefined);
   device.online(false);
   return { device, model, state: () => model.sources.state.getSnapshot() };
 }

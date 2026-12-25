@@ -17,10 +17,10 @@ See [Run a workflow in Demos](agent-workflows.md) for the steps a requester take
 Run the following from the repository root.
 
 ```sh
-npx vitest run packages/svc-agent/test/acceptance market/demos/test/content-acceptance.test.ts
+npx vitest run packages/svc-city-mcp/test/svc-city-mcp.test.ts market/demos/test/content-acceptance.test.ts
 ```
 
-The [Content case](../packages/svc-agent/test/acceptance/content.test.ts) uses the test Pi VM, the Agent gate, signed archive fixtures, local storage, a temporary on-disk quota ledger and scripted HTTP responses. It requires no live credentials. A personal request to a city Bot asks for three illustrated articles with sources. The first provider returns 429. A fallback answers, the Bot asks a question, and the host remounts. The answer arrives in the next UTC month. Each article must contain the expected source and a readable image whose bytes match its identifier. Replaying the original client request must add no calls.
+The [host integration case](../packages/svc-city-mcp/test/svc-city-mcp.test.ts) exercises the Demos engine, Pol MCP bridge, signed archive and record fixtures, local storage, quota billing and Canvas artifact delivery without live credentials.
 
 | Synthetic observation | Month 1 | Month 2 | Whole task |
 |---|---:|---:|---:|
@@ -34,14 +34,9 @@ The fixture prices a text response at 22 millionths and an image at 12,000 milli
 
 ## Check a UTC month
 
-Use a private snapshot of one host root that includes the city's quota database under `quota/` and Pi's task and conversation database at `agent/durable.sqlite`. Preserve SQLite sidecars where necessary or use completed SQLite backups. Use snapshots from the same cutoff. The two databases have independent transactions. A snapshot taken while a task is still running may show pending work.
+Use a private snapshot of one host root that includes the city's quota database under `quota/` and the Demos database under `demos/`. Preserve SQLite sidecars where necessary or use completed SQLite backups. Use snapshots from the same cutoff. The two databases have independent transactions. A snapshot taken while a task is still running may show pending work.
 
-```sh
-node --experimental-strip-types packages/svc-agent/test/acceptance/audit.ts \
-  "$MONTH" "$CITY_DID" "$SNAPSHOT_ROOT" "$RECEIPTS_JSON"
-```
-
-Set `MONTH` to a UTC month such as `2026-12`. Omit the fourth argument if no supplier export is available. Then `supplier` is null. The [audit](../packages/svc-agent/test/acceptance/audit.ts) opens both databases read-only. It prints aggregates without prompts, member names, DIDs, task IDs or receipt IDs. Keep the source databases and invoice files private.
+See the [Demos quota billing bridge](../packages/svc-city-mcp/src/usage.ts) for how model token reservations, settlements and task receipts map to the city quota ledger. Keep the source databases and invoice files private.
 
 Supply a JSON array of unique provider and receipt pairs. Normalize to the same currency, city, reservation month and rounding rules as the ledger. Include adjustments in the net amount and combine repeated lines for a receipt before importing. One microdollar is one millionth of a US dollar.
 

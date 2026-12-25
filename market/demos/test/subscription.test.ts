@@ -32,7 +32,7 @@ async function setup() {
   const app = {
     ...demos,
     apply(ctx: DemosCtx) {
-      const agent = ctx["svc.agent"];
+      const agent = ctx["svc.demos"];
       if (!agent) throw new Error("Missing service");
       demos.apply({
         ...ctx,
@@ -44,7 +44,7 @@ async function setup() {
             await new Promise(() => {});
           },
         },
-        "svc.agent": {
+        "svc.demos": {
           ...agent,
           watch(...args) {
             expect(args[0]).toBe("view");
@@ -71,7 +71,7 @@ async function setup() {
     city,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "start") return { job: String(++starts), bot: String(input.bot), owner, role: "general", state: "running" };
         if (call === "say") return say(String(input.job));

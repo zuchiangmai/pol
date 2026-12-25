@@ -71,7 +71,7 @@ test("WEB_PLATFORM_SPECIFIERS derives browser-safe base, kit, and DSH/React spec
     "@pol/zu/blind",
     "@pol/contract",
     "@pol/contract/app",
-    "@pol/contract/svc/agent",
+    "@pol/contract/svc/demos",
     "@pol/app-kit",
     "@pol/app-kit/source",
     "@pol/health-kit/account",

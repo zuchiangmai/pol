@@ -92,7 +92,7 @@ test("survives 14 consecutive transient busy/offline errors on agent.get and tra
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
@@ -206,7 +206,7 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home")
@@ -424,7 +424,7 @@ test("live activity row never fabricates client-side elapsed minutes and web sea
     roles: ["coordinator"],
     now: sixteenMinutesAgo,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") {

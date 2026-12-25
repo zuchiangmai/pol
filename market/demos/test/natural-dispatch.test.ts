@@ -33,7 +33,7 @@ async function setup() {
       invoke,
     },
     services: {
-      agent: adaptAgentView(async (call): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "start" || call === "say") return chat;
         if (call === "get") {

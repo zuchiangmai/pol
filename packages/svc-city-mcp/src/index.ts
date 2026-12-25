@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { type LiveFields, readLive } from "@pol/boot/config";
 import { CORS } from "@pol/boot/http";
@@ -11,8 +11,7 @@ import {
   commandToolsJsonSchema,
   isCommandSpec,
 } from "@pol/contract/outcome";
-import { type AgentJobState, description as agentDescription, type PolTurnEntryKind } from "@pol/contract/svc/agent";
-import { description as demosDescription } from "@pol/contract/svc/demos";
+import { type AgentJobState, description as demosDescription, type PolTurnEntryKind } from "@pol/contract/svc/demos";
 import type {} from "@pol/host";
 import type {} from "@pol/host/http";
 import type {} from "@pol/host/quota";
@@ -42,15 +41,16 @@ import {
   createPolMcpConnector,
   type DemosWireContext,
   deliverSignedRecord,
+  INTERNAL_UI_SERVICES,
   isPrivateRecordType,
   type RegisteredPluginTool,
   readBodyMap,
   toJsonValue,
 } from "./pol-mcp.ts";
-import { agentMeter, billedModels, payerOf } from "./usage.ts";
+import { billedModels, demosMeter, payerOf } from "./usage.ts";
 
-export type { CityAgentEntry, CityRoster } from "./bot-lists.ts";
-export type { CityWorkInput, CityWorkReceipt, CityWorkService } from "./city-work.ts";
+export { BotLists, type CityAgentEntry, type CityRoster } from "./bot-lists.ts";
+export type { CityPracticeReviewInput, CityWorkInput, CityWorkReceipt, CityWorkService } from "./city-work.ts";
 export { Config } from "./config.ts";
 export type { CityAssigningEditor } from "./editorial.ts";
 
@@ -180,14 +180,21 @@ export class AgentHostService extends Service {
   readonly assigningEditor: CityAssigningEditor;
 
   constructor(ctx: Context, work: CityWorkService, cityRoster: CityRoster, assigningEditor: CityAssigningEditor) {
-    super(ctx, "agent");
+    super(ctx, "demos");
     this.work = work;
     this.cityRoster = cityRoster;
     this.assigningEditor = assigningEditor;
   }
 }
 
-export const name = "agent";
+declare module "cordis" {
+  interface Context {
+    demos: AgentHostService;
+    tools: AgentToolsService;
+  }
+}
+
+export const name = "demos";
 export const inject = ["svc", "cities", "records", "quota"];
 
 function answerIn(input: string | undefined): { readonly skip?: true; readonly answer?: string } {
@@ -221,27 +228,43 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
   const storage = ctx.records.storage;
   const pluginTools = new Map<string, RegisteredPluginTool>();
 
+  const demosDir = join(storage.root, "demos");
+  const legacyUiState = join(storage.root, "agent", "ui-state.json");
+  const targetUiState = join(demosDir, "ui-state.json");
+  if (!existsSync(targetUiState) && existsSync(legacyUiState)) {
+    mkdirSync(demosDir, { recursive: true });
+    cpSync(legacyUiState, targetUiState);
+  }
+
   const demosBlobs = ctx.records.madeBlobs("demos-blobs");
   let demosRef!: DemosServer;
   const polMcp = createPolMcpConnector({
     ctx,
     serviceName: name,
     pluginTools,
+    blobsStore: demosBlobs,
     stageFile: ({ ownerId, botId, threadId, forOwner }, path, bytes) =>
       demosRef.engine.vmPool.writeWorkspaceFile({ ownerId, botId, ...(forOwner ? {} : { guestThreadId: threadId }) }, path, bytes),
+    readFile: ({ ownerId, botId, threadId, forOwner }, path) =>
+      demosRef.engine.vmPool.readWorkspaceFile({ ownerId, botId, ...(forOwner ? {} : { guestThreadId: threadId }) }, path),
   });
 
   const keyStore = ctx.records.cityKeys(city);
+  if (!keyStore.read(name)) {
+    const legacyKey = keyStore.read("agent");
+    if (legacyKey) keyStore.write(name, legacyKey);
+  }
   const cityKeys = new CityServiceHub({ root: storage.root, city, env: {} });
-  const ownModelKey = () => keyStore.read(name) ?? cityKeys.keyOf("deepseek");
+  const ownModelKey = () => keyStore.read(name) ?? keyStore.read("agent") ?? cityKeys.keyOf("deepseek");
+  const hostEnvKey = () => readKey(config.keyEnv) ?? process.env.POL_DEMOS_KEY?.trim() ?? process.env.POL_AGENT_KEY?.trim();
   const exeToken = readKey(config.exeTokenEnv) ?? cityKeys.keyOf("exe");
-  const meter = ctx.quota.meter(agentMeter(config));
-  const lists = new BotLists(join(storage.root, "demos", "ui-state.json"));
+  const meter = ctx.quota.meter(demosMeter(config));
+  const lists = new BotLists(targetUiState);
   const limits = lists.workLimits();
 
   const demos = await DemosServer.open({
-    dataDir: join(storage.root, "demos"),
-    models: deepSeekModels({ baseUrl: config.base, key: () => ownModelKey() ?? readKey(config.keyEnv) }),
+    dataDir: demosDir,
+    models: deepSeekModels({ baseUrl: config.base, key: () => ownModelKey() ?? hostEnvKey() }),
     meterModel: billedModels({
       limits,
       city,
@@ -258,6 +281,20 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
     onSigned: (work, signed) => deliverSignedRecord(ctx, work, signed),
   });
   demosRef = demos;
+
+  const staleRows = demos.engine.db
+    .prepare("SELECT work_id, payload_json FROM demos_device_works WHERE status = 'pending' AND action = 'service_call'")
+    .all() as { work_id: string; payload_json: string }[];
+  for (const row of staleRows) {
+    try {
+      const parsed = JSON.parse(row.payload_json) as { service?: unknown };
+      if (typeof parsed.service === "string" && INTERNAL_UI_SERVICES.has(parsed.service)) {
+        demos.engine.db
+          .prepare("UPDATE demos_device_works SET status = 'declined', reported = 1, updated_at = ? WHERE work_id = ?")
+          .run(Date.now(), row.work_id);
+      }
+    } catch {}
+  }
 
   new AgentToolsService(ctx, pluginTools, city);
 
@@ -380,7 +417,7 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
   };
 
   const hostKey =
-    readKey(config.keyEnv) ||
+    hostEnvKey() ||
     process.env.ANTHROPIC_API_KEY ||
     process.env.OPENAI_API_KEY ||
     process.env.GEMINI_API_KEY ||
@@ -400,9 +437,9 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
     is: checkWho,
   });
 
-  const demosProvider = provider(demosDescription, {
+  const demosCalls = {
     ...modelKeyCalls,
-    async "threads-list"(args, c) {
+    async "threads-list"(args: Parameters<Parameters<typeof provider<typeof demosDescription>>[1]["threads-list"]>[0], c: CallContext) {
       const ownerId = resolveReadOwner(c, args.owner);
       const list = await demos.threads.list({
         ownerId,
@@ -707,7 +744,7 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
         },
       };
     },
-  });
+  } satisfies Partial<Parameters<typeof provider<typeof demosDescription>>[1]>;
 
   const receipts = new Map<string, { operation: string; job: string; state: AgentJobState; createdAt: number }>();
 
@@ -780,6 +817,50 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
     return entries;
   };
 
+  const sliceEntriesWindow = <T extends { readonly entryId: number }>(
+    all: readonly T[],
+    opts: {
+      readonly limit?: number | bigint;
+      readonly afterEntryId?: number | bigint;
+      readonly fromEntryId?: number | bigint;
+      readonly beforeEntryId?: number | bigint;
+    },
+  ): { readonly entries: T[]; readonly hasMoreBefore: boolean; readonly hasMoreAfter: boolean } => {
+    const max = Math.max(1, Number(opts.limit ?? 100));
+    if (opts.afterEntryId !== undefined) {
+      const afterId = Number(opts.afterEntryId);
+      const after = all.filter((e) => e.entryId > afterId);
+      return {
+        entries: after.slice(0, max),
+        hasMoreBefore: all.some((e) => e.entryId <= afterId),
+        hasMoreAfter: after.length > max,
+      };
+    }
+    if (opts.fromEntryId !== undefined) {
+      const from = Number(opts.fromEntryId);
+      const after = all.filter((e) => e.entryId >= from);
+      return {
+        entries: after.slice(0, max),
+        hasMoreBefore: all.some((e) => e.entryId < from),
+        hasMoreAfter: after.length > max,
+      };
+    }
+    if (opts.beforeEntryId !== undefined) {
+      const before = Number(opts.beforeEntryId);
+      const prior = all.filter((e) => e.entryId < before);
+      return {
+        entries: prior.slice(-max),
+        hasMoreBefore: prior.length > max,
+        hasMoreAfter: all.some((e) => e.entryId >= before),
+      };
+    }
+    return {
+      entries: all.slice(-max),
+      hasMoreBefore: all.length > max,
+      hasMoreAfter: false,
+    };
+  };
+
   const viewRevisionTracker = new Map<string, { sig: string; rev: number }>();
   const nextViewRevision = (job: string, sig: string, minFloor: number): number => {
     const prev = viewRevisionTracker.get(job);
@@ -789,13 +870,20 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
     return rev;
   };
 
-  const buildAgentViewSnapshot = async (job: string, limit: number, c: CallContext, isStreamFrame: boolean) => {
+  const buildAgentViewSnapshot = async (
+    job: string,
+    args: { readonly limit?: number | bigint; readonly fromEntryId?: number | bigint; readonly beforeEntryId?: number | bigint },
+    c: CallContext,
+    isStreamFrame: boolean,
+  ) => {
     requireThreadReader(c, job);
-    const view = await getThreadOrNone(job, limit);
+    const limit = Number(args.limit ?? 100);
+    const fetchMax = Math.max(limit * 3, 120);
+    const view = await getThreadOrNone(job, fetchMax);
     const [pendingDevice, pendingQuestion, runSnap] = await Promise.all([
-      Promise.resolve(demos.devices.pending({ ownerId: view.thread.ownerId, threadId: job })[0]),
+      Promise.resolve(demos.devices.pending({ ownerId: view.thread.ownerId, threadId: job }).at(-1)),
       Promise.resolve(demos.engine.artifactsAndQuestions.listPendingQuestions(job)[0]),
-      demos.engine.inspectThreadRun(job, limit),
+      demos.engine.inspectThreadRun(job, fetchMax),
     ]);
 
     const artifacts = demos.artifacts.list({ ownerId: view.thread.ownerId, threadId: job });
@@ -808,7 +896,7 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
         statSync(join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString()), { throwIfNoEntry: false })?.size,
     });
 
-    const entries =
+    const allEntries =
       runSnap.entries.length > 0
         ? runSnap.entries.flatMap((e) => {
             const baseEntry = {
@@ -841,9 +929,14 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
             ];
           })
         : buildAgentEntries(view.messages);
+    const sliced = sliceEntriesWindow(allEntries, args);
+    const entries = sliced.entries;
 
-    const lastAssistant = [...entries].reverse().find((e) => e.kind === "assistant");
-    const st = toAgentJobState(view.thread.state, pendingDevice !== undefined);
+    const lastAssistant = [...allEntries].reverse().find((e) => e.kind === "assistant");
+    const lastUserMessage = [...view.messages].reverse().find((m) => m.role === "user");
+    const activePendingDevice =
+      pendingDevice && (!lastUserMessage || pendingDevice.createdAt >= lastUserMessage.createdAt) ? pendingDevice : undefined;
+    const st = toAgentJobState(view.thread.state, activePendingDevice !== undefined);
     const tokens = Math.max(view.thread.tokens, runSnap.tokens);
     const livePayload =
       st === "running"
@@ -875,7 +968,7 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
       livePayload ?? null,
       failureText ?? "",
       stopReasonText ?? "",
-      pendingDevice?.workId ?? "",
+      activePendingDevice?.workId ?? "",
       pendingQuestion?.questionId ?? "",
       compiled.deliverables.map((d) => `${d.id}:${d.kind}:${d.title}:${d.blobs?.length ?? 0}`),
     ]);
@@ -890,7 +983,7 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
         owner: view.thread.ownerId,
         bot: view.thread.botId,
         role: "general",
-        steps: entries.filter((e) => e.kind === "tool_call").length,
+        steps: allEntries.filter((e) => e.kind === "tool_call").length,
         tokens,
         createdAt: view.thread.createdAt,
         updatedAt: view.thread.updatedAt,
@@ -903,14 +996,15 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
         ...(isStreamFrame ? {} : { pollMs: st === "running" ? 350 : 5000 }),
       },
       entries,
-      hasMoreBefore: runSnap.hasMoreBefore,
+      hasMoreBefore: runSnap.hasMoreBefore || sliced.hasMoreBefore,
+      ...(sliced.hasMoreAfter ? { hasMoreAfter: true } : {}),
       ...(livePayload ? { live: livePayload } : {}),
-      ...(pendingDevice
+      ...(activePendingDevice
         ? {
             pending: {
-              callId: pendingDevice.workId,
-              tool: `${pendingDevice.connector}/${pendingDevice.action}`,
-              input: pendingDevice.payloadJson,
+              callId: activePendingDevice.workId,
+              tool: `${activePendingDevice.connector}/${activePendingDevice.action}`,
+              input: activePendingDevice.payloadJson,
             },
           }
         : {}),
@@ -927,10 +1021,10 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
     };
   };
 
-  const agentBridgeProvider = provider(
-    agentDescription,
+  const demosProvider = provider(
+    demosDescription,
     {
-      ...modelKeyCalls,
+      ...demosCalls,
       async upload(args, c) {
         const asker = requireCaller(c);
         const uploaded = demos.artifacts.upload({
@@ -954,7 +1048,7 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
         const botId = args.bot?.trim() || "demos";
         const reqId = args.requestId ?? args.id;
         const thread =
-          args.continueBot !== false
+          args.continueBot === true
             ? demos.threads.create({ ownerId, botId, isHome: true })
             : demos.threads.create({ ownerId, botId, isHome: false, title: args.ask.slice(0, 64) });
         const res = await demos.threads.send({
@@ -977,60 +1071,15 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
         };
       },
       async view(args, c) {
-        return buildAgentViewSnapshot(args.job, Number(args.limit ?? 100), c, false);
+        return buildAgentViewSnapshot(args.job, args, c, false);
       },
       async entries(args, c) {
-        requireThreadReader(c, args.job);
-        const limit = Number(args.limit ?? 100);
-        const view = await getThreadOrNone(args.job, limit);
-        const runSnap = await demos.engine.inspectThreadRun(args.job, limit);
-        const artifacts = demos.artifacts.list({ ownerId: view.thread.ownerId, threadId: args.job });
-        const compiled = compileThreadDeliverables({
-          artifacts,
-          readBytes: (artifactId) => demos.engine.artifactsAndQuestions.readArtifactBytes(artifactId)?.bytes,
-          workspaceDir: demos.engine.vmPool.botWorkspaceDir(view.thread.ownerId, view.thread.botId),
-          blobsStore: demosBlobs,
-          hostBlobSize: (cid) =>
-            statSync(join(storage.root, "blobs", toHex(cid.digest.subarray(0, 1)), cid.toString()), { throwIfNoEntry: false })?.size,
-        });
-        const entries =
-          runSnap.entries.length > 0
-            ? runSnap.entries.flatMap((e) => {
-                const baseEntry = {
-                  entryId: e.entryId * 2,
-                  kind: e.kind as PolTurnEntryKind,
-                  at: e.at,
-                  ...(e.requestId ? { requestId: e.requestId } : {}),
-                  ...(e.text !== undefined ? { text: e.text } : {}),
-                  ...(e.mode !== undefined ? { mode: e.mode } : {}),
-                  ...(e.callId !== undefined ? { callId: e.callId } : {}),
-                  ...(e.tool !== undefined ? { tool: e.tool } : {}),
-                  ...(e.isError ? { isError: true } : {}),
-                  ...(e.data !== undefined ? { data: e.data } : {}),
-                };
-                const deliv = e.artifactId ? compiled.latestByArtifactId.get(e.artifactId) : undefined;
-                if (!deliv) return [baseEntry];
-                return [
-                  baseEntry,
-                  {
-                    entryId: e.entryId * 2 + 1,
-                    kind: "deliverable" as PolTurnEntryKind,
-                    at: e.at,
-                    text: deliv.title,
-                    data: JSON.stringify({
-                      id: deliv.id,
-                      kind: deliv.kind,
-                      title: deliv.title,
-                    }),
-                  },
-                ];
-              })
-            : buildAgentEntries(view.messages);
+        const snap = await buildAgentViewSnapshot(args.job, args, c, false);
         return {
           job: args.job,
-          entries,
-          hasMoreBefore: runSnap.hasMoreBefore,
-          hasMoreAfter: false,
+          entries: snap.entries,
+          hasMoreBefore: snap.hasMoreBefore,
+          hasMoreAfter: snap.hasMoreAfter === true,
         };
       },
       async approve(args, c) {
@@ -1417,9 +1466,8 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
     undefined,
     {
       async *view(args, c, signal) {
-        const limit = Number(args.limit ?? 100);
         while (!signal.aborted) {
-          const snap = await buildAgentViewSnapshot(args.job, limit, c, true);
+          const snap = await buildAgentViewSnapshot(args.job, args, c, true);
           yield snap;
           if (snap.meta.state !== "running" && snap.meta.state !== "queued") {
             return;
@@ -1451,7 +1499,6 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
   );
 
   ctx.svc.provide(city, demosProvider);
-  ctx.svc.provide(city, agentBridgeProvider);
 
   ctx.effect(
     () => async () => {

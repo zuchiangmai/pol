@@ -259,7 +259,7 @@ test("shot offered with no browser on the machine: turning it on answers unready
 test("the city board uses the host agent and venue, survives restart and restricts residents to personal services", async () => {
   await setUp();
   const [lead, resident] = [await person(), await person()];
-  const enabled: Patch[] = ["agent", "venue", "workflow"].map((id) => ({ op: "disabled", id, disabled: false }));
+  const enabled: Patch[] = ["demos", "venue", "workflow"].map((id) => ({ op: "disabled", id, disabled: false }));
   await start([lead.did], enabled);
   await Promise.all([lead.publish(), resident.publish()]);
   await join_(lead);

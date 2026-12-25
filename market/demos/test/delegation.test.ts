@@ -37,7 +37,7 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
   const app = {
     ...demos,
     apply(ctx: DemosCtx) {
-      const agent = ctx["svc.agent"];
+      const agent = ctx["svc.demos"];
       if (!agent) throw new Error("Missing service");
       demos.apply({
         ...ctx,
@@ -48,7 +48,7 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
             return ctx.data.write(...args);
           },
         },
-        "svc.agent": {
+        "svc.demos": {
           ...agent,
           watch(_method, input, next, _end) {
             const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
@@ -69,7 +69,7 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "start") return { ...parent, state: "running" };
         if (call === "get") reads.push(input.job);
@@ -219,7 +219,7 @@ test("a device without a watch reads the parent's new events once and keeps the 
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call !== "get") return { jobs: [], bots: [], memories: [], routines: [] };
         reads.push([input.job, input.after]);
@@ -313,11 +313,11 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
   const app = {
     ...demos,
     apply(ctx: DemosCtx) {
-      const agent = ctx["svc.agent"];
+      const agent = ctx["svc.demos"];
       if (!agent) throw new Error("Missing service");
       demos.apply({
         ...ctx,
-        "svc.agent": {
+        "svc.demos": {
           ...agent,
           watch(_method, input, next, end) {
             const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
@@ -338,7 +338,7 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "get" && input.job === childJob) {
           return { ...parent, job: childJob, state: "queued", events: [brief] };

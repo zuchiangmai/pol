@@ -27,7 +27,7 @@ async function setup(initialState: "done" | "failed" | "stopped" | "running" = "
     residents: [me],
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };

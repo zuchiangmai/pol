@@ -145,9 +145,9 @@ export function createRosterSync(ctx: DemosCtx, read: (scope: Scope) => Local | 
   }
 
   async function exchange(scope: Scope, revision: number, initialReply?: RosterReply) {
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) return;
-    const current = () => (generation === revision && ctx["svc.agent"] ? read(scope) : undefined);
+    const current = () => (generation === revision && ctx["svc.demos"] ? read(scope) : undefined);
     if (!current()) return;
     let reply: RosterReply = initialReply ?? (await agent.call("roster-read", {}));
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -233,7 +233,7 @@ export function createRosterSync(ctx: DemosCtx, read: (scope: Scope) => Local | 
       .catch(() => {});
   }
   function sync(scope: Scope, initialReply?: RosterReply): Promise<void> {
-    if (!ctx["svc.agent"] || !read(scope)) return Promise.resolve();
+    if (!ctx["svc.demos"] || !read(scope)) return Promise.resolve();
     if (busy) {
       again = true;
       return busy;

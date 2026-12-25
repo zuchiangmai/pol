@@ -9,7 +9,7 @@ import {
   type SharedServiceClient,
   s,
 } from "@pol/app-kit";
-import { CITY_NOTE_LIMITS } from "@pol/contract/svc/agent";
+import { CITY_NOTE_LIMITS } from "@pol/contract/svc/demos";
 import { coordinatorForbiddenOutcome, type DemosCtx, isDefiniteHostRefusal, isPreWireOfflineError } from "./bus.ts";
 import type { DemosSnapshot } from "./model.ts";
 import { assertServicePreflight, type DemosOutboxMeta, probeAgentReceipt, writeConflict } from "./outbox-sync.ts";
@@ -98,10 +98,10 @@ export const skillCatalog = s.object({
 export type MailItem = Infer<typeof message>;
 export type BotMethod = Infer<typeof skillCatalog>["skills"][number];
 
-type Service = NonNullable<DemosCtx["svc.agent"]>;
+type Service = NonNullable<DemosCtx["svc.demos"]>;
 export function createTeam(
-  ctx: Pick<DemosCtx, "svc.agent" | "random">,
-  agentClient: SharedServiceClient<"svc.agent">,
+  ctx: Pick<DemosCtx, "svc.demos" | "random">,
+  agentClient: SharedServiceClient<"svc.demos">,
   outbox: ReliableOutbox<DemosOutboxMeta>,
   snapshot: () => DemosSnapshot,
   ready: () => Promise<void>,
@@ -130,7 +130,7 @@ export function createTeam(
     await ready();
     if (!current()) return coordinatorForbiddenOutcome();
     const status = agentClient.status();
-    const api = ctx["svc.agent"];
+    const api = ctx["svc.demos"];
     if (!api || status.readiness === "offline") {
       return { ok: false, error: { code: "offline", retryable: true, messageKey: "Couldn’t reach the assistant. Try again." } };
     }

@@ -6,7 +6,7 @@ import type {
   PolTurnEntry,
   QueuedInputItem,
   RecapProvenance,
-} from "@pol/contract/svc/agent";
+} from "@pol/contract/svc/demos";
 import type * as M from "./model.ts";
 import { botPreviewText, isPlainRecord, parseBodyJson, stripStandingInstructionsPrefix } from "./model.ts";
 import { verifiedArticle } from "./recap-delivery.ts";

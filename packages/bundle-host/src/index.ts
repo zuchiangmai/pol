@@ -16,7 +16,7 @@ export const bundle = {
     { op: "insert", row: { id: "svc", name: "@pol/host/registry" } },
     { op: "insert", row: { id: "quota", name: "@pol/host/quota" } },
     { op: "insert", row: { id: "ai", name: "@pol/svc-ai", config: {}, disabled: true } },
-    { op: "insert", row: { id: "agent", name: "@pol/svc-city-mcp", config: {}, disabled: true } },
+    { op: "insert", row: { id: "demos", name: "@pol/svc-city-mcp", config: {}, disabled: true } },
     { op: "insert", row: { id: "stt", name: "@pol/svc-stt", config: {}, disabled: true } },
     { op: "insert", row: { id: "link", name: "@pol/svc-link", config: {}, disabled: true } },
     { op: "insert", row: { id: "live", name: "@pol/svc-live", config: {}, disabled: true } },

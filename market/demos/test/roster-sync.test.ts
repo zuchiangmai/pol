@@ -31,7 +31,7 @@ function host() {
 }
 
 async function session(call: FakeService) {
-  const device = start(demos, { city, me, roles: ["coordinator"], services: { agent: call } });
+  const device = start(demos, { city, me, roles: ["coordinator"], services: { demos: call } });
   onTestFinished(() => device.dispose());
   await device.settle();
   const model = device.model<DemosModel>("demos");

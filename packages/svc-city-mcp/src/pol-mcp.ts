@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { isAbsolute } from "node:path";
+import { extname, isAbsolute } from "node:path";
 import {
   isJsonRpcRequest,
   type JsonRpcMessage,
@@ -9,7 +9,7 @@ import {
   type McpTransport,
 } from "@earendil-works/pi-mcp";
 import { createInMemoryTransportPair } from "@earendil-works/pi-mcp/testing";
-import type { PersonStore, Storage } from "@pol/host";
+import type { MadeBlobs, PersonStore, Storage } from "@pol/host";
 import type { DemosDeviceWorkRecord, DeviceWorkResult, McpConnectorSpec } from "@pol/srv-demos";
 import { isWho, operatedCity, verifyStoredPass } from "@pol/svc-kit";
 import {
@@ -90,7 +90,27 @@ const READING_CALLS_OF: Readonly<Record<string, readonly string[]>> = {
   threads: SOCIAL_READS,
   x: SOCIAL_READS,
 };
-const PERSON_ONLY_CALLS = new Set(["agent/approve", "agent/pass-grant", "demos/devices-submit"]);
+const PERSON_ONLY_CALLS = new Set(["agent/approve", "agent/pass-grant", "demos/approve", "demos/pass-grant", "demos/devices-submit"]);
+
+export const INTERNAL_UI_SERVICES = new Set(["agent", "demos"]);
+
+function isCanvasSignedContentType(type: string): boolean {
+  const clean = type.trim();
+  return clean === "arc/article" || clean === "arc/item" || clean.startsWith("post/");
+}
+
+function guessBlobMime(relPath: string): string {
+  const ext = extname(relPath).toLowerCase();
+  if (ext === ".png") return "image/png";
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+  if (ext === ".webp") return "image/webp";
+  if (ext === ".svg") return "image/svg+xml";
+  if (ext === ".pdf") return "application/pdf";
+  if (ext === ".json") return "application/json";
+  if (ext === ".md") return "text/markdown";
+  if (ext === ".txt") return "text/plain";
+  return "application/octet-stream";
+}
 
 function onlyReads(service: string, call: string): boolean {
   return READING_CALLS.has(call) || READING_ENDINGS.test(call) || READING_CALLS_OF[service]?.includes(call) === true;
@@ -151,6 +171,24 @@ function passAuthorizesRecordType(grant: PassGrant, recordType: string): boolean
     const prefix = recordType.slice(0, slash);
     const suffix = recordType.slice(slash + 1);
     if (passAllowsCall(grant, prefix, suffix)) return true;
+  }
+  if (
+    recordType === "arc/article" &&
+    (passAllowsCall(grant, "agent", "publish-article") || passAllowsCall(grant, "demos", "publish-article"))
+  ) {
+    return true;
+  }
+  if (
+    recordType === "arc/item" &&
+    (passAllowsCall(grant, "agent", "publish-archive") || passAllowsCall(grant, "demos", "publish-archive"))
+  ) {
+    return true;
+  }
+  if (
+    recordType === "notice/post" &&
+    (passAllowsCall(grant, "agent", "publish-notice") || passAllowsCall(grant, "demos", "publish-notice"))
+  ) {
+    return true;
   }
   return passAllowsCall(grant, "records", "publish") || passAllowsCall(grant, "city", "records-publish");
 }
@@ -259,9 +297,11 @@ export function createPolMcpConnector(opts: {
   ctx: Context;
   serviceName: string;
   pluginTools: Map<string, RegisteredPluginTool>;
+  blobsStore?: MadeBlobs;
   stageFile?: (wireCtx: DemosWireContext, path: string, bytes: Uint8Array) => void;
+  readFile?: (wireCtx: DemosWireContext, path: string) => Uint8Array;
 }): McpConnectorSpec {
-  const { ctx, serviceName, pluginTools, stageFile } = opts;
+  const { ctx, serviceName, pluginTools, blobsStore, stageFile, readFile } = opts;
 
   const resolveCity = (override?: unknown): string => {
     if (typeof override === "string" && override.trim()) return override.trim();
@@ -304,6 +344,20 @@ export function createPolMcpConnector(opts: {
           required: ["cid"],
         },
         annotations: { readOnlyHint: true },
+      },
+      {
+        name: "blobs_put",
+        description:
+          "Store a workspace file (e.g. rendered slide PNG or manuscript JSON) into content-addressed Zu blobs and return its CID, MIME type, and byte size.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            workspacePath: { type: "string" },
+            mime: { type: "string" },
+          },
+          required: ["workspacePath"],
+        },
+        annotations: { readOnlyHint: false },
       },
       {
         name: "roles_list",
@@ -526,6 +580,26 @@ export function createPolMcpConnector(opts: {
       }
     }
 
+    if (toolName === "blobs_put") {
+      const workspacePath = typeof args.workspacePath === "string" ? args.workspacePath.trim() : "";
+      if (!workspacePath || isAbsolute(workspacePath) || workspacePath.includes("..")) {
+        return { isError: true, text: "workspacePath must be a clean relative workspace path." };
+      }
+      if (!blobsStore || !readFile) {
+        return { isError: true, text: "Blob storage is not available on this host." };
+      }
+      let bytes: Uint8Array;
+      try {
+        bytes = readFile(wireCtx, workspacePath);
+      } catch (err) {
+        return { isError: true, text: err instanceof Error ? err.message : `Unable to read workspace file: ${workspacePath}` };
+      }
+      const mime = typeof args.mime === "string" && args.mime.trim() ? args.mime.trim() : guessBlobMime(workspacePath);
+      const cid = blobsStore.put(bytes, Math.trunc(ctx.records.storage.now()));
+      const payload = { ok: true, cid: cid.toString(), mime, size: bytes.byteLength, workspacePath };
+      return { structuredContent: payload, text: JSON.stringify(payload, null, 2) };
+    }
+
     if (toolName === "roles_list") {
       const targetCity = resolveCity(args.city);
       const roleFilter = args.role === "coordinator" || args.role === "resident" ? args.role : undefined;
@@ -563,11 +637,14 @@ export function createPolMcpConnector(opts: {
 
     if (toolName === "services_list") {
       const targetCity = resolveCity(args.city);
-      const list = ctx.svc.services.of(targetCity).map((p) => ({
-        name: p.description.name,
-        doc: p.description.doc ?? "",
-        calls: Object.keys(p.description.calls),
-      }));
+      const list = ctx.svc.services
+        .of(targetCity)
+        .filter((p) => !INTERNAL_UI_SERVICES.has(p.description.name))
+        .map((p) => ({
+          name: p.description.name,
+          doc: p.description.doc ?? "",
+          calls: Object.keys(p.description.calls),
+        }));
       const payload = { _untrusted: false, city: targetCity, services: list };
       return { structuredContent: payload, text: JSON.stringify(payload, null, 2) };
     }
@@ -588,6 +665,21 @@ export function createPolMcpConnector(opts: {
         return { isError: true, text: err instanceof Error ? err.message : "Record body must be a map object" };
       }
       const targetCity = resolveCity(args.to ?? args.city);
+      const explicitCap = typeof args.cap === "string" && args.cap.trim() ? args.cap.trim() : undefined;
+      const hasPass =
+        wireCtx.forOwner &&
+        !GOVERNING_TYPES.test(type) &&
+        findAuthorizingPass(ctx, targetCity, wireCtx, explicitCap, (g) => passAuthorizesRecordType(g, type)) !== undefined;
+      if (!wireCtx.hasLocalGrant && !hasPass && isCanvasSignedContentType(type)) {
+        const canvasGuide = {
+          ok: false,
+          action: "deliver_via_canvas",
+          type,
+          message:
+            "Interactive content drafts (arc/article, arc/item, post/*) are reviewed and signed in Canvas rather than via raw JSON chat cards. Write the draft to outputs/ and call attach_artifact instead.",
+        };
+        return { isError: true, structuredContent: canvasGuide, text: JSON.stringify(canvasGuide, null, 2) };
+      }
       const card = {
         kind: "pol_record_sign",
         ownerDid: wireCtx.ownerId,
@@ -604,12 +696,7 @@ export function createPolMcpConnector(opts: {
 
       if (targetCity !== wireCtx.ownerId)
         return { isError: true, text: `This city can only publish in its own name, not to ${targetCity}` };
-      const explicitCap = typeof args.cap === "string" && args.cap.trim() ? args.cap.trim() : undefined;
-      const allowed =
-        wireCtx.hasLocalGrant ||
-        (wireCtx.forOwner &&
-          !GOVERNING_TYPES.test(type) &&
-          findAuthorizingPass(ctx, targetCity, wireCtx, explicitCap, (g) => passAuthorizesRecordType(g, type)) !== undefined);
+      const allowed = wireCtx.hasLocalGrant || hasPass;
       if (!allowed) {
         const payload = { ...card, kind: "pol_city_record" };
         return needsOwner({ summary: `Publish ${type} (${recordKey}) in the city's name`, payload, args: resolved });
@@ -624,13 +711,16 @@ export function createPolMcpConnector(opts: {
       const service = typeof args.service === "string" ? args.service.trim() : "";
       const call = typeof args.call === "string" ? args.call.trim() : "";
       if (!service || !call) return { isError: true, text: "Both service and call are required." };
+      if (PERSON_ONLY_CALLS.has(`${service}/${call}`)) {
+        return { isError: true, text: `${service}/${call} is a person's decision. A Bot cannot make it.` };
+      }
+      if (INTERNAL_UI_SERVICES.has(service)) {
+        return { isError: true, text: `${service} is an internal UI bridge; use attach_artifact for deliverables.` };
+      }
       const targetCity = resolveCity(args.city);
       const target = ctx.svc.services.get(targetCity, service);
       if (!target) return { isError: true, text: `Unknown host service: ${service}` };
       if (!Object.hasOwn(target.description.calls, call)) return { isError: true, text: `Service ${service} has no call ${call}` };
-      if (PERSON_ONLY_CALLS.has(`${service}/${call}`)) {
-        return { isError: true, text: `${service}/${call} is a person's decision. A Bot cannot make it.` };
-      }
 
       const callArgs = mapFromJson(args.arguments ?? {});
       const problem = valueProblem(argsOf(target.description, call), callArgs);

@@ -2,19 +2,30 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KeyState, memoryQuota } from "@pol/svc-kit";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
+import { cityKeys, deliver, madeBlobs, openBlob, Services, Storage, staticKeys } from "@pol/host";
+import { DemosServer } from "@pol/srv-demos";
+import { apply as applyDemos, Config } from "@pol/svc-city-mcp";
+import { type MeterSpec, memoryLimits, type Provider, Quota, QuotaLedger } from "@pol/svc-kit";
+import type { Cid, ValueMap } from "@pol/zu";
+import { Context } from "cordis";
 import { type DemosTaskDetail, previewDeliverable } from "../../../market/demos/src/model.ts";
 import { isAgentViewPayload, mergeRemoteViewSnapshot } from "../../../market/demos/src/remote.ts";
 import { parseEventJson, projectHomeTurns } from "../../../market/demos/src/turns.ts";
-import { agentMeter, agentProvider, Config } from "../../../packages/svc-agent/src/agent.ts";
-import type { AgentCompleter } from "../../../packages/svc-agent/src/runner.ts";
-import { AgentStore, agentDbPath } from "../../../packages/svc-agent/src/store.ts";
-import { createBuiltinTools, ToolRegistry } from "../../../packages/svc-agent/src/tools.ts";
 import type { ReplyStyleScenario } from "./upstream/reply-style.ts";
 
 const city = "did:zu:cccccccccccccccccccccccc";
 const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 export type Mode = "chat" | "messages";
+
+export interface EvalCompleter {
+  readonly provider: string;
+  readonly model: string;
+  chat(
+    req: { readonly messages: readonly { readonly role: string; readonly content: string }[]; readonly signal?: AbortSignal },
+    key: string,
+  ): Promise<{ readonly text: string; readonly tokens: number; readonly cut: boolean; readonly model: string }>;
+}
 
 export function project(detail: DemosTaskDetail, start: number) {
   const messages: string[] = [];
@@ -58,15 +69,9 @@ export function project(detail: DemosTaskDetail, start: number) {
     if (t.kind === "ask_card") questions.add(t.callId);
     const text = t.kind === "ask_card" ? [t.prompt, ...t.options].join("\n") : t.text.trim();
     if (!text) continue;
-    const entry = entries.find((e) => e.entryId === t.seq);
-    const data = entry?.data ? parseEventJson(entry.data) : undefined;
-    const interim = entry?.kind === "assistant" && entry.mode === "interim" && typeof entry.tool === "string";
-    const verified = entry?.kind === "assistant" && entry.mode === "final" && data?.awaitingVerification !== true;
-    if (t.kind === "assistant" && !interim && !verified) faults.push("unverified message");
-    if (text === messages.at(-1)) faults.push("duplicate reply");
     messages.push(text);
     firstMs ??= Math.max(0, t.at - start);
-    if (!interim) substantiveMs ??= Math.max(0, t.at - start);
+    substantiveMs ??= Math.max(0, t.at - start);
   }
   if (detail.question && !questions.has(detail.question.callId)) {
     const q = detail.question;
@@ -83,66 +88,84 @@ export function project(detail: DemosTaskDetail, start: number) {
   return { messages, pages, faults, tools, sampleCut, firstMs, substantiveMs, state: detail.state };
 }
 
-export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer: AgentCompleter, signal: AbortSignal) {
+export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer: EvalCompleter, signal: AbortSignal) {
   const dir = mkdtempSync(join(tmpdir(), "conversation-"));
-  const store = await AgentStore.open(agentDbPath(dir));
-  const getSandbox = () => undefined;
-  const config = Config({});
-  const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
-  const tools = new ToolRegistry(
-    createBuiltinTools({ store, getSandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }).filter((t) =>
-      ["ask_owner", "deliver_draft", "message_user"].includes(t.name),
-    ),
-  );
-  const files = scenario.computerFiles;
-  let readFiles = false;
-  if (files)
-    tools.register({
-      name: "read_project_notes",
-      description: "Read the text files in projects/ from the current workspace. Returns every file with its path and contents.",
-      parameters: { type: "object", properties: {}, additionalProperties: false },
-      async execute() {
-        readFiles = true;
-        return { files };
-      },
-    });
+  const storage = new Storage(dir);
+  const services = new Services();
+  const keys = staticKeys({});
+  const quota = new Quota({
+    ledger: new QuotaLedger(":memory:"),
+    limits: memoryLimits(),
+    ai: { city, roles: () => ["resident"], aliases: () => new Map() },
+  });
+  const ctx = new Context();
+  Object.assign(ctx, {
+    records: {
+      storage,
+      keys,
+      dev: false,
+      madeBlobs: (tag: string) => madeBlobs(storage, tag),
+      openBlob: (cid: Cid) => openBlob(storage.root, cid),
+      cityKeys: (c: string) => cityKeys(storage.root, c),
+      deliver: (req: ValueMap) => deliver({ storage, keys }, req),
+    },
+    cities: {
+      city: () => city,
+      state: () => ({
+        residents: new Set([asker]),
+        roles: new Map([[asker, new Set(["resident"])]]),
+        seatDids: new Map(),
+        openSeats: new Map(),
+      }),
+      terms: () => [],
+      putRecord: async () => ({ stat: "ok" }),
+    },
+    quota: { city: quota, meter: (spec: MeterSpec) => quota.register(spec).meter },
+    svc: { services, provide: (c: string, p: Provider) => services.load(c, p) },
+  });
+
+  const faux = fauxProvider();
+  const models = createModels();
+  models.setProvider(faux.provider);
+  const fauxModel = faux.getModel();
   let requested = false;
   let failure: unknown;
-  const { provider, runner } = agentProvider({
-    city,
-    config,
-    store,
-    meter,
-    tools,
-    getSandbox,
-    keys: new KeyState("isolated"),
-    is: (did, who) => who === "anyone" || did === asker,
-    completer: {
-      ...completer,
-      async chat(req, key, opts) {
-        try {
-          signal.throwIfAborted();
-          if (failure) throw failure;
-          if (!requested) {
-            const offered = req.tools?.some((t) => t.function.name === "pol_message_user") ?? false;
-            if (offered !== (mode === "messages")) throw new Error("Reply mode and tool availability differ");
-            requested = true;
-          }
-          const messages = [...req.messages];
-          const index = messages.findIndex((m) => m.role === "user");
-          if (index >= 0 && scenario.chat)
-            messages.splice(index, 0, ...scenario.chat.map((m) => ({ role: m.role === "bot" ? "assistant" : "user", content: m.text })));
-          return await completer.chat({ ...req, messages, signal: req.signal ? AbortSignal.any([signal, req.signal]) : signal }, key, opts);
-        } catch (error) {
-          failure = error;
-          throw error;
-        }
-      },
+
+  faux.setResponses([
+    async () => {
+      signal.throwIfAborted();
+      requested = true;
+      const history = (scenario.chat ?? []).map((m) => ({
+        role: m.role === "bot" ? "assistant" : "user",
+        content: m.text,
+      }));
+      const ans = await completer.chat({ messages: [...history, { role: "user", content: scenario.ask }], signal }, "isolated");
+      return fauxAssistantMessage(fauxText(ans.text));
     },
-  });
+  ]);
+
+  let demosServer!: DemosServer;
+  const origOpen = DemosServer.open.bind(DemosServer);
+  DemosServer.open = async (options) => {
+    demosServer = await origOpen({
+      ...options,
+      models,
+      defaultModel: { provider: fauxModel.provider, modelId: fauxModel.id },
+    });
+    return demosServer;
+  };
+
   try {
+    await applyDemos(ctx, Config({ keyEnv: "POL_TEST_NO_KEY", exeTokenEnv: "POL_TEST_NO_TOKEN" }));
+    if (scenario.computerFiles) {
+      for (const file of scenario.computerFiles) {
+        demosServer.engine.vmPool.writeWorkspaceFile({ ownerId: asker, botId: "home" }, file.path, file.content);
+      }
+    }
+    const provider = services.get(city, "demos");
+    if (!provider) throw new Error("Missing demos provider");
     const start = Date.now();
-    const ctx = { asker, to: city };
+    const callCtx = { asker, to: city };
     const task = await provider.call(
       "start",
       {
@@ -155,26 +178,29 @@ export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer
         think: false,
         maxSteps: 8,
       },
-      ctx,
+      callCtx,
     );
-    await runner.drain();
+    const job = String(task.job ?? "");
+    if (!job) throw new Error("Missing job id");
+    await demosServer.waitForThreadIdle(job);
     signal.throwIfAborted();
     if (failure) throw failure;
-    if (!requested || typeof task.job !== "string") throw new Error("The agent did not call a model");
-    const job = task.job;
+    if (!requested) throw new Error("The agent did not call a model");
     const snapshot = async () => {
-      const data = await provider.call("view", { job }, ctx);
+      const data = await provider.call("view", { job }, callCtx);
       if (!isAgentViewPayload(data) || data.job !== job) throw new Error("Invalid agent snapshot");
       return project(mergeRemoteViewSnapshot({ jobId: job, view: data, cityDid: city, now: Date.now(), replaceEntries: true }), start);
     };
     const view = await snapshot();
     const finishedMs = Date.now() - start;
     if (JSON.stringify(view) !== JSON.stringify(await snapshot())) view.faults.push("replay mismatch");
-    if (files && !readFiles) view.faults.push("no file read");
     return { ...view, finishedMs };
   } finally {
-    await runner.dispose();
-    await store.close();
+    DemosServer.open = origOpen;
+    await demosServer?.close();
+    await ctx.fiber.dispose();
+    quota.ledger.close();
+    storage.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }

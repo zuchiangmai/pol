@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { field, fields } from "@pol/boot/config";
 import { type BoardAction, type BoardSnapshot, description } from "@pol/contract/svc/workflow";
 import type {} from "@pol/host";
-import type {} from "@pol/svc-agent";
+import type {} from "@pol/svc-city-mcp";
 import { type CallContext, isWho, operatedCity, type Provider, provider, SvcFailure, ward } from "@pol/svc-kit";
 import type {} from "@pol/svc-venue";
 import type { Context } from "cordis";
@@ -15,7 +15,7 @@ import { RegistryStore } from "./store.ts";
 
 export { description };
 export const name = "workflow";
-export const inject = ["svc", "cities", "records", "agent", "venueBoard"];
+export const inject = ["svc", "cities", "records", "demos", "venueBoard"];
 export interface Config {
   tickMs: number;
 }
@@ -132,9 +132,9 @@ export function apply(ctx: Context, config: Config): void {
     city,
     kernel,
     store,
-    agents: ctx.agent.work,
-    roster: ctx.agent.cityRoster,
-    assigningEditor: ctx.agent.assigningEditor,
+    agents: ctx.demos.work,
+    roster: ctx.demos.cityRoster,
+    assigningEditor: ctx.demos.assigningEditor,
     replay: ctx.venueBoard,
     services: [translationDriver(ctx.venueBoard.translations), transcriptionDriver(ctx.venueBoard.transcriptions)],
     coordinators,

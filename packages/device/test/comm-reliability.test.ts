@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { description as agentDescription } from "@pol/contract/svc/agent";
+import { description as agentDescription } from "@pol/contract/svc/demos";
 import { createHandler, type Provider, type Services, Storage, SvcFailure, SvcRegistry } from "@pol/host";
 import { type Description, ROLE_TYPE } from "@pol/zu";
 import { Context } from "cordis";
@@ -158,9 +158,9 @@ describe("device host-link and link communication reliability", () => {
       },
     });
 
-    await vi.waitFor(() => expect(stack.device.host.names).toContain("agent"));
+    await vi.waitFor(() => expect(stack.device.host.names).toContain("demos"));
     await stack.device.services.settled();
-    const agentBridge = stack.device.get("svc.agent") as SvcBridge | undefined;
+    const agentBridge = stack.device.get("svc.demos") as SvcBridge | undefined;
     expect(agentBridge).toBeDefined();
     if (!agentBridge) throw new Error("missing svc.agent");
     await expect(agentBridge.call("state", {})).resolves.toEqual({ key: "ok", provider: "Mock" });
@@ -190,8 +190,8 @@ describe("device host-link and link communication reliability", () => {
     await stack.device.host.refresh();
     await stack.device.services.settled();
 
-    expect(stack.device.host.names).toContain("agent");
-    const agentBridge = stack.device.get("svc.agent") as SvcBridge | undefined;
+    expect(stack.device.host.names).toContain("demos");
+    const agentBridge = stack.device.get("svc.demos") as SvcBridge | undefined;
     expect(agentBridge).toBeDefined();
     if (!agentBridge) throw new Error("missing svc.agent");
     await expect(agentBridge.call("list", {})).resolves.toEqual({ jobs: [] });
@@ -218,10 +218,10 @@ describe("device host-link and link communication reliability", () => {
       },
     });
 
-    await vi.waitFor(() => expect([...stack.device.host.names].sort()).toEqual(["agent", "pub"]));
+    await vi.waitFor(() => expect([...stack.device.host.names].sort()).toEqual(["demos", "pub"]));
     await stack.device.services.settled();
-    expect(stack.device.services.readiness("agent")).toBe("ready");
-    await expect((stack.device.get("svc.agent") as SvcBridge).call("state", {})).resolves.toEqual({
+    expect(stack.device.services.readiness("demos")).toBe("ready");
+    await expect((stack.device.get("svc.demos") as SvcBridge).call("state", {})).resolves.toEqual({
       key: "ok",
       provider: "Mock",
     });
@@ -231,17 +231,17 @@ describe("device host-link and link communication reliability", () => {
     await stack.device.services.settled();
 
     expect(stack.device.host.names).toEqual(["pub"]);
-    expect(stack.device.get("svc.agent")).toBeUndefined();
+    expect(stack.device.get("svc.demos")).toBeUndefined();
     expect(stack.device.services.directory().directoryMode).toBe("anonymous");
     await expect((stack.device.get("svc.pub") as SvcBridge).call("ping", {})).resolves.toEqual({ ok: true });
 
     failAuthDirectory = false;
-    await vi.waitFor(() => expect(stack.device.host.names).toContain("agent"));
+    await vi.waitFor(() => expect(stack.device.host.names).toContain("demos"));
     await stack.device.services.settled();
 
-    expect(stack.device.services.readiness("agent")).toBe("ready");
+    expect(stack.device.services.readiness("demos")).toBe("ready");
     expect(stack.device.services.directory().directoryMode).toBe("authenticated");
-    await expect((stack.device.get("svc.agent") as SvcBridge).call("state", {})).resolves.toEqual({
+    await expect((stack.device.get("svc.demos") as SvcBridge).call("state", {})).resolves.toEqual({
       key: "ok",
       provider: "Mock",
     });
@@ -261,9 +261,9 @@ describe("device host-link and link communication reliability", () => {
       },
     });
 
-    await vi.waitFor(() => expect([...stack.device.host.names].sort()).toEqual(["agent", "pub"]));
+    await vi.waitFor(() => expect([...stack.device.host.names].sort()).toEqual(["demos", "pub"]));
     await stack.device.services.settled();
-    expect(stack.device.get("svc.agent")).toBeDefined();
+    expect(stack.device.get("svc.demos")).toBeDefined();
 
     activeKeys = {};
     const authAttemptsBeforeRevoke = stack.zuSvcAuthHeaders.filter((h) => h !== null).length;
@@ -271,7 +271,7 @@ describe("device host-link and link communication reliability", () => {
     await stack.device.services.settled();
 
     expect(stack.device.host.names).toEqual(["pub"]);
-    expect(stack.device.get("svc.agent")).toBeUndefined();
+    expect(stack.device.get("svc.demos")).toBeUndefined();
 
     await new Promise((resolve) => setTimeout(resolve, 120));
     const totalAuthAfterTerminal = stack.zuSvcAuthHeaders.filter((h) => h !== null).length;
@@ -286,40 +286,40 @@ describe("device host-link and link communication reliability", () => {
     await new Promise((resolve) => setTimeout(resolve, 60));
 
     expect(stack.zuSvcAuthHeaders.filter((h) => h !== null).length - totalAuthAfterTerminal).toBe(0);
-    expect(stack.device.get("svc.agent")).toBeUndefined();
+    expect(stack.device.get("svc.demos")).toBeUndefined();
     await expect((stack.device.get("svc.pub") as SvcBridge).call("ping", {})).resolves.toEqual({ ok: true });
   });
 
   test("does not re-fetch /.well-known/zu-svc when an active service call returns a business 404 SvcFailure('none')", async () => {
     const stack = await setupStack({ loadKeyBeforeHost: true });
-    await vi.waitFor(() => expect(stack.device.host.names).toContain("agent"));
+    await vi.waitFor(() => expect(stack.device.host.names).toContain("demos"));
     await stack.device.services.settled();
 
     const listCountAfterMount = stack.getZuSvcListCount();
     expect(listCountAfterMount).toBe(1);
 
-    const agentBridge = stack.device.get("svc.agent") as SvcBridge;
+    const agentBridge = stack.device.get("svc.demos") as SvcBridge;
     const pubBridge = stack.device.get("svc.pub") as SvcBridge;
     const err = await agentBridge.call("view", { job: "missing" }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ServiceError);
-    expect(err).toMatchObject({ word: "none", status: 404, service: "agent", call: "view" });
+    expect(err).toMatchObject({ word: "none", status: 404, service: "demos", call: "view" });
 
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(stack.getZuSvcListCount()).toBe(1);
-    expect(stack.device.host.names).toContain("agent");
+    expect(stack.device.host.names).toContain("demos");
     await expect(pubBridge.call("ping", {})).resolves.toEqual({ ok: true });
     await expect(agentBridge.call("state", {})).resolves.toEqual({ key: "ok", provider: "Mock" });
   });
 
   test("cleanly unmounts and remounts svc.agent when the service temporarily disappears from and re-registers in the host directory", async () => {
     const stack = await setupStack({ loadKeyBeforeHost: true });
-    await vi.waitFor(() => expect(stack.device.host.names).toContain("agent"));
+    await vi.waitFor(() => expect(stack.device.host.names).toContain("demos"));
     await stack.device.services.settled();
 
     const lifecycle: string[] = [];
     await stack.device.use({
       name: "agent-consumer",
-      inject: ["svc.agent"],
+      inject: ["svc.demos"],
       apply(ctx: Context) {
         lifecycle.push("mounted");
         ctx.effect(() => () => lifecycle.push("unmounted"));
@@ -332,18 +332,18 @@ describe("device host-link and link communication reliability", () => {
     await stack.device.services.settled();
 
     expect(stack.device.host.names).toEqual(["pub"]);
-    expect(stack.device.get("svc.agent")).toBeUndefined();
-    expect(stack.device.services.readiness("agent")).toBe("not_found");
+    expect(stack.device.get("svc.demos")).toBeUndefined();
+    expect(stack.device.services.readiness("demos")).toBe("not_found");
     expect(lifecycle).toEqual(["mounted", "unmounted"]);
 
     stack.services.load(CITY, makeAgentProvider());
     await stack.device.host.refresh();
     await stack.device.services.settled();
 
-    expect([...stack.device.host.names].sort()).toEqual(["agent", "pub"]);
-    expect(stack.device.services.readiness("agent")).toBe("ready");
+    expect([...stack.device.host.names].sort()).toEqual(["demos", "pub"]);
+    expect(stack.device.services.readiness("demos")).toBe("ready");
     expect(lifecycle).toEqual(["mounted", "unmounted", "mounted"]);
-    await expect((stack.device.get("svc.agent") as SvcBridge).call("state", {})).resolves.toEqual({ key: "ok", provider: "Mock" });
+    await expect((stack.device.get("svc.demos") as SvcBridge).call("state", {})).resolves.toEqual({ key: "ok", provider: "Mock" });
   });
 
   test("wakes LinkService and HostLink recovery on a >15s wall-clock sleep-wake jump or visibilitychange", async () => {
@@ -385,11 +385,11 @@ describe("device host-link and link communication reliability", () => {
       await vi.advanceTimersByTimeAsync(5_000);
 
       expect(stack.device.link.state).toBe("up");
-      expect(stack.device.host.names).toContain("agent");
+      expect(stack.device.host.names).toContain("demos");
 
       stack.unloadAgent();
       await stack.device.host.refresh();
-      expect(stack.device.host.names).not.toContain("agent");
+      expect(stack.device.host.names).not.toContain("demos");
 
       stack.services.load(CITY, makeAgentProvider());
       visibility = "hidden";
@@ -398,7 +398,7 @@ describe("device host-link and link communication reliability", () => {
       docTarget.dispatchEvent(new Event("visibilitychange"));
       await vi.advanceTimersByTimeAsync(50);
 
-      expect(stack.device.host.names).toContain("agent");
+      expect(stack.device.host.names).toContain("demos");
     } finally {
       if (prevDocument === undefined) Reflect.deleteProperty(globalThis, "document");
       else vi.stubGlobal("document", prevDocument);
@@ -442,7 +442,7 @@ describe("device host-link and link communication reliability", () => {
     const mountedUnderDid: (string | undefined)[] = [];
     await stack.device.use({
       name: "identity-isolation-probe",
-      inject: ["svc.agent"],
+      inject: ["svc.demos"],
       apply() {
         mountedUnderDid.push(stack.device.keys.did());
       },
@@ -456,7 +456,7 @@ describe("device host-link and link communication reliability", () => {
     await new Promise((resolve) => setTimeout(resolve, 40));
 
     expect(stack.device.keys.did()).toBe(BOB);
-    expect(stack.device.host.names).not.toContain("agent");
+    expect(stack.device.host.names).not.toContain("demos");
     expect(mountedUnderDid).not.toContain(BOB);
 
     releaseBobDirectory?.();
@@ -464,7 +464,7 @@ describe("device host-link and link communication reliability", () => {
     await stack.device.services.settled();
 
     expect(stack.device.host.names).toEqual(["pub"]);
-    expect(stack.device.get("svc.agent")).toBeUndefined();
+    expect(stack.device.get("svc.demos")).toBeUndefined();
     expect(mountedUnderDid).toEqual([]);
     expect(ROLE_TYPE).toBe("city/role");
   });
@@ -500,16 +500,16 @@ describe("device host-link and link communication reliability", () => {
       },
     });
 
-    await vi.waitFor(() => expect([...stack.device.host.names].sort()).toEqual(["agent", "pub"]));
+    await vi.waitFor(() => expect([...stack.device.host.names].sort()).toEqual(["demos", "pub"]));
     await stack.device.services.settled();
-    expect(stack.device.services.readiness("agent")).toBe("ready");
+    expect(stack.device.services.readiness("demos")).toBe("ready");
 
     stack.device.emit("link/state", "down", "up", ORIGIN);
-    expect(stack.device.services.directory().active.agent).toBe("city");
-    expect(stack.device.services.readiness("agent")).toBe("offline");
+    expect(stack.device.services.directory().active.demos).toBe("city");
+    expect(stack.device.services.readiness("demos")).toBe("offline");
 
     stack.device.emit("link/state", "up", "down", ORIGIN);
-    expect(stack.device.services.readiness("agent")).toBe("ready");
+    expect(stack.device.services.readiness("demos")).toBe("ready");
 
     failAuthWith401 = true;
     failAnonWith502 = true;
@@ -517,7 +517,7 @@ describe("device host-link and link communication reliability", () => {
     await stack.device.services.settled();
 
     expect(stack.device.host.names).toEqual(["pub"]);
-    expect(stack.device.get("svc.agent")).toBeUndefined();
-    expect(stack.device.services.readiness("agent", { requiresAuth: true })).toBe("auth_expired");
+    expect(stack.device.get("svc.demos")).toBeUndefined();
+    expect(stack.device.services.readiness("demos", { requiresAuth: true })).toBe("auth_expired");
   });
 });

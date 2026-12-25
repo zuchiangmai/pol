@@ -2,7 +2,7 @@
 
 City Board coordinates public replay work for one city. It runs inside the existing Pol host. The [workflow kernel](../../vendor/dsh-kanban/README.md) keeps attempts, stage history, reviews, and recovery state in `workflow.sqlite`. The host keeps methods, releases, assignments, room messages, and billing references in `board.sqlite` under the same records root. The standard data backup can read both databases while the host runs. Each SQLite snapshot is consistent within its own database. For a common recovery point across the board, workflow, agent and venue stores, stop writers before taking the snapshot.
 
-The [Agent service](../svc-agent/README.md) owns the city roster and runs jobs for both Board and Demos. On first open, Board checks existing city agent IDs and revisions, imports them into the city owner’s roster, then removes the old entries. If the stores disagree, restore a consistent pair before resuming work. Board waits for a durable job before recording a pending charge. The workflow retains its own attempt history and checks plugin receipts independently.
+The [Demos host service](../svc-demos/README.md) owns the city roster and runs jobs for both Board and Demos. On first open, Board checks existing city agent IDs and revisions, imports them into the city owner’s roster, then removes the old entries. If the stores disagree, restore a consistent pair before resuming work. Board waits for a durable job before recording a pending charge. The workflow retains its own attempt history and checks plugin receipts independently.
 
 The kernel holds a SQLite write reservation on `workflow.sqlite.owner.sqlite` across commands. This empty database carries no owner identity. Closing the connection or exiting the process releases the reservation. A restored copy acquires its own lock. Keep the file private and in place while the host runs. When upgrading from a build that holds the data file exclusively, release that old connection before the first backup.
 
@@ -12,7 +12,7 @@ The host bundle leaves the service disabled by default. The preview and producti
 
 ```json
 [
-  { "op": "disabled", "id": "agent", "disabled": false },
+  { "op": "disabled", "id": "demos", "disabled": false },
   { "op": "disabled", "id": "venue", "disabled": false },
   { "op": "disabled", "id": "workflow", "disabled": false }
 ]

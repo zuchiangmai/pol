@@ -360,7 +360,7 @@ export function modelConfig(): EmbassyConfigState {
     from: "city",
     at: 0,
     fields: [{ name: "key", label: "API Key", envName: "", set: true, from: "city" }],
-    powers: id === "exe" ? ["agent"] : ["ai"],
+    powers: id === "exe" ? ["demos"] : ["ai"],
   });
   const main = base.ai.main;
   const fallbacks = [

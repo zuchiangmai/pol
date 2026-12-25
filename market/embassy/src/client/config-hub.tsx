@@ -318,8 +318,8 @@ function CapabilitiesPage({ desk, config }: { readonly desk: Desk; readonly conf
                             </span>
                           ) : null}
                         </span>
-                        {cap.id === "agent" ? <span className="m">{t(cap.summary)}</span> : null}
-                        {cap.id === "agent" ? (
+                        {cap.id === "demos" ? <span className="m">{t(cap.summary)}</span> : null}
+                        {cap.id === "demos" ? (
                           on ? (
                             <AssistantDetails desk={desk} />
                           ) : own && !closed ? (
@@ -365,7 +365,7 @@ function CapabilitiesPage({ desk, config }: { readonly desk: Desk; readonly conf
                         />
                       ) : (
                         <span className={`em-tag${on ? " on" : ""}`}>
-                          {on ? t("On") : !own && cap.id === "agent" ? t("Unverified") : t("Off")}
+                          {on ? t("On") : !own && cap.id === "demos" ? t("Unverified") : t("Off")}
                         </span>
                       )}
                     </li>

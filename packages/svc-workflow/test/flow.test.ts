@@ -3,13 +3,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BoardAction, BoardTask, PublicReplay, RuleInput } from "@pol/contract/svc/workflow";
-import { AgentStore, type CityWorkInput, type CityWorkReceipt, type CityWorkService, createCityWork } from "@pol/svc-agent";
+import type { CityWorkInput, CityWorkReceipt, CityWorkService } from "@pol/svc-city-mcp";
 import { memoryLimits, Quota, QuotaLedger } from "@pol/svc-kit";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { CityBoard } from "../src/board.ts";
 import { openKernel } from "../src/kernel/index.ts";
 import { hash, required } from "../src/rules.ts";
 import { RegistryStore } from "../src/store.ts";
+import { AgentStore, createCityWork } from "./work-fixture.ts";
 
 let service: AgentStore;
 beforeEach(async () => {

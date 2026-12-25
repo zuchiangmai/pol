@@ -38,7 +38,7 @@ function follow() {
   const pauses: (() => void)[] = [];
   const seen: string[] = [];
   const subscriptions = taskSubscriptions({
-    "svc.agent": {
+    "svc.demos": {
       call: vi.fn(),
       watch: (_call: string, _input: object, next: typeof send) => {
         send = next;

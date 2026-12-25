@@ -52,7 +52,6 @@ export const KINDS = {
     "@pol/city-index",
     "@pol/devdir",
     "@pol/svc-city-mcp",
-    "@pol/svc-agent",
     "@pol/svc-ai",
     "@pol/svc-art",
     "@pol/svc-config",

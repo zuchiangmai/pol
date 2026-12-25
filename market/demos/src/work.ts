@@ -385,8 +385,8 @@ function publicOnly(skill: PrivateSkill) {
 }
 
 export function createWork(
-  ctx: Pick<DemosCtx, "svc.agent" | "svc.workflow" | "data" | "random" | "city">,
-  agentClient: SharedServiceClient<"svc.agent">,
+  ctx: Pick<DemosCtx, "svc.demos" | "svc.workflow" | "data" | "random" | "city">,
+  agentClient: SharedServiceClient<"svc.demos">,
   workflowClient: SharedServiceClient<"svc.workflow">,
   outbox: ReliableOutbox<DemosOutboxMeta>,
   snapshot: () => DemosSnapshot,

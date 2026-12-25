@@ -93,7 +93,7 @@ test("a pending app request can be completed in chat and a failed resume can be 
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "approve") {
@@ -341,7 +341,7 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
       },
     },
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "memory-list") return { memories: [] };
@@ -571,7 +571,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   let restoredSeq = 0;
 
   device.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call, input) => {
       if (
         call === "start" ||
@@ -1036,7 +1036,7 @@ test.each([
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "start") return { ...base, state: "queued" };
@@ -1101,7 +1101,7 @@ test("memory review displays the Shared indicator in English and Simplified Chin
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "start") return { ...base, state: "queued" };
@@ -1155,7 +1155,7 @@ test.each([
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (method, args) => {
+      demos: adaptAgentView(async (method, args) => {
         if (method === "state") return { key: "ok" };
         if (method === "list") return { jobs: [] };
         if (method === "start") return { ...base, state: "queued" };
@@ -1249,7 +1249,7 @@ test("publication review shows the destination and complete content and a partia
       },
     },
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "start") return { ...base, state: "queued" };
@@ -1473,7 +1473,7 @@ test("cohesive Garden card renders read-only result summary with Preview, skips 
       },
     },
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "start") return { ...base, state: "queued" };
@@ -1596,7 +1596,7 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "start")
@@ -1693,7 +1693,7 @@ test.each(["button", "继续", "Resume"])(
       roles: ["coordinator"],
       now: at,
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "say") {
@@ -1827,7 +1827,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
       },
     },
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok", provider: "DeepSeek" };
         if (call === "list") return { jobs: [] };
         if (call === "start") {
@@ -2169,7 +2169,7 @@ test("keeps a draft through service discovery and only opens setup for a confirm
   await vi.waitFor(() => expect(connection()?.textContent).toBe("未連接"));
   await applyLanguages(["en"]);
   device.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call) => (call === "state" ? { configured: true } : { jobs: [] })),
   );
   await device.settle();
@@ -2189,7 +2189,7 @@ test("keeps a draft through service discovery and only opens setup for a confirm
   expect(draft()?.value).toBe("Keep this draft");
 
   device.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call) => (call === "state" ? { configured: false } : { jobs: [] })),
   );
   await vi.waitFor(() => expect(box.querySelector(".dm-alert-banner")).not.toBeNull());
@@ -2199,7 +2199,7 @@ test("keeps a draft through service discovery and only opens setup for a confirm
   expect(box.textContent).toContain("Embassy");
   expect(box.textContent).not.toContain("AI Settings");
 
-  device.serve("agent", undefined);
+  device.serve("demos", undefined);
   await vi.waitFor(() => expect(box.querySelector(".dm-alert-banner")).toBeNull());
   expect(send()?.disabled).toBe(true);
   expect(draft()?.value).toBe("Keep this draft");
@@ -2371,7 +2371,7 @@ test("The drawer keeps background learning out of files, manages routines, and r
     now: NOW,
     commandBus: createPeerCommandBus(() => drawerPeer!),
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok", provider: "DeepSeek" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") {
@@ -2678,7 +2678,7 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
     residents: ["did:zu:ada"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok", provider: "DeepSeek" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
@@ -2930,7 +2930,7 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
     seedCoordinatorRole(device);
     await seedContentBot(device);
     device.serve(
-      "agent",
+      "demos",
       adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok", provider: "DeepSeek" };
         if (call === "list") {
@@ -3108,7 +3108,7 @@ test("waiting status is a single noninteractive line that clears when work stops
   const retrying = "All cloud computers are busy. This task will retry automatically.";
   let phase: "queued" | "retrying" | "thinking" | "tool" | "plan" | "stopped" | "done" = "queued";
   device.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call) => {
       if (call === "state") return { key: "ok", provider: "DeepSeek" };
       if (call === "list") return { jobs: [] };
@@ -3360,7 +3360,7 @@ test.each([false, true])("renders optimistic input, restores errors and times vi
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, args) => {
+      demos: adaptAgentView(async (call, args) => {
         if (call === "state") return { key: "ok" };
         if (call === "botsStatus") return { bots: [] };
         if (call === "memoryList") return { memories: [] };
@@ -3534,7 +3534,7 @@ test("composer supersedes pending tool approval naturally on Enter, keeps drawer
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "routine-list") return { routines: [] };
@@ -3815,7 +3815,7 @@ test("approving a personal_memory card in chat refreshes Knowledge cards automat
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "routine-list") return { routines: [] };
@@ -3982,7 +3982,7 @@ test("only an explicit private request opens the event draft skill, and every ac
     residents: ["did:zu:ada"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         calls.push(call);
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
@@ -4080,7 +4080,7 @@ test("chat accepts rapid pastes and dropped files, preserves text and sends only
     residents: ["did:zu:writer"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "upload") {
@@ -4230,7 +4230,7 @@ test("HomeChatStage renders live background child Recap writing activity while p
     residents: ["did:zu:ada"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "get") {

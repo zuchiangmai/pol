@@ -8,7 +8,7 @@ const deploy = join(import.meta.dirname, "../../../deploy");
 describe("the settings of the assistant", () => {
   it.each(globSync("*/layer.json", { cwd: deploy }))("takes what %s gives", (path) => {
     const layer = JSON.parse(readFileSync(join(deploy, path), "utf8")) as { patches: { op: string; id: string; config?: unknown }[] };
-    for (const { op, id, config } of layer.patches) if (op === "config" && id === "agent") expect(() => Config(config)).not.toThrow();
+    for (const { op, id, config } of layer.patches) if (op === "config" && id === "demos") expect(() => Config(config)).not.toThrow();
   });
 
   it("copies cloud computers from the one that a site names, and refuses a setting it does not have", () => {

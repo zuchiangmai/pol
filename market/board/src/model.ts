@@ -25,7 +25,7 @@ import type { BoardAction, BoardSnapshot } from "@pol/contract/svc/workflow";
 import type { ValueMap } from "@pol/zu";
 import { type BoardAgentOps, type BoardCommands, boardCommands } from "./commands.ts";
 
-export type BoardContext = AppContext<"city" | "random", "svc.workflow" | "svc.agent" | "domain.services" | "data" | "clock">;
+export type BoardContext = AppContext<"city" | "random", "svc.workflow" | "svc.demos" | "domain.services" | "data" | "clock">;
 export interface BoardState {
   readonly scope: string;
   readonly board?: BoardSnapshot;
@@ -109,7 +109,7 @@ export function boardModel(ctx: BoardContext): BoardModel {
     hasPermission: () => isCoordinator(ctx),
     scopeOf: () => scopeOf(ctx),
   });
-  const agentClient = createServiceClient(ctx, "svc.agent", {
+  const agentClient = createServiceClient(ctx, "svc.demos", {
     requiresAuth: true,
     hasPermission: () => isCoordinator(ctx),
     scopeOf: () => scopeOf(ctx),

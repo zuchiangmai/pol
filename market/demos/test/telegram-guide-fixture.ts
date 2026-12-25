@@ -1,16 +1,37 @@
-import { createHash, randomBytes } from "node:crypto";
-import { parseAssistantRoster } from "@pol/app-kit";
-import {
-  containsTelegramToken,
-  type TelegramConfirmation,
-  type TelegramRequest,
-  type TelegramTurn,
-  validTelegramUsername,
-} from "@pol/contract/svc/telegram";
+import { createHash } from "node:crypto";
+import type { AgentImChannelStatus, AgentImPlatformId } from "@pol/contract/svc/demos";
+import { containsTelegramToken, type TelegramRequest, type TelegramTurn, validTelegramUsername } from "@pol/contract/svc/telegram";
 import { SvcFailure } from "@pol/svc-kit";
-import type { ImConnectorService } from "./im-connector.ts";
-import type { AgentImChannelRow } from "./im-store.ts";
-import type { AgentStore } from "./store.ts";
+
+export interface ImPreferences {
+  readonly inlineApproval: boolean;
+  readonly notify: "review" | "all" | "reply";
+  readonly routedBots: readonly string[];
+}
+
+export interface AgentImChannelRow extends ImPreferences {
+  readonly channelId: string;
+  readonly hookId: string;
+  readonly city: string;
+  readonly owner: string;
+  readonly bot: string;
+  readonly platform: AgentImPlatformId;
+  readonly enabled: boolean;
+  readonly status: AgentImChannelStatus;
+  readonly botToken?: string;
+  readonly webhookSecret: string;
+  readonly botUserId?: string;
+  readonly botUsername?: string;
+  readonly botDisplayName?: string;
+  readonly linkedAccountLabel?: string;
+  readonly targetChatId?: string;
+  readonly targetThreadId?: number;
+  readonly chatTitle?: string;
+  readonly managedSuggestedUsername?: string;
+  readonly lastError?: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
 
 function tag(value: string) {
   return createHash("sha256").update(value).digest("hex").slice(0, 4);
@@ -189,111 +210,4 @@ export function nextTelegramTurn(input: TelegramRequest, context: GuideContext):
     explicit ||
     /^(?:个人(?:私聊)?|私聊|自己(?:用)?|personal|private|myself)$/i.test(reply);
   return { bot, step: setup ? "mode" : "pass" };
-}
-
-type Ticket = { asker: string; bot: string; step: string; binding: string; expires: number; bots: string[] };
-
-function binding(row: AgentImChannelRow) {
-  return JSON.stringify([row.channelId, row.updatedAt, row.botUserId, row.targetChatId, row.targetThreadId, row.enabled, row.status]);
-}
-
-export function createTelegramGuide(opts: { city: string; store: AgentStore; service: ImConnectorService; now: () => number }) {
-  const pending = new Map<string, Ticket>();
-  const ownerOf = (asker: string, bot: string) => (bot === "city" ? opts.city : asker);
-  const get = (asker: string, bot: string) => opts.store.im.getChannel(opts.city, ownerOf(asker, bot), bot, "telegram");
-  const rosterOf = (owner: string) => parseAssistantRoster(opts.store.rosters.read({ city: opts.city, owner }).state);
-  return {
-    guide(asker: string, input: TelegramRequest): TelegramTurn {
-      if (
-        !/^[a-z0-9_-]{1,64}$/i.test(input.bot) ||
-        input.text.length > 5000 ||
-        (input.occupied?.length ?? 0) > 64 ||
-        (input.bots?.length ?? 0) > 512 ||
-        containsTelegramToken(JSON.stringify(input))
-      )
-        throw new SvcFailure("bad");
-      const roster = rosterOf(asker);
-      const bots = roster?.bots.filter((b) => !b.removed).map(({ id, name }) => ({ id, name })) ?? [...(input.bots ?? [])];
-      if (!bots.some((b) => b.id === "demos") && !roster?.bots.some((b) => b.id === "demos" && b.removed))
-        bots.push({ id: "demos", name: "Demos" });
-      const owner = ownerOf(asker, input.bot);
-      const channel = get(asker, input.bot);
-      const taken = opts.store.im
-        .listChannels(opts.city, owner)
-        .filter((row) => row.bot !== input.bot)
-        .flatMap((row) => [row.botUsername, row.managedSuggestedUsername].filter((v): v is string => !!v).map((v) => v.toLowerCase()));
-      const turn = nextTelegramTurn({ ...input, bots, main: roster?.main || input.main || "demos" }, { owner, channel, taken });
-      if (turn.step === "pass") return turn;
-      const now = opts.now();
-      for (const [key, row] of pending) if (row.expires <= now || (row.asker === asker && row.bot === input.bot)) pending.delete(key);
-      if (turn.card !== "form" || !channel) return turn;
-      if (pending.size >= 4096) throw new SvcFailure("busy");
-      const ticket = randomBytes(20).toString("hex");
-      pending.set(ticket, {
-        asker,
-        bot: input.bot,
-        step: turn.step,
-        binding: binding(channel),
-        expires: now + 600_000,
-        bots: bots.map((b) => b.id),
-      });
-      return { ...turn, ticket, recipient: channel.chatTitle || channel.linkedAccountLabel || channel.botUsername || input.bot };
-    },
-    async confirm(asker: string, input: TelegramConfirmation) {
-      const entry = pending.get(input.ticket);
-      const channel = get(asker, input.bot);
-      if (
-        !entry ||
-        entry.asker !== asker ||
-        entry.bot !== input.bot ||
-        entry.step !== input.step ||
-        entry.expires <= opts.now() ||
-        !channel ||
-        binding(channel) !== entry.binding
-      )
-        throw new SvcFailure("deny", "Review the current connection first.");
-      pending.delete(input.ticket);
-      if (input.step === "disconnect") {
-        const result = await opts.service.disconnectChannel(asker, { platform: "telegram", bot: input.bot, owner: channel.owner });
-        return { status: result.disconnected ? "disconnected" : "failed" };
-      }
-      if (channel.status !== "connected") throw new SvcFailure("bad");
-      if (input.step === "edit") {
-        const { notify, inlineApproval } = input;
-        const routedBots = [...new Set(input.routedBots ?? [])];
-        const roster = rosterOf(asker);
-        if (
-          (notify !== "review" && notify !== "reply" && notify !== "all") ||
-          typeof inlineApproval !== "boolean" ||
-          routedBots.some(
-            (id) =>
-              channel.owner === opts.city ||
-              id === input.bot ||
-              id === "city" ||
-              !entry.bots.includes(id) ||
-              (roster && id !== "demos" && !roster.bots.some((b) => b.id === id && !b.removed)),
-          )
-        )
-          throw new SvcFailure("bad");
-        const saved = opts.store.im.updateChannel(channel.channelId, { notify, inlineApproval, routedBots, updatedAt: opts.now() });
-        return { status: saved ? "saved" : "failed" };
-      }
-      const message = input.message?.trim();
-      if (
-        input.step !== "send" ||
-        !channel.enabled ||
-        !channel.targetChatId ||
-        !message ||
-        message.length > 4096 ||
-        containsTelegramToken(message)
-      )
-        throw new SvcFailure("bad");
-      const result = await opts.service.deliverCard(
-        channel,
-        { chatId: channel.targetChatId, ...(channel.targetThreadId !== undefined ? { threadId: channel.targetThreadId } : {}) },
-        { operationId: `owner:${input.ticket}`, text: message },
-      );
-      return { status: result.status };
-    },
-  };
 }

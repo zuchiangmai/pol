@@ -81,11 +81,11 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
   const appWithWatch = {
     ...demos,
     apply(ctx: DemosCtx) {
-      const baseAgent = ctx["svc.agent"];
+      const baseAgent = ctx["svc.demos"];
       if (!baseAgent) throw new Error("Missing svc.agent");
       demos.apply({
         ...ctx,
-        "svc.agent": {
+        "svc.demos": {
           ...baseAgent,
           watch(_call, input, next, end) {
             const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
@@ -149,7 +149,7 @@ test("optimistic repeated-text steer transitions cleanly through lost receipt to
           rooms: [],
         },
       }),
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home") {
@@ -480,7 +480,7 @@ test("double-clicking inline cross-owner Send or concurrently invoking teamActio
           rooms: [],
         },
       }),
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home")

@@ -1040,7 +1040,7 @@ function assistantConfig(cloud: EmbassyProvider["status"], model: EmbassyProvide
     from: "city",
     at: 0,
     fields: [],
-    powers: ["agent"],
+    powers: ["demos"],
   });
   const main = { provider: "openrouter", model: "main" };
   return {
@@ -1061,8 +1061,8 @@ function assistantConfig(cloud: EmbassyProvider["status"], model: EmbassyProvide
 }
 
 async function assistantRow(config?: EmbassyConfigState, on = true) {
-  const { box } = await draw({ sub: `${CITY}/capabilities`, switches: [{ id: "agent", on }], config });
-  const row = box.querySelector<HTMLElement>('[data-svc="agent"]');
+  const { box } = await draw({ sub: `${CITY}/capabilities`, switches: [{ id: "demos", on }], config });
+  const row = box.querySelector<HTMLElement>('[data-svc="demos"]');
   if (!row) throw new Error("Missing assistant row");
   return row;
 }
@@ -1206,7 +1206,7 @@ test("主机服务: a host that offers no switches shows every service's state, 
   expect(fixed.box.querySelector('.em-svcs [role="switch"]')).toBeNull();
   expect(texts(fixed.box, ".em-svcs [data-fixed]")).toHaveLength(12);
   expect(fixed.box.querySelector('[data-svc="ai"] .em-tag')?.textContent).toBe("已启用");
-  expect(fixed.box.querySelector('[data-svc="agent"] .em-tag')?.textContent).toBe("尚未验证");
+  expect(fixed.box.querySelector('[data-svc="demos"] .em-tag')?.textContent).toBe("尚未验证");
   expect(fixed.box.querySelector('[data-svc="social"] .em-tag')?.textContent).toBe("未启用");
   await unmount();
 
@@ -1262,11 +1262,11 @@ test("in a closed city a coordinator sees every section as it stands and nothing
   const foundations = await draw({
     ...closed,
     sub: `${CITY}/capabilities`,
-    switches: [{ id: "agent", on: true }],
+    switches: [{ id: "demos", on: true }],
     config: assistantConfig("missing", "missing"),
   });
-  expect(foundations.box.querySelector('[data-svc="agent"] .em-inline-link')).toBeNull();
-  expect(foundations.box.querySelector('[data-svc="agent"]')?.textContent).toContain("未配置");
+  expect(foundations.box.querySelector('[data-svc="demos"] .em-inline-link')).toBeNull();
+  expect(foundations.box.querySelector('[data-svc="demos"]')?.textContent).toContain("未配置");
   expect(foundations.box.querySelector("[data-switch]")).toBeNull();
   await unmount();
   const models = await draw({ ...closed, sub: "models", config: data.modelConfig() });

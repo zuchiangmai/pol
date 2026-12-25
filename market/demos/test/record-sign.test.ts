@@ -29,7 +29,7 @@ async function openWith(input: string) {
     now: NOW,
     commandBus: createPeerCommandBus(() => peer!),
     services: {
-      agent: adaptAgentView(async (call, args) => {
+      demos: adaptAgentView(async (call, args) => {
         const job = { job: "job_sign", bot: "content", owner: ALICE, role: "editor" };
         if (call === "state") return { key: "ok", provider: "DeepSeek" };
         if (call === "list") return { jobs: [] };

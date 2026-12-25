@@ -11,7 +11,7 @@ function setup(agentCall?: ReturnType<typeof vi.fn>) {
     city: { source: view, now: view.getSnapshot },
     random: { bytes: () => new Uint8Array(16) },
     "svc.workflow": { call },
-    ...(agentCall ? { "svc.agent": { call: agentCall } } : {}),
+    ...(agentCall ? { "svc.demos": { call: agentCall } } : {}),
     effect: (fn: () => void) => fn(),
   };
   const model = boardModel(ctx as never);

@@ -4,9 +4,9 @@ import { type AiBudget, type Meter, type MeterSpec, meterChat, ProviderError, ty
 import type { WorkLimits } from "./bot-lists.ts";
 import type { Config } from "./config.ts";
 
-export function agentMeter(config: Pick<LiveFields<Config>, "tokensPerDay" | "cityTokensPerDay" | "microsPerMillionTokens">): MeterSpec {
+export function demosMeter(config: Pick<LiveFields<Config>, "tokensPerDay" | "cityTokensPerDay" | "microsPerMillionTokens">): MeterSpec {
   return {
-    service: "agent",
+    service: "demos",
     id: "tokens",
     label: "Cloud agent",
     unit: "tokens",
@@ -16,6 +16,8 @@ export function agentMeter(config: Pick<LiveFields<Config>, "tokensPerDay" | "ci
     costMicrosPerUnit: () => readLive(config.microsPerMillionTokens) / 1_000_000,
   };
 }
+
+export const agentMeter = demosMeter;
 
 export function payerOf(city: string, { ownerId, askerId }: { readonly ownerId: string; readonly askerId: string }): string {
   return ownerId === city ? city : askerId;
@@ -59,7 +61,7 @@ export function billedModels({ city, meter, ledger, microsPerMillionTokens, limi
     const billing = ledger && {
       ledger,
       payer,
-      service: "agent",
+      service: "demos",
       purpose: "chat",
       task: scope.threadId,
       bot: scope.botId,

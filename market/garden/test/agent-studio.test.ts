@@ -27,7 +27,7 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
     summaryReply: "Generated via async cloud agent.",
   });
 
-  device.serve("agent", async (call, input) => {
+  device.serve("demos", async (call, input) => {
     agentCalls.push(call);
     if (call === "start") return { job: "ag_garden_1", state: "queued" };
     if (call === "view") {
@@ -93,7 +93,7 @@ test("template generation uses the previous home and preserves local edits when 
   const device = start(garden, { me: "did:zu:owner" });
   const model = device.model<GardenModel>("garden");
   const requests: string[] = [];
-  device.serve("agent", async (call, input) => {
+  device.serve("demos", async (call, input) => {
     if (call === "start") {
       requests.push(JSON.stringify(input));
       return { job: "style", state: "queued" };
