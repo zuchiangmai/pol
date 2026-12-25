@@ -17,6 +17,7 @@ import {
   createReleaseBridge,
   createStaleChunkRecovery,
   isDynamicImportError,
+  isPageBusy,
   keepFresh,
   requireBootModule,
   type SoftwareAction,
@@ -475,6 +476,23 @@ const bootCityPage = async (): Promise<App> => {
 
     const preopenedKeyring = bootKeyring;
     const bindKeyring = bindKeys;
+    const liveModules: Record<string, () => Promise<unknown>> = staleChunks.wrap({
+      ...(readOnlyCrawler ? { "@pol/web/crawler-guard": () => Promise.resolve(crawlerGuardModule) } : {}),
+      ...deviceShell,
+      ...pageShell,
+      ...(preopenedKeyring && bindKeyring
+        ? {
+            "@pol/device/keys": () =>
+              Promise.resolve(
+                bindKeyring(preopenedKeyring, () => {
+                  keyringAdopted = true;
+                }),
+              ),
+          }
+        : {}),
+      ...release.modules,
+      ...workshopPageModules(),
+    });
     const device = await boot(
       profiles.page,
       [
@@ -524,27 +542,82 @@ const bootCityPage = async (): Promise<App> => {
           ],
         },
       ],
-      {
-        modules: staleChunks.wrap({
-          ...(readOnlyCrawler ? { "@pol/web/crawler-guard": () => Promise.resolve(crawlerGuardModule) } : {}),
-          ...deviceShell,
-          ...pageShell,
-          ...(preopenedKeyring && bindKeyring
-            ? {
-                "@pol/device/keys": () =>
-                  Promise.resolve(
-                    bindKeyring(preopenedKeyring, () => {
-                      keyringAdopted = true;
-                    }),
-                  ),
-              }
-            : {}),
-          ...release.modules,
-          ...workshopPageModules(),
-        }),
-      },
+      { modules: liveModules },
     );
     device.ctx.effect(() => release.dispose, "page.modules");
+    if (!DEV && !readOnlyCrawler) {
+      const knownRevs = new Map<string, string>(initialCatalog.plugins.map((plugin) => [plugin.name, plugin.rev]));
+      let pluginEtag = "";
+      let lastPluginCheck = 0;
+      let checkingPlugins = false;
+      const syncLivePlugins = async (): Promise<void> => {
+        if (checkingPlugins) return;
+        const now = Date.now();
+        if (now - lastPluginCheck < 60_000) return;
+        checkingPlugins = true;
+        lastPluginCheck = now;
+        try {
+          const res = await fetch("/.well-known/pol-head/plugins", {
+            cache: "no-cache",
+            ...(pluginEtag ? { headers: { "if-none-match": pluginEtag } } : {}),
+          });
+          if (res.status === 304 || !res.ok) return;
+          const nextEtag = res.headers.get("etag");
+          if (nextEtag) pluginEtag = nextEtag;
+          const parsed = parsePluginCatalog(await res.json());
+          if (!parsed || parsed.abi !== WEB_PLATFORM_ABI) return;
+          let changed = parsed.plugins.length !== knownRevs.size;
+          const nextNames = new Set(parsed.plugins.map((plugin) => plugin.name));
+          for (const plugin of parsed.plugins) {
+            if (knownRevs.get(plugin.name) === plugin.rev) continue;
+            await release.applyPlugin({
+              name: plugin.name,
+              rev: plugin.rev,
+              entries: plugin.entries,
+              integrity: Object.fromEntries(Object.entries(plugin.files).map(([path, info]) => [path, info.integrity])),
+              external: plugin.external,
+              lazy: plugin.lazy,
+            });
+            for (const [key, loader] of Object.entries(release.modules)) {
+              if (!Object.hasOwn(liveModules, key)) liveModules[key] = () => staleChunks.guard(loader);
+            }
+            knownRevs.set(plugin.name, plugin.rev);
+            changed = true;
+          }
+          for (const existing of [...knownRevs.keys()]) {
+            if (!nextNames.has(existing)) {
+              knownRevs.delete(existing);
+              changed = true;
+            }
+          }
+          if (changed) {
+            const apps = device.ctx.get("apps");
+            if (apps) {
+              await apps.syncCatalog(mergeShippedEntries(shellShipped, parsed.plugins), {
+                isBusy: () => isPageBusy(document),
+              });
+            }
+          }
+        } catch {
+        } finally {
+          checkingPlugins = false;
+        }
+      };
+      const onVisibility = (): void => {
+        if (document.visibilityState === "visible") void syncLivePlugins();
+      };
+      document.addEventListener("visibilitychange", onVisibility);
+      const timer = window.setInterval(() => {
+        if (document.visibilityState === "visible") void syncLivePlugins();
+      }, 30 * 60_000);
+      device.ctx.effect(
+        () => () => {
+          document.removeEventListener("visibilitychange", onVisibility);
+          window.clearInterval(timer);
+        },
+        "page.plugins.sync",
+      );
+    }
     if (bootAccount.resolved && account !== undefined) {
       let reconciling = false;
       const reconcileLoadedDid = (loadedDid: string | undefined): void => {

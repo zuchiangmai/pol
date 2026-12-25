@@ -421,7 +421,7 @@ export class AppsService extends Service {
   private readonly target: string;
   private readonly lazy: boolean;
   private readonly workerTimeoutMs: number;
-  private readonly shippedEntries: ShippedCatalog;
+  private shippedEntries: ShippedCatalog;
   private roster: Roster = { apps: [], removed: [], wanted: [], chosen: {} };
   private readonly scopedApps = new Map<string, Installed>();
   private readonly errors = new Map<string, string>();
@@ -432,6 +432,8 @@ export class AppsService extends Service {
   private readonly opEpoch = new Map<string, symbol>();
   private readonly unmounting = new Map<string, Promise<void>>();
   private readonly rowOwners = new Map<string, AppMount>();
+  private readonly pendingHotSwaps = new Map<string, { readonly previous: Installed; readonly wasClient: boolean }>();
+  private readonly hotSwapping = new Set<string>();
   private tileTimer: ReturnType<typeof setTimeout> | undefined;
   private bundleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly companionTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -463,6 +465,141 @@ export class AppsService extends Service {
   /** Precompiled built-in app catalogue carried by this build. */
   catalog(): ShippedCatalog {
     return this.shippedEntries;
+  }
+
+  /** Updates the built-in catalog at runtime and hot-swaps mounted plugins whose CID changed, deferring foreground busy routes. */
+  async syncCatalog(entries: readonly ShippedEntry[], options?: { readonly isBusy?: () => boolean }): Promise<readonly string[]> {
+    if (this.disposed) return [];
+    const nextCatalog = shippedCatalogOf(entries);
+    this.shippedEntries = nextCatalog;
+    const byId = new Map(nextCatalog.listings.map((l) => [l.id, l]));
+    const retiredIds: string[] = [];
+    const toSwap: { readonly updated: Installed; readonly previous: Installed; readonly wasClient: boolean }[] = [];
+    let rosterChanged = false;
+    const nextApps: Installed[] = [];
+
+    for (const app of this.roster.apps) {
+      if (app.publisher !== POL) {
+        nextApps.push(app);
+        continue;
+      }
+      if (entries.length > 0 && !nextCatalog.catalogued.has(app.id)) {
+        retiredIds.push(app.id);
+        rosterChanged = true;
+        continue;
+      }
+      const listing = byId.get(app.id);
+      if (!listing) {
+        nextApps.push(app);
+        continue;
+      }
+      const types = listing.types ? readDeclaredTypes({ types: listing.types }) : undefined;
+      const fills = fillsField(listing.fills);
+      const updated: Installed = {
+        id: app.id,
+        city: app.city,
+        publisher: POL,
+        name: listing.name,
+        title: listing.title,
+        version: listing.version,
+        listing: listing.cid,
+        code: "",
+        grants: listing.grants,
+        services: [...listing.services],
+        byDefault: app.byDefault,
+        icon: listing.icon,
+        color: listing.color,
+        for: listing.for,
+        desk: listing.desk,
+        ...(types && types.length > 0 ? { types } : {}),
+        ...fills,
+        ...(listing.hasTile ? { hasTile: true } : {}),
+        enabled: app.enabled,
+      };
+      if (JSON.stringify(updated) !== JSON.stringify(app)) rosterChanged = true;
+      nextApps.push(updated);
+      this.modules.delete(app);
+      if (app.listing !== updated.listing && updated.enabled !== false) {
+        const mounted = this.mounts.has(app.id) || Boolean(this.loader?.store[rowId(app.id)]);
+        if (mounted) {
+          const existingPending = this.pendingHotSwaps.get(app.id);
+          const wasClient = existingPending?.wasClient ?? Boolean(this.loader?.store[clientRowId(app.id)]);
+          const rollbackTarget = existingPending?.previous ?? app;
+          if (this.routeNeeds(updated) && options?.isBusy?.() === true) {
+            this.pendingHotSwaps.set(app.id, { previous: rollbackTarget, wasClient });
+          } else {
+            this.pendingHotSwaps.delete(app.id);
+            toSwap.push({ updated, previous: rollbackTarget, wasClient });
+          }
+        }
+      }
+    }
+
+    if (rosterChanged) {
+      this.roster = { ...this.roster, apps: nextApps };
+      this.write();
+    }
+
+    for (const id of retiredIds) {
+      this.pendingHotSwaps.delete(id);
+      this.nextEpoch(id);
+      await this.unmount(id);
+      this.errors.delete(id);
+      this.waiting.delete(id);
+    }
+
+    const swapped: string[] = [];
+    for (const item of toSwap) {
+      if (await this.hotSwapApp(item.updated, item.previous, item.wasClient)) {
+        swapped.push(item.updated.name);
+      }
+    }
+    return swapped;
+  }
+
+  /** Attempts to apply any hot-swaps previously deferred while their foreground route was busy. */
+  async flushHotSwaps(options?: { readonly isBusy?: () => boolean }): Promise<readonly string[]> {
+    if (this.disposed || this.pendingHotSwaps.size === 0) return [];
+    const swapped: string[] = [];
+    for (const [id, pending] of [...this.pendingHotSwaps.entries()]) {
+      const current = this.roster.apps.find((a) => a.id === id);
+      if (!current || current.enabled === false || (!this.mounts.has(id) && !this.loader?.store[rowId(id)])) {
+        this.pendingHotSwaps.delete(id);
+        continue;
+      }
+      if (this.routeNeeds(current) && options?.isBusy?.() === true) continue;
+      this.pendingHotSwaps.delete(id);
+      if (await this.hotSwapApp(current, pending.previous, pending.wasClient)) {
+        swapped.push(current.name);
+      }
+    }
+    return swapped;
+  }
+
+  private async hotSwapApp(updated: Installed, previous: Installed, wasClient: boolean): Promise<boolean> {
+    if (this.disposed) return false;
+    this.modules.delete(previous);
+    this.modules.delete(updated);
+    this.hotSwapping.add(updated.id);
+    try {
+      await this.unmount(updated.id);
+      if (this.disposed) return false;
+      await this.ensureMounted(updated, wasClient);
+      if (this.disposed) return false;
+      if (!this.errors.has(updated.id)) return true;
+      await this.unmount(updated.id);
+      this.roster = {
+        ...this.roster,
+        apps: this.roster.apps.map((a) => (a.id === updated.id ? previous : a)),
+      };
+      this.errors.delete(updated.id);
+      this.modules.delete(previous);
+      await this.ensureMounted(previous, wasClient);
+      this.write();
+      return false;
+    } finally {
+      this.hotSwapping.delete(updated.id);
+    }
   }
 
   private reconcileShipped(): boolean {
@@ -536,6 +673,8 @@ export class AppsService extends Service {
       this.mounts.clear();
       this.scopedApps.clear();
       this.rowOwners.clear();
+      this.pendingHotSwaps.clear();
+      this.hotSwapping.clear();
       this.warmAgain = false;
       if (this.holding !== undefined) clearTimeout(this.holding);
       this.holding = undefined;
@@ -579,6 +718,7 @@ export class AppsService extends Service {
             this.home.emit("apps/carried");
           }
           void this.syncRoute();
+          if (this.pendingHotSwaps.size > 0) void this.flushHotSwaps();
           this.scheduleTileWarm();
           this.scheduleBundleWarm();
         });
@@ -1954,6 +2094,7 @@ export class AppsService extends Service {
   }
 
   private reportFailure(app: Installed, mount: AppMount): void {
+    if (this.hotSwapping.has(app.id)) return;
     if (mount.current() && !mount.reported && this.errors.has(app.id)) {
       mount.reported = true;
       this.filesFor(app)?.failed?.(app.name);

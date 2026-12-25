@@ -34,6 +34,22 @@ interface FieldElement extends Element {
   readonly value?: string;
 }
 
+const ONBOARDING_PATH = /^\/(?:new|receive|recover|give|link|upgrade)(?:\/|$)/;
+
+/** Whether the document currently has an active sheet, onboarding flow, media playback, iframe, or non-empty input. */
+export function isPageBusy(doc: Document): boolean {
+  if (holds.size > 0 || doc.querySelector(".ui-sheet, .sheet-wrap, .k-wrap")) return true;
+  if (ONBOARDING_PATH.test(doc.location?.pathname ?? "")) return true;
+  const seen = (x: FieldElement): boolean =>
+    x.checkVisibility ? x.checkVisibility({ visibilityProperty: true }) : x.getClientRects ? x.getClientRects().length > 0 : true;
+  if ([...doc.querySelectorAll<HTMLMediaElement>("audio, video")].some((m) => !m.paused && !m.ended)) return true;
+  if ([...doc.querySelectorAll("iframe")].some((el) => seen(el as FieldElement))) return true;
+  return [...doc.querySelectorAll(FIELDS)].some((el) => {
+    const x = el as FieldElement;
+    return !x.readOnly && !x.disabled && seen(x) && Boolean(String(x.isContentEditable ? x.textContent : x.value || "").trim());
+  });
+}
+
 /**
  * Asks the browser for a new release when the page comes back to the front, and reloads
  * into a new release at a calm moment: in the background, or just back and not yet touched.
@@ -47,23 +63,8 @@ export function keepFresh({ sw, doc, reload, now = Date.now, timers = globalThis
   let touched = false;
   let changeSeq = 0;
 
-  const ONBOARDING_PATH = /^\/(?:new|receive|recover|give|link|upgrade)(?:\/|$)/;
-
-  const busy = (): boolean => {
-    if (holds.size > 0 || doc.querySelector(".ui-sheet, .sheet-wrap, .k-wrap")) return true;
-    if (ONBOARDING_PATH.test(doc.location?.pathname ?? "")) return true;
-    const seen = (x: FieldElement): boolean =>
-      x.checkVisibility ? x.checkVisibility({ visibilityProperty: true }) : x.getClientRects ? x.getClientRects().length > 0 : true;
-    if ([...doc.querySelectorAll<HTMLMediaElement>("audio, video")].some((m) => !m.paused && !m.ended)) return true;
-    if ([...doc.querySelectorAll("iframe")].some((el) => seen(el as FieldElement))) return true;
-    return [...doc.querySelectorAll(FIELDS)].some((el) => {
-      const x = el as FieldElement;
-      return !x.readOnly && !x.disabled && seen(x) && Boolean(String(x.isContentEditable ? x.textContent : x.value || "").trim());
-    });
-  };
-
   const maybe = (): void => {
-    if (!stale || busy() || now() - reloaded < RELOAD_GAP) return;
+    if (!stale || isPageBusy(doc) || now() - reloaded < RELOAD_GAP) return;
     stale = false;
     reloaded = now();
     reload();
