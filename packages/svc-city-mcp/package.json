@@ -1,0 +1,20 @@
+{
+  "name": "@pol/svc-city-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pol Application Server, standard JSON-RPC MCP connector, and record webhook bridge for srv-demos.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-mcp": "1.11.0",
+    "@pol/boot": "*",
+    "@pol/contract": "*",
+    "@pol/host": "*",
+    "@pol/srv-demos": "*",
+    "@pol/svc-kit": "*",
+    "@pol/zu": "*",
+    "cordis": "*"
+  }
+}

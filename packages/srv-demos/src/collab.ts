@@ -1,0 +1,869 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { defineDoc, defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
+import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
+import { formatChatDigest, formatSenderHeader } from "./vendor-pi/index.ts";
+
+export type DemosThreadState = "idle" | "running" | "waiting_input" | "failed" | "stopped";
+
+export type MessageBlock =
+  | { readonly kind: "text"; readonly text: string; readonly interim?: boolean }
+  | {
+      readonly kind: "steps";
+      readonly steps: readonly {
+        readonly callId: string;
+        readonly tool: string;
+        readonly summary: string;
+        readonly failed?: boolean;
+      }[];
+    }
+  | {
+      readonly kind: "artifact";
+      readonly artifactId: string;
+      readonly name: string;
+      readonly version: number;
+      readonly mime: string;
+      readonly artifactKind: string;
+      readonly description: string;
+      readonly sizeBytes: number;
+    }
+  | {
+      readonly kind: "question";
+      readonly questionId: string;
+      readonly prompt: string;
+      readonly options?: readonly string[];
+      readonly multiSelect?: boolean;
+      readonly status: "pending" | "answered";
+      readonly answer?: string;
+    }
+  | {
+      readonly kind: "device_work";
+      readonly workId: string;
+      readonly connector: string;
+      readonly action: string;
+      readonly summary: string;
+      readonly payloadJson: string;
+      readonly status: "pending" | "submitted" | "declined";
+    }
+  | {
+      readonly kind: "bot_message";
+      readonly direction: "sent" | "received";
+      readonly peerBotId: string;
+      readonly peerOwnerId: string;
+      readonly text: string;
+    };
+
+export interface DemosThreadMessage {
+  readonly seq: number;
+  readonly messageId: string;
+  readonly threadId: string;
+  readonly role: "user" | "bot" | "system";
+  readonly authorId?: string;
+  readonly authorBotId?: string;
+  readonly requestId?: string;
+  readonly createdAt: number;
+  readonly blocks: readonly MessageBlock[];
+}
+
+export interface DemosThreadMember {
+  readonly threadId: string;
+  readonly memberKind: "user" | "bot";
+  readonly ownerId: string;
+  readonly botId?: string;
+  readonly displayName: string;
+  readonly joinedAt: number;
+}
+
+export interface DemosThreadSummary {
+  readonly threadId: string;
+  readonly botId: string;
+  readonly ownerId: string;
+  readonly title: string;
+  readonly isHome: boolean;
+  readonly isGroup: boolean;
+  readonly state: DemosThreadState;
+  readonly tokens: number;
+  readonly unread: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface DemosBotRecord {
+  readonly ownerId: string;
+  readonly botId: string;
+  readonly displayName: string;
+  readonly soul: string;
+  readonly model?: string;
+  readonly botOnly: boolean;
+  readonly promotedFromOwnerId?: string;
+  readonly promotedFromBotId?: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export interface DemosContextRecord {
+  readonly threadId: string;
+  readonly ownerId: string;
+  readonly botId: string;
+  readonly conversationId: number;
+  readonly lastSeenSeq: number;
+  readonly allowReplyToken: boolean;
+  readonly updatedAt: number;
+}
+
+export interface ConversationScope {
+  readonly threadId: string;
+  readonly ownerId: string;
+  readonly askerId: string;
+  readonly botId: string;
+  readonly botOnly: boolean;
+  readonly isGroupThread: boolean;
+  readonly allowReplyToken: boolean;
+}
+
+export class CollabStore {
+  readonly #db: DatabaseSync;
+  readonly #listeners = new Map<string, Set<(msg: DemosThreadMessage) => void>>();
+
+  constructor(db: DatabaseSync) {
+    this.#db = db;
+    this.#db.exec(`
+      CREATE TABLE IF NOT EXISTS demos_bots (
+        owner_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        soul TEXT NOT NULL DEFAULT '',
+        model TEXT,
+        bot_only INTEGER NOT NULL DEFAULT 0,
+        promoted_from_owner_id TEXT,
+        promoted_from_bot_id TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (owner_id, bot_id)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS demos_threads (
+        thread_id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        primary_bot_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        is_home INTEGER NOT NULL DEFAULT 0,
+        is_group INTEGER NOT NULL DEFAULT 0,
+        state TEXT NOT NULL DEFAULT 'idle',
+        tokens INTEGER NOT NULL DEFAULT 0,
+        unread INTEGER NOT NULL DEFAULT 0,
+        next_seq INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS idx_demos_threads_owner_bot
+        ON demos_threads (owner_id, primary_bot_id, is_home, updated_at DESC);
+      CREATE TABLE IF NOT EXISTS demos_thread_members (
+        thread_id TEXT NOT NULL,
+        member_key TEXT NOT NULL,
+        member_kind TEXT NOT NULL,
+        owner_id TEXT NOT NULL,
+        bot_id TEXT,
+        display_name TEXT NOT NULL,
+        joined_at INTEGER NOT NULL,
+        PRIMARY KEY (thread_id, member_key)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS demos_messages (
+        thread_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        message_id TEXT NOT NULL UNIQUE,
+        role TEXT NOT NULL,
+        author_id TEXT,
+        author_bot_id TEXT,
+        sender_key TEXT NOT NULL,
+        request_id TEXT,
+        blocks_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (thread_id, seq),
+        UNIQUE (thread_id, sender_key, request_id)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS demos_contexts (
+        thread_id TEXT NOT NULL,
+        owner_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        conversation_id INTEGER NOT NULL UNIQUE,
+        asker_id TEXT NOT NULL,
+        last_seen_seq INTEGER NOT NULL DEFAULT 0,
+        allow_reply_token INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (thread_id, owner_id, bot_id)
+      ) STRICT;
+    `);
+  }
+
+  ensureBot(opts: {
+    ownerId: string;
+    botId: string;
+    displayName?: string;
+    soul?: string;
+    model?: string;
+    botOnly?: boolean;
+    promotedFromOwnerId?: string;
+    promotedFromBotId?: string;
+    now?: number;
+  }): DemosBotRecord {
+    const existing = this.getBot(opts.ownerId, opts.botId);
+    const now = opts.now ?? Date.now();
+    if (!existing) {
+      this.#db
+        .prepare(
+          `INSERT INTO demos_bots (owner_id, bot_id, display_name, soul, model, bot_only, promoted_from_owner_id, promoted_from_bot_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          opts.ownerId,
+          opts.botId,
+          opts.displayName?.trim() || opts.botId,
+          opts.soul ?? "",
+          opts.model ?? null,
+          opts.botOnly ? 1 : 0,
+          opts.promotedFromOwnerId ?? null,
+          opts.promotedFromBotId ?? null,
+          now,
+          now,
+        );
+    } else if (opts.soul !== undefined || opts.displayName !== undefined || opts.model !== undefined || opts.botOnly !== undefined) {
+      this.#db
+        .prepare(
+          `UPDATE demos_bots
+           SET display_name = ?, soul = ?, model = ?, bot_only = ?, updated_at = ?
+           WHERE owner_id = ? AND bot_id = ?`,
+        )
+        .run(
+          opts.displayName?.trim() || existing.displayName,
+          opts.soul !== undefined ? opts.soul : existing.soul,
+          opts.model !== undefined ? opts.model : (existing.model ?? null),
+          opts.botOnly !== undefined ? (opts.botOnly ? 1 : 0) : existing.botOnly ? 1 : 0,
+          now,
+          opts.ownerId,
+          opts.botId,
+        );
+    }
+    const loaded = this.getBot(opts.ownerId, opts.botId);
+    if (!loaded) throw new Error(`Failed to persist bot ${opts.ownerId}:${opts.botId}`);
+    return loaded;
+  }
+
+  getBot(ownerId: string, botId: string): DemosBotRecord | undefined {
+    const r = this.#db.prepare("SELECT * FROM demos_bots WHERE owner_id = ? AND bot_id = ?").get(ownerId, botId) as
+      | Record<string, unknown>
+      | undefined;
+    return r ? mapBotRow(r) : undefined;
+  }
+
+  listBots(ownerId: string): DemosBotRecord[] {
+    const rows = this.#db.prepare("SELECT * FROM demos_bots WHERE owner_id = ? ORDER BY updated_at DESC").all(ownerId) as Record<
+      string,
+      unknown
+    >[];
+    if (rows.length === 0) {
+      return [this.ensureBot({ ownerId, botId: "demos", displayName: "Demos" })];
+    }
+    return rows.map(mapBotRow);
+  }
+
+  createThread(opts: {
+    threadId?: string;
+    ownerId: string;
+    botId: string;
+    title?: string;
+    isHome?: boolean;
+    isGroup?: boolean;
+    members?: readonly { memberKind: "user" | "bot"; ownerId: string; botId?: string; displayName?: string }[];
+    now?: number;
+  }): DemosThreadSummary {
+    const now = opts.now ?? Date.now();
+    this.ensureBot({ ownerId: opts.ownerId, botId: opts.botId, now });
+    if (opts.isHome) {
+      const existingHome = this.#db
+        .prepare("SELECT * FROM demos_threads WHERE owner_id = ? AND primary_bot_id = ? AND is_home = 1 LIMIT 1")
+        .get(opts.ownerId, opts.botId) as Record<string, unknown> | undefined;
+      if (existingHome) return mapThreadRow(existingHome);
+    }
+    const threadId = opts.threadId?.trim() || `thr_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const existingById = this.getThread(threadId);
+    if (existingById) return existingById;
+
+    const isGroup = opts.isGroup === true || (opts.members?.filter((m) => m.memberKind === "bot").length ?? 0) > 1;
+    this.#db
+      .prepare(
+        `INSERT INTO demos_threads (thread_id, owner_id, primary_bot_id, title, is_home, is_group, state, tokens, unread, next_seq, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'idle', 0, 0, 1, ?, ?)`,
+      )
+      .run(
+        threadId,
+        opts.ownerId,
+        opts.botId,
+        opts.title?.trim() || (opts.isHome ? `${opts.botId}` : "Conversation"),
+        opts.isHome ? 1 : 0,
+        isGroup ? 1 : 0,
+        now,
+        now,
+      );
+
+    this.addThreadMember({
+      threadId,
+      memberKind: "user",
+      ownerId: opts.ownerId,
+      displayName: opts.ownerId,
+      now,
+    });
+    this.addThreadMember({
+      threadId,
+      memberKind: "bot",
+      ownerId: opts.ownerId,
+      botId: opts.botId,
+      displayName: opts.botId,
+      now,
+    });
+    if (opts.members) {
+      for (const m of opts.members) {
+        this.addThreadMember({
+          threadId,
+          memberKind: m.memberKind,
+          ownerId: m.ownerId,
+          ...(m.botId !== undefined ? { botId: m.botId } : {}),
+          ...(m.displayName !== undefined ? { displayName: m.displayName } : {}),
+          now,
+        });
+      }
+    }
+    const created = this.getThread(threadId);
+    if (!created) throw new Error(`Failed to load thread ${threadId}`);
+    return created;
+  }
+
+  addThreadMember(opts: {
+    threadId: string;
+    memberKind: "user" | "bot";
+    ownerId: string;
+    botId?: string;
+    displayName?: string;
+    now?: number;
+  }): void {
+    const now = opts.now ?? Date.now();
+    if (opts.memberKind === "bot" && opts.botId) {
+      this.ensureBot({ ownerId: opts.ownerId, botId: opts.botId, now });
+    }
+    const key = opts.memberKind === "bot" ? `bot:${opts.ownerId}:${opts.botId ?? "demos"}` : `user:${opts.ownerId}`;
+    this.#db
+      .prepare(
+        `INSERT INTO demos_thread_members (thread_id, member_key, member_kind, owner_id, bot_id, display_name, joined_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(thread_id, member_key) DO NOTHING`,
+      )
+      .run(
+        opts.threadId,
+        key,
+        opts.memberKind,
+        opts.ownerId,
+        opts.botId ?? null,
+        opts.displayName?.trim() || opts.botId || opts.ownerId,
+        now,
+      );
+    const botCount = this.#db
+      .prepare("SELECT COUNT(*) AS cnt FROM demos_thread_members WHERE thread_id = ? AND member_kind = 'bot'")
+      .get(opts.threadId) as { cnt: number };
+    const userCount = this.#db
+      .prepare("SELECT COUNT(*) AS cnt FROM demos_thread_members WHERE thread_id = ? AND member_kind = 'user'")
+      .get(opts.threadId) as { cnt: number };
+    if (Number(botCount.cnt) > 1 || Number(userCount.cnt) > 1) {
+      this.#db.prepare("UPDATE demos_threads SET is_group = 1 WHERE thread_id = ?").run(opts.threadId);
+    }
+  }
+
+  listThreadMembers(threadId: string): DemosThreadMember[] {
+    const rows = this.#db.prepare("SELECT * FROM demos_thread_members WHERE thread_id = ? ORDER BY joined_at ASC").all(threadId) as Record<
+      string,
+      unknown
+    >[];
+    return rows.map((r) => ({
+      threadId: String(r.thread_id),
+      memberKind: r.member_kind === "bot" ? "bot" : "user",
+      ownerId: String(r.owner_id),
+      ...(typeof r.bot_id === "string" ? { botId: r.bot_id } : {}),
+      displayName: String(r.display_name),
+      joinedAt: Number(r.joined_at),
+    }));
+  }
+
+  getThread(threadId: string): DemosThreadSummary | undefined {
+    const r = this.#db.prepare("SELECT * FROM demos_threads WHERE thread_id = ?").get(threadId) as Record<string, unknown> | undefined;
+    return r ? mapThreadRow(r) : undefined;
+  }
+
+  findHomeThread(ownerId: string, botId: string): DemosThreadSummary | undefined {
+    const r = this.#db
+      .prepare("SELECT * FROM demos_threads WHERE owner_id = ? AND primary_bot_id = ? AND is_home = 1 LIMIT 1")
+      .get(ownerId, botId) as Record<string, unknown> | undefined;
+    return r ? mapThreadRow(r) : undefined;
+  }
+
+  listThreads(ownerId: string, botId?: string, limit = 50): DemosThreadSummary[] {
+    const clamped = Math.max(1, Math.min(200, limit));
+    const rows = (
+      botId
+        ? this.#db
+            .prepare(
+              `SELECT DISTINCT t.* FROM demos_threads t
+               LEFT JOIN demos_thread_members m ON m.thread_id = t.thread_id
+               WHERE (t.owner_id = ? AND t.primary_bot_id = ?)
+                  OR (m.owner_id = ? AND m.bot_id = ?)
+               ORDER BY t.updated_at DESC LIMIT ?`,
+            )
+            .all(ownerId, botId, ownerId, botId, clamped)
+        : this.#db
+            .prepare(
+              `SELECT DISTINCT t.* FROM demos_threads t
+               LEFT JOIN demos_thread_members m ON m.thread_id = t.thread_id
+               WHERE t.owner_id = ? OR m.owner_id = ?
+               ORDER BY t.updated_at DESC LIMIT ?`,
+            )
+            .all(ownerId, ownerId, clamped)
+    ) as Record<string, unknown>[];
+    return rows.map(mapThreadRow);
+  }
+
+  updateThreadMeta(
+    threadId: string,
+    patch: { state?: DemosThreadState; tokens?: number; unreadDelta?: number; clearUnread?: boolean; title?: string },
+  ): void {
+    const cur = this.getThread(threadId);
+    if (!cur) return;
+    const nextState = patch.state ?? cur.state;
+    const nextTokens = patch.tokens ?? cur.tokens;
+    const nextUnread = patch.clearUnread ? 0 : Math.max(0, cur.unread + (patch.unreadDelta ?? 0));
+    const nextTitle = patch.title?.trim() || cur.title;
+    this.#db
+      .prepare("UPDATE demos_threads SET state = ?, tokens = ?, unread = ?, title = ?, updated_at = ? WHERE thread_id = ?")
+      .run(nextState, nextTokens, nextUnread, nextTitle, Date.now(), threadId);
+  }
+
+  appendMessage(opts: {
+    threadId: string;
+    role: "user" | "bot" | "system";
+    authorId?: string;
+    authorBotId?: string;
+    requestId?: string;
+    blocks: readonly MessageBlock[];
+    now?: number;
+  }): { message: DemosThreadMessage; duplicate: boolean } {
+    const senderKey = opts.authorBotId ? `bot:${opts.authorId ?? ""}:${opts.authorBotId}` : `user:${opts.authorId ?? "system"}`;
+    const reqId = opts.requestId?.trim() || null;
+    if (reqId) {
+      const existing = this.#db
+        .prepare("SELECT * FROM demos_messages WHERE thread_id = ? AND sender_key = ? AND request_id = ?")
+        .get(opts.threadId, senderKey, reqId) as Record<string, unknown> | undefined;
+      if (existing) return { message: mapMessageRow(existing), duplicate: true };
+    }
+    const now = opts.now ?? Date.now();
+    this.#db.exec("BEGIN IMMEDIATE");
+    let created: DemosThreadMessage;
+    try {
+      const threadRow = this.#db.prepare("SELECT next_seq, title FROM demos_threads WHERE thread_id = ?").get(opts.threadId) as
+        | { next_seq: number; title: string }
+        | undefined;
+      if (!threadRow) throw new Error(`Thread ${opts.threadId} not found.`);
+      const seq = Number(threadRow.next_seq);
+      const messageId = `msg_${opts.threadId}_${seq}`;
+      const blocksJson = JSON.stringify(opts.blocks);
+      this.#db
+        .prepare(
+          `INSERT INTO demos_messages (thread_id, seq, message_id, role, author_id, author_bot_id, sender_key, request_id, blocks_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(opts.threadId, seq, messageId, opts.role, opts.authorId ?? null, opts.authorBotId ?? null, senderKey, reqId, blocksJson, now);
+      let nextTitle = threadRow.title;
+      if (seq === 1 && opts.role === "user") {
+        const firstText = opts.blocks.find((b): b is Extract<MessageBlock, { kind: "text" }> => b.kind === "text")?.text;
+        if (firstText?.trim() && (nextTitle === "Conversation" || nextTitle === "demos")) {
+          nextTitle = firstText.trim().slice(0, 64);
+        }
+      }
+      this.#db
+        .prepare("UPDATE demos_threads SET next_seq = ?, title = ?, updated_at = ? WHERE thread_id = ?")
+        .run(seq + 1, nextTitle, now, opts.threadId);
+      this.#db.exec("COMMIT");
+      created = {
+        seq,
+        messageId,
+        threadId: opts.threadId,
+        role: opts.role,
+        ...(opts.authorId !== undefined ? { authorId: opts.authorId } : {}),
+        ...(opts.authorBotId !== undefined ? { authorBotId: opts.authorBotId } : {}),
+        ...(reqId ? { requestId: reqId } : {}),
+        createdAt: now,
+        blocks: opts.blocks,
+      };
+    } catch (err) {
+      this.#db.exec("ROLLBACK");
+      throw err;
+    }
+    this.#notifyListeners(opts.threadId, created);
+    return { message: created, duplicate: false };
+  }
+
+  updateMessageBlock(
+    threadId: string,
+    predicate: (block: MessageBlock) => boolean,
+    updater: (block: MessageBlock) => MessageBlock,
+  ): DemosThreadMessage | undefined {
+    const rows = this.#db.prepare("SELECT * FROM demos_messages WHERE thread_id = ? ORDER BY seq DESC LIMIT 50").all(threadId) as Record<
+      string,
+      unknown
+    >[];
+    for (const row of rows) {
+      const msg = mapMessageRow(row);
+      const idx = msg.blocks.findIndex(predicate);
+      if (idx === -1) continue;
+      const nextBlocks = msg.blocks.map((b, i) => (i === idx ? updater(b) : b));
+      this.#db
+        .prepare("UPDATE demos_messages SET blocks_json = ? WHERE thread_id = ? AND seq = ?")
+        .run(JSON.stringify(nextBlocks), threadId, msg.seq);
+      const updated: DemosThreadMessage = { ...msg, blocks: nextBlocks };
+      this.#notifyListeners(threadId, updated);
+      return updated;
+    }
+    return undefined;
+  }
+
+  listMessages(threadId: string, afterSeq?: number, limit = 100): { messages: DemosThreadMessage[]; cursor: number } {
+    const clamped = Math.max(1, Math.min(500, limit));
+    const rows = (
+      afterSeq !== undefined
+        ? this.#db
+            .prepare("SELECT * FROM demos_messages WHERE thread_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?")
+            .all(threadId, afterSeq, clamped)
+        : this.#db
+            .prepare(
+              `SELECT * FROM (
+                 SELECT * FROM demos_messages WHERE thread_id = ? ORDER BY seq DESC LIMIT ?
+               ) ORDER BY seq ASC`,
+            )
+            .all(threadId, clamped)
+    ) as Record<string, unknown>[];
+    const messages = rows.map(mapMessageRow);
+    const lastSeq = messages[messages.length - 1]?.seq;
+    if (lastSeq !== undefined) return { messages, cursor: lastSeq };
+    const top = this.#db.prepare("SELECT next_seq FROM demos_threads WHERE thread_id = ?").get(threadId) as
+      | { next_seq: number }
+      | undefined;
+    return { messages: [], cursor: top ? Math.max(0, Number(top.next_seq) - 1) : (afterSeq ?? 0) };
+  }
+
+  bindContext(opts: {
+    threadId: string;
+    ownerId: string;
+    botId: string;
+    conversationId: number;
+    askerId: string;
+    allowReplyToken?: boolean;
+  }): DemosContextRecord {
+    const now = Date.now();
+    this.#db
+      .prepare(
+        `INSERT INTO demos_contexts (thread_id, owner_id, bot_id, conversation_id, asker_id, last_seen_seq, allow_reply_token, updated_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+         ON CONFLICT(thread_id, owner_id, bot_id) DO UPDATE SET
+           asker_id = excluded.asker_id,
+           allow_reply_token = excluded.allow_reply_token,
+           updated_at = excluded.updated_at`,
+      )
+      .run(opts.threadId, opts.ownerId, opts.botId, opts.conversationId, opts.askerId, opts.allowReplyToken !== false ? 1 : 0, now);
+    const loaded = this.getContext(opts.threadId, opts.ownerId, opts.botId);
+    if (!loaded) throw new Error("Failed to bind context.");
+    return loaded;
+  }
+
+  getContext(threadId: string, ownerId: string, botId: string): DemosContextRecord | undefined {
+    const r = this.#db
+      .prepare("SELECT * FROM demos_contexts WHERE thread_id = ? AND owner_id = ? AND bot_id = ?")
+      .get(threadId, ownerId, botId) as Record<string, unknown> | undefined;
+    return r ? mapContextRow(r) : undefined;
+  }
+
+  listContextsForThread(threadId: string): DemosContextRecord[] {
+    const rows = this.#db.prepare("SELECT * FROM demos_contexts WHERE thread_id = ?").all(threadId) as Record<string, unknown>[];
+    return rows.map(mapContextRow);
+  }
+
+  resolveConversationScope(conversationId: number, fallbackOwner = "default"): ConversationScope {
+    const r = this.#db
+      .prepare(
+        `SELECT c.thread_id, c.owner_id, c.bot_id, c.asker_id, c.allow_reply_token,
+                t.is_group, COALESCE(b.bot_only, 0) AS bot_only
+         FROM demos_contexts c
+         JOIN demos_threads t ON t.thread_id = c.thread_id
+         LEFT JOIN demos_bots b ON b.owner_id = c.owner_id AND b.bot_id = c.bot_id
+         WHERE c.conversation_id = ?`,
+      )
+      .get(conversationId) as Record<string, unknown> | undefined;
+    if (!r) {
+      return {
+        threadId: "",
+        ownerId: fallbackOwner,
+        askerId: fallbackOwner,
+        botId: "demos",
+        botOnly: false,
+        isGroupThread: false,
+        allowReplyToken: true,
+      };
+    }
+    return {
+      threadId: String(r.thread_id),
+      ownerId: String(r.owner_id),
+      askerId: String(r.asker_id),
+      botId: String(r.bot_id),
+      botOnly: Number(r.bot_only) === 1,
+      isGroupThread: Number(r.is_group) === 1,
+      allowReplyToken: Number(r.allow_reply_token) === 1,
+    };
+  }
+
+  buildRoomDigestAndAdvance(threadId: string, ownerId: string, botId: string, excludeSeq?: number): string {
+    const ctx = this.getContext(threadId, ownerId, botId);
+    const afterSeq = ctx?.lastSeenSeq ?? 0;
+    const { messages, cursor } = this.listMessages(threadId, afterSeq, 30);
+    if (ctx && cursor > afterSeq) {
+      this.#db
+        .prepare("UPDATE demos_contexts SET last_seen_seq = ?, updated_at = ? WHERE thread_id = ? AND owner_id = ? AND bot_id = ?")
+        .run(cursor, Date.now(), threadId, ownerId, botId);
+    }
+    const items: { author: string; kind: "person" | "agent" | "system"; text: string }[] = [];
+    for (const m of messages) {
+      if (excludeSeq !== undefined && m.seq === excludeSeq) continue;
+      if (m.authorBotId === botId && m.authorId === ownerId) continue;
+      const textParts = m.blocks
+        .filter((b): b is Extract<MessageBlock, { kind: "text" }> => b.kind === "text")
+        .map((b) => b.text.trim())
+        .filter(Boolean);
+      if (textParts.length === 0) continue;
+      items.push({
+        author: m.authorBotId ? `${m.authorId ?? ""}:${m.authorBotId}` : (m.authorId ?? "system"),
+        kind: m.role === "bot" ? "agent" : m.role === "user" ? "person" : "system",
+        text: textParts.join("\n"),
+      });
+    }
+    return formatChatDigest(items);
+  }
+
+  onThreadMessage(threadId: string, listener: (msg: DemosThreadMessage) => void): () => void {
+    let set = this.#listeners.get(threadId);
+    if (!set) {
+      set = new Set();
+      this.#listeners.set(threadId, set);
+    }
+    set.add(listener);
+    return () => {
+      set?.delete(listener);
+      if (set && set.size === 0) this.#listeners.delete(threadId);
+    };
+  }
+
+  #notifyListeners(threadId: string, msg: DemosThreadMessage): void {
+    const set = this.#listeners.get(threadId);
+    if (!set) return;
+    for (const fn of set) {
+      try {
+        fn(msg);
+      } catch {}
+    }
+  }
+}
+
+function mapBotRow(r: Record<string, unknown>): DemosBotRecord {
+  return {
+    ownerId: String(r.owner_id),
+    botId: String(r.bot_id),
+    displayName: String(r.display_name),
+    soul: String(r.soul ?? ""),
+    ...(typeof r.model === "string" && r.model ? { model: r.model } : {}),
+    botOnly: Number(r.bot_only) === 1,
+    ...(typeof r.promoted_from_owner_id === "string" ? { promotedFromOwnerId: r.promoted_from_owner_id } : {}),
+    ...(typeof r.promoted_from_bot_id === "string" ? { promotedFromBotId: r.promoted_from_bot_id } : {}),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+  };
+}
+
+function mapThreadRow(r: Record<string, unknown>): DemosThreadSummary {
+  const st = String(r.state ?? "idle");
+  const state: DemosThreadState = st === "running" || st === "waiting_input" || st === "failed" || st === "stopped" ? st : "idle";
+  return {
+    threadId: String(r.thread_id),
+    ownerId: String(r.owner_id),
+    botId: String(r.primary_bot_id),
+    title: String(r.title),
+    isHome: Number(r.is_home) === 1,
+    isGroup: Number(r.is_group) === 1,
+    state,
+    tokens: Number(r.tokens ?? 0),
+    unread: Number(r.unread ?? 0),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+  };
+}
+
+function mapMessageRow(r: Record<string, unknown>): DemosThreadMessage {
+  let blocks: MessageBlock[] = [];
+  try {
+    const parsed = JSON.parse(String(r.blocks_json || "[]"));
+    if (Array.isArray(parsed)) blocks = parsed as MessageBlock[];
+  } catch {
+    blocks = [];
+  }
+  const roleRaw = String(r.role);
+  const role: "user" | "bot" | "system" = roleRaw === "bot" || roleRaw === "system" ? roleRaw : "user";
+  return {
+    seq: Number(r.seq),
+    messageId: String(r.message_id),
+    threadId: String(r.thread_id),
+    role,
+    ...(typeof r.author_id === "string" ? { authorId: r.author_id } : {}),
+    ...(typeof r.author_bot_id === "string" ? { authorBotId: r.author_bot_id } : {}),
+    ...(typeof r.request_id === "string" ? { requestId: r.request_id } : {}),
+    createdAt: Number(r.created_at),
+    blocks,
+  };
+}
+
+function mapContextRow(r: Record<string, unknown>): DemosContextRecord {
+  return {
+    threadId: String(r.thread_id),
+    ownerId: String(r.owner_id),
+    botId: String(r.bot_id),
+    conversationId: Number(r.conversation_id),
+    lastSeenSeq: Number(r.last_seen_seq ?? 0),
+    allowReplyToken: Number(r.allow_reply_token ?? 1) === 1,
+    updatedAt: Number(r.updated_at),
+  };
+}
+
+export interface MessageBotBridge {
+  deliverBotToBot(opts: {
+    fromThreadId: string;
+    fromOwnerId: string;
+    fromBotId: string;
+    targets: readonly { ownerId: string; botId: string }[];
+    message: string;
+    groupTitle?: string;
+    targetThreadId?: string;
+    allowSingleReply: boolean;
+  }): Promise<{
+    threadId: string;
+    delivered: readonly { ownerId: string; botId: string; conversationId: number }[];
+  }>;
+}
+
+const checkpointAt16 = (_v: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }) => info.deltasSinceBase >= 16;
+
+const CollabSleepDoc = defineDoc<{ wakeAtByTask: Record<string, number> }>({
+  kind: "demos.collab-sleep",
+  version: 1,
+  scope: "conversation",
+  history: "latest",
+  fork: "current",
+  initial: () => ({ wakeAtByTask: {} }),
+  checkpointWhen: checkpointAt16,
+});
+
+export function createCollabExtension(bridge: MessageBotBridge, resolveScope: (conversationId: number) => ConversationScope): Extension {
+  const peerSchema = obj({
+    ownerId: opt(str()),
+    botId: str(),
+  });
+
+  const messageBot = defineTool({
+    name: "message_bot",
+    description:
+      "Send a direct message, handoff, or multi-Bot group room invitation to one or more peer Bots (optionally after a zero-RAM durable sleepMinutes delay).",
+    parameters: obj({
+      targetBotId: opt(str()),
+      targetOwnerId: opt(str()),
+      peers: opt(arr(peerSchema)),
+      threadId: opt(str()),
+      groupTitle: opt(str()),
+      message: str(),
+      sleepMinutes: opt(num()),
+      expectReply: opt(bool()),
+    }),
+    replay: "safe",
+    async execute(args, api, ctx) {
+      const scope = resolveScope(Number(api.conversationId));
+      if (args.sleepMinutes !== undefined && args.sleepMinutes > 0) {
+        const key = String(api.taskId);
+        const now = Date.now();
+        let wakeAt: number | undefined;
+        await api.commit(async (tx) => {
+          const doc = await tx.doc(CollabSleepDoc, api.conversationId);
+          if (doc.wakeAtByTask[key] === undefined) {
+            doc.wakeAtByTask[key] = now + Math.round((args.sleepMinutes ?? 0) * 60_000);
+          }
+          wakeAt = doc.wakeAtByTask[key];
+        }, ctx);
+        if (wakeAt !== undefined && wakeAt > Date.now()) {
+          return { kind: "sleep", until: wakeAt };
+        }
+      }
+
+      if (!scope.allowReplyToken && args.expectReply === true) {
+        return {
+          output: [
+            { type: "text", text: "Single-reply anti-loop limit reached; cannot request further automatic bot replies in this chain." },
+          ],
+          isError: true,
+        };
+      }
+
+      const targets: { ownerId: string; botId: string }[] = [];
+      if (args.targetBotId?.trim()) {
+        targets.push({
+          ownerId: args.targetOwnerId?.trim() || scope.ownerId,
+          botId: args.targetBotId.trim(),
+        });
+      }
+      if (args.peers) {
+        for (const p of args.peers) {
+          if (!p.botId.trim()) continue;
+          targets.push({
+            ownerId: p.ownerId?.trim() || scope.ownerId,
+            botId: p.botId.trim(),
+          });
+        }
+      }
+      if (targets.length === 0) {
+        return { output: [{ type: "text", text: "Provide targetBotId or peers." }], isError: true };
+      }
+
+      const sender = formatSenderHeader({
+        kind: "agent",
+        id: `${scope.ownerId}:${scope.botId}`,
+        name: scope.botId,
+        ...(scope.threadId ? { threadId: scope.threadId } : {}),
+      });
+      const res = await bridge.deliverBotToBot({
+        fromThreadId: scope.threadId,
+        fromOwnerId: scope.ownerId,
+        fromBotId: scope.botId,
+        targets,
+        message: `${sender}\n${args.message}`,
+        ...(args.groupTitle !== undefined ? { groupTitle: args.groupTitle } : {}),
+        ...(args.threadId !== undefined ? { targetThreadId: args.threadId } : {}),
+        allowSingleReply: scope.allowReplyToken && args.expectReply !== false,
+      });
+
+      return {
+        output: [{ type: "text", text: JSON.stringify(res, null, 2) }],
+      };
+    },
+  });
+
+  return defineExtension({
+    name: "demos.collab",
+    tools: [messageBot],
+  });
+}
