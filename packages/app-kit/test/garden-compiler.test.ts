@@ -799,7 +799,7 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
   });
 
   test("a plain index.html site passes through untouched while its works use the built-in inner templates", async () => {
-    const plain = `<!doctype html><html lang="en"><head><title>Alice</title><style>body{background:#0b191e;--lib-accent:#efb673}</style></head><body><button type="button" hidden>{{profile.name}}</button><img src="assets/me.png"><a href="#about">About</a></body></html>`;
+    const plain = `<!doctype html><html lang="en"><head><title>Alice</title><style>body{background:#0b191e;--lib-accent:#efb673}</style></head><body><button type="button" hidden>{{profile.name}}</button><p data-i='["Hello","你好"]'>Hello</p><img src="assets/me.png"><a href="#about">About</a></body></html>`;
     const compiled = await compilePersonalStaticSite({
       handle: "alice",
       did: "did:zu:alice",
@@ -819,6 +819,7 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     expect(homeHtml).toContain('<base href="/@alice/" target="_top">');
     expect(homeHtml).toContain("<title>Alice</title>");
     expect(homeHtml).toContain('<button type="button" hidden="">{{profile.name}}</button>');
+    expect(homeHtml).toContain('<p data-i="[&quot;Hello&quot;,&quot;你好&quot;]">Hello</p>');
     expect(homeHtml).toContain('<img src="assets/me.png">');
     expect(homeHtml).not.toContain("garden-articles");
     expect(homeHtml).not.toContain("data-garden-static");

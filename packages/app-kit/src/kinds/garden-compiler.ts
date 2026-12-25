@@ -1105,6 +1105,9 @@ function injectHeadTagsIntoHtml(
     const el = node as ElementNode;
     const name = (el.name ?? "").toLowerCase();
     if (!ownBase) rewriteLocalUrls(el, options.handle);
+    for (const [key, value] of Object.entries(el.attributes)) {
+      if (value.includes('"')) el.attributes[key] = value.replaceAll('"', "&quot;");
+    }
     if (name === "html" && !htmlEl) htmlEl = el;
     else if (name === "head" && !headEl) headEl = el;
     else if (name === "body" && !bodyEl) bodyEl = el;
