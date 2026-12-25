@@ -3012,7 +3012,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       say();
     },
     async changeStudio(fn, key) {
-      await loaded;
+      if (!opened) await loaded;
       applyStudioUpdate(fn, key);
     },
     studioUndo,

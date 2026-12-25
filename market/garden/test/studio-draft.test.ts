@@ -596,6 +596,17 @@ test("an uploaded four-file site can be edited and published again without losin
   device.dispose();
 });
 
+test("typing in Studio is kept at once, so a field never falls back to its earlier text", async () => {
+  const device = start(garden, { me, offline: true, hangHost: true });
+  const model = device.model<GardenModel>("garden");
+  await model.changeStudio((cur) => ({ ...cur, profile: { ...cur.profile, name: "A" } }));
+  const field = { value: "Al" };
+  void model.changeStudio((cur) => ({ ...cur, profile: { ...cur.profile, name: field.value } }));
+  field.value = "A";
+  expect(model.sources.studio.getSnapshot().profile.name).toBe("Al");
+  device.dispose();
+});
+
 const outdated = {
   ...page(""),
   bytes: new TextEncoder().encode(
