@@ -137,8 +137,8 @@ import {
   raceClockPause,
   toSummary,
 } from "./storage.ts";
-import { createTurnStore, normalizeTurnEntry } from "./turn-store.ts";
-import { parseEventJson } from "./turns.ts";
+import { committedTurnsForTask, createTurnStore, liveTurnForTask, normalizeTurnEntry } from "./turn-store.ts";
+import { type DemosAssistantTurn, parseEventJson } from "./turns.ts";
 import { isRunning, taskSubscriptions } from "./watch.ts";
 import { createWork } from "./work.ts";
 
@@ -1590,6 +1590,27 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
       const statusRecord: Record<string, DemosBotStatus> = Object.create(null);
       const memories: DemosMemoryItem[] = [];
+      const liveByJob = turnStore.liveSource.getSnapshot();
+      const taskOutputOf = (job: DemosTaskDetail | undefined): string | undefined => {
+        if (!job) return undefined;
+        const trackedCommitted = turnStore.getCommitted(job.job);
+        const liveText =
+          job.state === "running"
+            ? (trackedCommitted ? liveByJob.get(job.job)?.settledText : liveTurnForTask(job)?.text)?.trim()
+            : undefined;
+        if (liveText) return liveText;
+        const turns = trackedCommitted ? trackedCommitted.getCommittedTurns() : committedTurnsForTask(job);
+        const lastAssistant = turns.findLast((turn): turn is DemosAssistantTurn => turn.kind === "assistant" && Boolean(turn.text.trim()));
+        if (lastAssistant) return lastAssistant.text;
+        for (let i = job.events.length - 1; i >= 0; i--) {
+          const ev = job.events[i];
+          if (ev?.kind !== "assistant") continue;
+          const parsed = parseEventJson(ev.data);
+          const evText = typeof parsed?.text === "string" ? parsed.text.trim() : "";
+          if (evText) return evText;
+        }
+        return job.text?.trim() || undefined;
+      };
       for (const bot of bots) {
         const remoteStatus = local.botStatuses.get(memoryScope(activeOwner, bot.id));
         const botJobs = chatDetails.filter((t) => t.bot === bot.id);
@@ -1601,12 +1622,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             !latestJob ||
             (!hasOpenTask(latestJob.state) && remoteStatus.updatedAt > latestJob.updatedAt));
         const head = useRemote ? remoteStatus : latestJob;
-        const summary = botPreviewText(
-          useRemote
-            ? (remoteStatus?.lastSummary ?? botJobs.find((job) => job.job === remoteStatus?.job)?.text)
-            : latestJob?.text || latestJob?.ask,
-          head?.job,
-        );
+        const remoteJob = remoteStatus?.job ? botJobs.find((job) => job.job === remoteStatus.job) : undefined;
+        const matchingRemoteSummary =
+          remoteStatus?.lastSummary && (!latestJob || !remoteStatus.job || remoteStatus.job === latestJob.job)
+            ? remoteStatus.lastSummary
+            : undefined;
+        const rawSummary = useRemote
+          ? remoteJob && (hasOpenTask(remoteJob.state) || remoteJob.updatedAt >= (remoteStatus?.updatedAt ?? 0))
+            ? (taskOutputOf(remoteJob) ?? remoteStatus?.lastSummary)
+            : (remoteStatus?.lastSummary ?? taskOutputOf(remoteJob))
+          : (taskOutputOf(latestJob) ?? matchingRemoteSummary);
+        const summary = botPreviewText(rawSummary, head?.job);
 
         const cached = local.memories.get(memoryScope(activeOwner, bot.id));
         const botMemories = cached ? Array.from(cached.values(), (entry) => entry.item) : [];
