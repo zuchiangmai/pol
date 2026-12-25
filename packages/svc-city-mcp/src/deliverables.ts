@@ -6,7 +6,7 @@ import type { MadeBlobs } from "@pol/host";
 import type { DemosArtifactRecord } from "@pol/srv-demos";
 import { Cid } from "@pol/zu";
 
-export interface WireDeliverableBlob {
+interface WireDeliverableBlob {
   path: string;
   cid: string;
   mime: string;
@@ -14,7 +14,7 @@ export interface WireDeliverableBlob {
   alt?: string;
 }
 
-export interface WireDeliverable {
+interface WireDeliverable {
   id: string;
   kind: AgentDeliverableKind;
   title: string;
@@ -53,7 +53,7 @@ function unquoteYamlScalar(raw: string): string {
   return trimmed;
 }
 
-export function parseMarkdownFrontmatter(markdown: string): ParsedFrontmatter {
+function parseMarkdownFrontmatter(markdown: string): ParsedFrontmatter {
   const normalized = markdown.replace(/^\uFEFF/, "");
   const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(normalized);
   if (!match) {
@@ -76,7 +76,7 @@ export function parseMarkdownFrontmatter(markdown: string): ParsedFrontmatter {
       if (key === "speakers") {
         if (rest.startsWith("[") && rest.endsWith("]")) {
           try {
-            const arr = JSON.parse(rest) as unknown;
+            const arr: unknown = JSON.parse(rest);
             if (Array.isArray(arr)) {
               for (const item of arr) {
                 if (typeof item === "string" && item.trim()) speakers.push(item.trim());
@@ -123,7 +123,7 @@ export function parseMarkdownFrontmatter(markdown: string): ParsedFrontmatter {
   return { fields, speakers, body, hasFrontmatter: true };
 }
 
-export function humanizeArtifactTitle(fileName: string): string {
+function humanizeArtifactTitle(fileName: string): string {
   const stem = basename(fileName).replace(/\.[a-z0-9]+$/i, "");
   const cleaned = stem.replace(/[-_]+/g, " ").trim();
   if (!cleaned) return "Untitled";
@@ -360,7 +360,7 @@ function cleanSummaryText(description: string, title: string, fallbackText: stri
   return (plainFallback || title).slice(0, 280);
 }
 
-export function selectLatestArtifactsByName(artifacts: readonly DemosArtifactRecord[]): DemosArtifactRecord[] {
+function selectLatestArtifactsByName(artifacts: readonly DemosArtifactRecord[]): DemosArtifactRecord[] {
   const bestByName = new Map<string, DemosArtifactRecord>();
   for (const a of artifacts) {
     if (a.artifactKind === "input") continue;
@@ -428,7 +428,7 @@ export function compileThreadDeliverables(opts: {
       const jsonText = rawBytes ? Buffer.from(rawBytes).toString("utf8") : "{}";
       let parsed: Record<string, unknown> | undefined;
       try {
-        const candidate = JSON.parse(jsonText) as unknown;
+        const candidate: unknown = JSON.parse(jsonText);
         if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
           parsed = candidate as Record<string, unknown>;
         }

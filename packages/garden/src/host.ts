@@ -813,7 +813,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   const gardenPageEntriesOf = (did: string, index?: Record<string, unknown>): readonly GardenEvergreenPageInput[] => {
     const c = city();
     if (!c) return [];
-    const authors = [did, ...delegatedAgentDidsOf(resolvePersonDid(did))];
+    const canonical = resolvePersonDid(did);
+    const grantedAgents = delegatedAgentDidsOf(canonical);
+    const grantedSet = new Set(grantedAgents);
+    const authors = [did, ...grantedAgents, ...(grantedSet.size > 0 ? [c] : [])];
     const rootKey = typeof index?.root === "string" && index.root.trim() !== "" ? index.root.trim() : undefined;
     const listedKeys = Array.isArray(index?.pages)
       ? new Set([...index.pages.filter((k): k is string => typeof k === "string" && k.trim() !== ""), ...(rootKey ? [rootKey] : [])])
@@ -834,6 +837,12 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         if (rev !== undefined && at <= rev) continue;
         const b = bodyOf(store, top.header);
         if (!b || typeof b.title !== "string" || typeof b.text !== "string") continue;
+        if (authorDid === c && authorDid !== did) {
+          const viaObj =
+            typeof b.via === "object" && b.via !== null && !Array.isArray(b.via) ? (b.via as Record<string, unknown>) : undefined;
+          const recAgent = typeof viaObj?.agent === "string" ? viaObj.agent : typeof b.agent === "string" ? b.agent : "";
+          if (b.delegator !== canonical || !grantedSet.has(recAgent)) continue;
+        }
         const order = typeof b.order === "number" && Number.isFinite(b.order) ? b.order : Number.MAX_SAFE_INTEGER;
         const slug = typeof b.slug === "string" && b.slug.trim() ? b.slug.trim() : undefined;
         const prevSlugs = Array.isArray(b.prevSlugs)

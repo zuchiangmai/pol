@@ -22,9 +22,21 @@ export const SENDERS_TEXT =
 
 export interface HistoryScopeResolution {
   readonly ownerId: string;
+  readonly askerId?: string;
   readonly botId: string;
   readonly threadId: string;
   readonly isGroupThread?: boolean;
+}
+
+const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u30fc\uff70]/u;
+const TOKEN_BREAK = "\u001f";
+const GAP_TOKEN = "\ue000gap\ue000";
+const BESIDE_CJK = new RegExp(`(?<=${CJK_CHAR.source})(?=[\\p{L}\\p{N}])|(?<=[\\p{L}\\p{N}\\p{M}])(?=${CJK_CHAR.source})`, "gu");
+const BEFORE_GAP = new RegExp(`(?<=${CJK_CHAR.source})(?=\\p{M}*[^\\p{L}\\p{N}\\p{M}][^\\p{L}\\p{N}]*${CJK_CHAR.source})`, "gu");
+
+function splitCjk(text: string): string {
+  if (!CJK_CHAR.test(text)) return text;
+  return text.replace(BEFORE_GAP, TOKEN_BREAK + GAP_TOKEN).replace(BESIDE_CJK, TOKEN_BREAK);
 }
 
 export function formatChatDigest(
@@ -80,9 +92,7 @@ export class BotHistoryIndex {
       CREATE INDEX IF NOT EXISTS idx_demos_bot_history_scope
         ON demos_bot_history (owner_id, bot_id, is_group, thread_id);
       CREATE VIRTUAL TABLE IF NOT EXISTS demos_bot_history_fts USING fts5(
-        text,
-        content='demos_bot_history',
-        content_rowid='id'
+        text
       );
     `);
   }
@@ -122,11 +132,12 @@ export class BotHistoryIndex {
         clean,
         input.createdAt ?? Date.now(),
       );
-    this.#db.prepare("INSERT INTO demos_bot_history_fts(rowid, text) VALUES (?, ?)").run(Number(res.lastInsertRowid), clean);
+    this.#db.prepare("INSERT INTO demos_bot_history_fts(rowid, text) VALUES (?, ?)").run(Number(res.lastInsertRowid), splitCjk(clean));
   }
 
   search(opts: {
     ownerId: string;
+    askerId?: string;
     botId: string;
     threadId?: string;
     isGroupThread?: boolean;
@@ -143,10 +154,11 @@ export class BotHistoryIndex {
     snippet: string;
     createdAt: number;
   }[] {
+    const restrictToThread = Boolean(opts.isGroupThread || (opts.askerId && opts.askerId !== opts.ownerId));
     if (opts.aroundConversationId !== undefined && opts.aroundEntryId !== undefined) {
       const span = Math.max(0, Math.min(10, opts.aroundSpan ?? 2));
       const rows = (
-        opts.isGroupThread && opts.threadId
+        restrictToThread
           ? this.#db
               .prepare(
                 `SELECT thread_id, conversation_id, entry_id, role, substr(text, 1, 4000) AS snippet, created_at
@@ -158,7 +170,7 @@ export class BotHistoryIndex {
               .all(
                 opts.ownerId,
                 opts.botId,
-                opts.threadId,
+                opts.threadId ?? "",
                 opts.aroundConversationId,
                 Math.max(1, opts.aroundEntryId - span),
                 opts.aroundEntryId + span,
@@ -184,15 +196,21 @@ export class BotHistoryIndex {
     }
 
     const limit = Math.max(1, Math.min(20, opts.limit ?? 8));
-    const tokens = (opts.query ?? "")
-      .trim()
-      .split(/\s+/)
-      .map((t) => t.replace(/[^\p{L}\p{N}_-]/gu, ""))
-      .filter(Boolean);
+    const rawTerms = (opts.query ?? "").replaceAll("\0", " ").trim().split(/\s+/).filter(Boolean);
+    const ftsParts: string[] = [];
+    for (const term of rawTerms) {
+      if (CJK_CHAR.test(term)) {
+        const segmented = splitCjk(term).replaceAll('"', '""');
+        if (segmented) ftsParts.push(`"${segmented}"`);
+      } else {
+        const cleanToken = term.replace(/[^\p{L}\p{N}_-]/gu, "");
+        if (cleanToken) ftsParts.push(`"${cleanToken}"*`);
+      }
+    }
 
-    if (!tokens.length) {
+    if (!ftsParts.length) {
       const rows = (
-        opts.isGroupThread && opts.threadId
+        restrictToThread
           ? this.#db
               .prepare(
                 `SELECT thread_id, conversation_id, entry_id, role, substr(text, 1, 360) AS snippet, created_at
@@ -200,7 +218,7 @@ export class BotHistoryIndex {
                  WHERE owner_id = ? AND bot_id = ? AND thread_id = ?
                  ORDER BY id DESC LIMIT ?`,
               )
-              .all(opts.ownerId, opts.botId, opts.threadId, limit)
+              .all(opts.ownerId, opts.botId, opts.threadId ?? "", limit)
           : this.#db
               .prepare(
                 `SELECT thread_id, conversation_id, entry_id, role, substr(text, 1, 360) AS snippet, created_at
@@ -213,9 +231,9 @@ export class BotHistoryIndex {
       return rows.map(mapHistoryRow);
     }
 
-    const ftsQuery = tokens.map((t) => `"${t}"*`).join(" AND ");
+    const ftsQuery = ftsParts.join(" AND ");
     const rows = (
-      opts.isGroupThread && opts.threadId
+      restrictToThread
         ? this.#db
             .prepare(
               `SELECT h.thread_id, h.conversation_id, h.entry_id, h.role, substr(h.text, 1, 360) AS snippet, h.created_at
@@ -224,7 +242,7 @@ export class BotHistoryIndex {
                WHERE demos_bot_history_fts MATCH ? AND h.owner_id = ? AND h.bot_id = ? AND h.thread_id = ?
                ORDER BY rank LIMIT ?`,
             )
-            .all(ftsQuery, opts.ownerId, opts.botId, opts.threadId, limit)
+            .all(ftsQuery, opts.ownerId, opts.botId, opts.threadId ?? "", limit)
         : this.#db
             .prepare(
               `SELECT h.thread_id, h.conversation_id, h.entry_id, h.role, substr(h.text, 1, 360) AS snippet, h.created_at
@@ -270,6 +288,7 @@ export function createBotHistoryExtension(
       const scope = resolveScope(Number(api.conversationId));
       const hits = index.search({
         ownerId: scope.ownerId,
+        ...(scope.askerId !== undefined ? { askerId: scope.askerId } : {}),
         botId: scope.botId,
         threadId: scope.threadId,
         ...(scope.isGroupThread !== undefined ? { isGroupThread: scope.isGroupThread } : {}),
@@ -365,15 +384,23 @@ export function createSubagentsExtension(
         }, ctx);
       }
       const subKey = `sub:${api.taskId}:${name}`;
-      const submission = await child.submit({ type: "input", content: prompt, requestId: subKey }, ctx);
-      if (args.wait === false) {
-        return {
-          output: [{ type: "text", text: JSON.stringify({ status: "running", name, conversationId: child.id }) }],
-        };
-      }
-      const settledKey = String(submission.id);
+      const settledKey = `settled:${api.taskId}:${name}`;
       const settled = await api.readSignal(SubmissionSettled, settledKey, ctx);
       if (settled?.kind !== "value") {
+        await child.submit(
+          {
+            type: "input",
+            content: prompt,
+            requestId: subKey,
+            ...(args.wait === false ? {} : { notify: { taskId: api.taskId, key: settledKey } }),
+          },
+          ctx,
+        );
+        if (args.wait === false) {
+          return {
+            output: [{ type: "text", text: JSON.stringify({ status: "running", name, conversationId: child.id }) }],
+          };
+        }
         return { kind: "sleep", signals: [SubmissionSettled.key(settledKey)] };
       }
       const page = await child.entries({}, 10, undefined, ctx);

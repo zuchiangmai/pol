@@ -67,6 +67,7 @@ export interface DemosDeviceWorkRecord {
   readonly payloadJson: string;
   readonly status: "pending" | "submitted" | "declined";
   readonly signedPayloadJson?: string;
+  readonly resultJson?: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -101,7 +102,13 @@ export class ToolGate {
     updater: (b: MessageBlock) => MessageBlock,
   ) => void;
   readonly #onDeviceWorkSubmitted:
-    | ((item: DemosDeviceWorkRecord, opts: { approve: boolean; signedPayloadJson?: string }) => Promise<void> | void)
+    | ((
+        item: DemosDeviceWorkRecord,
+        opts: { approve: boolean; signedPayloadJson?: string },
+      ) => Promise<JsonValue | undefined> | JsonValue | undefined)
+    | undefined;
+  readonly #onRecordDeviceWorkOutcome:
+    | ((item: DemosDeviceWorkRecord, outcome: { approved: boolean; result?: JsonValue }) => Promise<void> | void)
     | undefined;
 
   constructor(opts: {
@@ -109,13 +116,18 @@ export class ToolGate {
     vault: AgentSecretVault;
     appendThreadBlock: (threadId: string, ownerId: string, botId: string, block: MessageBlock) => void;
     updateThreadBlock: (threadId: string, predicate: (b: MessageBlock) => boolean, updater: (b: MessageBlock) => MessageBlock) => void;
-    onDeviceWorkSubmitted?: (item: DemosDeviceWorkRecord, res: { approve: boolean; signedPayloadJson?: string }) => Promise<void> | void;
+    onDeviceWorkSubmitted?: (
+      item: DemosDeviceWorkRecord,
+      res: { approve: boolean; signedPayloadJson?: string },
+    ) => Promise<JsonValue | undefined> | JsonValue | undefined;
+    onRecordDeviceWorkOutcome?: (item: DemosDeviceWorkRecord, outcome: { approved: boolean; result?: JsonValue }) => Promise<void> | void;
   }) {
     this.#db = opts.db;
     this.#vault = opts.vault;
     this.#appendThreadBlock = opts.appendThreadBlock;
     this.#updateThreadBlock = opts.updateThreadBlock;
     this.#onDeviceWorkSubmitted = opts.onDeviceWorkSubmitted;
+    this.#onRecordDeviceWorkOutcome = opts.onRecordDeviceWorkOutcome;
     this.#db.exec(`
       CREATE TABLE IF NOT EXISTS demos_device_works (
         work_id TEXT PRIMARY KEY,
@@ -128,6 +140,7 @@ export class ToolGate {
         payload_json TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending',
         signed_payload_json TEXT,
+        result_json TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       ) STRICT;
@@ -147,6 +160,10 @@ export class ToolGate {
       CREATE INDEX IF NOT EXISTS idx_demos_agent_grants_owner
         ON demos_agent_grants (owner_id, bot_id, connector, revoked_at);
     `);
+    const cols = this.#db.prepare("PRAGMA table_info(demos_device_works)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "result_json")) {
+      this.#db.exec("ALTER TABLE demos_device_works ADD COLUMN result_json TEXT;");
+    }
   }
 
   registerMcpServer(spec: McpConnectorSpec): () => void {
@@ -442,9 +459,6 @@ export class ToolGate {
     if (!existing) throw new Error(`DeviceWork ${opts.workId} not found.`);
     const nextStatus: "submitted" | "declined" = opts.approve ? "submitted" : "declined";
     const now = Date.now();
-    this.#db
-      .prepare("UPDATE demos_device_works SET status = ?, signed_payload_json = ?, updated_at = ? WHERE work_id = ?")
-      .run(nextStatus, opts.signedPayloadJson ?? null, now, opts.workId);
 
     if (opts.approve && opts.grantScope) {
       this.grantCapability({
@@ -456,20 +470,73 @@ export class ToolGate {
       });
     }
 
+    let execResult: JsonValue | undefined;
+    if (this.#onDeviceWorkSubmitted) {
+      const customOut = await this.#onDeviceWorkSubmitted(existing, {
+        approve: opts.approve,
+        ...(opts.signedPayloadJson !== undefined ? { signedPayloadJson: opts.signedPayloadJson } : {}),
+      });
+      if (customOut !== undefined) execResult = customOut;
+    }
+
+    if (execResult === undefined && opts.approve && !opts.grantScope) {
+      let parsedPayload: Record<string, unknown> = {};
+      try {
+        const candidate = JSON.parse(existing.payloadJson);
+        if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
+          parsedPayload = candidate as Record<string, unknown>;
+        }
+      } catch {}
+
+      if (existing.connector === "http_fetch" && typeof parsedPayload.url === "string") {
+        const method = typeof parsedPayload.method === "string" ? parsedPayload.method : existing.action;
+        const headers =
+          parsedPayload.headers && typeof parsedPayload.headers === "object" && !Array.isArray(parsedPayload.headers)
+            ? (parsedPayload.headers as Record<string, string>)
+            : { "user-agent": "srv-demos/1.0" };
+        const body = typeof parsedPayload.body === "string" ? parsedPayload.body : undefined;
+        const resp = await fetch(parsedPayload.url, {
+          method,
+          headers,
+          ...(body !== undefined ? { body } : {}),
+          signal: AbortSignal.timeout(25_000),
+        });
+        const rawText = (await resp.text()).slice(0, 32_768);
+        execResult = { ok: resp.ok, status: resp.status, text: rawText };
+      } else if (this.#servers.has(existing.connector) && typeof parsedPayload.tool === "string") {
+        const { client } = await this.#connectServer(existing.connector);
+        const callArgs =
+          parsedPayload.args && typeof parsedPayload.args === "object" && !Array.isArray(parsedPayload.args)
+            ? (parsedPayload.args as Record<string, unknown>)
+            : {};
+        const mcpRes = await client.callTool(parsedPayload.tool, callArgs);
+        const txt = (mcpRes.content ?? [])
+          .filter((c): c is Extract<(typeof mcpRes.content)[number], { type: "text" }> => c.type === "text")
+          .map((c) => c.text)
+          .join("\n");
+        execResult = { ok: !mcpRes.isError, text: txt };
+      }
+    }
+
+    const resultJson = execResult !== undefined ? JSON.stringify(execResult) : undefined;
+    this.#db
+      .prepare("UPDATE demos_device_works SET status = ?, signed_payload_json = ?, result_json = ?, updated_at = ? WHERE work_id = ?")
+      .run(nextStatus, opts.signedPayloadJson ?? null, resultJson ?? null, now, opts.workId);
+
     if (existing.threadId) {
       this.#updateThreadBlock(
         existing.threadId,
         (b) => b.kind === "device_work" && b.workId === opts.workId,
-        (b) => (b.kind === "device_work" ? { ...b, status: nextStatus } : b),
+        (b) => (b.kind === "device_work" ? { ...b, status: nextStatus, ...(resultJson ? { resultJson } : {}) } : b),
       );
     }
 
     const updated = this.getDeviceWork(opts.workId);
     if (!updated) throw new Error(`DeviceWork ${opts.workId} missing after update.`);
-    if (this.#onDeviceWorkSubmitted) {
-      await this.#onDeviceWorkSubmitted(updated, {
-        approve: opts.approve,
-        ...(opts.signedPayloadJson !== undefined ? { signedPayloadJson: opts.signedPayloadJson } : {}),
+    if (this.#onRecordDeviceWorkOutcome && (!opts.grantScope || execResult !== undefined)) {
+      await this.#onRecordDeviceWorkOutcome(updated, {
+        approved: opts.approve,
+        ...(execResult !== undefined ? { result: execResult } : {}),
       });
     }
     return updated;
@@ -621,6 +688,28 @@ export class ToolGate {
         const body = typeof req.body === "string" ? req.body : undefined;
         if (body && !headers["content-type"]) headers["content-type"] = "application/json";
         const method = typeof req.method === "string" ? req.method.toUpperCase() : "GET";
+        const isSafeRead = method === "GET" || method === "HEAD";
+        if (!isSafeRead && !this.hasGrant(scope.ownerId, scope.botId, "http_fetch", parsed.origin)) {
+          const work = this.createDeviceWork({
+            ownerId: scope.ownerId,
+            threadId: scope.threadId,
+            botId: scope.botId,
+            connector: "http_fetch",
+            action: method,
+            summary: `Authorize ${method} ${parsed.origin}${parsed.pathname}`,
+            payload: {
+              url: parsed.toString(),
+              method,
+              headers,
+              ...(body !== undefined ? { body } : {}),
+            },
+          });
+          return {
+            status: "pending_device_work",
+            workId: work.workId,
+            summary: work.summary,
+          };
+        }
         const resp = await fetch(parsed.toString(), {
           method,
           headers,
@@ -661,6 +750,7 @@ function mapDeviceWorkRow(r: Record<string, unknown>): DemosDeviceWorkRecord {
     payloadJson: String(r.payload_json),
     status,
     ...(typeof r.signed_payload_json === "string" ? { signedPayloadJson: r.signed_payload_json } : {}),
+    ...(typeof r.result_json === "string" ? { resultJson: r.result_json } : {}),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   };

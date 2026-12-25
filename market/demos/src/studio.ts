@@ -23,7 +23,7 @@ import {
   agentAttachmentMaxCount,
 } from "@pol/contract/svc/agent";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
-import { type Args, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
+import { type Args, encode, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt, type SlideSource } from "./adopt.ts";
 import { watchAgentEvents } from "./agent-events.ts";
 import { archiveVerifiedRecap } from "./archive-recap.ts";
@@ -3759,6 +3759,29 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const access = input.skip ? undefined : await chatAccess(target);
       if (!input.skip && (!access?.current() || separateAccess(target) || (allow && !isQuestion && grantsNarrowed(target))))
         return changedGrants();
+      if (allow && !isQuestion && overrideInput === undefined && target.pending?.input) {
+        try {
+          const pendingReq: unknown = JSON.parse(target.pending.input);
+          if (
+            isPlainRecord(pendingReq) &&
+            pendingReq.kind === "pol_record_sign" &&
+            typeof pendingReq.type === "string" &&
+            typeof pendingReq.key === "string" &&
+            isPlainRecord(pendingReq.body)
+          ) {
+            const signedHeader = await ctx.store.write({
+              type: pendingReq.type,
+              key: pendingReq.key,
+              ...(typeof pendingReq.city === "string" && pendingReq.city ? { to: pendingReq.city } : { to: auth.cityDid }),
+              body: pendingReq.body as ValueMap,
+            });
+            overrideInput = JSON.stringify({
+              headerHex: toHex(encode(signedHeader)),
+              blocks: signedHeader.body ? { [signedHeader.body.toString()]: pendingReq.body } : {},
+            });
+          }
+        } catch {}
+      }
       if (!isQuestion && overrideInput === undefined) submitted = access;
       await outbox.loadScope(jobScope);
       const approvePayload = { job: target.job, callId, allow, input: overrideInput ?? "" };

@@ -271,7 +271,14 @@ export class RoutineAndSkillManager {
     timezone?: string;
     eventType?: string;
   }): DemosRoutineRecord {
-    const id = opts.id?.trim() || `rtn_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const cleanId = opts.id?.trim();
+    if (cleanId) {
+      const existing = this.getRoutine(cleanId);
+      if (existing && existing.ownerId !== opts.ownerId) {
+        throw new Error("Permission denied: routine belongs to another owner.");
+      }
+    }
+    const id = cleanId || `rtn_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
     const now = Date.now();
     const tz = opts.timezone?.trim() || "UTC";
     const enabled = opts.enabled !== false ? 1 : 0;
@@ -287,7 +294,8 @@ export class RoutineAndSkillManager {
            schedule = excluded.schedule,
            timezone = excluded.timezone,
            event_type = excluded.event_type,
-           updated_at = excluded.updated_at`,
+           updated_at = excluded.updated_at
+         WHERE demos_routines.owner_id = excluded.owner_id`,
       )
       .run(id, opts.ownerId, opts.botId, opts.name, opts.prompt, enabled, opts.schedule ?? null, tz, opts.eventType ?? null, now, now);
     this.#armCron(id);

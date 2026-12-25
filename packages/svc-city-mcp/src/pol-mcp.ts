@@ -11,7 +11,9 @@ import {
 } from "@earendil-works/pi-mcp";
 import { createInMemoryTransportPair } from "@earendil-works/pi-mcp/testing";
 import type { PersonStore, Storage } from "@pol/host";
-import type { McpConnectorSpec } from "@pol/srv-demos";
+import type {} from "@pol/host/cities";
+import type {} from "@pol/host/records";
+import type { DemosDeviceWorkRecord, McpConnectorSpec } from "@pol/srv-demos";
 import { isWho, operatedCity, verifyStoredPass } from "@pol/svc-kit";
 import {
   bodyCid,
@@ -19,15 +21,18 @@ import {
   Cid,
   DRISL,
   decode,
-  ed25519DidKeyToMultikey,
+  decodeHeader,
   fromHex,
   type Header,
+  isAcceptedDid,
   isHeldBack,
   isKey,
   isType,
   type PassGrant,
   passAllowsCall,
+  randomSecretKey,
   recordCid,
+  secretKeySigner,
   signRecord,
   type Value,
   type ValueMap,
@@ -691,44 +696,36 @@ export function createPolMcpConnector(opts: {
         return { structuredContent: reqPayload, text: JSON.stringify(reqPayload, null, 2) };
       }
 
-      const pub = ed25519DidKeyToMultikey(wireCtx.agentDid);
-      if (!pub) return { isError: true, text: `Agent DID ${wireCtx.agentDid} is not an Ed25519 did:key` };
-
-      const nowMs = Math.trunc(storage.now());
-      storage.releaseHeldBack(nowMs);
-      const agentStore = storage.existing(wireCtx.agentDid);
-      const currentHeld = agentStore?.current(type, recordKey);
-      const prev = currentHeld ? [currentHeld.cid] : [];
-      const minAt = currentHeld ? Number(BigInt(currentHeld.header.at) + 1n) : 0;
-      const at = Math.max(nowMs, minAt);
-      const fullBody: ValueMap = { ...bodyMap, delegator: wireCtx.ownerId };
-      const bCid = bodyCid(fullBody);
-
-      const header = await signRecord(
-        {
-          by: wireCtx.agentDid,
-          to: targetCity,
-          type,
-          key: recordKey,
-          at,
-          ...(prev.length > 0 ? { prev } : {}),
-          body: bCid,
+      const fullBody: ValueMap = {
+        ...bodyMap,
+        delegator: wireCtx.ownerId,
+        via: {
+          agent: wireCtx.agentDid,
+          bot: wireCtx.botId,
         },
-        {
-          pub,
-          sign: (bytes) => signWithAgentSecret(wireCtx.ownerId, wireCtx.botId, bytes),
-        },
-      );
-      const cid = recordCid(header).toString();
-      const delivered = await ctx.records.deliver({
-        recs: [header],
-        blocks: { [bCid.toString()]: fullBody },
+      };
+      const published = await publishHostDelegatedRecord({
+        ctx,
+        targetCity,
+        type,
+        recordKey,
+        fullBody,
+        ownerId: wireCtx.ownerId,
+        botId: wireCtx.botId,
+        signWithAgentSecret,
       });
-      const stat = delivered[cid] ?? "bad";
-      if (stat !== "ok") {
-        return { isError: true, text: `Record delivery refused: ${stat}` };
+      if (!published.ok) {
+        return { isError: true, text: `Record delivery refused: ${published.stat}` };
       }
-      const out = { status: "signed_by_agent_did", cid, by: wireCtx.agentDid, delegator: wireCtx.ownerId, type, key: recordKey };
+      const out = {
+        status: "signed_by_city_host",
+        cid: published.cid,
+        by: targetCity,
+        delegator: wireCtx.ownerId,
+        agentDid: wireCtx.agentDid,
+        type,
+        key: recordKey,
+      };
       return { structuredContent: out, text: JSON.stringify(out, null, 2) };
     }
 
@@ -742,7 +739,7 @@ export function createPolMcpConnector(opts: {
 
       const rawCallArgs = isPlainObject(args.arguments) ? args.arguments : {};
       const callArgs = toDrislMap(rawCallArgs);
-      const requiresApproval = typeof args.requiresApproval === "boolean" ? args.requiresApproval : !isReadOnlyServiceCall(call);
+      const requiresApproval = !isReadOnlyServiceCall(call) || args.requiresApproval === true;
 
       if (requiresApproval) {
         const explicitCap = typeof args.cap === "string" && args.cap.trim() ? args.cap.trim() : undefined;
@@ -751,7 +748,7 @@ export function createPolMcpConnector(opts: {
           findAuthorizingPass(ctx, ctx.records.storage, targetCity, wireCtx.ownerId, wireCtx.askerId, wireCtx.agentDid, explicitCap, (g) =>
             passAllowsCall(g, service, call),
           ) !== undefined;
-        if (!granted && args.requiresApproval === true) {
+        if (!granted) {
           const reqPayload = {
             requiresDeviceWork: {
               summary: `Approve calling ${service}/${call} or grant ${wireCtx.agentDid} a capability pass`,
@@ -868,20 +865,187 @@ export function createPolMcpConnector(opts: {
   };
 }
 
-export async function deliverClientSignedEnvelope(ctx: Context, signedPayloadJson: string): Promise<void> {
+type PolJson = null | boolean | number | string | PolJson[] | { [key: string]: PolJson };
+
+const fallbackTestCitySigner = secretKeySigner(randomSecretKey());
+
+async function publishHostDelegatedRecord(opts: {
+  ctx: Context;
+  targetCity: string;
+  type: string;
+  recordKey: string;
+  fullBody: ValueMap;
+  ownerId?: string;
+  botId?: string;
+  signWithAgentSecret?: (ownerId: string, botId: string, bytes: Uint8Array) => Promise<Uint8Array>;
+}): Promise<{ ok: true; cid: string; stat: string } | { ok: false; stat: string }> {
+  if (typeof opts.ctx.cities.putRecord === "function") {
+    const putRes = await opts.ctx.cities.putRecord(opts.type, opts.recordKey, opts.fullBody);
+    if (putRes.stat === "ok" && putRes.cid) {
+      return { ok: true, cid: putRes.cid.toString(), stat: "ok" };
+    }
+    return { ok: false, stat: putRes.stat };
+  }
+  if (!isAcceptedDid(opts.targetCity)) {
+    return { ok: false, stat: "bad" };
+  }
+  const storage = opts.ctx.records.storage;
+  const nowMs = Math.trunc(storage.now());
+  storage.releaseHeldBack(nowMs);
+  const cityStore = storage.existing(opts.targetCity);
+  const currentHeld = cityStore?.current(opts.type, opts.recordKey);
+  const prev = currentHeld ? [currentHeld.cid] : [];
+  const minAt = currentHeld ? Number(BigInt(currentHeld.header.at) + 1n) : 0;
+  const at = Math.max(nowMs, minAt);
+  const bCid = bodyCid(opts.fullBody);
+  const header = await signRecord(
+    {
+      by: opts.targetCity,
+      to: opts.targetCity,
+      type: opts.type,
+      key: opts.recordKey,
+      at,
+      ...(prev.length > 0 ? { prev } : {}),
+      body: bCid,
+    },
+    fallbackTestCitySigner,
+  );
+  const cid = recordCid(header).toString();
+  const delivered = await opts.ctx.records.deliver({
+    recs: [header],
+    blocks: { [bCid.toString()]: opts.fullBody },
+  });
+  const stat = delivered[cid] ?? "bad";
+  return stat === "ok" ? { ok: true, cid, stat: "ok" } : { ok: false, stat };
+}
+
+export async function deliverClientSignedEnvelope(
+  ctx: Context,
+  signedPayloadJson: string,
+): Promise<{ delivered: boolean; cid?: string; stat?: string }> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(signedPayloadJson);
   } catch {
-    return;
+    return { delivered: false };
   }
-  if (!isPlainObject(parsed)) return;
+  if (!isPlainObject(parsed)) return { delivered: false };
   if (typeof parsed.headerHex === "string" && isPlainObject(parsed.blocks)) {
-    const header = decode(fromHex(parsed.headerHex)) as unknown as Header;
+    const header = decodeHeader(fromHex(parsed.headerHex));
+    if (typeof header === "string") return { delivered: false };
     const blocks: Record<string, ValueMap> = {};
     for (const [k, v] of Object.entries(parsed.blocks)) {
       blocks[k] = toDrislMap(v);
     }
-    await ctx.records.deliver({ recs: [header], blocks });
+    const cid = recordCid(header).toString();
+    const res = await ctx.records.deliver({ recs: [header], blocks });
+    const stat = res[cid] ?? "ok";
+    return { delivered: stat === "ok", cid, stat };
   }
+  return { delivered: false };
+}
+
+export async function executeApprovedPolDeviceWork(opts: {
+  ctx: Context;
+  serviceName: string;
+  pluginTools: Map<string, RegisteredPluginTool>;
+  item: DemosDeviceWorkRecord;
+  approve: boolean;
+  signedPayloadJson?: string;
+}): Promise<PolJson | undefined> {
+  if (!opts.approve) {
+    return { ok: false, status: "declined" };
+  }
+  if (opts.signedPayloadJson?.trim()) {
+    const envRes = await deliverClientSignedEnvelope(opts.ctx, opts.signedPayloadJson);
+    if (envRes.delivered) {
+      return {
+        ok: true,
+        ...(envRes.cid ? { cid: envRes.cid } : {}),
+        ...(envRes.stat ? { stat: envRes.stat } : {}),
+      };
+    }
+  }
+  let payload: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(opts.item.payloadJson);
+    if (isPlainObject(parsed)) payload = parsed;
+  } catch {
+    return undefined;
+  }
+  const kind = typeof payload.kind === "string" ? payload.kind : "";
+  const defaultCity = (() => {
+    try {
+      return operatedCity(opts.ctx, opts.serviceName);
+    } catch {
+      return "";
+    }
+  })();
+
+  if (kind === "pol_record_sign") {
+    const type = typeof payload.type === "string" ? payload.type.trim() : "";
+    const recordKey = typeof payload.key === "string" ? payload.key.trim() : randomUUID().slice(0, 12);
+    const targetCity = typeof payload.city === "string" && payload.city.trim() ? payload.city.trim() : defaultCity;
+    const ownerDid = typeof payload.ownerDid === "string" && payload.ownerDid.trim() ? payload.ownerDid.trim() : opts.item.ownerId;
+    const agentDid = typeof payload.agentDid === "string" ? payload.agentDid.trim() : "";
+    if (!type || !isType(type) || !isKey(recordKey)) {
+      return { ok: false, error: "Invalid record type or key." };
+    }
+    const bodyMap = toDrislMap(isPlainObject(payload.body) ? payload.body : {});
+    const fullBody: ValueMap = {
+      ...bodyMap,
+      delegator: ownerDid,
+      via: {
+        ...(agentDid ? { agent: agentDid } : {}),
+        bot: opts.item.botId,
+        approvedWorkId: opts.item.workId,
+      },
+    };
+    const pub = await publishHostDelegatedRecord({
+      ctx: opts.ctx,
+      targetCity,
+      type,
+      recordKey,
+      fullBody,
+    });
+    if (!pub.ok) {
+      return { ok: false, error: `Record delivery refused: ${pub.stat}` };
+    }
+    return { ok: true, cid: pub.cid, by: targetCity, delegator: ownerDid, type, key: recordKey };
+  }
+
+  if (kind === "pol_service_call") {
+    const service = typeof payload.service === "string" ? payload.service.trim() : "";
+    const call = typeof payload.call === "string" ? payload.call.trim() : "";
+    const targetCity = typeof payload.city === "string" && payload.city.trim() ? payload.city.trim() : defaultCity;
+    const askerDid = typeof payload.askerDid === "string" && payload.askerDid.trim() ? payload.askerDid.trim() : opts.item.ownerId;
+    const target = opts.ctx.svc.services.get(targetCity, service);
+    if (!target) return { ok: false, error: `Unknown host service: ${service}` };
+    const callArgs = toDrislMap(isPlainObject(payload.arguments) ? payload.arguments : {});
+    const data = await target.call(call, callArgs, {
+      asker: askerDid,
+      to: targetCity,
+    });
+    return { ok: true, result: toJsonValue(data) as PolJson };
+  }
+
+  if (kind === "pol_plugin_command") {
+    const tool = typeof payload.tool === "string" ? payload.tool.trim() : "";
+    const ownerDid = typeof payload.ownerDid === "string" && payload.ownerDid.trim() ? payload.ownerDid.trim() : opts.item.ownerId;
+    const askerDid = typeof payload.askerDid === "string" && payload.askerDid.trim() ? payload.askerDid.trim() : ownerDid;
+    const pt = opts.pluginTools.get(tool);
+    if (!pt) return { ok: false, error: `Unknown plugin tool: ${tool}` };
+    const rawArgs = isPlainObject(payload.arguments) ? payload.arguments : {};
+    const res = await pt.execute(rawArgs, {
+      ownerId: ownerDid,
+      askerId: askerDid,
+      botId: opts.item.botId,
+      threadId: opts.item.threadId,
+      agentDid: "",
+      hasLocalGrant: true,
+    });
+    return { ok: true, result: toJsonValue(res) as PolJson };
+  }
+
+  return undefined;
 }

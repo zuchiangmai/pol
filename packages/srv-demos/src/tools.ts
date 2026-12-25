@@ -262,7 +262,9 @@ export class ArtifactAndQuestionStore {
   listArtifacts(opts: { ownerId: string; threadId?: string; botId?: string }): DemosArtifactRecord[] {
     const rows = (
       opts.threadId
-        ? this.#db.prepare("SELECT * FROM demos_artifacts WHERE thread_id = ? ORDER BY created_at DESC").all(opts.threadId)
+        ? this.#db
+            .prepare("SELECT * FROM demos_artifacts WHERE owner_id = ? AND thread_id = ? ORDER BY created_at DESC")
+            .all(opts.ownerId, opts.threadId)
         : opts.botId
           ? this.#db
               .prepare("SELECT * FROM demos_artifacts WHERE owner_id = ? AND bot_id = ? ORDER BY created_at DESC")

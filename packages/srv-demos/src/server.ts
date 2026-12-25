@@ -518,7 +518,14 @@ export function createDemosHttpHandler(
 
   return async (req: Request): Promise<Response> => {
     const url = new URL(req.url, "http://127.0.0.1");
-    const callerId = (await resolveCallerId?.(req)) ?? req.headers.get("x-demos-owner") ?? "default";
+    let callerId: string;
+    if (resolveCallerId) {
+      const resolved = await resolveCallerId(req);
+      if (!resolved) return json(401, { error: "Authentication required" });
+      callerId = resolved;
+    } else {
+      callerId = req.headers.get("x-demos-owner") ?? "default";
+    }
     const segments = url.pathname
       .replace(/^\/+|\/+$/g, "")
       .split("/")
@@ -526,8 +533,16 @@ export function createDemosHttpHandler(
     const tail = segments[segments.length - 1] ?? "";
     const prev = segments[segments.length - 2] ?? "";
 
+    const assertThreadAccess = (threadId: string): Response | undefined => {
+      if (!server.engine.collab.getThread(threadId)) return json(404, { error: `Thread ${threadId} not found.` });
+      if (!server.engine.collab.isThreadMemberOrOwner(threadId, callerId)) return json(403, { error: "Forbidden" });
+      return undefined;
+    };
+
     try {
       if (req.method === "GET" && tail === "events" && prev) {
+        const denied = assertThreadAccess(prev);
+        if (denied) return denied;
         const afterRaw = url.searchParams.get("afterSeq");
         const afterSeq = afterRaw !== null ? Number(afterRaw) : undefined;
         const stream = createDemosSseStream(server, prev, afterSeq !== undefined && Number.isFinite(afterSeq) ? afterSeq : undefined);
@@ -546,7 +561,10 @@ export function createDemosHttpHandler(
       }
 
       const body = ((await req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
-      const ownerId = typeof body.ownerId === "string" && body.ownerId.trim() ? body.ownerId.trim() : callerId;
+      if (typeof body.ownerId === "string" && body.ownerId.trim() && body.ownerId.trim() !== callerId) {
+        return json(403, { error: "Forbidden" });
+      }
+      const ownerId = callerId;
       const action = `${prev}.${tail}`;
 
       switch (action) {
@@ -558,15 +576,19 @@ export function createDemosHttpHandler(
               ...(typeof body.limit === "number" ? { limit: body.limit } : {}),
             }),
           });
-        case "threads.get":
+        case "threads.get": {
+          const tid = String(body.threadId ?? "");
+          const denied = assertThreadAccess(tid);
+          if (denied) return denied;
           return json(
             200,
             await server.threads.get({
-              threadId: String(body.threadId ?? ""),
+              threadId: tid,
               ...(typeof body.afterSeq === "number" ? { afterSeq: body.afterSeq } : {}),
               ...(typeof body.limit === "number" ? { limit: body.limit } : {}),
             }),
           );
+        }
         case "threads.create":
           return json(200, {
             thread: server.threads.create({
@@ -576,14 +598,24 @@ export function createDemosHttpHandler(
               ...(typeof body.isHome === "boolean" ? { isHome: body.isHome } : {}),
             }),
           });
-        case "threads.members":
+        case "threads.members": {
+          const tid = String(body.threadId ?? "");
+          const denied = assertThreadAccess(tid);
+          if (denied) return denied;
           return json(200, {
             members: server.threads.members({
-              threadId: String(body.threadId ?? ""),
+              threadId: tid,
               ...(Array.isArray(body.add) ? { add: body.add } : {}),
             }),
           });
-        case "threads.send":
+        }
+        case "threads.send": {
+          if (typeof body.threadId === "string" && body.threadId.trim()) {
+            const existing = server.engine.collab.getThread(body.threadId.trim());
+            if (existing && !server.engine.collab.isThreadMemberOrOwner(existing.threadId, callerId)) {
+              return json(403, { error: "Forbidden" });
+            }
+          }
           return json(
             200,
             await server.threads.send({
@@ -596,25 +628,38 @@ export function createDemosHttpHandler(
               ...(typeof body.requestId === "string" ? { requestId: body.requestId } : {}),
             }),
           );
-        case "threads.stop":
-          return json(200, await server.threads.stop({ threadId: String(body.threadId ?? "") }));
-        case "threads.answer":
+        }
+        case "threads.stop": {
+          const tid = String(body.threadId ?? "");
+          const denied = assertThreadAccess(tid);
+          if (denied) return denied;
+          return json(200, await server.threads.stop({ threadId: tid }));
+        }
+        case "threads.answer": {
+          const tid = String(body.threadId ?? "");
+          const denied = assertThreadAccess(tid);
+          if (denied) return denied;
           return json(
             200,
             await server.threads.answer({
-              threadId: String(body.threadId ?? ""),
+              threadId: tid,
               questionId: String(body.questionId ?? ""),
               answer: String(body.answer ?? ""),
             }),
           );
-        case "threads.subscribe":
+        }
+        case "threads.subscribe": {
+          const tid = String(body.threadId ?? "");
+          const denied = assertThreadAccess(tid);
+          if (denied) return denied;
           return json(
             200,
             await server.threads.subscribe({
-              threadId: String(body.threadId ?? ""),
+              threadId: tid,
               ...(typeof body.afterSeq === "number" ? { afterSeq: body.afterSeq } : {}),
             }),
           );
+        }
         case "bots.list":
           return json(200, { bots: server.bots.list({ ownerId }) });
         case "bots.get":
@@ -650,16 +695,26 @@ export function createDemosHttpHandler(
               ...(typeof body.botId === "string" ? { botId: body.botId } : {}),
             }),
           });
-        case "artifacts.get":
+        case "artifacts.get": {
+          const aid = String(body.artifactId ?? "");
+          const meta = server.engine.artifactsAndQuestions.getArtifact(aid);
+          if (!meta) return json(404, { error: `Artifact ${aid} not found.` });
+          if (meta.ownerId !== callerId) return json(403, { error: "Forbidden" });
           return json(
             200,
             server.artifacts.get({
-              artifactId: String(body.artifactId ?? ""),
+              artifactId: aid,
               ...(typeof body.includeContent === "boolean" ? { includeContent: body.includeContent } : {}),
             }),
           );
-        case "artifacts.content":
-          return json(200, server.artifacts.content({ artifactId: String(body.artifactId ?? "") }));
+        }
+        case "artifacts.content": {
+          const aid = String(body.artifactId ?? "");
+          const meta = server.engine.artifactsAndQuestions.getArtifact(aid);
+          if (!meta) return json(404, { error: `Artifact ${aid} not found.` });
+          if (meta.ownerId !== callerId) return json(403, { error: "Forbidden" });
+          return json(200, server.artifacts.content({ artifactId: aid }));
+        }
         case "artifacts.upload":
           return json(
             200,
@@ -716,15 +771,20 @@ export function createDemosHttpHandler(
               ...(typeof body.threadId === "string" ? { threadId: body.threadId } : {}),
             }),
           });
-        case "devices.submit":
+        case "devices.submit": {
+          const wid = String(body.workId ?? "");
+          const existingWork = server.engine.toolGate.getDeviceWork(wid);
+          if (!existingWork) return json(404, { error: `DeviceWork ${wid} not found.` });
+          if (existingWork.ownerId !== callerId) return json(403, { error: "Forbidden" });
           return json(200, {
             item: await server.devices.submit({
-              workId: String(body.workId ?? ""),
+              workId: wid,
               approve: Boolean(body.approve),
               ...(typeof body.signedPayloadJson === "string" ? { signedPayloadJson: body.signedPayloadJson } : {}),
               ...(typeof body.grantScope === "string" ? { grantScope: body.grantScope } : {}),
             }),
           });
+        }
         case "devices.grants":
           return json(200, {
             grants: server.devices.grants({

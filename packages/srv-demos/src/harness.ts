@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { JsonValue } from "@earendil-works/chord/json";
 import { type AssistantMessage, contentText, type Models, type ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import {
@@ -73,7 +74,7 @@ export interface DemosTranscriptEntry {
   readonly data?: string;
 }
 
-export interface DemosRunFailure {
+interface DemosRunFailure {
   readonly reason: string;
   readonly detail?: string;
 }
@@ -172,7 +173,7 @@ export interface DemosHarnessOptions {
   readonly onDeviceWorkSubmitted?: (
     item: DemosDeviceWorkRecord,
     res: { approve: boolean; signedPayloadJson?: string },
-  ) => Promise<void> | void;
+  ) => Promise<JsonValue | undefined> | JsonValue | undefined;
 }
 
 export class DemosHarness {
@@ -266,12 +267,39 @@ export class DemosHarness {
       collab.updateMessageBlock(threadId, predicate, updater);
     };
 
+    let harnessRef!: Harness;
+
     const toolGate = new ToolGate({
       db,
       vault,
       appendThreadBlock,
       updateThreadBlock,
       ...(opts.onDeviceWorkSubmitted ? { onDeviceWorkSubmitted: opts.onDeviceWorkSubmitted } : {}),
+      onRecordDeviceWorkOutcome: async (item, outcome) => {
+        if (!item.threadId || !harnessRef) return;
+        const ctxRec = collab.getContext(item.threadId, item.ownerId, item.botId) ?? collab.listContextsForThread(item.threadId)[0];
+        if (!ctxRec) return;
+        const conv = await harnessRef.conversation(ctxRec.conversationId as ConversationId, BACKGROUND_CONTEXT);
+        if (!conv) return;
+        const payload: JsonValue = {
+          workId: item.workId,
+          tool: `${item.connector}/${item.action}`,
+          approved: outcome.approved,
+          ...(outcome.result !== undefined ? { result: outcome.result } : {}),
+        };
+        const summaryText = `[DeviceWork ${item.workId} ${outcome.approved ? "approved" : "declined"} for ${item.connector}/${item.action}]: ${JSON.stringify(outcome.result ?? { approved: outcome.approved })}`;
+        await conv.submit(
+          {
+            type: "write",
+            entry: {
+              kind: "demos.device_work_result",
+              data: payload,
+              model: [{ role: "user", content: summaryText, timestamp: Date.now() }],
+            },
+          },
+          BACKGROUND_CONTEXT,
+        );
+      },
     });
     if (opts.mcpServers) {
       for (const s of opts.mcpServers) toolGate.registerMcpServer(s);
@@ -312,8 +340,9 @@ export class DemosHarness {
     const collabBridge: MessageBotBridge = {
       deliverBotToBot: async (req) => {
         let targetThreadId = req.targetThreadId?.trim();
+        const crossOwner = req.targets.some((t) => t.ownerId !== req.fromOwnerId);
         if (!targetThreadId) {
-          if (req.groupTitle?.trim() || req.targets.length > 1) {
+          if (req.groupTitle?.trim() || req.targets.length > 1 || crossOwner) {
             const room = collab.createThread({
               ownerId: req.fromOwnerId,
               botId: req.fromBotId,
@@ -415,7 +444,6 @@ export class DemosHarness {
 
     const registry = createRegistry();
     const imageProcessor = await createNodePiImages();
-    let harnessRef!: Harness;
 
     installTwelvePrimitives({
       registry,
@@ -430,6 +458,7 @@ export class DemosHarness {
       resolveWorkspaceDir: (ownerId, botId) => vmPool.botWorkspaceDir(ownerId, botId),
       renderSkillsPrompt: (scope) => routines.renderSkillsPrompt(scope.ownerId, scope.botId),
       onSubagentCreated: (parentConvId, childConvId) => {
+        collab.bindChildConversation(parentConvId, childConvId);
         childScopes.set(childConvId, resolveScope(parentConvId));
       },
       onThreadWaitingInput: (threadId, waiting) => {
@@ -445,7 +474,7 @@ export class DemosHarness {
             async onRunEnd(end, api, ctx) {
               const runEndWork = (async () => {
                 const convNum = Number(api.conversationId);
-                if (childScopes.has(convNum)) return;
+                if (childScopes.has(convNum) || collab.isChildConversation(convNum)) return;
                 const scope = resolveScope(convNum);
                 const page = await api.entries(end.first !== undefined ? { minEntryId: end.first } : {}, 80, undefined, ctx);
                 const orderedEntries = [...page.items].sort((a, b) => Number(a.id) - Number(b.id));
@@ -610,6 +639,7 @@ export class DemosHarness {
     };
 
     routines.startAllCrons();
+    harness.resume();
     return instanceRef;
   }
 
@@ -726,12 +756,32 @@ export class DemosHarness {
       };
     }
 
-    const targetBots = thread.isGroup
-      ? this.collab
-          .listThreadMembers(thread.threadId)
-          .filter((m): m is typeof m & { botId: string } => m.memberKind === "bot" && typeof m.botId === "string")
-          .map((m) => ({ ownerId: m.ownerId, botId: m.botId }))
-      : [{ ownerId: thread.ownerId, botId }];
+    const targetBots = (() => {
+      if (!thread.isGroup) return [{ ownerId: thread.ownerId, botId }];
+      const members = this.collab
+        .listThreadMembers(thread.threadId)
+        .filter((m): m is typeof m & { botId: string } => m.memberKind === "bot" && typeof m.botId === "string");
+      if (members.length === 0) return [{ ownerId: thread.ownerId, botId }];
+      const mentionTokens = [...opts.text.matchAll(/(?:^|[^\p{L}\p{N}_-])@([a-zA-Z0-9_-]+)/gu)].map((m) => (m[1] ?? "").toLowerCase());
+      if (mentionTokens.includes("all") || mentionTokens.includes("everyone")) {
+        return members.map((m) => ({ ownerId: m.ownerId, botId: m.botId }));
+      }
+      if (mentionTokens.length > 0) {
+        const mentioned = members.filter(
+          (m) => mentionTokens.includes(m.botId.toLowerCase()) || mentionTokens.includes(m.displayName.toLowerCase()),
+        );
+        if (mentioned.length > 0) {
+          return mentioned.map((m) => ({ ownerId: m.ownerId, botId: m.botId }));
+        }
+      }
+      const explicitBot = opts.botId?.trim();
+      if (explicitBot) {
+        const found = members.filter((m) => m.botId === explicitBot);
+        if (found.length > 0) return found.map((m) => ({ ownerId: m.ownerId, botId: m.botId }));
+      }
+      const primary = members.find((m) => m.botId === thread.botId) ?? members[0];
+      return primary ? [{ ownerId: primary.ownerId, botId: primary.botId }] : [{ ownerId: thread.ownerId, botId }];
+    })();
 
     let primaryConvId = 0;
     const senderHeader = formatSenderHeader({
@@ -960,6 +1010,18 @@ export class DemosHarness {
           ...(detail ? { detail } : {}),
           ...(artifactId ? { artifactId } : {}),
           data: JSON.stringify({ ok: !isError, ...(detail ? { detail } : {}), ...(artifactId ? { artifactId } : {}) }),
+        });
+      } else if (entry.kind === "demos.device_work_result" && entry.data && typeof entry.data === "object" && !Array.isArray(entry.data)) {
+        const d = entry.data as Record<string, unknown>;
+        const approved = d.approved !== false;
+        entries.push({
+          entryId,
+          kind: "tool_result",
+          at: entry.model?.[0]?.timestamp || fallbackAt,
+          ...(typeof d.workId === "string" ? { callId: d.workId } : {}),
+          ...(typeof d.tool === "string" ? { tool: d.tool } : {}),
+          ...(!approved ? { isError: true } : {}),
+          data: JSON.stringify(d.result ?? { approved }),
         });
       }
     }

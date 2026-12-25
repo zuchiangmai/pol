@@ -30,8 +30,8 @@ describe("@pol/svc-city-mcp Pol MCP server & application adapter", () => {
   it("serves Pol records over standard JSON-RPC MCP with <<< >>> fence and signs offline with agentDid once site/grant is active", async () => {
     const root = makeTempDir();
     const storage = new HostStorage(root);
-    const cityDid = "did:zu:testcity0000000000000000";
-    const ownerDid = "did:zu:owner1000000000000000000";
+    const cityDid = "did:zu:testcity2222222222222222";
+    const ownerDid = "did:zu:ownerzzz2222222222222222";
     const ownerSigner = secretKeySigner(randomSecretKey());
 
     const evBody = { title: "ZuChiangMai Architecture Day", location: "Main Hall" };
@@ -169,8 +169,8 @@ describe("@pol/svc-city-mcp Pol MCP server & application adapter", () => {
   it("supports Pol command.run plugin tool registration without spec.execute errors and reads Zu blobs via blobs_read", async () => {
     const root = makeTempDir();
     const storage = new HostStorage(root);
-    const cityDid = "did:zu:testcity0000000000000000";
-    const ownerDid = "did:zu:owner1000000000000000000";
+    const cityDid = "did:zu:testcity2222222222222222";
+    const ownerDid = "did:zu:ownerzzz2222222222222222";
 
     const blobs = madeBlobs(storage, "test-marks");
     const transcriptCid = blobs.put(utf8("Speaker 1: Welcome to ZuChiangMai Recap Day!"), 1000);

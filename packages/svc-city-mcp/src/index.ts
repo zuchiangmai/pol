@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { field, fields, type LiveFields } from "@pol/boot/config";
 import { CORS } from "@pol/boot/http";
 import {
@@ -15,7 +16,9 @@ import { type AgentJobState, description as agentDescription, type PolTurnEntryK
 import { description as demosDescription } from "@pol/contract/svc/demos";
 import { CITY_FEED_AGENT, CITY_RECAP_AGENT, CITY_REPLAY_AGENT } from "@pol/contract/svc/workflow";
 import type {} from "@pol/host";
+import type {} from "@pol/host/cities";
 import type {} from "@pol/host/http";
+import type {} from "@pol/host/records";
 import { createDemosHttpHandler, DemosServer, type DemosThreadMessage, type DemosThreadState, ensureAgentIdentity } from "@pol/srv-demos";
 import {
   type AiSubCapability,
@@ -28,13 +31,24 @@ import {
   SvcFailure,
   type Who,
 } from "@pol/svc-kit";
-import { fromJson, isValue, isValueMap, toHex, toJson, valueProblem } from "@pol/zu";
+import {
+  checkStatement,
+  fromJson,
+  isValue,
+  isValueMap,
+  NonceStore,
+  originOf,
+  readAuthorization,
+  toHex,
+  toJson,
+  valueProblem,
+} from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { compileThreadDeliverables } from "./deliverables.ts";
 import {
   createPolMcpConnector,
   type DemosWireContext,
-  deliverClientSignedEnvelope,
+  executeApprovedPolDeviceWork,
   isPrivateRecordType,
   type RegisteredPluginTool,
   readBodyMap,
@@ -145,7 +159,8 @@ export class AgentToolsService extends Service {
   register(spec: AgentToolRegistration): () => void {
     return this.ctx.effect(() => {
       const cmd = spec.command;
-      if (cmd && isCommandSpec(cmd as unknown)) {
+      const cmdCandidate: unknown = cmd;
+      if (cmd && isCommandSpec(cmdCandidate)) {
         const plugin = spec.plugin?.trim() || "pol";
         const runCommand = cmd.run.bind(cmd);
         const descriptor = commandDescriptorOf(cmd);
@@ -272,45 +287,115 @@ function toWireDemosMessage(m: DemosThreadMessage) {
   };
 }
 
-function createInMemoryCityRoster(city: string): CityRoster {
-  const map = new Map<string, CityAgentEntry>([
-    [
-      CITY_REPLAY_AGENT,
-      { id: CITY_REPLAY_AGENT, name: "Replay Agent", duty: "Recording transcription & alignment", status: "active", revision: 1 },
-    ],
-    [
-      CITY_RECAP_AGENT,
-      { id: CITY_RECAP_AGENT, name: "Recap Agent", duty: "Event recap articles & group coordination", status: "active", revision: 1 },
-    ],
-    [CITY_FEED_AGENT, { id: CITY_FEED_AGENT, name: "Feed Agent", duty: "City feed highlights", status: "active", revision: 1 }],
-  ]);
+function ensureHostRosterTables(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS pol_agent_rosters (
+      city TEXT NOT NULL,
+      owner_did TEXT NOT NULL,
+      revision TEXT NOT NULL,
+      state TEXT NOT NULL,
+      PRIMARY KEY (city, owner_did)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS pol_agent_studies (
+      city TEXT NOT NULL,
+      owner_did TEXT NOT NULL,
+      bot_id TEXT NOT NULL,
+      revision TEXT NOT NULL,
+      state TEXT NOT NULL,
+      PRIMARY KEY (city, owner_did, bot_id)
+    ) STRICT;
+  `);
+}
+
+function createSqliteCityRoster(db: DatabaseSync, city: string): CityRoster {
+  ensureHostRosterTables(db);
+  const builtIns: CityAgentEntry[] = [
+    { id: CITY_REPLAY_AGENT, name: "Replay Agent", duty: "Recording transcription & alignment", status: "active", revision: 1 },
+    { id: CITY_RECAP_AGENT, name: "Recap Agent", duty: "Event recap articles & group coordination", status: "active", revision: 1 },
+    { id: CITY_FEED_AGENT, name: "Feed Agent", duty: "City feed highlights", status: "active", revision: 1 },
+  ];
+
+  const loadList = (): CityAgentEntry[] => {
+    const row = db.prepare("SELECT state FROM pol_agent_rosters WHERE city = ? AND owner_did = ?").get(city, city) as
+      | { state: string }
+      | undefined;
+    if (!row?.state) return [...builtIns];
+    try {
+      const parsed = JSON.parse(row.state);
+      if (Array.isArray(parsed)) return parsed as CityAgentEntry[];
+    } catch {}
+    return [...builtIns];
+  };
+
+  const saveList = (entries: readonly CityAgentEntry[]): void => {
+    const rev = randomUUID().replace(/-/g, "");
+    db.prepare(
+      `INSERT INTO pol_agent_rosters (city, owner_did, revision, state)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(city, owner_did) DO UPDATE SET revision = excluded.revision, state = excluded.state`,
+    ).run(city, city, rev, JSON.stringify(entries));
+  };
+
+  const existingRow = db.prepare("SELECT 1 FROM pol_agent_rosters WHERE city = ? AND owner_did = ?").get(city, city);
+  if (!existingRow) {
+    saveList(builtIns);
+  }
+
   return {
     city,
-    get: (id) => map.get(id),
-    list: () => [...map.values()],
+    get: (id) => loadList().find((e) => e.id === id),
+    list: () => loadList(),
     initialize: (legacy, extra = []) => {
+      const entries = loadList();
+      const map = new Map(entries.map((e) => [e.id, e]));
+      let dirty = false;
       for (const item of [...extra, ...legacy]) {
         if (item && typeof item === "object" && "id" in item && typeof (item as { id: unknown }).id === "string") {
           const entry = item as CityAgentEntry;
-          if (!map.has(entry.id)) map.set(entry.id, entry);
+          if (!map.has(entry.id)) {
+            map.set(entry.id, entry);
+            dirty = true;
+          }
         }
       }
+      if (dirty) saveList([...map.values()]);
     },
-    migrateBuiltIns: () => undefined,
+    migrateBuiltIns: (defaults) => {
+      const entries = loadList();
+      const byId = new Map(entries.map((e) => [e.id, e]));
+      if (!byId.has(CITY_REPLAY_AGENT)) {
+        byId.set(CITY_REPLAY_AGENT, { id: CITY_REPLAY_AGENT, ...defaults.replay, status: "active", revision: 1 });
+      }
+      if (!byId.has(CITY_RECAP_AGENT)) {
+        byId.set(CITY_RECAP_AGENT, { id: CITY_RECAP_AGENT, ...defaults.recap, status: "active", revision: 1 });
+      }
+      if (!byId.has(CITY_FEED_AGENT)) {
+        byId.set(CITY_FEED_AGENT, { id: CITY_FEED_AGENT, ...defaults.feed, status: "active", revision: 1 });
+      }
+      saveList([...byId.values()]);
+    },
     add: (agent) => {
-      map.set(agent.id, { ...agent, status: "active", revision: 1 });
+      const entries = loadList().filter((e) => e.id !== agent.id);
+      entries.push({ ...agent, status: "active", revision: 1 });
+      saveList(entries);
     },
     update: (id, revision, patch) => {
-      const cur = map.get(id);
+      const entries = loadList();
+      const idx = entries.findIndex((e) => e.id === id);
+      const cur = idx >= 0 ? entries[idx] : undefined;
       if (!cur || cur.revision !== revision) throw new Error("City assistant revision mismatch.");
       const next: CityAgentEntry = { ...cur, name: patch.name, duty: patch.duty, revision: revision + 1 };
-      map.set(id, next);
+      entries[idx] = next;
+      saveList(entries);
       return next;
     },
     setStatus: (id, revision, status, changed) => {
-      const cur = map.get(id);
+      const entries = loadList();
+      const idx = entries.findIndex((e) => e.id === id);
+      const cur = idx >= 0 ? entries[idx] : undefined;
       if (!cur || cur.revision !== revision) throw new Error("City assistant revision mismatch.");
-      map.set(id, { ...cur, status, revision: revision + 1 });
+      entries[idx] = { ...cur, status, revision: revision + 1 };
+      saveList(entries);
       changed?.();
     },
   };
@@ -337,11 +422,15 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
   const demos = await DemosServer.open({
     dataDir: join(storage.root, "demos"),
     mcpServers: [polMcp],
-    onDeviceWorkSubmitted: async (_item, res) => {
-      if (res.approve && res.signedPayloadJson) {
-        await deliverClientSignedEnvelope(ctx, res.signedPayloadJson);
-      }
-    },
+    onDeviceWorkSubmitted: (item, res) =>
+      executeApprovedPolDeviceWork({
+        ctx,
+        serviceName: name,
+        pluginTools,
+        item,
+        approve: res.approve,
+        ...(res.signedPayloadJson !== undefined ? { signedPayloadJson: res.signedPayloadJson } : {}),
+      }),
   });
   demosRef = demos;
 
@@ -407,7 +496,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
     },
   };
 
-  const cityRoster = createInMemoryCityRoster(city);
+  const cityRoster = createSqliteCityRoster(demos.engine.db, city);
   new AgentHostService(ctx, cityWork, cityRoster);
 
   ctx.on("records/kept", (header, cid) => {
@@ -434,7 +523,34 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       .catch(() => undefined);
   });
 
-  const httpHandler = createDemosHttpHandler(demos);
+  const checkWho = (did: string | undefined, who: Who): boolean => did !== undefined && isWho(ctx, city, did, who);
+  const isMember = (did: string | undefined): boolean => checkWho(did, "resident") || checkWho(did, "coordinator");
+  const isCoord = (did: string | undefined): boolean => checkWho(did, "coordinator");
+
+  const fallbackNonces = new NonceStore();
+  const resolveHttpCaller = async (req: Request): Promise<string | undefined> => {
+    const keyResolver = ctx.records.keys;
+    if (!keyResolver) return undefined;
+    const authHeader = req.headers.get("authorization");
+    if (!authHeader) return undefined;
+    try {
+      const statement = readAuthorization(authHeader);
+      if (!statement || statement.cap !== undefined) return undefined;
+      const httpSvc = ctx.get("http");
+      const checked = await checkStatement(statement, {
+        origins: [originOf(req.url), ...(httpSvc?.origins ?? [])],
+        isCurrentKey: (by, pub) => keyResolver.isCurrentKey(by, pub),
+        nonces: ctx.records.nonces ?? fallbackNonces,
+        ...(ctx.records.dev ? { dev: true } : {}),
+      });
+      if (!checked.ok || !isMember(checked.by)) return undefined;
+      return checked.by;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const httpHandler = createDemosHttpHandler(demos, resolveHttpCaller);
   ctx.inject(["http"], (httpCtx) => {
     httpCtx.http.mount({
       path: "pol-demos/",
@@ -447,10 +563,6 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       },
     });
   });
-
-  const checkWho = (did: string | undefined, who: Who): boolean => did !== undefined && isWho(ctx, city, did, who);
-  const isMember = (did: string | undefined): boolean => checkWho(did, "resident") || checkWho(did, "coordinator");
-  const isCoord = (did: string | undefined): boolean => checkWho(did, "coordinator");
 
   const requireCaller = (c: CallContext): string => {
     if (!c.asker || !isMember(c.asker)) throw new SvcFailure("deny", "Member sign-in required.");
@@ -712,7 +824,10 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       };
     },
     async "artifacts-get"(args, c) {
-      requireCaller(c);
+      const asker = requireCaller(c);
+      const meta = demos.engine.artifactsAndQuestions.getArtifact(args.artifactId);
+      if (!meta) throw new SvcFailure("none", `Artifact ${args.artifactId} not found.`);
+      if (meta.ownerId !== asker && meta.ownerId !== city) throw new SvcFailure("deny");
       const res = demos.artifacts.get({
         artifactId: args.artifactId,
         ...(args.includeContent !== undefined ? { includeContent: args.includeContent } : {}),
@@ -735,7 +850,10 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       };
     },
     async "artifacts-content"(args, c) {
-      requireCaller(c);
+      const asker = requireCaller(c);
+      const meta = demos.engine.artifactsAndQuestions.getArtifact(args.artifactId);
+      if (!meta) throw new SvcFailure("none", `Artifact ${args.artifactId} not found.`);
+      if (meta.ownerId !== asker && meta.ownerId !== city) throw new SvcFailure("deny");
       return demos.artifacts.content({ artifactId: args.artifactId });
     },
     async "routines-list"(args, c) {
@@ -758,7 +876,11 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       };
     },
     async "routines-upsert"(args, c) {
-      const ownerId = resolveWriteOwner(c, args.owner);
+      const existing = args.id ? demos.engine.routines.getRoutine(args.id) : undefined;
+      const ownerId = resolveWriteOwner(c, existing ? existing.ownerId : args.owner);
+      if (args.owner && existing && args.owner !== existing.ownerId) {
+        throw new SvcFailure("deny", "Cannot transfer routine ownership.");
+      }
       const r = demos.routines.upsert({
         ...(args.id !== undefined ? { id: args.id } : {}),
         ownerId,
@@ -809,7 +931,12 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       };
     },
     async "devices-submit"(args, c) {
-      requireCaller(c);
+      const asker = requireCaller(c);
+      const existing = demos.engine.toolGate.getDeviceWork(args.workId);
+      if (!existing) throw new SvcFailure("none", `DeviceWork ${args.workId} not found.`);
+      if (existing.ownerId !== asker && !(existing.ownerId === city && isCoord(asker))) {
+        throw new SvcFailure("deny");
+      }
       const w = await demos.devices.submit({
         workId: args.workId,
         approve: args.approve,
@@ -832,38 +959,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
     },
   });
 
-  const uiStatePath = join(storage.root, "demos", "ui-state.json");
-  const loadPersistedUiMaps = (): {
-    rosters: Map<string, { revision: string; state: string }>;
-    studies: Map<string, { revision: string; state: string }>;
-  } => {
-    try {
-      const raw = JSON.parse(readFileSync(uiStatePath, "utf8")) as {
-        rosters?: Record<string, { revision: string; state: string }>;
-        studies?: Record<string, { revision: string; state: string }>;
-      };
-      return {
-        rosters: new Map(Object.entries(raw.rosters ?? {})),
-        studies: new Map(Object.entries(raw.studies ?? {})),
-      };
-    } catch {
-      return { rosters: new Map(), studies: new Map() };
-    }
-  };
-  const { rosters, studies } = loadPersistedUiMaps();
-  const persistUiMaps = (): void => {
-    try {
-      mkdirSync(dirname(uiStatePath), { recursive: true });
-      writeFileSync(
-        uiStatePath,
-        JSON.stringify({
-          rosters: Object.fromEntries(rosters),
-          studies: Object.fromEntries(studies),
-        }),
-        { mode: 0o600 },
-      );
-    } catch {}
-  };
+  ensureHostRosterTables(demos.engine.db);
   const receipts = new Map<string, { operation: string; job: string; state: AgentJobState; createdAt: number }>();
 
   const buildAgentEntries = (messages: readonly DemosThreadMessage[]) => {
@@ -1189,21 +1285,37 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
         };
       },
       async approve(args, c) {
-        requireCaller(c);
+        const asker = requireCaller(c);
+        const targetView = await getThreadOrNone(args.job, 1);
+        if (targetView.thread.ownerId !== asker && !(targetView.thread.ownerId === city && isCoord(asker))) {
+          throw new SvcFailure("deny");
+        }
         if (args.callId.startsWith("q_")) {
+          let resolvedAnswer = args.input ?? (args.allow ? "yes" : "no");
+          if (args.input?.trim().startsWith("{")) {
+            try {
+              const parsed = JSON.parse(args.input) as { answer?: unknown };
+              if (typeof parsed.answer === "string") resolvedAnswer = parsed.answer;
+            } catch {}
+          }
           const res = await demos.threads.answer({
             threadId: args.job,
             questionId: args.callId,
-            answer: args.input ?? (args.allow ? "yes" : "no"),
+            answer: resolvedAnswer,
           });
           const st = toAgentJobState(res.state, false);
           if (args.requestId) receipts.set(args.requestId, { operation: "approve", job: args.job, state: st, createdAt: Date.now() });
           return { job: args.job, state: st };
         }
+        const existingWork = demos.engine.toolGate.getDeviceWork(args.callId);
+        if (!existingWork) throw new SvcFailure("none", `DeviceWork ${args.callId} not found.`);
+        if (existingWork.ownerId !== asker && !(existingWork.ownerId === city && isCoord(asker))) {
+          throw new SvcFailure("deny");
+        }
         await demos.devices.submit({
           workId: args.callId,
           approve: args.allow,
-          ...(args.input !== undefined ? { signedPayloadJson: args.input } : {}),
+          ...(args.input !== undefined && args.input !== "" ? { signedPayloadJson: args.input } : {}),
         });
         const view = await demos.threads.get({ threadId: args.job, limit: 1 });
         const st = toAgentJobState(view.thread.state, false);
@@ -1399,7 +1511,11 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
         };
       },
       async "routine-save"(args, c) {
-        const ownerId = resolveWriteOwner(c, args.owner);
+        const existing = args.id ? demos.engine.routines.getRoutine(args.id) : undefined;
+        const ownerId = resolveWriteOwner(c, existing ? existing.ownerId : args.owner);
+        if (args.owner && existing && args.owner !== existing.ownerId) {
+          throw new SvcFailure("deny", "Cannot transfer routine ownership.");
+        }
         const r = demos.routines.upsert({
           ...(args.id !== undefined ? { id: args.id } : {}),
           ownerId,
@@ -1488,34 +1604,63 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       },
       async "roster-read"(_args, c) {
         const asker = requireCaller(c);
-        const cur = rosters.get(asker);
-        return cur ? { ...cur, conflict: false } : { revision: "", state: "", conflict: false };
+        const row = demos.engine.db
+          .prepare("SELECT revision, state FROM pol_agent_rosters WHERE city = ? AND owner_did = ?")
+          .get(city, asker) as { revision: string; state: string } | undefined;
+        return row
+          ? { revision: String(row.revision), state: String(row.state), conflict: false }
+          : { revision: "", state: "", conflict: false };
       },
       async "roster-save"(args, c) {
         const asker = requireCaller(c);
-        const cur = rosters.get(asker);
-        if (cur?.revision && args.base !== cur.revision) return { ...cur, conflict: true };
-        const next = { revision: randomUUID().slice(0, 10), state: args.state };
-        rosters.set(asker, next);
-        persistUiMaps();
-        return { ...next, conflict: false };
+        const cur = demos.engine.db
+          .prepare("SELECT revision, state FROM pol_agent_rosters WHERE city = ? AND owner_did = ?")
+          .get(city, asker) as { revision: string; state: string } | undefined;
+        const currentRev = cur ? String(cur.revision) : "";
+        if (currentRev && args.base !== currentRev) {
+          return { revision: currentRev, state: String(cur?.state ?? ""), conflict: true };
+        }
+        const nextRev = randomUUID().replace(/-/g, "");
+        demos.engine.db
+          .prepare(
+            `INSERT INTO pol_agent_rosters (city, owner_did, revision, state)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(city, owner_did) DO UPDATE SET revision = excluded.revision, state = excluded.state`,
+          )
+          .run(city, asker, nextRev, args.state);
+        return { revision: nextRev, state: args.state, conflict: false };
       },
       async "study-read"(args, c) {
         const asker = requireCaller(c);
-        const cur = studies.get(`${asker}:${args.bot}`);
-        return { revision: cur?.revision ?? "", state: cur?.state ?? "", learned: "[]", pending: false, conflict: false };
+        const cur = demos.engine.db
+          .prepare("SELECT revision, state FROM pol_agent_studies WHERE city = ? AND owner_did = ? AND bot_id = ?")
+          .get(city, asker, args.bot) as { revision: string; state: string } | undefined;
+        return {
+          revision: cur ? String(cur.revision) : "",
+          state: cur ? String(cur.state) : "",
+          learned: "[]",
+          pending: false,
+          conflict: false,
+        };
       },
       async "study-save"(args, c) {
         const asker = requireCaller(c);
-        const key = `${asker}:${args.bot}`;
-        const cur = studies.get(key);
-        if (cur?.revision && args.base !== cur.revision) {
-          return { ...cur, learned: "[]", pending: false, conflict: true };
+        const cur = demos.engine.db
+          .prepare("SELECT revision, state FROM pol_agent_studies WHERE city = ? AND owner_did = ? AND bot_id = ?")
+          .get(city, asker, args.bot) as { revision: string; state: string } | undefined;
+        const currentRev = cur ? String(cur.revision) : "";
+        if (currentRev && args.base !== currentRev) {
+          return { revision: currentRev, state: String(cur?.state ?? ""), learned: "[]", pending: false, conflict: true };
         }
-        const next = { revision: randomUUID().slice(0, 10), state: args.state };
-        studies.set(key, next);
-        persistUiMaps();
-        return { ...next, learned: "[]", pending: false, conflict: false };
+        const nextRev = randomUUID().replace(/-/g, "");
+        demos.engine.db
+          .prepare(
+            `INSERT INTO pol_agent_studies (city, owner_did, bot_id, revision, state)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(city, owner_did, bot_id) DO UPDATE SET revision = excluded.revision, state = excluded.state`,
+          )
+          .run(city, asker, args.bot, nextRev, args.state);
+        return { revision: nextRev, state: args.state, learned: "[]", pending: false, conflict: false };
       },
       async "pass-list"() {
         return { passes: [] };

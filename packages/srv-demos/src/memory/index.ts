@@ -34,8 +34,10 @@ export interface MemoryListItem {
 
 export interface MemoryScopeResolution {
   readonly ownerId: string;
+  readonly askerId?: string;
   readonly botId: string;
   readonly botOnly?: boolean;
+  readonly isGroupThread?: boolean;
 }
 
 const CREDENTIAL_PATTERNS = [
@@ -347,6 +349,9 @@ export function createRakazoMemoryExtension(
     replay: "safe",
     async execute(args, api) {
       const scope = resolveScope(Number(api.conversationId));
+      if (scope.askerId && scope.askerId !== scope.ownerId) {
+        return { output: [{ type: "text", text: "Cannot modify private memory from another owner's session." }], isError: true };
+      }
       const today = latestEndedDate(new Date());
       const ops = args.operations.map((o) => {
         const memScope: MemoryScope | undefined = o.scope === "user" || o.scope === "bot" ? o.scope : undefined;
@@ -378,10 +383,14 @@ export function createRakazoMemoryExtension(
     replay: "safe",
     async execute(args, api) {
       const scope = resolveScope(Number(api.conversationId));
+      if (scope.askerId && scope.askerId !== scope.ownerId) {
+        return { output: [{ type: "text", text: "No matching memory entries." }] };
+      }
+      const botOnly = scope.botOnly === true || scope.isGroupThread === true;
       const text = store.recall({
         ownerId: scope.ownerId,
         botId: scope.botId,
-        ...(scope.botOnly !== undefined ? { botOnly: scope.botOnly } : {}),
+        botOnly,
         ...(args.query !== undefined ? { query: args.query } : {}),
         ...(args.past !== undefined ? { past: args.past } : {}),
       });
@@ -394,10 +403,12 @@ export function createRakazoMemoryExtension(
     sections: [
       section("memory", (input) => {
         const scope = resolveScope(Number(input.conversationId));
+        if (scope.askerId && scope.askerId !== scope.ownerId) return undefined;
+        const botOnly = scope.botOnly === true || scope.isGroupThread === true;
         return store.loadPromptText({
           ownerId: scope.ownerId,
           botId: scope.botId,
-          ...(scope.botOnly !== undefined ? { botOnly: scope.botOnly } : {}),
+          botOnly,
         });
       }),
     ],

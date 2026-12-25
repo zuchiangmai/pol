@@ -44,6 +44,7 @@ export type MessageBlock =
       readonly summary: string;
       readonly payloadJson: string;
       readonly status: "pending" | "submitted" | "declined";
+      readonly resultJson?: string;
     }
   | {
       readonly kind: "bot_message";
@@ -191,6 +192,10 @@ export class CollabStore {
         allow_reply_token INTEGER NOT NULL DEFAULT 1,
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (thread_id, owner_id, bot_id)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS demos_child_contexts (
+        child_conversation_id INTEGER PRIMARY KEY,
+        parent_conversation_id INTEGER NOT NULL
       ) STRICT;
     `);
   }
@@ -591,7 +596,40 @@ export class CollabStore {
     return rows.map(mapContextRow);
   }
 
+  isThreadMemberOrOwner(threadId: string, callerId: string): boolean {
+    const thread = this.getThread(threadId);
+    if (!thread) return false;
+    if (thread.ownerId === callerId) return true;
+    const member = this.#db
+      .prepare("SELECT 1 FROM demos_thread_members WHERE thread_id = ? AND owner_id = ? LIMIT 1")
+      .get(threadId, callerId);
+    return member !== undefined;
+  }
+
+  bindChildConversation(parentConversationId: number, childConversationId: number): void {
+    this.#db
+      .prepare(
+        `INSERT INTO demos_child_contexts (child_conversation_id, parent_conversation_id)
+         VALUES (?, ?)
+         ON CONFLICT(child_conversation_id) DO UPDATE SET parent_conversation_id = excluded.parent_conversation_id`,
+      )
+      .run(childConversationId, parentConversationId);
+  }
+
+  isChildConversation(conversationId: number): boolean {
+    const r = this.#db.prepare("SELECT 1 FROM demos_child_contexts WHERE child_conversation_id = ? LIMIT 1").get(conversationId);
+    return r !== undefined;
+  }
+
   resolveConversationScope(conversationId: number, fallbackOwner = "default"): ConversationScope {
+    let lookupId = conversationId;
+    for (let depth = 0; depth < 5; depth++) {
+      const parent = this.#db
+        .prepare("SELECT parent_conversation_id FROM demos_child_contexts WHERE child_conversation_id = ?")
+        .get(lookupId) as { parent_conversation_id: number } | undefined;
+      if (!parent) break;
+      lookupId = Number(parent.parent_conversation_id);
+    }
     const r = this.#db
       .prepare(
         `SELECT c.thread_id, c.owner_id, c.bot_id, c.asker_id, c.allow_reply_token,
@@ -601,7 +639,7 @@ export class CollabStore {
          LEFT JOIN demos_bots b ON b.owner_id = c.owner_id AND b.bot_id = c.bot_id
          WHERE c.conversation_id = ?`,
       )
-      .get(conversationId) as Record<string, unknown> | undefined;
+      .get(lookupId) as Record<string, unknown> | undefined;
     if (!r) {
       return {
         threadId: "",
