@@ -1,6 +1,6 @@
 const KEPT = "pol-page-v2";
 const ANY = { ignoreVary: true };
-const NOT_OURS = ["/.pol-software/", "/.well-known/", "/directory/", "/health/whoop/app", "/legal/", "/@"];
+const NOT_OURS = ["/.pol-software/", "/.well-known/", "/plugins/entries/", "/directory/", "/health/whoop/app", "/legal/", "/@"];
 const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
 const CITY_ASSET = /^\/(?:favicon\.ico|apple-touch-icon(?:-precomposed)?\.png|icon-(?:180|192|512)\.png|manifest\.webmanifest)$/;
 const PRECACHE_CONCURRENCY = 4;
@@ -28,6 +28,7 @@ async function usableReleaseFile(path, res) {
 
 const RELEASE = self.__POL_RELEASE__;
 const INDEX = "/.pol-software/index";
+const PLUGINS_INDEX = "/.pol-software/plugin-overrides";
 const shell = (id) => `/.pol-software/${id}`;
 const manifest = {
   boot: self.__POL_BOOT_ASSETS__ ?? {},
@@ -41,6 +42,17 @@ async function catalog(cache) {
   return stored ? stored.json() : { versions: {} };
 }
 
+async function pluginOverrides(cache) {
+  const stored = await cache.match(PLUGINS_INDEX);
+  return stored ? stored.json() : { plugins: {} };
+}
+
+function retainPluginOverrides(overrides, garbage) {
+  for (const plugin of Object.values(overrides.plugins ?? {})) {
+    for (const path of Object.keys(plugin.files ?? {})) garbage.delete(path);
+  }
+}
+
 let writing = Promise.resolve();
 
 function update(change) {
@@ -51,6 +63,7 @@ function update(change) {
     const value = await change(cache, state, garbage);
     await cache.put(INDEX, Response.json(state));
     if (garbage.size) {
+      retainPluginOverrides(await pluginOverrides(cache), garbage);
       for (const request of await cache.keys()) {
         if (garbage.has(new URL(request.url).pathname)) await cache.delete(request, ANY);
       }
@@ -235,12 +248,44 @@ function command({ type, release, ids }, client) {
   });
 }
 
+function updatePluginOverride({ name, rev, modules, files, lazy }) {
+  return update(async (cache, state, garbage) => {
+    if (typeof name !== "string" || !name || typeof rev !== "string" || !rev) throw new Error("Invalid plugin update");
+    if (!modules || typeof modules !== "object" || !files || typeof files !== "object") throw new Error("Invalid plugin update");
+    const filePaths = Object.keys(files);
+    if (!filePaths.length) throw new Error("Empty plugin update");
+    const nextLazy = Array.isArray(lazy) ? lazy.filter((item) => typeof item === "string") : [];
+    const synthetic = { boot: {}, files, modules, lazy: nextLazy };
+    await ensure(cache, synthetic, new Set(filePaths));
+    const overrides = await pluginOverrides(cache);
+    const previous = overrides.plugins?.[name];
+    overrides.plugins = { ...(overrides.plugins ?? {}), [name]: { rev, modules, files, lazy: nextLazy } };
+    await cache.put(PLUGINS_INDEX, Response.json(overrides));
+    if (previous?.files) {
+      for (const oldPath of Object.keys(previous.files)) {
+        if (!Object.hasOwn(files, oldPath)) garbage.add(oldPath);
+      }
+      collectUnused(state, garbage);
+    }
+  });
+}
+
 self.addEventListener("install", (event) => event.waitUntil(stage()));
 
 self.addEventListener("message", (event) => {
   const type = event.data?.type;
   if (type === "pol:refresh") {
     event.waitUntil(Promise.resolve(self.registration?.update?.()).catch(() => undefined));
+    return;
+  }
+  if (type === "pol:plugin-update") {
+    const reply = (ack) => event.ports?.[0]?.postMessage(ack);
+    event.waitUntil(
+      updatePluginOverride(event.data).then(
+        () => reply({ ok: true }),
+        (error) => reply({ ok: false, error: error.message }),
+      ),
+    );
     return;
   }
   if (!["pol:ready", "pol:failed", "pol:open", "pol:install", "pol:uninstall"].includes(type)) return;
@@ -487,15 +532,40 @@ async function cityAsset(event, url) {
   return Response.error();
 }
 
+async function pluginIndex(event) {
+  const cache = await caches.open(KEPT);
+  const usable = (res) => {
+    const type = res?.headers?.get?.("content-type")?.toLowerCase();
+    return Boolean(res?.ok && type?.includes("application/json"));
+  };
+  const fresh = await within(3000, fetch(event.request)).catch(() => undefined);
+  if (usable(fresh)) {
+    event.waitUntil(cache.put("/plugins/index.json", fresh.clone()).catch(() => undefined));
+    return fresh;
+  }
+  const kept = await cache.match("/plugins/index.json", ANY);
+  if (usable(kept)) return kept;
+  return fresh ?? Response.error();
+}
+
 async function file(event) {
   const cache = await caches.open(KEPT);
   const url = new URL(event.request.url);
   let integrity = digest(manifest, url.pathname);
   if (!integrity && url.pathname.startsWith("/assets/")) {
-    const { versions } = await catalog(cache);
-    for (const version of Object.values(versions)) {
-      integrity = digest(version, url.pathname);
-      if (integrity) break;
+    if (url.pathname.startsWith("/assets/plugins/")) {
+      const { plugins } = await pluginOverrides(cache);
+      for (const plugin of Object.values(plugins ?? {})) {
+        integrity = plugin.files?.[url.pathname];
+        if (integrity) break;
+      }
+    }
+    if (!integrity) {
+      const { versions } = await catalog(cache);
+      for (const version of Object.values(versions)) {
+        integrity = digest(version, url.pathname);
+        if (integrity) break;
+      }
     }
   }
   if (integrity) return releaseFile(cache, event.request, integrity);
@@ -549,6 +619,7 @@ self.addEventListener("fetch", (event) => {
   )
     return;
   if (CITY_ASSET.test(url.pathname)) event.respondWith(cityAsset(event, url));
+  else if (url.pathname === "/plugins/index.json") event.respondWith(pluginIndex(event));
   else if (request.mode === "navigate") event.respondWith(page(event));
   else if (isDirectDocumentPath(url.pathname) && !url.pathname.startsWith("/assets/") && !url.pathname.startsWith("/near/")) return;
   else event.respondWith(file(event));

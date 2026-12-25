@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { constants, gzip } from "node:zlib";
+import { WEB_PLATFORM_ABI } from "@pol/contract/market";
 import { defineConfig, type Plugin } from "vite";
 import { hantPacksPlugin } from "../../scripts/hant-words.ts";
-import { readShippedCatalog } from "../../scripts/shipped-catalog.ts";
+import { readShippedApp } from "../../scripts/shipped-catalog.ts";
 import { stamp, treeOf } from "../../scripts/version.ts";
 import bootWords from "./boot-words.json" with { type: "json" };
 import web from "./package.json" with { type: "json" };
@@ -38,7 +39,17 @@ function precacheList(): Plugin {
     },
     async closeBundle() {
       if (!releaseAssets || !existsSync(out)) return;
-      const { entries, modules, external, lazy } = releaseAssets;
+      const { entries, modules, external, lazy, descriptors, specifierFiles } = releaseAssets;
+      const pluginEntriesDir = join(out, "plugins", "entries");
+      await mkdir(pluginEntriesDir, { recursive: true });
+      const sortedDescriptors = Object.values(descriptors).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      for (const descriptor of sortedDescriptors) {
+        await writeFile(join(pluginEntriesDir, `${descriptor.name}.json`), `${JSON.stringify(descriptor)}\n`);
+      }
+      await writeFile(
+        join(out, "plugins", "index.json"),
+        `${JSON.stringify({ abi: WEB_PLATFORM_ABI, plugins: sortedDescriptors, specifierFiles })}\n`,
+      );
       const files: string[] = [];
       const walk = (dir: string): void => {
         for (const name of readdirSync(dir)) {
@@ -48,8 +59,10 @@ function precacheList(): Plugin {
         }
       };
       walk(out);
-      const skipped = new Set(["/sw.js", "/precache.json", "/index.html", "/version.json", "/release-assets.json"]);
-      const listed = files.filter((file) => !skipped.has(file) && !file.startsWith("/legal/")).sort();
+      const skipped = new Set(["/sw.js", "/precache.json", "/index.html", "/version.json", "/release-assets.json", "/plugins/index.json"]);
+      const listed = files
+        .filter((file) => !skipped.has(file) && !file.startsWith("/legal/") && !file.startsWith("/plugins/entries/"))
+        .sort();
       const listedJson = JSON.stringify(listed);
       writeFileSync(join(out, "precache.json"), listedJson);
       const swPath = join(out, "sw.js");
@@ -80,7 +93,7 @@ function precacheList(): Plugin {
       const page = await readFile(htmlPath, "utf8");
       const marker = '<script type="application/json" id="boot-assets">{}</script>';
       if (!page.includes(marker)) throw new Error("Missing boot asset manifest");
-      const stamp = createHash("sha256").update(listedJson).update(page).update(JSON.stringify(moduleDigests)).digest("hex").slice(0, 16);
+      const stamp = createHash("sha256").update(JSON.stringify(assets)).update(page).digest("hex").slice(0, 16);
       await writeFile(
         join(out, "release-assets.json"),
         JSON.stringify({ release, rev: stamp, entries, modules, external, lazy, files: moduleFiles }),
@@ -203,7 +216,7 @@ const MARKET_ROOT = resolve(import.meta.dirname, "..", "..", "market");
 const REACHES = ["public", "self", "device"] as const;
 const GROWTHS = ["state", "event"] as const;
 
-function encodeShippedCatalog(entries: Awaited<ReturnType<typeof readShippedCatalog>>): string {
+function encodeShippedCatalog(entries: readonly Awaited<ReturnType<typeof readShippedApp>>[]): string {
   const rows = entries.map((e) => [
     e.name,
     e.title,
@@ -246,11 +259,15 @@ function shippedCatalog(): Plugin {
     },
     async load(id) {
       if (id !== RESOLVED_SHIPPED) return null;
-      const entries = await readShippedCatalog(MARKET_ROOT, devCounter > 0 ? String(devCounter) : undefined);
+      const dirs = readdirSync(MARKET_ROOT)
+        .filter((name) => /^health(?:-|$)/.test(name))
+        .sort()
+        .map((name) => join(MARKET_ROOT, name));
+      const entries = await Promise.all(dirs.map((dir) => readShippedApp(dir, devCounter > 0 ? String(devCounter) : undefined)));
       return encodeShippedCatalog(entries);
     },
     handleHotUpdate({ file, server }) {
-      if (!file.startsWith(MARKET_ROOT) || file.startsWith(join(MARKET_ROOT, "dist"))) return;
+      if (!file.startsWith(join(MARKET_ROOT, "health"))) return;
       devCounter += 1;
       const mod = server.moduleGraph.getModuleById(RESOLVED_SHIPPED);
       if (mod) {
@@ -267,7 +284,7 @@ const BOOT_RENDERER = /[\\/]packages[\\/]ui[\\/]src[\\/](?:renderer|dsh)\.ts$/;
 const DSH_RENDERER = /[\\/](?:@deepseek-ai[\\/])?dsh-client-ui-renderer[\\/]/;
 const RELEASE_MODULES = /[\\/](?:packages[\\/]ui[\\/]src[\\/]release\.ts$|(?:@deepseek-ai[\\/])?dsh-client-modules[\\/])/;
 const CITY_KERNEL_PKG =
-  /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device|garden)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]shell\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]|[\\/]packages[\\/]app-kit[\\/]src[\\/]kinds[\\/]/;
+  /[\\/]packages[\\/](?:zu|device|pod|places|apps|names|near|bundle-device|garden)[\\/]|[\\/]packages[\\/]bundle-page[\\/]src[\\/]shell\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/](?:city|pod|table)\.ts$|[\\/]packages[\\/]contract[\\/]src[\\/]svc[\\/]/;
 const CITY_SHELL_PKG =
   /[\\/]packages[\\/](?:client[\\/](?:ui-city|ui-identity|ui-desk|ui-notes|ui-tree)|app-(?:hall|identity|notes|workshop))[\\/]|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/](?!client[\\/])|[\\/]packages[\\/](?:app-log|app-passport|app-push|app-services|app-vault|upgrade)[\\/]src[\\/]client[\\/](?:index\.ts|nav\.tsx)$|[\\/]packages[\\/]client[\\/]ui-layout[\\/]src[\\/]place\.ts$|[\\/]packages[\\/]client[\\/]ui-kit[\\/]src[\\/](?:page-bar|popover)\.(?:tsx?|css)$/;
 const DESK_THEMES =
@@ -403,8 +420,7 @@ export default defineConfig({
             },
             {
               name: "city-kernel",
-              test: (id) =>
-                id === RESOLVED_SHIPPED || id === "\0virtual:pol-platform" || RELEASE_MODULES.test(id) || CITY_KERNEL_PKG.test(id),
+              test: (id) => id === "\0virtual:pol-platform" || RELEASE_MODULES.test(id) || CITY_KERNEL_PKG.test(id),
               priority: 20,
               minSize: 0,
             },

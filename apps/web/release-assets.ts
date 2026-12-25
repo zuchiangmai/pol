@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { WEB_PLATFORM_ABI } from "@pol/contract/market";
 import type { Plugin, Rolldown } from "vite";
+import { WEB_PLATFORM_RUNTIME_SPECIFIERS } from "./platform-abi.ts";
 import { buildPlugins } from "./plugin-build.ts";
 
 type Graph = ReadonlyMap<string, readonly string[]>;
@@ -27,7 +29,8 @@ function dependencies(file: Rolldown.OutputChunk | Rolldown.OutputAsset): string
 }
 
 const PLATFORM = "virtual:pol-platform";
-const ADAPTER = "virtual:pol-adapter/";
+const SPEC = "virtual:pol-spec/";
+
 export function releaseGraph() {
   let out: string;
   let build = false;
@@ -57,34 +60,43 @@ export function releaseGraph() {
         configureServer(server) {
           server.middlewares.use(async (req, res, next) => {
             const path = req.url?.split("?")[0];
-            if (!path || !Object.hasOwn(integrity, path)) return next();
+            if (!path) return next();
+            if (path === "/plugins/index.json") {
+              const sorted = Object.values(plugins.descriptors).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+              res.setHeader("Content-Type", "application/json; charset=utf-8");
+              res.setHeader("Cache-Control", "no-cache");
+              res.end(JSON.stringify({ abi: WEB_PLATFORM_ABI, plugins: sorted }));
+              return;
+            }
+            const entryMatch = /^\/plugins\/entries\/([a-z][a-z0-9-]{0,31})\.json$/.exec(path);
+            if (entryMatch?.[1] && Object.hasOwn(plugins.descriptors, entryMatch[1])) {
+              res.setHeader("Content-Type", "application/json; charset=utf-8");
+              res.setHeader("Cache-Control", "no-cache");
+              res.end(JSON.stringify(plugins.descriptors[entryMatch[1]]));
+              return;
+            }
+            if (!Object.hasOwn(integrity, path)) return next();
             res.setHeader("Content-Type", "text/javascript");
             res.end(await readFile(join(out, path)));
           });
         },
         resolveId(id) {
-          return id === PLATFORM || id.startsWith(ADAPTER) ? `\0${id}` : null;
+          return id === PLATFORM || id.startsWith(SPEC) ? `\0${id}` : null;
         },
         load(key) {
           if (key === `\0${PLATFORM}`) {
-            const loaders = Object.keys(plugins.entries).map((id) => `${JSON.stringify(id)}:()=>import(${JSON.stringify(ADAPTER + id)})`);
+            const loaders = WEB_PLATFORM_RUNTIME_SPECIFIERS.map(
+              (spec) => `${JSON.stringify(spec)}:()=>import(${JSON.stringify(SPEC + spec)}).then((m)=>m.default)`,
+            );
             return [
               'export {deviceShell,workshopPageModules} from "@pol/bundle-device/shell";',
               'export {pageShell} from "@pol/bundle-page/shell";',
-              `export const entries=${JSON.stringify(plugins.entries)};`,
-              `export const integrity=${JSON.stringify(integrity)};`,
-              `export const platform={${loaders.join(",")}};`,
+              `export const specifiers={${loaders.join(",")}};`,
             ].join("\n");
           }
-          if (!key.startsWith(`\0${ADAPTER}`)) return null;
-          const imports = plugins.external[key.slice(ADAPTER.length + 1)];
-          if (!imports) throw new Error(`Missing platform imports for ${key}`);
-          return (
-            imports.map((spec, i) => `import * as m${i} from ${JSON.stringify(spec)};`).join("\n") +
-            "\nexport default {" +
-            imports.map((spec, i) => `${JSON.stringify(spec)}:m${i}`).join(",") +
-            "};"
-          );
+          if (!key.startsWith(`\0${SPEC}`)) return null;
+          const spec = key.slice(SPEC.length + 1);
+          return `import * as m from ${JSON.stringify(spec)};\nexport default m;\n`;
         },
         handleHotUpdate({ file, server }) {
           if (file.includes("/market/") && !file.includes("/market/dist/") && !file.includes("/market/health")) {
@@ -112,12 +124,21 @@ export function releaseGraph() {
         graph.set(file.fileName, [...dependencies(file), ...(workers.get(file.fileName) ?? [])]);
         if (file.type === "chunk" && file.facadeModuleId) facades.set(file.facadeModuleId, file.fileName);
       }
-      for (const [id, paths] of Object.entries(plugins.modules)) {
-        const platform = facades.get(`\0${ADAPTER}${id}`);
-        if (!platform) throw new Error(`Missing platform entry for ${id}`);
-        plugins.modules[id] = [...new Set([...paths, ...moduleFiles(graph, id, platform)])];
+      const specifierFiles: Record<string, string[]> = {};
+      for (const spec of WEB_PLATFORM_RUNTIME_SPECIFIERS) {
+        const facade = facades.get(`\0${SPEC}${spec}`);
+        if (!facade) throw new Error(`Missing platform specifier entry for ${spec}`);
+        specifierFiles[spec] = moduleFiles(graph, spec, facade);
       }
-      return plugins;
+      for (const [id, paths] of Object.entries(plugins.modules)) {
+        const extra = (plugins.external[id] ?? []).flatMap((spec) => {
+          const files = specifierFiles[spec];
+          if (!files) throw new Error(`Missing platform files for specifier ${spec} required by ${id}`);
+          return files;
+        });
+        plugins.modules[id] = [...new Set([...paths, ...extra])];
+      }
+      return { ...plugins, specifierFiles };
     },
   };
 }

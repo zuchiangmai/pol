@@ -1464,6 +1464,15 @@ function city() {
       });
       return answer?.ok;
     };
+    const rawMessage = async (data: unknown) => {
+      let answer: { ok: boolean; error?: string } | undefined;
+      await dispatch("message", {
+        data,
+        source: { id: `tab-${release}` },
+        ports: [{ postMessage: (reply: { ok: boolean; error?: string }) => (answer = reply) }],
+      });
+      return answer;
+    };
     const load = async (path: string, navigate: boolean | { cache?: RequestCache; isReloadNavigation?: boolean } = false) => {
       let result: Promise<Response> | undefined;
       const navOpts = typeof navigate === "object" ? navigate : undefined;
@@ -1500,6 +1509,7 @@ function city() {
       load,
       navigate: () => load("/events/id", true),
       message,
+      rawMessage,
       updates: () => updates,
     };
   }
@@ -1855,4 +1865,74 @@ test("pol:failed records a broken live release even before its worker stages it 
   expect(await next.navigate()).toBe(next.html);
   expect(await next.load("/", { cache: "no-cache" })).toBe(next.html);
   expect(await next.load("/health/", true)).toBe(next.html);
+});
+
+test("pol:plugin-update verifies SHA-256, serves overridden plugins offline without touching shell state, and prunes superseded plugin revisions", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+
+  const rev2 = "222222222222222222222222";
+  const rev3 = "333333333333333333333333";
+  const model2 = `/assets/plugins/${rev2}/@pol-market/events/client.js`;
+  const view2 = `/assets/plugins/${rev2}/@pol-view/events/client.js`;
+  const model3 = `/assets/plugins/${rev3}/@pol-market/events/client.js`;
+  const view3 = `/assets/plugins/${rev3}/@pol-view/events/client.js`;
+
+  c.network.set(model2, bootJs("events-model-v2"));
+  c.network.set(view2, bootJs("events-view-v2"));
+
+  const badAck = await a.rawMessage({
+    type: "pol:plugin-update",
+    name: "events",
+    rev: rev2,
+    modules: { "@pol-market/events": [model2], "@pol-view/events": [view2] },
+    files: { [model2]: eventHash("wrong-bytes"), [view2]: eventHash("events-view-v2") },
+    lazy: [],
+  });
+  expect(badAck?.ok).toBe(false);
+  expect(c.stored.has(model2)).toBe(false);
+
+  const okAck = await a.rawMessage({
+    type: "pol:plugin-update",
+    name: "events",
+    rev: rev2,
+    modules: { "@pol-market/events": [model2], "@pol-view/events": [view2] },
+    files: { [model2]: eventHash("events-model-v2"), [view2]: eventHash("events-view-v2") },
+    lazy: [],
+  });
+  expect(okAck?.ok).toBe(true);
+
+  const indexBefore = await c.stored.get("/.pol-software/index")?.clone().json();
+  expect(indexBefore.current).toBe("a");
+  expect(indexBefore.candidate).toBeUndefined();
+
+  c.network.clear();
+  expect(await a.navigate()).toBe(a.html);
+  expect(await a.load(model2)).toBe("events-model-v2");
+  expect(await a.load(view2)).toBe("events-view-v2");
+
+  c.network.set(model3, bootJs("events-model-v3"));
+  c.network.set(view3, bootJs("events-view-v3"));
+  const v3Ack = await a.rawMessage({
+    type: "pol:plugin-update",
+    name: "events",
+    rev: rev3,
+    modules: { "@pol-market/events": [model3], "@pol-view/events": [view3] },
+    files: { [model3]: eventHash("events-model-v3"), [view3]: eventHash("events-view-v3") },
+    lazy: [],
+  });
+  expect(v3Ack?.ok).toBe(true);
+  expect(c.stored.has(model2)).toBe(false);
+  expect(c.stored.has(view2)).toBe(false);
+  expect(c.stored.has(model3)).toBe(true);
+  expect(c.stored.has(view3)).toBe(true);
+
+  c.network.set("/plugins/index.json", new Response('{"abi":1,"plugins":[]}', { headers: { "Content-Type": "application/json" } }));
+  expect(await a.load("/plugins/index.json")).toBe('{"abi":1,"plugins":[]}');
+  c.network.clear();
+  expect(await a.load("/plugins/index.json")).toBe('{"abi":1,"plugins":[]}');
+  expect(await a.load("/plugins/entries/events.json")).toBeUndefined();
 });

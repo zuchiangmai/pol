@@ -17,6 +17,7 @@ const ABI_PACKAGE_DIRS = [
 ] as const;
 
 const EXCLUDED_SPECIFIERS: ReadonlySet<string> = new Set([
+  "@pol/app-kit/platform",
   "@pol/app-kit/testing",
   "@pol/svc-kit",
   "@pol/svc-kit/archive-materials",

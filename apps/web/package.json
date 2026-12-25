@@ -8,6 +8,7 @@
     "@pol/boot": "*",
     "@pol/bundle-device": "*",
     "@pol/bundle-page": "*",
+    "@pol/contract": "*",
     "@pol/device": "*",
     "@pol/landing": "*",
     "@pol/locale": "*",
