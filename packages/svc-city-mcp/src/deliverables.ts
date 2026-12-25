@@ -369,7 +369,7 @@ export function selectLatestArtifactsByName(artifacts: readonly DemosArtifactRec
       bestByName.set(a.name, a);
     }
   }
-  return [...bestByName.values()].sort((a, b) => b.createdAt - a.createdAt);
+  return [...bestByName.values()].sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export function compileThreadDeliverables(opts: {

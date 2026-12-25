@@ -6,7 +6,7 @@ import { buildArchiveHandoffPrompt, parseArchiveHandoffParams } from "../archive
 import { computeReplaceBotSidebarPatch } from "../bots.ts";
 import { assignedRecaps, selectedDraft } from "../chat.ts";
 import { hasGardenPreview, isGardenSite } from "../garden.ts";
-import { deliverableToMarkdown, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
+import { deliverableToMarkdown, parseBodyJson, previewDeliverable, resolveBotConnectedPlugins } from "../model.ts";
 import { type PaletteActionId, projectRosterShortcutTargets } from "../palette-model.ts";
 import { canReceiveInPost, verifiedArticle } from "../recap-delivery.ts";
 import { resolvePrimaryBotId } from "../work.ts";
@@ -260,6 +260,29 @@ function Workspace(props: DemosProps): ReactNode {
         : activeForCurrentBot
       : undefined;
   const canvasDeliverable = canvasTask?.deliverables.find((d) => d.id === ui.canvasDeliverableId);
+  const canvasTurnDeliverables = (() => {
+    if (!canvasTask || !canvasDeliverable) return [];
+    if (canvasTask.deliverables.length <= 1) return canvasTask.deliverables;
+    const entries = canvasTask.entries ?? [];
+    let userTurns = 0;
+    const groups: Set<string>[] = [new Set()];
+    for (const entry of entries) {
+      if (entry.kind === "user" && entry.mode !== "steer") {
+        userTurns += 1;
+        if (userTurns > 1) groups.push(new Set());
+        continue;
+      }
+      if (entry.kind === "deliverable" && entry.data) {
+        const id = parseBodyJson(entry.data)?.id;
+        if (typeof id === "string" && id) groups[groups.length - 1]?.add(id);
+      }
+    }
+    if (userTurns <= 1) return canvasTask.deliverables;
+    const matchedGroup = groups.find((g) => g.has(canvasDeliverable.id));
+    if (!matchedGroup) return [canvasDeliverable];
+    const scoped = canvasTask.deliverables.filter((d) => matchedGroup.has(d.id));
+    return scoped.length > 0 ? scoped : [canvasDeliverable];
+  })();
   const prevCanvasRef = useRef<{ readonly job: string; readonly count: number; readonly ids: ReadonlySet<string> } | undefined>(undefined);
   useEffect(() => {
     if (!ui.drawerOpen || ui.drawerTab !== "canvas" || !canvasTask) {
@@ -1068,7 +1091,7 @@ function Workspace(props: DemosProps): ReactNode {
                   readDeck={props.readDeck}
                   job={canvasTask.job}
                   deliverable={canvasDeliverable}
-                  deliverables={canvasTask.deliverables}
+                  deliverables={canvasTurnDeliverables}
                   receipts={snap.receipts}
                   canManageCity={snap.canManageCity}
                   cityClosed={snap.cityClosed}

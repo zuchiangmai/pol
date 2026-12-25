@@ -999,7 +999,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
 
     return {
       job,
-      ...(runSnap.conversationId !== undefined ? { conversationId: runSnap.conversationId * 1000 + 2 } : {}),
+      ...(runSnap.conversationId !== undefined ? { conversationId: runSnap.conversationId * 1000 + 3 } : {}),
       revision,
       meta: {
         state: st,
