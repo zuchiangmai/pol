@@ -350,7 +350,7 @@ test("the hall sends only the display language to its thumbnail", () => {
     ["fr", "en"],
     ["", "en"],
   ] as const) {
-    expect(previewSource(home, loc)).toBe(`${home}?garden-lang=${tag}`);
+    expect(previewSource(home, loc)).toBe(`${home}?article=${tag}`);
   }
 });
 

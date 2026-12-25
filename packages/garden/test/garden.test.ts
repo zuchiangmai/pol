@@ -45,6 +45,26 @@ import {
 import { type Context, Service } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 
+async function followPublic(siteOrigin: string, uri: string, headers: Record<string, string> = {}): Promise<Response> {
+  let current = uri;
+  for (let hop = 0; hop < 6; hop++) {
+    const res = current.startsWith("/@")
+      ? await fetch(`${siteOrigin}/.well-known/pol-garden/site/${current.slice(2)}`, { headers, redirect: "manual" })
+      : await fetch(`${siteOrigin}/.well-known/pol-head/page`, {
+          headers: { "x-original-uri": current, ...headers },
+          redirect: "manual",
+        });
+    if (res.status !== 301) return res;
+    const location = res.headers.get("location");
+    if (!location) return res;
+    current =
+      location.startsWith("http://") || location.startsWith("https://")
+        ? `${new URL(location).pathname}${new URL(location).search}`
+        : location;
+  }
+  throw new Error(`redirect loop for ${uri}`);
+}
+
 let dir: string;
 let host: App;
 let device: App;
@@ -812,10 +832,7 @@ test("an uploaded reserved site controls previews before and after claim, down t
     if (rel.startsWith("/.well-known/")) {
       return fetch(`${origin}${rel}`, init);
     }
-    return fetch(`${origin}/.well-known/pol-head/page`, {
-      ...init,
-      headers: { "x-original-uri": rel, ...(init?.headers as Record<string, string> | undefined) },
-    });
+    return followPublic(origin, rel, init?.headers as Record<string, string> | undefined);
   };
   const page = async (path: string) => (await fetchPublic(path)).text();
   const home = await page("/@reader?ref=source");
@@ -1142,7 +1159,7 @@ test("WebP cover images and public /events and /archive/e pages emit rich Twitte
   const page = async (path: string) =>
     path.startsWith("/@")
       ? (await fetch(`${origin}/.well-known/pol-garden/site/${path.slice(2)}`)).text()
-      : (await fetch(`${origin}/.well-known/pol-head/page`, { headers: { "x-original-uri": path } })).text();
+      : (await followPublic(origin, path)).text();
   const ivan = await page("/@ivanmorgunov");
   expect(ivan).toContain('name="twitter:card" content="summary_large_image"');
   const ivanImg = /property="og:image" content="([^"]+)"/.exec(ivan)?.[1] ?? "";
@@ -1579,15 +1596,7 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   }
 
   const BOT_UA = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
-  const fetchPage = (uri: string, ua: string | undefined = BOT_UA) =>
-    uri.startsWith("/@")
-      ? fetch(`${origin}/.well-known/pol-garden/site/${uri.slice(2)}`, {
-          headers: ua ? { "user-agent": ua } : {},
-          redirect: "manual",
-        })
-      : fetch(`${origin}/.well-known/pol-head/page`, {
-          headers: { "x-original-uri": uri, ...(ua ? { "user-agent": ua } : {}) },
-        });
+  const fetchPage = (uri: string, ua: string | undefined = BOT_UA) => followPublic(origin, uri, ua ? { "user-agent": ua } : {});
   const browserHomeHtml = await (
     await fetch(`${origin}/.well-known/pol-head/page`, {
       headers: {
@@ -1624,6 +1633,41 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
     expect(html, aliasUri).toContain(`<link rel="canonical" href="${origin}${expectedCanonicalPath}">`);
     expect(html, aliasUri).toContain(`<meta property="og:url" content="${origin}${expectedCanonicalPath}">`);
   }
+
+  const staleArchive = await fetch(`${origin}/.well-known/pol-head/page`, {
+    headers: { "x-original-uri": `/archive/b/${recapShortCode}`, "user-agent": BOT_UA },
+    redirect: "manual",
+  });
+  expect(staleArchive.status).toBe(301);
+  expect(staleArchive.headers.get("location")).toBe(expectedCanonicalPath);
+  const staleArchiveZh = await fetch(`${origin}/.well-known/pol-head/page`, {
+    headers: { "x-original-uri": `/archive/b/${recapShortCode}?article=zh-Hans`, "user-agent": BOT_UA },
+    redirect: "manual",
+  });
+  expect(staleArchiveZh.status).toBe(301);
+  expect(staleArchiveZh.headers.get("location")).toBe(`${expectedCanonicalPath}?article=zh-Hans`);
+  const canonicalArchive = await fetch(`${origin}/.well-known/pol-head/page`, {
+    headers: { "x-original-uri": expectedCanonicalPath, "user-agent": BOT_UA },
+    redirect: "manual",
+  });
+  expect(canonicalArchive.status).toBe(200);
+  const canonicalArchiveZh = await fetch(`${origin}/.well-known/pol-head/page`, {
+    headers: { "x-original-uri": `${expectedCanonicalPath}?article=zh-Hans`, "user-agent": BOT_UA },
+    redirect: "manual",
+  });
+  expect(canonicalArchiveZh.status).toBe(200);
+  const trailingEvents = await fetch(`${origin}/.well-known/pol-head/page`, {
+    headers: { "x-original-uri": "/events/", "user-agent": BOT_UA },
+    redirect: "manual",
+  });
+  expect(trailingEvents.status).toBe(301);
+  expect(trailingEvents.headers.get("location")).toBe("/events");
+  const gardenLangCity = await fetch(`${origin}/.well-known/pol-head/page`, {
+    headers: { "x-original-uri": `${expectedCanonicalPath}?garden-lang=zh`, "user-agent": BOT_UA },
+    redirect: "manual",
+  });
+  expect(gardenLangCity.status).toBe(301);
+  expect(gardenLangCity.headers.get("location")).toBe(`${expectedCanonicalPath}?article=zh`);
 
   const recapEnHtml = await (await fetchPage(expectedCanonicalPath)).text();
   expect(recapEnHtml).toContain('<html lang="en">');
@@ -1729,6 +1773,16 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
 
   const eventDetailHtml = await (await fetchPage(`/events/${encodeURIComponent(evRef)}`)).text();
   expect(eventDetailHtml).toMatch(new RegExp(`<link rel="canonical" href="${origin}/events/epigenetic-reprogramming-symposium-[^"]+">`));
+  const eventCanonicalPath = /<link rel="canonical" href="[^"]+(\/events\/[^"]+)">/.exec(eventDetailHtml)?.[1];
+  expect(eventCanonicalPath).toBeDefined();
+  const eventSlugPrefix = "/events/epigenetic-reprogramming-symposium-";
+  const eventShortCode = eventCanonicalPath?.startsWith(eventSlugPrefix) ? eventCanonicalPath.slice(eventSlugPrefix.length) : undefined;
+  const shortEvent = await fetch(`${origin}/.well-known/pol-head/page`, {
+    headers: { "x-original-uri": `/events/${eventShortCode}`, "user-agent": BOT_UA },
+    redirect: "manual",
+  });
+  expect(shortEvent.status).toBe(301);
+  expect(shortEvent.headers.get("location")).toBe(eventCanonicalPath);
   expect(eventDetailHtml).toContain("Auditorium Hall A");
   expect(eventDetailHtml).toContain(`<a href="${expectedCanonicalPath}">Cellular Reprogramming Vectors</a>`);
   const eventNode = parseJsonLd(eventDetailHtml)["@graph"].find((n) => n["@type"] === "Event");
@@ -1901,6 +1955,7 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   expect(settingsHtml).not.toContain('<link rel="canonical"');
 
   expect((await fetchPage("/@smoke-check")).status).toBe(404);
+  expect((await fetchPage("/@test")).status).toBe(404);
   const miraMissingSubRes = await fetchPage("/@mira/no-such-subpage");
   expect(miraMissingSubRes.status).toBe(404);
   expect(miraMissingSubRes.headers.get("x-robots-tag")).toBe("noindex");
@@ -1975,11 +2030,7 @@ test("a public article page shows the city's newest edition as soon as the city 
   };
   const code = toHex(sha256(utf8("work:light-dose"))).slice(0, 10);
   const page = async (): Promise<string> =>
-    (
-      await fetch(`${origin}/.well-known/pol-head/page`, {
-        headers: { "x-original-uri": `/archive/b/${code}?article=zh-Hans`, "user-agent": "Googlebot/2.1" },
-      })
-    ).text();
+    (await followPublic(origin, `/archive/b/${code}?article=zh-Hans`, { "user-agent": "Googlebot/2.1" })).text();
 
   await publish("紅光劑量", "繁體正文");
   expect(await page()).toContain("繁體正文");
@@ -2318,9 +2369,7 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
           headers: accept ? { accept } : {},
           redirect: "manual",
         })
-      : fetch(`${origin}/.well-known/pol-head/page`, {
-          headers: { "x-original-uri": uri, ...(accept ? { accept } : {}) },
-        });
+      : followPublic(origin, uri, accept ? { accept } : {});
 
   const recapShortCode = toHex(sha256(utf8(workRef))).slice(0, 10);
   const recapSlug = `cellular-reprogramming-vectors-${recapShortCode}`;
@@ -3520,9 +3569,7 @@ test("G2 /@handle/articles directory and /@handle/articles/<slug> standalone pag
           headers: extraHeaders,
           redirect: "manual",
         })
-      : fetch(`${origin}/.well-known/pol-head/page`, {
-          headers: { "x-original-uri": uri, ...extraHeaders },
-        });
+      : followPublic(origin, uri, extraHeaders);
   const botHeaders = { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" };
 
   const articlesRes = await askHead("/@lin/articles");
@@ -3532,11 +3579,16 @@ test("G2 /@handle/articles directory and /@handle/articles/<slug> standalone pag
   expect(articlesHtml).toContain('href="/@lin/walking-home"');
   expect(articlesHtml).toContain("Salon Recap");
   expect(articlesHtml).not.toContain("Withdrawn Essay");
-  for (const query of ["article=zh-Hans", "garden-lang=zh"]) {
-    const zh = await (await askHead(`/@lin/articles?${query}`)).text();
-    expect(zh, query).toContain("<title>文章 - Lin</title>");
-    expect(zh, query).toContain('href="/@lin/walking-home?article=zh-Hans"');
-  }
+  const zhArticles = await (await askHead("/@lin/articles?article=zh-Hans")).text();
+  expect(zhArticles).toContain("<title>文章 - Lin</title>");
+  expect(zhArticles).toContain('href="/@lin/walking-home?article=zh-Hans"');
+  const gardenLangArticles = await fetch(`${origin}/.well-known/pol-garden/site/lin/articles?garden-lang=zh`, {
+    redirect: "manual",
+  });
+  expect(gardenLangArticles.status).toBe(301);
+  expect(gardenLangArticles.headers.get("location")).toBe("/@lin/articles?article=zh-Hans");
+  const zhFromGardenLang = await (await followPublic(origin, "/@lin/articles?garden-lang=zh")).text();
+  expect(zhFromGardenLang).toContain("<title>文章 - Lin</title>");
 
   const legacySlugRedirect = await askHead(`/@lin/articles/${walkLegacySlug}`);
   expect(legacySlugRedirect.status).toBe(301);
@@ -3838,9 +3890,7 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
           headers: extraHeaders,
           redirect: "manual",
         })
-      : fetch(`${origin}/.well-known/pol-head/page`, {
-          headers: { "x-original-uri": uri, ...extraHeaders },
-        });
+      : followPublic(origin, uri, extraHeaders);
   const askSitemapIndex = async () => (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
   const askSitemapPages = async () => (await fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`)).text();
   const askLinSitemap = async () => (await askHead("/@lin/sitemap.xml")).text();
@@ -4535,8 +4585,7 @@ test("two-tier /@<handle> profile gate, sola/account & ev/hosts invalidation, V0
   await granted(["ev/review"], (s) => s.write({ type: "ev/review", key: `${city}~hostless-v02-takeover`, to: city, body: { ok: true } }));
 
   const fetchSite = (path: string) => fetch(`${origin}/.well-known/pol-garden/site/${path}`);
-  const fetchHead = (uri: string, ua = "ClaudeBot/1.0") =>
-    fetch(`${origin}/.well-known/pol-head/page`, { headers: { "x-original-uri": uri, "user-agent": ua } });
+  const fetchHead = (uri: string, ua = "ClaudeBot/1.0") => followPublic(origin, uri, { "user-agent": ua });
   const parseLd = (html: string): Record<string, unknown> => {
     const raw = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? "{}";
     return JSON.parse(raw) as Record<string, unknown>;

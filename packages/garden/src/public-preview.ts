@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type ArchiveMaterialItem,
   archiveMaterialsUnit,
+  archiveSlugTitleOf,
   articleWorkGroupKey,
   calendarFromHeld,
   compileManuscript,
@@ -59,7 +60,7 @@ import { CITY_CARD_KEY, CITY_CARD_TYPE, type CityView, cardOf, citySeatMaps, res
 import { type IconType, pictureSize } from "@pol/contract/logo";
 import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths } from "@pol/contract/projection";
 import type { HeldRecord } from "@pol/contract/records";
-import { recordCodeMap, recordSlug, resolveRecordSlug, titleSlug } from "@pol/contract/routes";
+import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/contract/routes";
 import type { PersonStore, Storage } from "@pol/host";
 import { Cid, type CityState, decode, type Header, heldAt, INVITE_TYPE, type OfficeTerm, ROLE_TYPE, toHex, type ValueMap } from "@pol/zu";
 import { feedRoutePreview, feedSitemapEntries, type IndexedFeedPost } from "./feed-seo.ts";
@@ -1433,13 +1434,13 @@ export async function resolveBlockWorkMeta(
     }
     const enDetected = !enMs ? rawLangEditions.find((e) => e.lang === "en") : undefined;
     const enFallbackMs = enDetected ? await loadCachedManuscript(enDetected.ref.cid, pages, readBlob, cache) : undefined;
-    const englishTitle = enMs?.title ?? enFallbackMs?.title;
-    const slugTitle =
-      englishTitle && titleSlug(englishTitle) !== ""
-        ? englishTitle
-        : defMs?.title && titleSlug(defMs.title) !== ""
-          ? defMs.title
-          : item.title;
+    const slugTitle = archiveSlugTitleOf({
+      englishManuscriptTitle: enMs?.title ?? enFallbackMs?.title,
+      defaultManuscriptTitle: defMs?.title,
+      englishEditionTitle: enEd?.title,
+      defaultEditionTitle: defEd?.title,
+      itemTitle: item.title,
+    });
     const slug = recordSlug(block.id, slugTitle, index.blockCodes);
     const archivePath = `/archive/b/${slug}`;
     let primaryHandle: string | undefined;
@@ -1497,7 +1498,10 @@ export async function resolveBlockWorkMeta(
 
   if (isCandidate && item.publication !== undefined && item.fullText?.trim()) {
     const compiled = compileManuscript(item.fullText ?? "");
-    const slugTitle = compiled?.title && titleSlug(compiled.title) !== "" ? compiled.title : item.title;
+    const slugTitle = archiveSlugTitleOf({
+      defaultManuscriptTitle: compiled?.title,
+      itemTitle: item.title,
+    });
     const slug = recordSlug(block.id, slugTitle, index.blockCodes);
     const archivePath = `/archive/b/${slug}`;
     const lang = detectArticleLang(

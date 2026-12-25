@@ -13,7 +13,7 @@ const STAGE_WIDTH = 1040;
 export function previewSource(path: string, language: string): string {
   const base = language.toLowerCase().split(/[-_]/)[0];
   const tag = base === "zh" || base === "th" ? base : "en";
-  return `${path}?garden-lang=${tag}`;
+  return `${path}?article=${tag}`;
 }
 
 const GARDEN_PICTURE = { app: { icon: "p-garden", color: "green" } } as const;

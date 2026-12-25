@@ -328,6 +328,42 @@ export function articleLangOf(uri: string | null): string | undefined {
   return lang !== null && BCP47_LANG.test(lang) ? lang : undefined;
 }
 
+export function retiredHandleHost(hostHeader: string | null, site: string | undefined): boolean {
+  if (hostHeader === null) return false;
+  const host = hostHeader.trim().toLowerCase().replace(/:\d+$/, "");
+  if (host === "test.zuchiangmai.com") return true;
+  if (site === undefined) return false;
+  try {
+    return host === `test.${new URL(site).hostname.toLowerCase()}`;
+  } catch {
+    return false;
+  }
+}
+
+export function previewCanonicalRedirect(
+  rawUri: string | null,
+  reqPath: string | undefined,
+  canonicalPath: string | undefined,
+): string | undefined {
+  if (rawUri === null || reqPath === undefined || canonicalPath === undefined || !canonicalPath.startsWith("/")) {
+    return undefined;
+  }
+  if (!/^\/[!-~]*$/.test(rawUri)) return undefined;
+  const queryAt = rawUri.indexOf("?");
+  const hashAt = rawUri.indexOf("#");
+  const rawQuery = queryAt === -1 ? "" : hashAt === -1 || hashAt < queryAt ? rawUri.slice(queryAt + 1) : rawUri.slice(queryAt + 1, hashAt);
+  const params = new URLSearchParams(rawQuery);
+  const article = articleLangOf(rawUri);
+  const uiLangRaw = params.get("garden-lang") ?? (params.has("article") ? null : params.get("lang"));
+  const uiLang = uiLangRaw !== null && BCP47_LANG.test(uiLangRaw) ? uiLangRaw : undefined;
+  const requested = article === undefined ? reqPath : `${reqPath}?article=${encodeURIComponent(article)}`;
+  let dest = canonicalPath;
+  if (uiLang !== undefined && !dest.includes("?")) dest = `${dest}?article=${encodeURIComponent(uiLang)}`;
+  const hasUiLang = params.has("garden-lang") || (params.has("lang") && !params.has("article"));
+  if (!hasUiLang && requested === dest) return undefined;
+  return dest;
+}
+
 export function feedScopeOf(uri: string | null): FeedScope | null | undefined {
   if (uri === null || !/^\/[!-~]*$/.test(uri)) return undefined;
   const queryAt = uri.indexOf("?");

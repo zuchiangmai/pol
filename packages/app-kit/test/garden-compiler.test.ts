@@ -831,4 +831,49 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     const notesHtml = textOf(compiled.files.get("/notes/index.html")?.bytes);
     expect(notesHtml).toContain('<base href="/@alice/notes/" target="_top">');
   });
+
+  test("personal Garden canonical archive slugs follow the English manuscript title", async () => {
+    const currentMs = cleanManuscript({
+      title: "Practical Guide to Gene Therapy From Cellular Fundamentals",
+      sections: [{ slide: 0, t: 0, title: "Guide", paragraphs: [{ t: 0, text: "Updated plasmid DNA notes for the archive slug." }] }],
+    });
+    if (!currentMs) throw new Error("expected manuscript");
+    const compiled = await compilePersonalStaticSite({
+      handle: "anna",
+      did: "did:zu:anna",
+      siteOrigin: "https://zuchiangmai.com",
+      profile: { name: "Anna" },
+      works: [
+        {
+          workRef: "work:gene",
+          workKind: "article",
+          shortCode: "3a4d9f7c61",
+          archiveSlug: "a-field-guide-to-gene-therapy-from-3a4d9f7c61",
+          publishedAt: Date.UTC(2026, 3, 1),
+          updatedAt: Date.UTC(2026, 3, 2),
+          soleOwnerAuthor: false,
+          editions: [
+            {
+              lang: "en",
+              isDefault: true,
+              cid: "bafy-gene-en",
+              title: "A Field Guide to Gene Therapy From Cellular Fundamentals",
+              publishedAt: Date.UTC(2026, 3, 1),
+              updatedAt: Date.UTC(2026, 3, 2),
+              credits: [{ roleKind: "author", roleLabel: "Author", name: "Anna", entityType: "Person" }],
+              manuscript: currentMs,
+            },
+          ],
+        },
+      ],
+    });
+    const html = [...compiled.files.entries()]
+      .filter(([path, asset]) => path.endsWith("/index.html") && asset.mime.startsWith("text/html"))
+      .map(([, asset]) => textOf(asset.bytes))
+      .find((page) => page.includes('rel="canonical"') && page.includes("archive/b/"));
+    expect(html).toContain(
+      '<link rel="canonical" href="https://zuchiangmai.com/archive/b/practical-guide-to-gene-therapy-from-3a4d9f7c61">',
+    );
+    expect(html).not.toContain("a-field-guide-to-gene-therapy-from-3a4d9f7c61");
+  });
 });

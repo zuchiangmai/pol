@@ -25,7 +25,9 @@ import {
   type Place,
   pathOf,
   prefersMarkdown,
+  previewCanonicalRedirect,
   renderCityManifest,
+  retiredHandleHost,
   robotsTxt,
   runtimeConfigTag,
   sitemapXml,
@@ -651,6 +653,52 @@ test("PagePreview supports keepHomeTitle, canonicalPath, lang, alternates, noind
   );
   expect(rawPhotoHead.indexed).toBe(false);
   expect(rawPhotoHead.tags).toContain('<meta name="robots" content="noindex">');
+});
+
+test("retiredHandleHost matches the retired test subdomain of the city site", () => {
+  expect(retiredHandleHost("test.zuchiangmai.com", "https://zuchiangmai.com")).toBe(true);
+  expect(retiredHandleHost("TEST.zuchiangmai.com:443", "https://zuchiangmai.com")).toBe(true);
+  expect(retiredHandleHost("test.polis.exe.xyz", "https://polis.exe.xyz")).toBe(true);
+  expect(retiredHandleHost("logan.zuchiangmai.com", "https://zuchiangmai.com")).toBe(false);
+  expect(retiredHandleHost("zuchiangmai.com", "https://zuchiangmai.com")).toBe(false);
+  expect(retiredHandleHost("www.zuchiangmai.com", "https://zuchiangmai.com")).toBe(false);
+  expect(retiredHandleHost(null, "https://zuchiangmai.com")).toBe(false);
+});
+
+test("previewCanonicalRedirect sends stale slugs, trailing slashes, and UI language aliases to the canonical path", () => {
+  expect(previewCanonicalRedirect("/archive/b/old-slug-abc", "/archive/b/old-slug-abc", "/archive/b/new-slug-abc")).toBe(
+    "/archive/b/new-slug-abc",
+  );
+  expect(
+    previewCanonicalRedirect(
+      "/archive/b/old-slug-abc?article=zh-Hant",
+      "/archive/b/old-slug-abc",
+      "/archive/b/new-slug-abc?article=zh-Hant",
+    ),
+  ).toBe("/archive/b/new-slug-abc?article=zh-Hant");
+  expect(previewCanonicalRedirect("/events/6a38a71b5e", "/events/6a38a71b5e", "/events/talk-6a38a71b5e")).toBe("/events/talk-6a38a71b5e");
+  expect(previewCanonicalRedirect("/events/", "/events/", "/events")).toBe("/events");
+  expect(previewCanonicalRedirect("/events", "/events", "/events")).toBeUndefined();
+  expect(
+    previewCanonicalRedirect(
+      "/archive/b/new-slug-abc?article=zh-Hans",
+      "/archive/b/new-slug-abc",
+      "/archive/b/new-slug-abc?article=zh-Hans",
+    ),
+  ).toBeUndefined();
+  expect(
+    previewCanonicalRedirect(
+      "/archive/b/new-slug-abc?article=zh-Hans&utm_source=test",
+      "/archive/b/new-slug-abc",
+      "/archive/b/new-slug-abc?article=zh-Hans",
+    ),
+  ).toBeUndefined();
+  expect(
+    previewCanonicalRedirect("/@anna/articles?garden-lang=zh&article=zh-Hans", "/@anna/articles", "/@anna/articles?article=zh-Hans"),
+  ).toBe("/@anna/articles?article=zh-Hans");
+  expect(previewCanonicalRedirect("/archive/b/new-slug-abc?garden-lang=zh", "/archive/b/new-slug-abc", "/archive/b/new-slug-abc")).toBe(
+    "/archive/b/new-slug-abc?article=zh",
+  );
 });
 
 test("articleLangOf extracts valid BCP-47 ?article= tags and rejects malformed or unsafe values", () => {

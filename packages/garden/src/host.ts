@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { compilePersonalStaticSite, computeGardenSiteInputHash } from "@pol/app-kit/garden-compiler";
 import {
   type ArchiveMaterialItem,
+  archiveSlugTitleOf,
   assignable,
   type CachedCompiledWorkPages,
   type CachedRenderedEdition,
@@ -97,6 +98,7 @@ import {
   prefersMarkdown,
   type ResolvedPersonRef,
   resolveWorkCredits,
+  retiredHandleHost,
   type SeoCityContext,
   siteOf,
   workCreditsPerson,
@@ -1563,7 +1565,20 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           rawEds.find((a) => a.cid === item.fileCid) ?? rawEds.find((a) => normalizeArticleLang(a.lang) === "en") ?? rawEds[0]!;
         const enRef = rawEds.find((a) => normalizeArticleLang(a.lang) === "en");
 
-        const slugTitle = (enRef?.title && enRef.title.trim()) || (defRef.title && defRef.title.trim()) || item.title;
+        const pages = item.article.pages ?? item.deck?.pages;
+        const defMs = await loadCachedManuscript(defRef.cid, pages, readBlobBytes, manuscriptCache);
+        const enMs = enRef
+          ? enRef.cid === defRef.cid
+            ? defMs
+            : await loadCachedManuscript(enRef.cid, pages, readBlobBytes, manuscriptCache)
+          : undefined;
+        const slugTitle = archiveSlugTitleOf({
+          englishManuscriptTitle: enMs?.title,
+          defaultManuscriptTitle: defMs?.title,
+          englishEditionTitle: enRef?.title,
+          defaultEditionTitle: defRef.title,
+          itemTitle: item.title,
+        });
         const archiveSlug = recordSlug(block.id, slugTitle, pubIdx.blockCodes);
         const shortCode = pubIdx.blockCodes.get(block.id) ?? block.id.slice(0, 10);
 
@@ -2001,6 +2016,19 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       });
     };
 
+    if (want.length > 1 && want.endsWith("/")) {
+      const trimmed = want.replace(/\/+$/, "") || "/";
+      const path = trimmed === "/" ? `/@${who}` : `/@${who}${trimmed}`;
+      const search = reqUrl.searchParams.toString();
+      return new Response(null, {
+        status: 301,
+        headers: commonMetaHeaders({
+          location: search ? `${path}?${search}` : path,
+          "cache-control": "no-cache",
+        }),
+      });
+    }
+
     const isMdPath = want.endsWith(".md") && want !== "/index.md";
     const redirectLookupPath = want === "/" || want === "/index.html" ? `/@${who}` : `/@${who}${isMdPath ? want.slice(0, -3) : want}`;
     const redirectTarget = entry.compiled.redirects.get(redirectLookupPath);
@@ -2011,6 +2039,22 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         status: 301,
         headers: commonMetaHeaders({
           location: `${redirectTarget}${suffix}${query}`,
+          "cache-control": "no-cache",
+        }),
+      });
+    }
+
+    if (reqUrl.searchParams.has("garden-lang") || (reqUrl.searchParams.has("lang") && !reqUrl.searchParams.has("article"))) {
+      const next = new URLSearchParams(reqUrl.searchParams);
+      next.delete("garden-lang");
+      next.delete("lang");
+      if (normArticleLang && !reqUrl.searchParams.has("article")) next.set("article", normArticleLang);
+      const path = want === "/" || want === "/index.html" ? `/@${who}` : `/@${who}${want}`;
+      const search = next.toString();
+      return new Response(null, {
+        status: 301,
+        headers: commonMetaHeaders({
+          location: search ? `${path}?${search}` : path,
           "cache-control": "no-cache",
         }),
       });
@@ -2188,6 +2232,16 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     path: "pol-garden/",
     methods: ["GET", "HEAD"],
     async handle(req, rest) {
+      if (retiredHandleHost(req.headers.get("host"), siteOf(ctx.cities.site()))) {
+        return new Response(null, {
+          status: 410,
+          headers: {
+            "cache-control": "no-cache",
+            "x-robots-tag": "noindex",
+            ...CORS,
+          },
+        });
+      }
       if (rest.startsWith("public-preview/")) {
         const data = await publicPreview(`/${rest.slice("public-preview/".length)}`);
         const image = data?.image;
