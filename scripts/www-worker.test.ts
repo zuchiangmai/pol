@@ -17,6 +17,10 @@ test("www has its own server: /sw.js is the worker file, answered not redirected
   expect(www).toContain("return 301 https://__DOMAIN__$request_uri;");
   expect(conf).toContain("return 301 https://__DOMAIN__/@$pol_name$is_args$args;");
   expect(conf).toContain("return 301 https://__DOMAIN__/@$pol_name$request_uri;");
+  const retired = conf.slice(conf.indexOf("server_name test.__DOMAIN__;"));
+  expect(retired).toContain("return 410;");
+  expect(retired).toContain('add_header X-Robots-Tag "noindex" always;');
+  expect(retired).not.toContain("/@test");
 });
 
 test("production nginx serves zuchiangmai.com and loopback directly while redirecting /@* on legacy hosts to zuchiangmai.com", () => {

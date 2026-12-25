@@ -244,6 +244,26 @@ function chooseDefaultEdition(item: ArchiveMaterialItem, editions: readonly Deck
   return editions.find((a) => a.cid === item.fileCid) ?? editions.find((a) => normalizeArticleLang(a.lang) === "en") ?? editions[0];
 }
 
+export function archiveSlugTitleOf(titles: {
+  readonly englishManuscriptTitle?: string | undefined;
+  readonly defaultManuscriptTitle?: string | undefined;
+  readonly englishEditionTitle?: string | undefined;
+  readonly defaultEditionTitle?: string | undefined;
+  readonly itemTitle: string;
+}): string {
+  const usable = (title: string | undefined): string | undefined => {
+    const trimmed = title?.trim();
+    return trimmed && titleSlug(trimmed) !== "" ? trimmed : undefined;
+  };
+  return (
+    usable(titles.englishManuscriptTitle) ??
+    usable(titles.defaultManuscriptTitle) ??
+    usable(titles.englishEditionTitle) ??
+    usable(titles.defaultEditionTitle) ??
+    titles.itemTitle
+  );
+}
+
 /** Resolves one `ArchiveMaterialItem` into a `ResolvedPublicArticle`, or `undefined` when ineligible or unreadable. */
 export function resolvePublicOriginalArticle(
   item: ArchiveMaterialItem,

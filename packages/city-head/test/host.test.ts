@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -653,6 +654,73 @@ test("head/preview forwards ?article=<lang>, marks missing entity routes noindex
   await card({ name: "Harbor", listed: false });
   expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).not.toContain("<sitemap>");
   expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`))).not.toContain("<url>");
+});
+
+test("non-canonical preview paths 301 to the canonical URL and the retired test host returns 410", async () => {
+  await start({ page: BUILT });
+  await host?.loader.update("garden", { disabled: true });
+  await host?.loader.await();
+  await card({ name: "Harbor", tagline: "Open port" });
+
+  host?.ctx.on("head/preview", async (reqPath, options) => {
+    if (reqPath === "/archive/b/old-work" || reqPath === "/archive/b/new-work") {
+      const zh = options?.lang === "zh-Hans";
+      return {
+        personal: false,
+        canonicalPath: zh ? "/archive/b/new-work?article=zh-Hans" : "/archive/b/new-work",
+        title: "Work",
+        description: "Summary.",
+        article: true,
+        bodyHtml: "<h1>Work</h1>",
+      };
+    }
+    if (reqPath === "/events/" || reqPath === "/events") {
+      return {
+        personal: false,
+        canonicalPath: "/events",
+        title: "Events",
+        description: "Gatherings.",
+        article: false,
+        bodyHtml: "<h1>Events</h1>",
+      };
+    }
+    return undefined;
+  });
+
+  const stale = await fetch(`${origin}/.well-known/pol-head/page`, {
+    headers: { "x-original-uri": "/archive/b/old-work?article=zh-Hans" },
+    redirect: "manual",
+  });
+  expect(stale.status).toBe(301);
+  expect(stale.headers.get("location")).toBe("/archive/b/new-work?article=zh-Hans");
+
+  const canonical = await fetch(`${origin}/.well-known/pol-head/page`, {
+    headers: { "x-original-uri": "/archive/b/new-work?article=zh-Hans" },
+    redirect: "manual",
+  });
+  expect(canonical.status).toBe(200);
+
+  const trailing = await fetch(`${origin}/.well-known/pol-head/page`, {
+    headers: { "x-original-uri": "/events/" },
+    redirect: "manual",
+  });
+  expect(trailing.status).toBe(301);
+  expect(trailing.headers.get("location")).toBe("/events");
+
+  const gone = await new Promise<{ status: number; robots: string | undefined }>((resolve, reject) => {
+    const req = httpRequest(
+      `${origin}/.well-known/pol-head/page`,
+      { headers: { host: "test.city.test", "x-original-uri": "/" } },
+      (res) => {
+        resolve({ status: res.statusCode ?? 0, robots: res.headers["x-robots-tag"]?.toString() });
+        res.resume();
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+  expect(gone.status).toBe(410);
+  expect(gone.robots).toBe("noindex");
 });
 
 test("Markdown twins, Accept content negotiation, llms.txt, Atom/JSON feeds, agent.json, and 404 unlisted/noindex guards", async () => {

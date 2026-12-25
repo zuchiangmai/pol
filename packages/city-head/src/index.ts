@@ -38,7 +38,9 @@ import {
   type Place,
   pathOf,
   prefersMarkdown,
+  previewCanonicalRedirect,
   renderCityManifest,
+  retiredHandleHost,
   robotsTxt,
   rssFeedXml,
   sitemapIndexXml,
@@ -151,6 +153,16 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       const body = ctx.cities.card();
       const card = cardOf(body);
       const site = siteOf(ctx.cities.site());
+      if (retiredHandleHost(req.headers.get("host"), site)) {
+        return new Response(null, {
+          status: 410,
+          headers: {
+            "cache-control": "no-cache",
+            "x-robots-tag": "noindex",
+            ...CORS,
+          },
+        });
+      }
       const noindex = readLive(config.noindex);
       const indexed = isIndexed(card, noindex);
       const logo = body?.logo === undefined ? undefined : look(body.logo).at;
@@ -243,6 +255,17 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
               ? ctx.bail("head/preview", reqPath, articleLang ? { lang: articleLang } : undefined)
               : undefined;
           const preview = await pendingPreview;
+          const canonicalRedirect = previewCanonicalRedirect(rawUri, reqPath, preview?.canonicalPath);
+          if (canonicalRedirect !== undefined) {
+            return new Response(null, {
+              status: 301,
+              headers: {
+                location: canonicalRedirect,
+                "cache-control": "no-cache",
+                ...CORS,
+              },
+            });
+          }
           let pageStatus = 200;
           let routeNoindex = false;
           if (preview !== undefined) {

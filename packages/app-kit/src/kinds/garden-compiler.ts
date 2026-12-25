@@ -16,6 +16,7 @@ import {
   transliterateGardenSlug,
 } from "./garden-slug.ts";
 import { compileManuscript, type Manuscript, type ManuscriptPara, publicationBlocks, publicationBody } from "./manuscript.ts";
+import { archiveSlugTitleOf } from "./public-articles.ts";
 import { type CardLink, resolveCardContacts, SITE_NAME } from "./site.ts";
 
 const UTF8_ENC = new TextEncoder();
@@ -2018,11 +2019,16 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       editionsRendered.find((x) => x.ed === defaultEd);
     const resolvedArchiveSlug = (() => {
       if (!work.archiveSlug) return undefined;
-      if (work.shortCode && work.archiveSlug === work.shortCode && enEntry?.rendered.manuscriptTitle) {
-        const ascii = titleSlug(enEntry.rendered.manuscriptTitle);
-        if (ascii) return `${ascii}-${work.shortCode}`;
-      }
-      return work.archiveSlug;
+      if (!work.shortCode) return work.archiveSlug;
+      const slugTitle = archiveSlugTitleOf({
+        englishManuscriptTitle: enEntry?.rendered.manuscriptTitle,
+        defaultManuscriptTitle: defRendered.manuscriptTitle,
+        englishEditionTitle: enEntry?.ed.title,
+        defaultEditionTitle: defaultEd.title,
+        itemTitle: title,
+      });
+      const ascii = titleSlug(slugTitle);
+      return ascii === "" ? work.shortCode : `${ascii}-${work.shortCode}`;
     })();
 
     const postHref = `${basePrefix}/${slug}`;

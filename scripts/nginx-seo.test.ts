@@ -441,6 +441,18 @@ test("handles.conf uses permanent 301 redirects, drops trailing slash on root, a
   expect(simulateHandleRedirect(blocks, "zuchiangmai.com", "logan", "/llms.txt")).toBe("https://zuchiangmai.com/@logan/llms.txt");
 });
 
+test("handles.conf retires test.__DOMAIN__ with 410 Gone and noindex instead of redirecting to /@test", () => {
+  const conf = readFileSync(join(ROOT, "deploy/zuchiangmai.com/handles.conf"), "utf8");
+  const retiredAt = conf.indexOf("server_name test.__DOMAIN__;");
+  expect(retiredAt).toBeGreaterThan(0);
+  const retired = conf.slice(retiredAt);
+  expect(retired).toContain("return 410;");
+  expect(retired).toContain('add_header X-Robots-Tag "noindex" always;');
+  expect(retired).not.toMatch(/return\s+301/);
+  expect(retired).not.toContain("/@test");
+  expect(conf).toContain("server_name ~^(?<pol_name>[a-z0-9]([a-z0-9-]*[a-z0-9])?)\\.__DOMAIN_RE__$;");
+});
+
 test("top-level machine files and /.well-known/agent.json route to pol-head and fall back to @missing 404 across all nginx configs", () => {
   for (const path of CONFIGS) {
     const text = readFileSync(join(ROOT, path), "utf8");
