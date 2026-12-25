@@ -75,6 +75,14 @@ const CoverSnapBody = s.object({
 });
 export type CoverSnapRecord = Infer<typeof CoverSnapBody>;
 
+const SiteEventBody = s.object({
+  hidden: s.optional(s.boolean()),
+  title: s.optional(s.string(200)),
+  place: s.optional(s.string(200)),
+  date: s.optional(s.string(80)),
+  note: s.optional(s.string(200)),
+});
+
 const FileRefBody = s.object({ hash: s.string(200), mime: s.string(100), size: s.int(), blob: s.optional(blobSchema) });
 const IndexBody = s.object({
   kind: s.optional(s.oneOf("garden", "static")),
@@ -84,6 +92,7 @@ const IndexBody = s.object({
   style: s.optional(map),
   files: s.optional(s.object({}) as Schema<Readonly<Record<string, unknown>>>),
   off: s.optional(s.boolean()),
+  events: s.optional(s.record(SiteEventBody)),
   coverFocal: s.optional(CoverFocalBody),
   coverSnap: s.optional(CoverSnapBody),
   styleDna: s.optional(s.string(300)),

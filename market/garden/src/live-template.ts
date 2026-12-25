@@ -18,7 +18,7 @@ interface LiveEvent {
   readonly recap?: { readonly title: string; readonly summary?: string };
 }
 
-interface LiveWork {
+export interface LiveWork {
   readonly id: string;
   readonly kind: "article" | "recap";
   readonly title: string;
@@ -49,6 +49,16 @@ function lookup(stack: readonly unknown[], name: string): unknown {
   );
 }
 
+export class LiveList {
+  readonly ahead: readonly Frame[];
+  readonly settled: Frame;
+
+  constructor(ahead: readonly Frame[], settled: Frame) {
+    this.ahead = ahead;
+    this.settled = settled;
+  }
+}
+
 export function bakeTemplate(template: string, values: Frame): string {
   const inert = (text: string) => text.replaceAll("{{", "&#123;&#123;");
   const bake = (tokens: Tokens, stack: readonly unknown[]): string =>
@@ -60,9 +70,13 @@ export function bakeTemplate(template: string, values: Frame): string {
         if (kind === "!") return "";
         const value = lookup(stack, name);
         const section = kind === "#" || kind === "^";
-        if (value === undefined) {
+        if (value === undefined || value instanceof LiveList) {
           const tag = template.slice(start, end);
-          return section ? tag + bake(children, stack) + template.slice(close, template.indexOf("}}", close) + 2) : tag;
+          if (!section) return tag;
+          const list = value instanceof LiveList ? value : undefined;
+          const ahead = kind === "#" ? (list?.ahead ?? []).map((item) => bake(children, [item, ...stack])).join("") : "";
+          const inner = bake(children, list ? [list.settled, ...stack] : stack);
+          return ahead + tag + inner + template.slice(close, template.indexOf("}}", close) + 2);
         }
         if (!section) return inert(kind === "&" ? String(value) : Mustache.escape(String(value)));
         const items: readonly unknown[] = Array.isArray(value) ? value : value ? [value] : [];
@@ -71,6 +85,10 @@ export function bakeTemplate(template: string, values: Frame): string {
       })
       .join("");
   return bake(Mustache.parse(template), [values]);
+}
+
+export function hasRetiredBlock(html: string): boolean {
+  return /\sdata-garden-portfolio\b/.test(html);
 }
 
 export function showsLive(template: string, collection: "articles" | "events"): boolean {
@@ -118,6 +136,7 @@ function eventView(event: LiveEvent, now: number) {
 function workView(work: LiveWork) {
   const label = work.kind === "recap" ? "Recap" : "Article";
   return {
+    id: work.id,
     workRef: work.id,
     slug: work.id,
     href: "#",

@@ -799,11 +799,11 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
   });
 
   test("a plain index.html site passes through untouched while its works use the built-in inner templates", async () => {
-    const plain = `<!doctype html><html lang="en"><head><title>Kit Mah</title><style>body{background:#0b191e;--lib-accent:#efb673}</style></head><body><header><button type="button" data-garden-portfolio="articles" hidden></button></header><section data-garden-portfolio="events" hidden><div data-output></div></section><img src="assets/me.png"><a href="#about">About</a></body></html>`;
+    const plain = `<!doctype html><html lang="en"><head><title>Alice</title><style>body{background:#0b191e;--lib-accent:#efb673}</style></head><body><button type="button" hidden>{{profile.name}}</button><img src="assets/me.png"><a href="#about">About</a></body></html>`;
     const compiled = await compilePersonalStaticSite({
-      handle: "kitmah",
-      did: "did:zu:kit",
-      siteOrigin: "https://zuchiangmai.com",
+      handle: "alice",
+      did: "did:zu:alice",
+      siteOrigin: "https://example.com",
       profile: { name: "" },
       theme: {
         staticFiles: {
@@ -816,13 +816,11 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
       events: contractEvents,
     });
     const homeHtml = textOf(compiled.files.get("/index.html")?.bytes);
-    expect(homeHtml).toContain('<base href="/@kitmah/" target="_top">');
-    expect(homeHtml).toContain("<title>Kit Mah</title>");
-    expect(homeHtml).toContain('<section data-garden-portfolio="events" hidden=""><div data-output=""></div></section>');
-    expect(homeHtml).toContain('<button type="button" data-garden-portfolio="articles" hidden=""></button>');
+    expect(homeHtml).toContain('<base href="/@alice/" target="_top">');
+    expect(homeHtml).toContain("<title>Alice</title>");
+    expect(homeHtml).toContain('<button type="button" hidden="">{{profile.name}}</button>');
     expect(homeHtml).toContain('<img src="assets/me.png">');
     expect(homeHtml).not.toContain("garden-articles");
-    expect(homeHtml).not.toContain("garden:portfolio");
     expect(homeHtml).not.toContain("data-garden-static");
     const postHtml = textOf(compiled.files.get("/first-essay/index.html")?.bytes);
     expect(postHtml).toContain('<base target="_top">');
@@ -830,6 +828,6 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     expect(postHtml).not.toContain("#efb673");
     expect(postHtml).not.toContain("#0b191e");
     const notesHtml = textOf(compiled.files.get("/notes/index.html")?.bytes);
-    expect(notesHtml).toContain('<base href="/@kitmah/notes/" target="_top">');
+    expect(notesHtml).toContain('<base href="/@alice/notes/" target="_top">');
   });
 });

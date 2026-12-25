@@ -787,7 +787,7 @@ test("AI static studio drafts offline, folds hosted events, supports immer undo/
     coverSnap: { bg: "#182734", headline: "林清禾" },
   });
   const files = (index?.body?.files ?? {}) as Record<string, unknown>;
-  expect(Object.keys(files).sort()).toEqual(["/field-notes/index.html", "/index.html", media.path].sort());
+  expect(Object.keys(files).sort()).toEqual(["/field-notes/index.html", "/home.html", media.path].sort());
   expect(device.records("site/page")).toHaveLength(1);
   expect(device.records("site/curation")).toHaveLength(1);
 });
@@ -1108,7 +1108,7 @@ test("two-device replay never resurrects draft-reverted or deleted legacy Studio
   expect(await modelA.publishStudioSite()).toEqual({ status: "done" });
 
   const filesAfterA = Object.keys((deviceA.records("site/index")[0]?.body?.files ?? {}) as Record<string, unknown>).sort();
-  expect(filesAfterA).toEqual(["/index.html", "/still-live/index.html", keepImg.path].sort());
+  expect(filesAfterA).toEqual(["/home.html", "/still-live/index.html", keepImg.path].sort());
   const pageKeysAfterA = deviceA.records("site/page").map((r) => r.header.key);
   expect(pageKeysAfterA).toContain("art-keep");
   expect(pageKeysAfterA).not.toContain("art-draft");
@@ -1143,11 +1143,11 @@ test("two-device replay never resurrects draft-reverted or deleted legacy Studio
     const indexB = deviceB.records("site/index")[0]?.body as {
       readonly files: Readonly<Record<string, { readonly hash: string; readonly blob?: unknown }>>;
     };
-    expect(Object.keys(indexB.files).sort()).toEqual(["/index.html", "/still-live/index.html", keepImg.path].sort());
+    expect(Object.keys(indexB.files).sort()).toEqual(["/home.html", "/still-live/index.html", keepImg.path].sort());
     expect(indexB.files[keepImg.path]?.hash).toBe(keepImg.cid);
     expect(indexB.files[keepImg.path]?.blob).toBeDefined();
 
-    const homeRefB = indexB.files["/index.html"];
+    const homeRefB = indexB.files["/home.html"];
     const homeBytesB = homeRefB ? deviceB.files.get(homeRefB.hash)?.bytes : undefined;
     const homeHtmlB = new TextDecoder().decode(homeBytesB);
     expect(homeHtmlB).toContain("Still Live Essay");

@@ -245,6 +245,7 @@ export interface GardenEventInput {
   readonly title: string;
   readonly about?: string | undefined;
   readonly note?: string | undefined;
+  readonly dateLabel?: string | undefined;
   readonly start: number;
   readonly end: number;
   readonly tz?: string | undefined;
@@ -436,6 +437,22 @@ function rfc2822DateOf(ms: number | undefined): string {
 function formatYmd(ms: number | undefined): string {
   if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return "";
   return new Date(ms).toISOString().slice(0, 10);
+}
+
+const localDays = new Map<string, Intl.DateTimeFormat | undefined>();
+
+function eventDay({ start, tz }: Pick<GardenEventInput, "start" | "tz">): string {
+  if (!tz || formatYmd(start) === "") return formatYmd(start);
+  if (!localDays.has(tz)) {
+    let format: Intl.DateTimeFormat | undefined;
+    try {
+      format = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
+    } catch {}
+    localDays.set(tz, format);
+  }
+  const parts = localDays.get(tz)?.formatToParts(start);
+  const part = (type: "year" | "month" | "day") => parts?.find((one) => one.type === type)?.value ?? "";
+  return parts ? `${part("year")}-${part("month")}-${part("day")}` : formatYmd(start);
 }
 
 function articlesWordsIn(lang: string): ArticlesWords {
@@ -2273,13 +2290,13 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
           hasEvent: Boolean(work.event),
           eventTitle: work.event?.title ?? "",
           eventHref: work.event?.path ?? "",
-          eventDate: work.event ? formatYmd(work.event.start) : "",
+          eventDate: work.event ? eventDay(work.event) : "",
           eventStartIso: work.event ? (isoDateOf(work.event.start) ?? EPOCH_ISO) : "",
           event: work.event
             ? {
                 title: work.event.title,
                 path: work.event.path,
-                date: formatYmd(work.event.start),
+                date: eventDay(work.event),
                 startIso: isoDateOf(work.event.start) ?? EPOCH_ISO,
               }
             : undefined,
@@ -3103,7 +3120,8 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       title: ev.title,
       summary,
       hasSummary: summary !== "",
-      date: formatYmd(ev.start),
+      note: ev.note ?? "",
+      date: ev.dateLabel || eventDay(ev),
       startIso: isoDateOf(ev.start) ?? EPOCH_ISO,
       endIso: isoDateOf(ev.end) ?? EPOCH_ISO,
       startMs: ev.start,
@@ -3319,7 +3337,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
   }
   if (orderedEvents.length > 0) {
     homeMdSections.push(
-      `## Events\n\n${orderedEvents.map((ev) => `- [${escapeMdLabel(ev.title)}](${origin}${ev.path}) (${formatYmd(ev.start)})`).join("\n")}`,
+      `## Events\n\n${orderedEvents.map((ev) => `- [${escapeMdLabel(ev.title)}](${origin}${ev.path}) (${eventDay(ev)})`).join("\n")}`,
     );
   }
   const homeMd = buildMarkdownTwinText({
@@ -3367,7 +3385,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     `- [JSON Feed](${homeUrl}/feed.json): JSON Feed 1.1 stream`,
     `- [Sitemap](${homeUrl}/sitemap.xml): Public self-canonical URLs`,
     ...publicTags.map((t) => `- [Tag: ${escapeMdLabel(t.name)}](${homeUrl}/tag/${t.slug}.md)`),
-    ...orderedEvents.slice(0, 20).map((ev) => `- [Event: ${escapeMdLabel(ev.title)}](${origin}${ev.path}): ${formatYmd(ev.start)}`),
+    ...orderedEvents.slice(0, 20).map((ev) => `- [Event: ${escapeMdLabel(ev.title)}](${origin}${ev.path}): ${eventDay(ev)}`),
   ];
   llmsSections.push(`## Optional\n\n${optionalRows.join("\n")}`);
 

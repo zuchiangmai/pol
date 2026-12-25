@@ -31,6 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { type CSSProperties, type DragEvent, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { hasRetiredBlock } from "../live-template.ts";
 import type { StudioArticle, StudioCuration, StudioCurationItem } from "../model.ts";
 import {
   applyStudioTextEdit,
@@ -190,6 +191,7 @@ export function Studio({
   }, [g.studioMediaUrls, studio.profile.avatarPath, avatarPreviewSrc]);
 
   const publicationSupport: StudioPublicationSupport = useMemo(() => inspectStudioPublicationSupport(studio), [studio]);
+  const outdatedLists = hasRetiredBlock(studio.externalHtml || studio.homeTemplate);
   const [previewingArticlesUpgrade, setPreviewingArticlesUpgrade] = useState(false);
 
   useEffect(() => {
@@ -204,15 +206,57 @@ export function Studio({
     [previewingArticlesUpgrade, publicationSupport.status, studio],
   );
 
+  const siteReadyForArticles = Boolean(g.handle && g.shown.kind && !g.shown.off);
+
+  const publicArticlesByWork = useMemo(() => {
+    const resolved = resolvePublicOriginalArticles(
+      g.archiveMaterials.filter((m) => isPublicOriginalArticleCandidate(m) && (m.origin?.by === g.me || m.authorDid === g.me)),
+      g.handle
+        ? {
+            siteOfDid: (did) =>
+              did === g.me
+                ? {
+                    did: g.me,
+                    handle: g.handle,
+                    active: siteReadyForArticles,
+                  }
+                : undefined,
+          }
+        : undefined,
+    );
+    const map = new Map<string, (typeof resolved)[number]>();
+    for (const art of resolved) {
+      const cleanWork = art.workRef.replace(/^work:/, "");
+      map.set(cleanWork, art);
+    }
+    return map;
+  }, [g.archiveMaterials, g.me, g.handle, siteReadyForArticles]);
+
+  const previewWorks = useMemo(() => {
+    const editing = new Map(studio.articles.map((article) => [article.workId?.replace(/^work:/, ""), article.id]));
+    return [...publicArticlesByWork].map(([workId, article]) => ({
+      id: editing.get(workId) ?? workId,
+      kind: "article" as const,
+      title: article.defaultTitle,
+      summary: article.defaultAbout ?? "",
+      at: article.publishedAt,
+    }));
+  }, [studio.articles, publicArticlesByWork]);
+
   const bakedPreview = useMemo(
     () =>
-      bakeStaticSite(previewTargetStudio, g.hostedEvents, effectiveLinks, { preview: true, mediaUrls: previewMediaUrls, now: Date.now() }),
-    [previewTargetStudio, g.hostedEvents, effectiveLinks, previewMediaUrls],
+      bakeStaticSite(previewTargetStudio, g.hostedEvents, effectiveLinks, {
+        preview: true,
+        mediaUrls: previewMediaUrls,
+        works: previewWorks,
+        now: Date.now(),
+      }),
+    [previewTargetStudio, g.hostedEvents, effectiveLinks, previewMediaUrls, previewWorks],
   );
 
   const bakedClean = useMemo(
-    () => bakeStaticSite(studio, g.hostedEvents, effectiveLinks, { preview: false, now: Date.now() }),
-    [studio, g.hostedEvents, effectiveLinks],
+    () => bakeStaticSite(studio, g.hostedEvents, effectiveLinks, { preview: false, works: previewWorks, now: Date.now() }),
+    [studio, g.hostedEvents, effectiveLinks, previewWorks],
   );
 
   const styleSignature = `${previewTargetStudio.styleId}\0${previewTargetStudio.bg}\0${previewTargetStudio.ink}\0${previewTargetStudio.homeTemplate}\0${previewTargetStudio.externalHtml ?? ""}`;
@@ -280,32 +324,6 @@ export function Studio({
   const [inFlightWork, setInFlightWork] = useState<Readonly<Record<string, "publishing" | "verifying">>>({});
   const [articlePublishErrors, setArticlePublishErrors] = useState<Readonly<Record<string, string>>>({});
   const [verifiedUrlsByWork, setVerifiedUrlsByWork] = useState<Readonly<Record<string, string>>>({});
-
-  const siteReadyForArticles = Boolean(g.handle && g.shown.kind && !g.shown.off);
-
-  const publicArticlesByWork = useMemo(() => {
-    const resolved = resolvePublicOriginalArticles(
-      g.archiveMaterials.filter((m) => isPublicOriginalArticleCandidate(m) && (m.origin?.by === g.me || m.authorDid === g.me)),
-      g.handle
-        ? {
-            siteOfDid: (did) =>
-              did === g.me
-                ? {
-                    did: g.me,
-                    handle: g.handle,
-                    active: siteReadyForArticles,
-                  }
-                : undefined,
-          }
-        : undefined,
-    );
-    const map = new Map<string, (typeof resolved)[number]>();
-    for (const art of resolved) {
-      const cleanWork = art.workRef.replace(/^work:/, "");
-      map.set(cleanWork, art);
-    }
-    return map;
-  }, [g.archiveMaterials, g.me, g.handle, siteReadyForArticles]);
 
   useEffect(() => {
     const verifyingWorks = Object.entries(inFlightWork)
@@ -818,7 +836,12 @@ export function Studio({
   };
 
   const exportStaticZip = (): void => {
-    const zipBytes = writeZip(bakedClean.files);
+    const readable = {
+      path: "/index.html",
+      bytes: new TextEncoder().encode(bakedClean.homeHtml),
+      type: "text/html; charset=utf-8",
+    };
+    const zipBytes = writeZip([readable, ...bakedClean.files.filter(({ path }) => path !== readable.path)]);
     const name = `${g.handle || "garden"}.zip`;
     face.downloadBytes(name, zipBytes, "application/zip");
     toast(t("Downloaded site backup (.zip)"));
@@ -1156,8 +1179,12 @@ export function Studio({
               <div className="gs-mod-card" data-studio-publication-upgrade>
                 <span className="gs-sec-hint">
                   {previewingArticlesUpgrade
-                    ? t("Previewing the articles section on your custom homepage. Apply to keep it.")
-                    : t("Your custom HTML has no articles section yet.")}
+                    ? outdatedLists
+                      ? t("Previewing your homepage with lists that update by themselves. Apply to keep them.")
+                      : t("Previewing the articles section on your custom homepage. Apply to keep it.")
+                    : outdatedLists
+                      ? t("This page’s event and article lists no longer update. Update the lists, then publish.")
+                      : t("Your custom HTML has no articles section yet.")}
                 </span>
                 <div className="gs-chip-row">
                   {previewingArticlesUpgrade ? (
@@ -1189,7 +1216,7 @@ export function Studio({
                       data-studio-upgrade-preview
                       onClick={() => setPreviewingArticlesUpgrade(true)}
                     >
-                      {t("Preview articles section")}
+                      {outdatedLists ? t("Preview updated lists") : t("Preview articles section")}
                     </button>
                   )}
                 </div>
@@ -1571,10 +1598,10 @@ export function Studio({
                 </div>
 
                 <div className="gs-card-sec">
-                  <div className="gs-sec-title">{t("Events I Hosted")}</div>
+                  <div className="gs-sec-title">{t("Events")}</div>
                   {g.hostedEvents.length === 0 ? (
                     <span className="gs-sec-hint">
-                      {t("Gatherings you host in Events appear here automatically so you can feature them.")}
+                      {t("Events you host or speak at appear here automatically so you can feature them.")}
                     </span>
                   ) : null}
                   {g.hostedEvents.map((ev) => (

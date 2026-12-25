@@ -374,11 +374,9 @@
     }
     .cur-list li { margin-bottom: 4px; }
     .cur-list a { color: #2f6f55; text-decoration: none; border-bottom: 1px dashed #2f6f55; }
-    .sec-links, .garden-article-links { display: flex; flex-wrap: wrap; gap: 10px 14px; font-size: 13px; }
-    .sec-links a, .garden-article-links a { color: #2f6f55; text-decoration: none; }
-    .sec-links a:hover, .garden-article-links a:hover { text-decoration: underline; }
-    a.card { text-decoration: none; }
-    button.ev-row { width: 100%; background: none; border-top: 0; border-left: 0; border-right: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    a.card, a.ev-row { color: inherit; text-decoration: none; }
+    a.card:hover h3, a.ev-row:hover strong { color: #2f6f55; }
+    .more { display: inline-block; margin-top: 10px; color: #2f6f55; font-size: 12.5px; }
 
   </style>
 </head>
@@ -395,50 +393,7 @@
       <p class=&quot;tagline&quot; data-bind=&quot;profile.tagline&quot; contenteditable=&quot;plaintext-only&quot; spellcheck=&quot;false&quot;>种豆子。</p>
     </header>
     
-    <section class=&quot;sec&quot; data-garden-articles=&quot;&quot; data-garden-portfolio=&quot;articles&quot; data-limit=&quot;3&quot; hidden=&quot;&quot;>
-      <div class=&quot;sec-head&quot;>
-<h2 data-collection-title=&quot;&quot;>
-</h2>
-<div class=&quot;sec-links&quot; data-garden-article-links=&quot;&quot;>
-</div>
-</div>
-      <template>
-        <a class=&quot;card&quot; data-open=&quot;&quot;>
-          <div class=&quot;meta&quot;>
-<time data-date=&quot;&quot;>
-</time>
-</div>
-          <h3 data-title=&quot;&quot;>
-</h3>
-          <p data-summary=&quot;&quot;>
-</p>
-        </a>
-      </template>
-      <div class=&quot;grid&quot; data-output=&quot;&quot;>
-</div>
-    </section>
 
-
-    <section class=&quot;sec&quot; data-garden-agenda=&quot;&quot; data-garden-portfolio=&quot;events&quot; hidden=&quot;&quot;>
-      <div class=&quot;sec-head&quot;>
-<h2 data-collection-title=&quot;&quot;>
-</h2>
-</div>
-      <template>
-        <button type=&quot;button&quot; class=&quot;ev-row&quot; data-open=&quot;&quot;>
-          <div>
-            <strong data-title=&quot;&quot;>
-</strong>
-            <div class=&quot;ev-sub&quot; data-action=&quot;&quot;>
-</div>
-          </div>
-          <time class=&quot;meta&quot; data-date=&quot;&quot;>
-</time>
-        </button>
-      </template>
-      <div data-output=&quot;&quot;>
-</div>
-    </section>
   </main>
 <style data-garden-studio=&quot;1&quot;>
 [contenteditable=&quot;plaintext-only&quot;]{border-radius:3px;cursor:text;white-space:pre-wrap}
@@ -463,7 +418,8 @@
   document.addEventListener(&quot;blur&quot;,function(e){composing=false;emit(e.target,true);},true);
   document.addEventListener(&quot;click&quot;,function(e){
     var art=e.target&amp;&amp;e.target.closest&amp;&amp;e.target.closest(&quot;[data-open-article]&quot;);
-    if(art){e.preventDefault();parent.postMessage({type:&quot;garden:open-article&quot;,id:art.getAttribute(&quot;data-open-article&quot;)},&quot;*&quot;);}
+    if(art){e.preventDefault();parent.postMessage({type:&quot;garden:open-article&quot;,id:art.getAttribute(&quot;data-open-article&quot;)},&quot;*&quot;);return;}
+    if(e.target&amp;&amp;e.target.closest&amp;&amp;e.target.closest('a[href=&quot;#&quot;]'))e.preventDefault();
   },true);
 })();
 </script>

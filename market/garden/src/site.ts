@@ -46,7 +46,7 @@ import {
   WORDS,
 } from "./draft.ts";
 import type { Files } from "./files.ts";
-import { renderSampleHome } from "./live-template.ts";
+import { hasRetiredBlock, renderSampleHome } from "./live-template.ts";
 import { htmlToManuscript, manuscriptToHtml, type ResolvedEditorImage } from "./manuscript-html.ts";
 import type {
   Block,
@@ -88,8 +88,8 @@ import {
   bytesOf,
   type Ctx,
   DRAFT,
+  eventDate,
   type FromRead,
-  formatEventDateLabel,
   GUIDE_KEYS,
   keptAs,
   keptGarden,
@@ -193,6 +193,24 @@ function studioSource(list: readonly SiteFile[]) {
   const home = page && validateStaticHtml(new TextDecoder().decode(page.bytes)).cleanHtml;
   if (!home?.trim()) throw refusal("The top folder needs an index.html file.");
   return { home, live: entry === "/home.html", assets: [...files.values()].filter(({ path }) => path !== entry && path !== "/index.html") };
+}
+
+function refuseRetiredBlock(html: string): void {
+  if (hasRetiredBlock(html)) throw refusal("This page’s event and article lists no longer update. Update the lists, then publish.");
+}
+
+function eventChoices(overrides: StudioDraft["eventOverrides"]): IndexRecord["events"] {
+  const chosen = Object.entries(overrides).flatMap(([ref, { enabled, title, place, date, note }]) => {
+    const choice = {
+      ...(enabled ? {} : { hidden: true }),
+      ...(title?.trim() ? { title: title.trim().slice(0, 200) } : {}),
+      ...(place?.trim() ? { place: place.trim().slice(0, 200) } : {}),
+      ...(date?.trim() ? { date: date.trim().slice(0, 80) } : {}),
+      ...(note?.trim() ? { note: note.trim().slice(0, 200) } : {}),
+    };
+    return Object.keys(choice).length > 0 ? [[ref, choice] as const] : [];
+  });
+  return chosen.length > 0 ? Object.fromEntries(chosen) : undefined;
 }
 
 function checkedLinks(links: readonly CardLink[]): CardLink[] {
@@ -737,21 +755,18 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     const out: HostedEventItem[] = [];
     for (const h of read.happenings) {
       if (h.body.cancelled) continue;
-      const isMine = (h.hosts ?? (h.host === cityDid ? [] : [h.host])).includes(myDid);
+      const isMine =
+        (h.hosts ?? (h.host === cityDid ? [] : [h.host])).includes(myDid) || h.body.agenda?.some(({ by }) => by === myDid) === true;
       if (!isMine) continue;
       const ov = studio.eventOverrides[h.ref];
       const enabled = ov ? ov.enabled : true;
-      const dateStr = ov?.date ?? formatEventDateLabel(h.body.start, h.body.tz);
-      const placeStr = ov?.place ?? (h.body.place.trim() || "线上 / 城邦");
-      const count = h.joined.length;
-      const defaultNote = count > 0 ? `主理人 · ${count} 人报名` : "主理人";
       out.push({
         id: h.ref,
-        title: ov?.title ?? h.body.title,
-        date: dateStr,
+        title: ov?.title?.trim() || h.body.title,
+        date: ov?.date?.trim() || eventDate(h.body.start, h.body.tz),
         startMs: h.body.start,
-        place: placeStr,
-        note: ov?.note ?? defaultNote,
+        place: ov?.place?.trim() || h.body.place.trim(),
+        note: ov?.note ?? "",
         enabled,
       });
     }
@@ -1147,6 +1162,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       clean.push({ path, bytes: f.bytes, mime: mimeForFile(path, f.type) });
     }
     if (!siteEntryPath(clean.map((f) => f.path))) throw refusal("The top folder needs an index.html file.");
+    for (const { path, bytes } of clean) if (/^\/[^/]+\.html?$/i.test(path)) refuseRetiredBlock(new TextDecoder().decode(bytes));
     return { clean, totalBytes };
   };
   const keepAll = async (clean: readonly SiteFileIn[]): Promise<Record<string, FileRef>> => {
@@ -1516,6 +1532,9 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
       const p = personOf(me());
       const passthroughListed = uploadedStaticSnapshot?.rev === studio.rev ? uploadedStaticSnapshot.listed : undefined;
       const baked = bakeStudio();
+      for (const { path, bytes } of baked.files)
+        if (path === "/home.html" || path === "/index.html") refuseRetiredBlock(new TextDecoder().decode(bytes));
+      const events = eventChoices(studio.eventOverrides);
       const allFiles: { readonly path: string; readonly bytes: Uint8Array; readonly mime: string }[] = [];
       const htmlPages: { readonly entryDir: string; readonly html: string }[] = [];
       let totalBytes = 0;
@@ -1601,6 +1620,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
           body: {
             kind: "static",
             files: filesBody(listed),
+            ...(events ? { events } : {}),
             coverFocal: studio.coverFocal,
             coverSnap: baked.coverSnap,
             styleDna: studio.styleDna.slice(0, 300),
@@ -1831,6 +1851,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
         body: {
           kind: "static",
           files: filesBody(listed),
+          ...(index.body.events ? { events: index.body.events } : {}),
           ...(index.body.coverFocal ? { coverFocal: index.body.coverFocal } : {}),
           ...(index.body.coverSnap ? { coverSnap: index.body.coverSnap } : {}),
           ...(index.body.styleDna ? { styleDna: index.body.styleDna } : {}),
@@ -1989,12 +2010,13 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     say();
     try {
       const listed = await keepAll(clean);
+      const events = eventChoices(studio.eventOverrides);
       const city = ctx.city.now().did;
       try {
         await Indexes.put(ctx.store, {
           key: "site",
           to: city,
-          body: { kind: "static", files: filesBody(listed) },
+          body: { kind: "static", files: filesBody(listed), ...(events ? { events } : {}) },
         });
         if (cardChanged()) await Cards.put(ctx.store, { key: "card", to: city, body: cardBody() });
       } catch (err) {
@@ -2113,9 +2135,14 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     say();
     try {
       const listed = await keepAll(clean);
+      const events = headOf(personOf(seatDid(cid)))?.body.events;
       const city = ctx.city.now().did;
       try {
-        await Indexes.put(ctx.store, { key: seatKey(cid, "site"), to: city, body: { kind: "static", files: filesBody(listed) } });
+        await Indexes.put(ctx.store, {
+          key: seatKey(cid, "site"),
+          to: city,
+          body: { kind: "static", files: filesBody(listed), ...(events ? { events } : {}) },
+        });
       } catch (err) {
         throw passOn(err);
       }

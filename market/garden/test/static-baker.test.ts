@@ -13,7 +13,7 @@ import {
   validateStaticHtml,
 } from "../src/static-baker.ts";
 
-test("bakeStaticSite renders pure clean static /index.html and /<slug>/index.html in publish mode and plaintext-only bindings in preview mode", () => {
+test("bakeStaticSite renders a clean /home.html and /<slug>/index.html in publish mode and plaintext-only bindings in preview mode", () => {
   const base = defaultStudioDraft({ name: "林清禾", bio: "声音田野记录", now: Date.UTC(2026, 11, 3) });
   expect(base.profile.secArticlesTitle).toBe("文章");
   expect(base.articles).toEqual([]);
@@ -68,7 +68,7 @@ test("bakeStaticSite renders pure clean static /index.html and /<slug>/index.htm
   ];
 
   const published = bakeStaticSite(studio, events, [{ label: "GitHub", url: "https://github.com/example" }], { preview: false });
-  expect(published.files.map((f) => f.path)).toEqual(["/index.html", "/pinned-essay/index.html", "/autumn-note/index.html"]);
+  expect(published.files.map((f) => f.path)).toEqual(["/home.html", "/pinned-essay/index.html", "/autumn-note/index.html"]);
   expect(published.homeHtml).toContain("林清禾");
   expect(published.homeHtml.indexOf("置顶长文：山中来信")).toBeLessThan(published.homeHtml.indexOf("秋日短札"));
   expect(published.homeHtml).toContain("四海圆桌录音精选");
@@ -173,35 +173,12 @@ test("parseStudioAiResponse extracts fenced JSON and sanitizes AI-generated temp
   expect(parsed?.styleLabel).toBe("水系手卷");
   expect(parsed?.homeTemplate).not.toContain("cdn.example");
   expect(parsed?.homeTemplate).toContain("{{profile.name}}");
-  expect(parsed?.homeTemplate).toContain('data-garden-portfolio="events"');
-  expect(parsed?.homeTemplate).toContain("data-garden-home");
+  expect(parsed?.homeTemplate).toContain("{{#hasArticles}}");
+  expect(parsed?.homeTemplate).toContain("{{#hasEvents}}");
   expect(parsed?.homeTemplate).toContain('property="og:site_name"');
-  expect(parsed?.homeTemplate).toContain("data-locale");
   const again = parseStudioAiResponse(JSON.stringify(parsed));
-  expect(again?.homeTemplate.match(/data-garden-portfolio=/g)).toHaveLength(4);
-  expect(again?.homeTemplate.match(/data-garden-agenda/g)).toHaveLength(1);
-  expect(again?.homeTemplate).toContain("data-action");
-  expect(again?.homeTemplate).toContain("data-collection-title");
-});
-
-test("a live section is an explicit per-page choice and survives a Studio round trip", () => {
-  const draft = defaultStudioDraft({ name: "Reader", bio: "", now: 100 });
-  const homeTemplate =
-    '<!doctype html><html><body><aside data-garden-portfolio="events" hidden><template><button data-open><strong data-title></strong></button></template><div data-output></div></aside></body></html>';
-  const studio = { ...draft, homeTemplate };
-  const custom = parseStudioAiResponse(JSON.stringify({ homeTemplate }));
-  expect(custom?.homeTemplate).not.toContain("data-garden-agenda");
-  const plain = bakeStaticSite(
-    { ...draft, homeTemplate: "<!doctype html><html><body><h1>{{profile.name}}</h1></body></html>" },
-    [],
-  ).homeHtml;
-  expect(plain).not.toContain("garden:portfolio:v1");
-  const site = bakeStaticSite(studio, []).homeHtml;
-  expect(site).not.toContain("garden:portfolio:v1");
-  expect(site).toContain('data-garden-portfolio="events"');
-  expect(site).toContain("data-title");
-  expect(bakeStaticSite(studio, [], [], { preview: true }).homeHtml).not.toContain("garden:portfolio:v1");
-  expect(bakeStaticSite({ ...studio, externalHtml: site }, []).homeHtml).toContain('data-garden-portfolio="events"');
+  expect(again?.homeTemplate.match(/\{\{#events\}\}/g)).toHaveLength(1);
+  expect(again?.homeTemplate.match(/\{\{#articles\}\}/g)).toHaveLength(1);
 });
 
 test("a translated span keeps all editions through authoring, preview and another bake", () => {
@@ -218,19 +195,18 @@ test("a translated span keeps all editions through authoring, preview and anothe
   }
 });
 
-test("the design brief reserves the stage for the author and opens finished events in the site reader", () => {
+test("the design brief asks for live event and article lists and keeps raw files off the page", () => {
   const draft = defaultStudioDraft({ name: "Reader", bio: "", now: 100 });
   const brief = buildStudioAiMessages(draft, { prompt: "My personal home" })[0]?.content;
-  expect(brief).toContain('data-garden-portfolio="events"');
-  expect(brief).toContain('data-garden-portfolio="articles"');
-  expect(brief).toContain("data-garden-home");
-  expect(brief).toContain("Finished events open the matching edited article immediately");
+  expect(brief).toContain("{{#hasEvents}}");
+  expect(brief).toContain('{{#events}}<a href="{{&actionHref}}">');
+  expect(brief).toContain('{{#articles}}<a href="{{&href}}"');
+  expect(brief).toContain("Never use data-garden-portfolio.");
+  expect(brief).toContain("actionHref opens the Recap of a finished event");
   expect(brief).toContain("owner selected for display");
   expect(brief).toContain("optional portrait");
   expect(brief).toContain("never display or link raw PDFs");
-  expect(brief).not.toContain("accurately labeled source link");
-  expect(brief).not.toContain("Only display Articles and Events");
-  expect(brief).not.toMatch(/Hosted Events section|data-link|data-include/);
+  expect(brief).not.toMatch(/data-output|data-collection-title|data-locale|data-garden-home/);
 });
 
 test("only an unspecified contact list inherits card links across serialization, preview and publication", () => {
@@ -288,11 +264,11 @@ test("homepages show a selectable business address once, even when the address i
   }
 });
 
-test("defaultStudioDraft starts with zero sample articles and bakes only /index.html", () => {
+test("defaultStudioDraft starts with zero sample articles and bakes only /home.html", () => {
   const base = defaultStudioDraft({ name: "Ada", bio: "Field notes", now: Date.UTC(2026, 11, 21) });
   expect(base.articles).toEqual([]);
   const baked = bakeStaticSite(base, []);
-  expect(baked.files.map((f) => f.path)).toEqual(["/index.html"]);
+  expect(baked.files.map((f) => f.path)).toEqual(["/home.html"]);
   expect(baked.articleHtmlBySlug).toEqual({});
   expect(baked.homeHtml).not.toContain("first-note");
   expect(baked.homeHtml).not.toContain("写给来访朋友的第一封信");
@@ -356,7 +332,7 @@ test("colliding slugs disambiguate deterministically without overwriting HTML, a
   );
 
   expect(baked.files.map((f) => f.path)).toEqual([
-    "/index.html",
+    "/home.html",
     "/one-book/index.html",
     "/one-book-2/index.html",
     "/one-book-3/index.html",
@@ -394,46 +370,18 @@ test("colliding slugs disambiguate deterministically without overwriting HTML, a
     [],
     { preview: true },
   );
-  expect(previewBaked.files.map((f) => f.path)).toEqual(["/index.html", "/one-book/index.html", "/art-shan-7/index.html"]);
+  expect(previewBaked.files.map((f) => f.path)).toEqual(["/home.html", "/one-book/index.html", "/art-shan-7/index.html"]);
   expect(previewBaked.homeHtml).not.toContain("春夜草稿");
   expect(previewBaked.articleHtmlBySlug["art-shan-7"]).toContain("松风煮茗正文");
   expect(previewBaked.articleHtmlBySlug["art-draft-9"]).toContain("私密草稿正文");
 });
 
-test("all five foundation templates and generatedHome wire hidden articles (data-limit=3) and events portfolio sections", () => {
+test("every built-in style is connected to the live lists", () => {
   expect(FOUNDATION_STYLES.map((s) => s.id)).toEqual(["letter", "folio", "horizon", "chrono", "void"]);
-  for (const style of FOUNDATION_STYLES) {
-    const draft = {
-      ...defaultStudioDraft({ name: "Lin", bio: "Notes", now: Date.UTC(2026, 11, 21) }),
-      styleId: style.id,
-      homeTemplate: style.homeTemplate,
-      postTemplate: style.postTemplate,
-    };
-    const support = inspectStudioPublicationSupport(draft);
-    expect(support).toEqual({
-      status: "connected",
-      conflictingPaths: [],
-      hasArticlesSection: true,
-    });
-    const { homeHtml } = bakeStaticSite(draft, []);
-    expect(homeHtml).toMatch(/<section\b[^>]*data-garden-portfolio="articles"[^>]*data-limit="3"[^>]*hidden/);
-    expect(homeHtml).toMatch(/<section\b[^>]*data-garden-portfolio="events"[^>]*hidden/);
+  for (const { id, homeTemplate, postTemplate } of FOUNDATION_STYLES) {
+    const draft = { ...defaultStudioDraft({ name: "Alice", now: 1 }), styleId: id, homeTemplate, postTemplate };
+    expect(inspectStudioPublicationSupport(draft)).toEqual({ status: "connected", conflictingPaths: [], hasArticlesSection: true });
   }
-
-  const aiParsed = parseStudioAiResponse(
-    JSON.stringify({
-      styleLabel: "静谧纸页",
-      styleDna: "Minimal editorial paper",
-      bg: "#faf8f4",
-      ink: "#1f1d1a",
-      accent: "#2f6f55",
-      summaryReply: "已生成新版主页。",
-      homeTemplate: "<!doctype html><html><head><title>Lin</title></head><body><main><h1>{{profile.name}}</h1></main></body></html>",
-    }),
-  );
-  if (!aiParsed) throw new Error("Expected parsed AI response");
-  expect(aiParsed.homeTemplate).toMatch(/<section\b[^>]*data-garden-portfolio="articles"[^>]*data-limit="3"[^>]*hidden/);
-  expect(aiParsed.homeTemplate).toMatch(/<section\b[^>]*data-garden-portfolio="events"[^>]*hidden/);
 });
 
 test("inspectStudioPublicationSupport distinguishes connected, custom-unconnected, and /articles* conflicts without silently rewriting custom externalHtml", () => {
@@ -451,7 +399,7 @@ test("inspectStudioPublicationSupport distinguishes connected, custom-unconnecte
 
   const bakedUntouched = bakeStaticSite(customDraft, []);
   expect(bakedUntouched.homeHtml).toContain("<h1>Bespoke Archive</h1>");
-  expect(bakedUntouched.homeHtml).not.toContain('data-garden-portfolio="articles"');
+  expect(bakedUntouched.files.map(({ path }) => path)).toEqual(["/index.html"]);
 
   const previewUpgraded = upgradeStudioWithArticlesSection(customDraft);
   expect(customDraft.externalHtml).toBe(customHtml);
@@ -462,7 +410,7 @@ test("inspectStudioPublicationSupport distinguishes connected, custom-unconnecte
   });
   const bakedUpgraded = bakeStaticSite(previewUpgraded, []);
   expect(bakedUpgraded.homeHtml).toContain("<h1>Bespoke Archive</h1>");
-  expect(bakedUpgraded.homeHtml).toMatch(/<section\b[^>]*data-garden-portfolio="articles"[^>]*data-limit="3"[^>]*hidden/);
+  expect(bakedUpgraded.files.map(({ path }) => path)).toEqual(["/home.html"]);
 
   const slugConflictDraft = {
     ...defaultStudioDraft({ name: "Lin", bio: "", now: Date.UTC(2026, 11, 21) }),
