@@ -963,14 +963,16 @@
   .h-cvd-ticks span { flex: 1 1 0; min-inline-size: 0; }
   .h-cvd-ticks span:nth-child(2) { text-align: center; }
   .h-cvd-ticks span:last-child { text-align: end; }
-  .h-guide > p { margin: 0; font-size: 16px; line-height: 1.5; text-wrap: pretty; }
-  .h-guide-b { display: grid; gap: 12px; }
-  .h-guide-b img { display: block; inline-size: auto; max-inline-size: 100%; block-size: auto; max-block-size: 40dvh; margin-inline: auto; border-radius: 20px; }
+  .h-guide .h-top { align-items: flex-start; }
+  .h-guide .h-top-t { padding-block-start: 9px; }
+  .h-guide .h-top p { margin-block-start: 4px; font-size: 16px; line-height: 1.5; color: var(--h-ink); text-wrap: balance; }
+  .h-guide-b { display: grid; grid-template-columns: min(100%, max(40dvh, 260px)); justify-content: center; gap: 12px; }
+  .h-guide-b img { display: block; inline-size: 100%; block-size: auto; border-radius: 20px; }
   .h-guide-b .cam { margin-block-start: 0; }
   .h-guide-e { margin: 8px 0 0; font-size: 14px; color: var(--h-bad); }
   @container app (min-width: 720px) {
     .h-guide-b { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-    .h-guide-b img { inline-size: 100%; max-block-size: none; }
+    .h-guide-b .cam { aspect-ratio: 1; }
   }
   .h-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(132px, 50% - 6px), 1fr)); gap: 12px; }
   .h-rowbtn[aria-expanded="true"] > svg { rotate: 90deg; }

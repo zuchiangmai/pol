@@ -57,17 +57,17 @@ describe("what the morning says first", () => {
 });
 
 describe("slow breathing", () => {
-  it("slows from five seconds to ten and ends after 175", () => {
-    expect([LENGTHS.length, TOTAL_S]).toEqual([19, 175]);
-    expect([0, 1.9, 2, 5, 34.9, 35, 174.9, 175].map((s) => Object.values(breathAt(s)).join(" "))).toEqual([
+  it("slows from six seconds to ten and ends after a minute", () => {
+    expect([LENGTHS.length, TOTAL_S]).toEqual([7, 60]);
+    expect([0, 2.3, 2.5, 6, 39.9, 40, 59.9, 60].map((s) => Object.values(breathAt(s)).join(" "))).toEqual([
       "in 0",
       "in 0",
       "out 0",
       "in 1",
       "out 4",
       "in 5",
-      "out 18",
-      "done 19",
+      "out 6",
+      "done 7",
     ]);
   });
   it("opens and closes the flower in step with the words, dimming, and only changes its light when motion is off", () => {
@@ -77,7 +77,7 @@ describe("slow breathing", () => {
     expect([offsets[0], offsets.at(-1), moves.ms]).toEqual([0, 1, TOTAL_S * 1000]);
     expect(breathAt((offsets[1] ?? 0) * TOTAL_S + 0.01).phase).toBe("out");
     expect(moves.petal[1]?.transform).toContain("scale(1)");
-    expect(Number(moves.glow.at(-2)?.opacity)).toBeLessThan(Number(moves.glow[1]?.opacity) * 0.6);
+    expect(Number(moves.glow.at(-2)?.opacity)).toBeLessThan(Number(moves.glow[1]?.opacity) * 0.65);
     const trail = moves.trail.map((f) => Number(f.offset));
     expect(trail).toEqual([...trail].sort((a, b) => a - b));
     const still = guidedMoves(LENGTHS, true, glowAt);

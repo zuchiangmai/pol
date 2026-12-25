@@ -70,7 +70,7 @@ export function SlowBreath({ close }: { close: () => void }) {
   return (
     <dialog ref={box} className="h-breath" aria-label={t("Slow breathing")} aria-describedby="h-breath-s" onClose={() => leave.current()}>
       <p id="h-breath-s" className="visually-hidden" role="status">
-        {done ? t("You can put the phone down now. Good night.") : t("Slow breathing started. Three minutes.")}
+        {done ? t("You can put the phone down now. Good night.") : t("Slow breathing started. One minute.")}
       </p>
       <p className="visually-hidden" role="status">
         {bell && !done ? t("Breathe in each time you hear the bell.") : ""}

@@ -101,7 +101,7 @@ function NightCard({ late, breathe }: { late: boolean; breathe: () => void }) {
   useEffect(warmBells, []);
   return (
     <Card title={late ? t("It’s fine to still be awake.") : t("That’s enough for today.")}>
-      <p>{t("For a quiet moment, breathe slowly with the light for three minutes.")}</p>
+      <p>{t("For a quiet moment, breathe slowly with the light for one minute.")}</p>
       <Button variant="secondary" onClick={breathe}>
         {t("Start")}
       </Button>

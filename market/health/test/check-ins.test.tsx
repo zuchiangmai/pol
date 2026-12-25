@@ -146,7 +146,7 @@ it("guides to the right checkpoint, rejects a stray code and opens the device's 
   for (const [i, kind] of (["seca", "dynamo", "fd", "bike"] as const).entries()) {
     expect(guideOf(`check-in/${kind}`)).toBe(kind);
     const host = await draw(<CheckInGuide deps={deps} kind={kind} back={() => {}} />);
-    expect(host.textContent).toContain(`Go to checkpoint ${i + 1} `);
+    expect(host.textContent).toContain(`Go to #${i + 1} checkpoint `);
     expect(atob(host.querySelector("img")?.src.split(",")[1] ?? "")).toContain(`<title>Checkpoint ${i + 1}</title>`);
   }
   expect(guideOf("check-in/other")).toBeNull();
