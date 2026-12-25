@@ -36,8 +36,8 @@ const card = async (...v: number[]) => {
 
 test("states the change plainly, and is surer the more tests there are", async () => {
   const one = (await card(30)).box;
-  expect(one.textContent).toBe("Test again on another day and the change will show here.");
-  expect(one.querySelector(".h-chg")).toBeNull();
+  expect(one.textContent).toBe("Over timeOnly one day of data so far, so there’s no trend to show yetOct 1, 2026");
+  expect(one.querySelector(".h-chg-plot")).toBeNull();
   expect((await card()).box.childElementCount).toBe(0);
   const two = await card(30, 34);
   expect(two.said).toBe("Muscle34.0 kgAbout 4.0 kg higher than last time.");
@@ -140,7 +140,7 @@ test("a station's own name is a heading once, and every report has the same hist
     await act(async () => rows[1]?.click());
     expect(box.querySelector(".h-banner")?.textContent).toContain("Oct 1, 2026");
     expect(box.querySelector(".h-chg")).toBeNull();
-    expect(box.textContent).not.toContain("Test again on another day");
+    expect(box.textContent).not.toContain("Only one day of data");
   }
 });
 
