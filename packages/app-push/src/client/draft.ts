@@ -1,3 +1,4 @@
+import { normalizeChunkPath } from "@pol/contract/market";
 import { describe } from "@pol/locale/perm";
 import type { MainProps, Source, SourceHook } from "@pol/ui";
 import { bindUnwrappedCommands, defineStore } from "@pol/ui/helpers";
@@ -29,6 +30,7 @@ export interface PushFace {
   readonly describe: (type: string, mode: "read" | "write") => { readonly text: string; readonly hot: boolean };
   readonly host: string;
   readonly readFile: (file: File) => Promise<Code>;
+  readonly readFiles?: ((files: readonly File[]) => Promise<Code>) | undefined;
   readonly publish: (app: NewApp) => Promise<string>;
   readonly release: (id: string, change: Change) => Promise<void>;
   readonly withdraw: (id: string, ok: boolean) => Promise<void>;
@@ -103,23 +105,70 @@ export const pushStore = () =>
     },
   });
 
+const ENTRY_NAMES = new Set(["index.js", "client.js", "main.js", "index.mjs", "client.mjs", "main.mjs"]);
+
+function entryOrder(files: readonly File[]): File[] {
+  const rank = (name: string): number => {
+    const lower = name.toLowerCase();
+    if (ENTRY_NAMES.has(lower)) return 0;
+    if (!/[.-]chunk[.-]/i.test(lower)) return 1;
+    return 2;
+  };
+  return [...files].sort((a, b) => rank(a.name) - rank(b.name));
+}
+
 export function pushFace(ctx: Context, model: PushModel): () => PushFace {
   const words = Object.fromEntries(DOMAINS.map((d) => [d, ctx.locale.bind(d) as Say])) as PushFace["words"];
   const cmds = bindUnwrappedCommands(model.commands, "pol-push");
+  const inspectOne = async (file: File): Promise<Code> => {
+    const text = await file.text();
+    const res = await cmds.inspect({ name: file.name, code: text });
+    return { file: res.file, size: file.size, text, manifest: res.manifest };
+  };
+  const inspectMany = async (files: readonly File[]): Promise<Code> => {
+    if (files.length <= 1) return inspectOne(files[0] as File);
+    const ordered = entryOrder(files);
+    const entries = await Promise.all(ordered.map(async (f) => ({ file: f, text: await f.text() })));
+    const totalSize = entries.reduce((sum, item) => sum + item.file.size, 0);
+    for (let i = 0; i < entries.length; i++) {
+      const candidate = entries[i] as { file: File; text: string };
+      const chunks: Record<string, string> = {};
+      let okPaths = true;
+      for (let j = 0; j < entries.length; j++) {
+        if (i === j) continue;
+        const other = entries[j] as { file: File; text: string };
+        const norm = normalizeChunkPath(other.file.name);
+        if (!norm || norm in chunks) {
+          okPaths = false;
+          break;
+        }
+        chunks[norm] = other.text;
+      }
+      if (!okPaths) continue;
+      const res = await cmds.inspect({ name: candidate.file.name, code: candidate.text, chunks });
+      if (res.manifest) {
+        return { file: res.file, size: totalSize, text: candidate.text, chunks, manifest: res.manifest };
+      }
+    }
+    const first = entries[0] as { file: File; text: string };
+    return { file: first.file.name, size: totalSize, text: first.text, manifest: undefined };
+  };
   return () => ({
     hooks: model.sources,
     words,
     describe,
     host: globalThis.location?.host ?? "",
-    readFile: async (file) => {
-      const text = await file.text();
-      const res = await cmds.inspect({ name: file.name, code: text });
-      return { file: res.file, size: file.size, text, manifest: res.manifest };
-    },
+    readFile: inspectOne,
+    readFiles: inspectMany,
     publish: async (next) => (await cmds.publish(next)).id,
     release: async (id, change) => {
-      const { code, ...rest } = change;
-      await cmds.release({ app: id, ...rest, ...(code !== undefined ? { code } : {}) });
+      const { code, chunks, ...rest } = change;
+      await cmds.release({
+        app: id,
+        ...rest,
+        ...(code !== undefined ? { code } : {}),
+        ...(chunks !== undefined ? { chunks } : {}),
+      });
     },
     withdraw: async (id, ok) => {
       await cmds.unpublish({ app: id, withdraw: ok });

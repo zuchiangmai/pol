@@ -1,6 +1,13 @@
 import { type App, boot } from "@pol/boot";
 import { cachedCityLabel, crawlerGuardModule, isHealthStandalonePath, isReadOnlyCrawlerUa } from "@pol/bundle-page";
 import { healthModules } from "@pol/bundle-page/health-modules";
+import {
+  type PluginCatalogPayload,
+  type PluginDescriptor,
+  parsePluginCatalog,
+  type ShippedEntry,
+  WEB_PLATFORM_ABI,
+} from "@pol/contract/market";
 import { setBootProgress } from "@pol/landing";
 import { lang } from "@pol/locale/words";
 import { profiles } from "@pol/profiles";
@@ -10,10 +17,12 @@ import {
   createReleaseBridge,
   createStaleChunkRecovery,
   isDynamicImportError,
+  isPageBusy,
   keepFresh,
   requireBootModule,
   type SoftwareAction,
 } from "@pol/ui/fresh";
+import type { PluginUpdatePayload } from "@pol/ui/release";
 import type { Named, Running } from "@pol/ui-city/start";
 import type { Context } from "cordis";
 import {
@@ -47,10 +56,13 @@ if (sw) {
     if (document.visibilityState === "visible") void registered?.then((reg) => reg?.update()).catch(() => undefined);
   });
 }
-const software = async (action: SoftwareAction, ids?: string[]): Promise<void> => {
+const sendWorkerMessage = async (
+  message: Record<string, unknown>,
+  options: { readonly allowMissing?: boolean; readonly controlOnly?: boolean } = {},
+): Promise<void> => {
   if (DEV || readOnlyCrawler) return;
-  if (!sw || !releaseId) {
-    if (action === "install") throw new Error("Offline storage unavailable");
+  if (!sw) {
+    if (!options.allowMissing) throw new Error("Offline storage unavailable");
     return;
   }
   let port: MessagePort | undefined;
@@ -63,15 +75,15 @@ const software = async (action: SoftwareAction, ids?: string[]): Promise<void> =
       const check = () => {
         if (pending.signal.aborted) return;
         if (!watched || watched.state === "redundant") {
-          if (action === "open") resolve();
+          if (options.allowMissing) resolve();
           else reject(new Error("Offline storage unavailable"));
         } else if (watched.state === "activated") {
-          if (action === "control") return resolve();
+          if (options.controlOnly) return resolve();
           watched.removeEventListener("statechange", check);
           const channel = new MessageChannel();
           port = channel.port1;
           port.onmessage = ({ data }) => (data?.ok ? resolve() : reject(new Error(data?.error ?? "Software storage failed")));
-          watched.postMessage({ type: `pol:${action}`, release: releaseId, ids }, [channel.port2]);
+          watched.postMessage(message, [channel.port2]);
         }
       };
       const watch = (worker?: ServiceWorker | null) => {
@@ -91,6 +103,61 @@ const software = async (action: SoftwareAction, ids?: string[]): Promise<void> =
     clearTimeout(timeout);
     port?.close();
   }
+};
+
+const software = async (action: SoftwareAction, ids?: string[]): Promise<void> => {
+  if (DEV || readOnlyCrawler) return;
+  if (!sw || !releaseId) {
+    if (action === "install") throw new Error("Offline storage unavailable");
+    return;
+  }
+  await sendWorkerMessage(
+    { type: `pol:${action}`, release: releaseId, ids },
+    { allowMissing: action === "open", controlOnly: action === "control" },
+  );
+};
+
+const updateSwPlugin = async (payload: PluginUpdatePayload): Promise<void> => {
+  if (DEV || readOnlyCrawler || !sw) return;
+  await sendWorkerMessage({ type: "pol:plugin-update", ...payload });
+};
+
+const fetchInitialPluginCatalog = async (): Promise<PluginCatalogPayload> => {
+  try {
+    const res = await fetch("/plugins/index.json", { cache: "no-cache" });
+    if (!res.ok) return { abi: WEB_PLATFORM_ABI, plugins: [] };
+    const copy = !DEV && !readOnlyCrawler && "caches" in globalThis ? res.clone() : undefined;
+    const parsed = parsePluginCatalog(await res.json());
+    if (!parsed || parsed.abi !== WEB_PLATFORM_ABI) return { abi: WEB_PLATFORM_ABI, plugins: [] };
+    if (copy) {
+      void globalThis.caches
+        .open("pol-page-v2")
+        .then((cache) => cache.put("/plugins/index.json", copy))
+        .catch(() => undefined);
+    }
+    return parsed;
+  } catch {
+    return { abi: WEB_PLATFORM_ABI, plugins: [] };
+  }
+};
+
+const pluginBootMaps = (plugins: readonly PluginDescriptor[]) => {
+  const entries: Record<string, string> = {};
+  const integrity: Record<string, string> = {};
+  const external: Record<string, readonly string[]> = {};
+  for (const plugin of plugins) {
+    for (const [id, url] of Object.entries(plugin.entries)) entries[id] = url;
+    for (const [path, info] of Object.entries(plugin.files)) integrity[path] = info.integrity;
+    for (const [id, specs] of Object.entries(plugin.external)) external[id] = specs;
+  }
+  return { entries, integrity, external };
+};
+
+const mergeShippedEntries = (shellEntries: readonly ShippedEntry[], plugins: readonly PluginDescriptor[]): ShippedEntry[] => {
+  const byName = new Map<string, ShippedEntry>();
+  for (const entry of shellEntries) byName.set(entry.name, entry);
+  for (const plugin of plugins) byName.set(plugin.shipped.name, plugin.shipped);
+  return [...byName.values()];
 };
 const storage = ((): Storage | undefined => {
   try {
@@ -262,26 +329,20 @@ const bootCityPage = async (): Promise<App> => {
     return next;
   };
 
+  const initialCatalogPromise = fetchInitialPluginCatalog();
+
   const [
-    { deviceShell, workshopPageModules, pageShell, entries, integrity, platform },
+    { deviceShell, workshopPageModules, pageShell, specifiers },
     { createPageRelease },
     { CITY_KEPT },
     { bootCity },
     { accountScope, activeAccount, DEVICE_DATA, markQuietBoot, readBootAccount, readPodAnchor, writeKeyringHint },
     { shownCity },
-    { default: shippedCatalog },
+    { default: shellShipped },
+    initialCatalog,
   ] = await staleChunks.guard(() =>
     Promise.all([
-      requireBootModule(
-        import("virtual:pol-platform"),
-        "city-kernel",
-        "deviceShell",
-        "workshopPageModules",
-        "pageShell",
-        "entries",
-        "integrity",
-        "platform",
-      ),
+      requireBootModule(import("virtual:pol-platform"), "city-kernel", "deviceShell", "workshopPageModules", "pageShell", "specifiers"),
       requireBootModule(import("@pol/ui/release"), "city-kernel", "createPageRelease"),
       requireBootModule(import("@pol/ui-city"), "city-shell", "CITY_KEPT"),
       requireBootModule(import("@pol/ui-city/start"), "city-shell", "bootCity"),
@@ -297,10 +358,13 @@ const bootCityPage = async (): Promise<App> => {
         "writeKeyringHint",
       ),
       requireBootModule(import("@pol/ui-layout/place"), "boot-shell", "shownCity"),
-      requireBootModule(import("virtual:pol-shipped"), "city-kernel", "default"),
+      requireBootModule(import("virtual:pol-shipped"), "city-shell", "default"),
+      initialCatalogPromise,
     ]),
   );
   quietBoot = markQuietBoot;
+  const { entries, integrity, external } = pluginBootMaps(initialCatalog.plugins);
+  const shippedCatalog = mergeShippedEntries(shellShipped, initialCatalog.plugins);
 
   const lastSeen = (): Running | undefined => {
     try {
@@ -355,7 +419,7 @@ const bootCityPage = async (): Promise<App> => {
   let keyringAdopted = false;
   const release = createPageRelease(
     { version: buildVersion, commit: buildCommit },
-    { entries, integrity, platform, save: releaseBridge.save, failed: rollback },
+    { entries, integrity, external, specifiers, save: releaseBridge.save, updatePlugin: updateSwPlugin, failed: rollback },
   );
   acceptsRelease = release.accepts;
   try {
@@ -419,6 +483,23 @@ const bootCityPage = async (): Promise<App> => {
 
     const preopenedKeyring = bootKeyring;
     const bindKeyring = bindKeys;
+    const liveModules: Record<string, () => Promise<unknown>> = staleChunks.wrap({
+      ...(readOnlyCrawler ? { "@pol/web/crawler-guard": () => Promise.resolve(crawlerGuardModule) } : {}),
+      ...deviceShell,
+      ...pageShell,
+      ...(preopenedKeyring && bindKeyring
+        ? {
+            "@pol/device/keys": () =>
+              Promise.resolve(
+                bindKeyring(preopenedKeyring, () => {
+                  keyringAdopted = true;
+                }),
+              ),
+          }
+        : {}),
+      ...release.modules,
+      ...workshopPageModules(),
+    });
     const device = await boot(
       profiles.page,
       [
@@ -468,27 +549,83 @@ const bootCityPage = async (): Promise<App> => {
           ],
         },
       ],
-      {
-        modules: staleChunks.wrap({
-          ...(readOnlyCrawler ? { "@pol/web/crawler-guard": () => Promise.resolve(crawlerGuardModule) } : {}),
-          ...deviceShell,
-          ...pageShell,
-          ...(preopenedKeyring && bindKeyring
-            ? {
-                "@pol/device/keys": () =>
-                  Promise.resolve(
-                    bindKeyring(preopenedKeyring, () => {
-                      keyringAdopted = true;
-                    }),
-                  ),
-              }
-            : {}),
-          ...release.modules,
-          ...workshopPageModules(),
-        }),
-      },
+      { modules: liveModules },
     );
     device.ctx.effect(() => release.dispose, "page.modules");
+    if (!DEV && !readOnlyCrawler) {
+      const knownRevs = new Map<string, string>(initialCatalog.plugins.map((plugin) => [plugin.name, plugin.rev]));
+      let pluginEtag = "";
+      let lastPluginCheck = 0;
+      let checkingPlugins = false;
+      const syncLivePlugins = async (): Promise<void> => {
+        if (checkingPlugins) return;
+        const now = Date.now();
+        if (now - lastPluginCheck < 60_000) return;
+        checkingPlugins = true;
+        lastPluginCheck = now;
+        try {
+          const res = await fetch("/.well-known/pol-head/plugins", {
+            cache: "no-cache",
+            ...(pluginEtag ? { headers: { "if-none-match": pluginEtag } } : {}),
+          });
+          if (res.status === 304 || !res.ok) return;
+          const nextEtag = res.headers.get("etag");
+          if (nextEtag) pluginEtag = nextEtag;
+          const parsed = parsePluginCatalog(await res.json());
+          if (!parsed || parsed.abi !== WEB_PLATFORM_ABI) return;
+          let changed = parsed.plugins.length !== knownRevs.size;
+          const nextNames = new Set(parsed.plugins.map((plugin) => plugin.name));
+          for (const plugin of parsed.plugins) {
+            if (knownRevs.get(plugin.name) === plugin.rev) continue;
+            await release.applyPlugin({
+              name: plugin.name,
+              rev: plugin.rev,
+              entries: plugin.entries,
+              integrity: Object.fromEntries(Object.entries(plugin.files).map(([path, info]) => [path, info.integrity])),
+              external: plugin.external,
+              lazy: plugin.lazy,
+              descriptor: plugin,
+            });
+            for (const [key, loader] of Object.entries(release.modules)) {
+              if (!Object.hasOwn(liveModules, key)) liveModules[key] = () => staleChunks.guard(loader);
+            }
+            knownRevs.set(plugin.name, plugin.rev);
+            changed = true;
+          }
+          for (const existing of [...knownRevs.keys()]) {
+            if (!nextNames.has(existing)) {
+              knownRevs.delete(existing);
+              changed = true;
+            }
+          }
+          if (changed) {
+            const apps = device.ctx.get("apps");
+            if (apps) {
+              await apps.syncCatalog(mergeShippedEntries(shellShipped, parsed.plugins), {
+                isBusy: () => isPageBusy(document),
+              });
+            }
+          }
+        } catch {
+        } finally {
+          checkingPlugins = false;
+        }
+      };
+      const onVisibility = (): void => {
+        if (document.visibilityState === "visible") void syncLivePlugins();
+      };
+      document.addEventListener("visibilitychange", onVisibility);
+      const timer = window.setInterval(() => {
+        if (document.visibilityState === "visible") void syncLivePlugins();
+      }, 30 * 60_000);
+      device.ctx.effect(
+        () => () => {
+          document.removeEventListener("visibilitychange", onVisibility);
+          window.clearInterval(timer);
+        },
+        "page.plugins.sync",
+      );
+    }
     if (bootAccount.resolved && account !== undefined) {
       let reconciling = false;
       const reconcileLoadedDid = (loadedDid: string | undefined): void => {

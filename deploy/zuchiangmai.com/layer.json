@@ -166,7 +166,8 @@
       "id": "head",
       "config": {
         "page": "site/index.html",
-        "noindex": false
+        "noindex": false,
+        "pluginsDir": "/srv/pol-plugins"
       }
     },
     {

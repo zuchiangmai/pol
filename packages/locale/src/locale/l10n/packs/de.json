@@ -3741,7 +3741,6 @@
  },
  "pol-embassy": {
   "05hry508jos": "Diese Stadt wurde geschlossen. Ihre Apps können nicht mehr geändert werden.",
-  "09zebugu6w5": "Noch keine Apps in der Werkstatt",
   "0paf36k4jqs": "Auf Start anzeigen",
   "0wh0iabvzhd": "Für alle installieren",
   "1g975zcchfc": "Veröffentlichung aufheben"
@@ -4118,7 +4117,6 @@
   "0orbwo2rq97": "Sichtbar",
   "0st4gsntvyz": "Veröffentlicht",
   "0tew9rwib3q": "Funktioniert weiter, keine Updates mehr",
-  "0wcym4vfbqp": "Noch keine Apps veröffentlicht",
   "0wu6xghqzxh": "Veröffentlichung von dieser Stadt aufgehoben. Neue Versionen können nicht veröffentlicht werden.",
   "0xc3fqzc26t": "Veröffentlichen",
   "0xyuobm5gow": "Neuer Dienst ",
@@ -4420,7 +4418,6 @@
   "04128cct86i": "Verifiziert, exportiert und importiert alle signierten Einträge",
   "04b1m929lfx": "Teilt Apps mit, in welcher Stadt du bist und welche Rolle du dort hast",
   "04v10d1ikgv": "In der Botschaft verwalten",
-  "05bgptfxhfh": "Paket",
   "05sudgpqj0e": "Einträge",
   "07a4sz0mawm": "Verwahrt deine Schlüssel und signiert jeden Eintrag",
   "07im0l80xnp": "Diese Stadt wurde geschlossen. Ihre Apps können nicht mehr geändert werden.",
@@ -4461,7 +4458,6 @@
   "1b47wy1ovic": "Zustimmen und aktualisieren",
   "1b4fz2tk6xn": "Schreiben",
   "1bafdfez28w": "Slots",
-  "1bt3iwm900j": "Im Lieferumfang von pol",
   "1cgirydztgu": "Du durchsuchst die Werkstatt von {city}",
   "1dcpp4hie0a": "Überträgt deine Identität und Einträge aus der alten Version in diese",
   "1g2kfx4tkmv": "Durchsuchen",
@@ -4499,8 +4495,7 @@
   "2aynjzpb9p1": "Optionaler Dienst",
   "2bti7bj98fr": "Hält fest, woher jeder Dienst kommt",
   "2cnbf9ee687": "Zufallszahlen",
-  "2fev25vbm2l": "Bilder, Audio und andere Dateien von Apps, zuerst auf diesem Gerät gespeichert, dann an den Server der Stadt gesendet",
-  "2g9nbs7f5v5": "Noch keine."
+  "2fev25vbm2l": "Bilder, Audio und andere Dateien von Apps, zuerst auf diesem Gerät gespeichert, dann an den Server der Stadt gesendet"
  },
  "polis": {},
  "post": {

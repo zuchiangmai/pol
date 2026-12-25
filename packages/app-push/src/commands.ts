@@ -5,7 +5,12 @@ import { type Change, type Code, type Details, type NewApp, type Push, type Push
 export interface PushCommandOps {
   snapshot(): Push;
   ready?(): Promise<void>;
-  inspect(file: { readonly name: string; readonly size: number; readonly text: string }): Promise<Code>;
+  inspect(file: {
+    readonly name: string;
+    readonly size: number;
+    readonly text: string;
+    readonly chunks?: Readonly<Record<string, string>>;
+  }): Promise<Code>;
   publish(app: NewApp): Promise<string>;
   release(id: string, change: Change): Promise<void>;
   withdraw(id: string, ok: boolean): Promise<void>;
@@ -20,6 +25,7 @@ type MetaIn = {
   readonly icon?: string;
   readonly code?: string;
   readonly bytes?: Uint8Array;
+  readonly chunks?: Readonly<Record<string, string>>;
 };
 
 const serPushApp = ({ id, name, status, pending, first, latest }: PushApp) => ({
@@ -41,6 +47,7 @@ interface Args {
     readonly name: string;
     readonly code?: string;
     readonly bytes?: Uint8Array;
+    readonly chunks?: Readonly<Record<string, string>>;
     readonly limit?: number;
     readonly cursor?: string;
   };
@@ -76,6 +83,9 @@ const CURSOR_ARG = s.optional(s.doc(s.string(256), "Pagination cursor from a pre
 const CODE_REQ = optDoc(2_000_000, "UTF-8 JavaScript bundle source string (required unless bytes is passed)");
 const BYTES_REQ = s.optional(
   s.doc(s.bytes(2_000_000), "Base64url-encoded or raw UTF-8 JavaScript bundle bytes (required unless code is passed)"),
+);
+const CHUNKS_OPT = s.optional(
+  s.doc(s.record(s.string(2_000_000)), "Optional map of relative chunk paths (./chunk.js) to UTF-8 JavaScript source"),
 );
 const T128 = s.text(128);
 const APP_REF = s.doc(T128, "Published app ID or short name");
@@ -262,6 +272,7 @@ export function pushCommands(ops: PushCommandOps) {
         name: s.doc(T128, "Bundle filename for diagnostics (for example minutes-1.0.0.js)"),
         code: CODE_REQ,
         bytes: BYTES_REQ,
+        chunks: CHUNKS_OPT,
         limit: LIMIT_ARG,
         cursor: CURSOR_ARG,
       }),
@@ -274,7 +285,7 @@ export function pushCommands(ops: PushCommandOps) {
         manifest: s.optional(manifestSchema),
         nextCursor: s.optional(s.string()),
       }),
-      async run({ name, code, bytes, limit, cursor }) {
+      async run({ name, code, bytes, chunks, limit, cursor }) {
         const text = srcOf(code, bytes);
         if (text === undefined) return badCode();
         return runTry(
@@ -283,6 +294,7 @@ export function pushCommands(ops: PushCommandOps) {
               name,
               size: bytes ? bytes.byteLength : enc.encode(text).byteLength,
               text,
+              ...(chunks ? { chunks } : {}),
             });
             const allServices = manifest?.services ?? [];
             const allTypes = (manifest?.types ?? []).map((t) => t.type);
@@ -312,6 +324,7 @@ export function pushCommands(ops: PushCommandOps) {
         version: s.doc(s.text(64), "Initial release version string (for example 1.0.0)"),
         code: CODE_REQ,
         bytes: BYTES_REQ,
+        chunks: CHUNKS_OPT,
       }),
       ret: s.object({
         id: s.string(),
@@ -322,7 +335,11 @@ export function pushCommands(ops: PushCommandOps) {
         const code = srcOf(a.code, a.bytes);
         if (code === undefined) return badCode();
         return runTry(
-          async () => ({ id: await ops.publish({ ...detailsOf(a), name: a.name, code }), name: a.name, version: a.version.trim() }),
+          async () => ({
+            id: await ops.publish({ ...detailsOf(a), name: a.name, code, ...(a.chunks ? { chunks: a.chunks } : {}) }),
+            name: a.name,
+            version: a.version.trim(),
+          }),
           "Check bundle.",
         );
       },
@@ -340,6 +357,7 @@ export function pushCommands(ops: PushCommandOps) {
         bytes: s.optional(
           s.doc(s.bytes(2_000_000), "Updated base64url-encoded or raw JavaScript bundle bytes; omit to reuse existing bundle"),
         ),
+        chunks: CHUNKS_OPT,
       }),
       ret: s.object({
         id: s.string(),
@@ -350,7 +368,12 @@ export function pushCommands(ops: PushCommandOps) {
           const hit = await find(a.app);
           const id = hit?.id ?? a.app.trim();
           const code = srcOf(a.code, a.bytes);
-          await ops.release(id, { ...detailsOf(a, hit?.latest), notes: a.notes ?? "", ...(code !== undefined ? { code } : {}) });
+          await ops.release(id, {
+            ...detailsOf(a, hit?.latest),
+            notes: a.notes ?? "",
+            ...(code !== undefined ? { code } : {}),
+            ...(a.chunks !== undefined ? { chunks: a.chunks } : {}),
+          });
           return { id, version: a.version.trim() };
         }, "push.list"),
     },

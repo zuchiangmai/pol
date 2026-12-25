@@ -39,7 +39,7 @@ async function sourceCid(dir: string): Promise<string> {
   return codeCid(`pol-shipped-v1\n${digests.join("\n")}\n`);
 }
 
-async function readShippedApp(dir: string, cacheBust?: string): Promise<ShippedEntry> {
+export async function readShippedApp(dir: string, cacheBust?: string): Promise<ShippedEntry> {
   const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as MarketPackageJson;
   const entryHref = pathToFileURL(join(dir, "src", "index.ts")).href;
   const modUrl = cacheBust ? `${entryHref}?t=${encodeURIComponent(cacheBust)}` : entryHref;

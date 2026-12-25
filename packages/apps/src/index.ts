@@ -57,6 +57,7 @@ declare module "cordis" {
   }
   interface Events {
     "apps/changed"(): void;
+    "apps/catalog"(): void;
     "apps/model"(id: string): void;
     "apps/carried"(): void;
     "apps/chosen"(): void;
@@ -72,6 +73,8 @@ export interface Installed {
   readonly version: string;
   readonly listing: string;
   readonly code: string;
+  readonly bundleCid?: string;
+  readonly chunkCids?: Readonly<Record<string, string>>;
   readonly grants: Readonly<Record<string, unknown>>;
   readonly services?: readonly string[];
   readonly byDefault: boolean;
@@ -421,7 +424,7 @@ export class AppsService extends Service {
   private readonly target: string;
   private readonly lazy: boolean;
   private readonly workerTimeoutMs: number;
-  private readonly shippedEntries: ShippedCatalog;
+  private shippedEntries: ShippedCatalog;
   private roster: Roster = { apps: [], removed: [], wanted: [], chosen: {} };
   private readonly scopedApps = new Map<string, Installed>();
   private readonly errors = new Map<string, string>();
@@ -432,6 +435,8 @@ export class AppsService extends Service {
   private readonly opEpoch = new Map<string, symbol>();
   private readonly unmounting = new Map<string, Promise<void>>();
   private readonly rowOwners = new Map<string, AppMount>();
+  private readonly pendingHotSwaps = new Map<string, { readonly previous: Installed; readonly wasClient: boolean }>();
+  private readonly hotSwapping = new Set<string>();
   private tileTimer: ReturnType<typeof setTimeout> | undefined;
   private bundleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly companionTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -463,6 +468,145 @@ export class AppsService extends Service {
   /** Precompiled built-in app catalogue carried by this build. */
   catalog(): ShippedCatalog {
     return this.shippedEntries;
+  }
+
+  /** Updates the built-in catalog at runtime and hot-swaps mounted plugins whose CID changed, deferring foreground busy routes. */
+  async syncCatalog(entries: readonly ShippedEntry[], options?: { readonly isBusy?: () => boolean }): Promise<readonly string[]> {
+    if (this.disposed) return [];
+    const nextCatalog = shippedCatalogOf(entries);
+    this.shippedEntries = nextCatalog;
+    const byId = new Map(nextCatalog.listings.map((l) => [l.id, l]));
+    const retiredIds: string[] = [];
+    const toSwap: { readonly updated: Installed; readonly previous: Installed; readonly wasClient: boolean }[] = [];
+    let rosterChanged = false;
+    const nextApps: Installed[] = [];
+
+    for (const app of this.roster.apps) {
+      if (app.publisher !== POL) {
+        nextApps.push(app);
+        continue;
+      }
+      if (entries.length > 0 && !nextCatalog.catalogued.has(app.id)) {
+        retiredIds.push(app.id);
+        rosterChanged = true;
+        continue;
+      }
+      const listing = byId.get(app.id);
+      if (!listing) {
+        nextApps.push(app);
+        continue;
+      }
+      const types = listing.types ? readDeclaredTypes({ types: listing.types }) : undefined;
+      const fills = fillsField(listing.fills);
+      const updated: Installed = {
+        id: app.id,
+        city: app.city,
+        publisher: POL,
+        name: listing.name,
+        title: listing.title,
+        version: listing.version,
+        listing: listing.cid,
+        code: "",
+        grants: listing.grants,
+        services: [...listing.services],
+        byDefault: app.byDefault,
+        icon: listing.icon,
+        color: listing.color,
+        for: listing.for,
+        desk: listing.desk,
+        ...(types && types.length > 0 ? { types } : {}),
+        ...fills,
+        ...(listing.hasTile ? { hasTile: true } : {}),
+        enabled: app.enabled,
+      };
+      if (JSON.stringify(updated) !== JSON.stringify(app)) rosterChanged = true;
+      nextApps.push(updated);
+      this.modules.delete(app);
+      if (app.listing !== updated.listing && updated.enabled !== false) {
+        const mounted = this.mounts.has(app.id) || Boolean(this.loader?.store[rowId(app.id)]);
+        if (mounted) {
+          const existingPending = this.pendingHotSwaps.get(app.id);
+          const wasClient = existingPending?.wasClient ?? Boolean(this.loader?.store[clientRowId(app.id)]);
+          const rollbackTarget = existingPending?.previous ?? app;
+          if (this.routeNeeds(updated) && options?.isBusy?.() === true) {
+            this.pendingHotSwaps.set(app.id, { previous: rollbackTarget, wasClient });
+          } else {
+            this.pendingHotSwaps.delete(app.id);
+            toSwap.push({ updated, previous: rollbackTarget, wasClient });
+          }
+        }
+      }
+    }
+
+    if (rosterChanged) {
+      this.roster = { ...this.roster, apps: nextApps };
+      this.write();
+    }
+
+    for (const id of retiredIds) {
+      this.pendingHotSwaps.delete(id);
+      this.nextEpoch(id);
+      await this.unmount(id);
+      this.errors.delete(id);
+      this.waiting.delete(id);
+    }
+
+    const swapped: string[] = [];
+    for (const item of toSwap) {
+      if (await this.hotSwapApp(item.updated, item.previous, item.wasClient)) {
+        swapped.push(item.updated.name);
+      }
+    }
+    if (!this.disposed) {
+      if (!rosterChanged) this.changed();
+      this.home.emit("apps/catalog");
+    }
+    return swapped;
+  }
+
+  /** Attempts to apply any hot-swaps previously deferred while their foreground route was busy. */
+  async flushHotSwaps(options?: { readonly isBusy?: () => boolean }): Promise<readonly string[]> {
+    if (this.disposed || this.pendingHotSwaps.size === 0) return [];
+    const swapped: string[] = [];
+    for (const [id, pending] of [...this.pendingHotSwaps.entries()]) {
+      const current = this.roster.apps.find((a) => a.id === id);
+      if (!current || current.enabled === false || (!this.mounts.has(id) && !this.loader?.store[rowId(id)])) {
+        this.pendingHotSwaps.delete(id);
+        continue;
+      }
+      if (this.routeNeeds(current) && options?.isBusy?.() === true) continue;
+      this.pendingHotSwaps.delete(id);
+      if (await this.hotSwapApp(current, pending.previous, pending.wasClient)) {
+        swapped.push(current.name);
+      }
+    }
+    return swapped;
+  }
+
+  private async hotSwapApp(updated: Installed, previous: Installed, wasClient: boolean): Promise<boolean> {
+    if (this.disposed) return false;
+    this.modules.delete(previous);
+    this.modules.delete(updated);
+    this.hotSwapping.add(updated.id);
+    try {
+      await this.unmount(updated.id);
+      if (this.disposed) return false;
+      await this.ensureMounted(updated, wasClient);
+      if (this.disposed) return false;
+      if (!this.errors.has(updated.id)) return true;
+      await this.unmount(updated.id);
+      this.roster = {
+        ...this.roster,
+        apps: this.roster.apps.map((a) => (a.id === updated.id ? previous : a)),
+      };
+      this.errors.delete(updated.id);
+      this.modules.delete(previous);
+      await this.ensureMounted(previous, wasClient);
+      this.write();
+      return false;
+    } finally {
+      this.hotSwapping.delete(updated.id);
+    }
   }
 
   private reconcileShipped(): boolean {
@@ -536,6 +680,8 @@ export class AppsService extends Service {
       this.mounts.clear();
       this.scopedApps.clear();
       this.rowOwners.clear();
+      this.pendingHotSwaps.clear();
+      this.hotSwapping.clear();
       this.warmAgain = false;
       if (this.holding !== undefined) clearTimeout(this.holding);
       this.holding = undefined;
@@ -579,6 +725,7 @@ export class AppsService extends Service {
             this.home.emit("apps/carried");
           }
           void this.syncRoute();
+          if (this.pendingHotSwaps.size > 0) void this.flushHotSwaps();
           this.scheduleTileWarm();
           this.scheduleBundleWarm();
         });
@@ -874,11 +1021,55 @@ export class AppsService extends Service {
     return this.modulesOf(app)?.object === objectOf(app.name) ? this.files : undefined;
   }
 
+  private blobFileReader(): { read(cid: string): Promise<Uint8Array | undefined> } | undefined {
+    const svc = this.ctx.get("files", false) as { read?: unknown } | undefined;
+    return svc && typeof svc.read === "function" ? (svc as { read(cid: string): Promise<Uint8Array | undefined> }) : undefined;
+  }
+
+  private hasBlobBundle(app: Installed): boolean {
+    return Boolean((app.bundleCid || (app.chunkCids && Object.keys(app.chunkCids).length > 0)) && this.blobFileReader());
+  }
+
+  private async resolveAppBundle(app: Installed): Promise<{ readonly code: string; readonly chunks?: Readonly<Record<string, string>> }> {
+    const reader = this.blobFileReader();
+    const dec = new TextDecoder();
+    let code = app.code;
+    if (code === "" && app.bundleCid) {
+      const bytes = await reader?.read(app.bundleCid);
+      if (!bytes) throw new AppsError("App files are unavailable on this device.");
+      code = dec.decode(bytes);
+    }
+    if (code === "") throw new AppsError(`pol does not carry ${app.name}`);
+    const chunkEntries = app.chunkCids ? Object.entries(app.chunkCids) : [];
+    if (chunkEntries.length === 0) return { code };
+    const decoded = await Promise.all(
+      chunkEntries.map(async ([path, cid]) => {
+        const bytes = await reader?.read(cid);
+        if (!bytes) throw new AppsError("App files are unavailable on this device.");
+        return [path, dec.decode(bytes)] as const;
+      }),
+    );
+    return { code, chunks: Object.fromEntries(decoded) };
+  }
+
+  private async prefetchBlobBundle(app: Installed): Promise<boolean> {
+    const reader = this.hasBlobBundle(app) ? this.blobFileReader() : undefined;
+    if (!reader) return false;
+    const cids = [...(app.bundleCid ? [app.bundleCid] : []), ...Object.values(app.chunkCids ?? {})];
+    const results = await Promise.all(cids.map((cid) => reader.read(cid)));
+    return results.every((bytes) => bytes !== undefined);
+  }
+
   async download(id: string): Promise<void> {
     const app = this.roster.apps.find((entry) => entry.id === id && this.visible(entry));
     const files = app && this.filesFor(app);
-    if (!app || !files) throw new AppsError("App files are unavailable on this device.");
-    await files.prefetch(app.name);
+    if (app && files) {
+      await files.prefetch(app.name);
+      return;
+    }
+    if (!app || !this.hasBlobBundle(app) || !(await this.prefetchBlobBundle(app))) {
+      throw new AppsError("App files are unavailable on this device.");
+    }
   }
 
   warm(id: string): void {
@@ -921,7 +1112,7 @@ export class AppsService extends Service {
   private statusOf(app: Installed): AppStatus {
     return {
       ...app,
-      ...(this.filesFor(app) ? { downloadable: true } : {}),
+      ...(this.filesFor(app) || this.hasBlobBundle(app) ? { downloadable: true } : {}),
       uiKey: this.modulesOf(app)?.object === objectOf(app.name) ? app.name : app.id,
       error: this.errors.get(app.id),
       waiting: this.waiting.get(app.id)?.more,
@@ -1010,9 +1201,15 @@ export class AppsService extends Service {
   private async domainDepsOf(app: Installed, includeOptional: boolean): Promise<readonly string[]> {
     const modName = this.modulesOf(app)?.object;
     if (!modName) {
-      if (app.code === "" || !app.code.includes("domain.")) return [];
+      if (app.code === "" && !app.bundleCid) return [];
       try {
-        const inspected = await inspectBundleInWorker(app.code, this.workerTimeoutMs > 0 ? { timeoutMs: this.workerTimeoutMs } : {});
+        const bundle = await this.resolveAppBundle(app);
+        const mentionsDomain = bundle.code.includes("domain.") || Object.values(bundle.chunks ?? {}).some((src) => src.includes("domain."));
+        if (!mentionsDomain) return [];
+        const inspected = await inspectBundleInWorker(bundle.code, {
+          ...(this.workerTimeoutMs > 0 ? { timeoutMs: this.workerTimeoutMs } : {}),
+          ...(bundle.chunks ? { chunks: bundle.chunks } : {}),
+        });
         return extractDomainDeps(inspected.inject, includeOptional).filter((dep) => dep !== app.name);
       } catch {
         return [];
@@ -1108,6 +1305,8 @@ export class AppsService extends Service {
       version: listing.version,
       listing: listing.cid,
       code: listing.code,
+      ...(listing.bundleCid ? { bundleCid: listing.bundleCid } : {}),
+      ...(listing.chunkCids && Object.keys(listing.chunkCids).length > 0 ? { chunkCids: { ...listing.chunkCids } } : {}),
       grants,
       services: [...services],
       byDefault,
@@ -1135,6 +1334,14 @@ export class AppsService extends Service {
       }
     }
     const previous = this.roster.apps.find((a) => a.id === app.id);
+    if (this.hasBlobBundle(app) && (enabled || chosen)) {
+      const ok = await this.prefetchBlobBundle(app);
+      if (!this.isEpoch(app.id, epoch)) return;
+      if (!ok) {
+        if (previous && !chosen) return;
+        throw new AppsError("App files are unavailable on this device.");
+      }
+    }
     const wasRow = Boolean(this.loader?.store[rowId(app.id)] || this.mounts.has(app.id) || this.unmounting.has(app.id));
     const wasClient = Boolean(this.loader?.store[clientRowId(app.id)]);
     const teardown = wasRow || wasClient ? this.unmount(app.id) : undefined;
@@ -1714,16 +1921,18 @@ export class AppsService extends Service {
       const modName = client ? this.modulesOf(app)?.client : this.modulesOf(app)?.object;
       if (!modName) {
         if (client) throw new AppsError(`no client for ${app.name}`);
-        if (app.code === "") throw new AppsError(`pol does not carry ${app.name}`);
+        const bundle = await this.resolveAppBundle(app);
+        if (!mount.current()) throw new AppsError(`${app.name} was unmounted`);
         const previous = this.preparedWorkers.get(id);
         if (previous) {
           this.preparedWorkers.delete(id);
           await previous.dispose();
           if (!mount.current()) throw new AppsError(`${app.name} was unmounted`);
         }
-        const prepared = await prepareWorkerPlugin(app.name, app.code, {
+        const prepared = await prepareWorkerPlugin(app.name, bundle.code, {
           publisher: app.publisher,
           print,
+          ...(bundle.chunks ? { chunks: bundle.chunks } : {}),
           ...(this.workerTimeoutMs > 0 ? { timeoutMs: this.workerTimeoutMs } : {}),
           validateInject: (inject) => {
             const old = outdated(inject);
@@ -1954,6 +2163,7 @@ export class AppsService extends Service {
   }
 
   private reportFailure(app: Installed, mount: AppMount): void {
+    if (this.hotSwapping.has(app.id)) return;
     if (mount.current() && !mount.reported && this.errors.has(app.id)) {
       mount.reported = true;
       this.filesFor(app)?.failed?.(app.name);

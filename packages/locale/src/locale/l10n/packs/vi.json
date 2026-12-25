@@ -3741,7 +3741,6 @@
  },
  "pol-embassy": {
   "05hry508jos": "Thành phố này đã đóng. Không thể thay đổi ứng dụng của thành phố nữa.",
-  "09zebugu6w5": "Chưa có ứng dụng nào trong Xưởng",
   "0paf36k4jqs": "Hiển thị trên Trang chủ",
   "0wh0iabvzhd": "Cài đặt cho mọi người",
   "1g975zcchfc": "Hủy xuất bản"
@@ -4118,7 +4117,6 @@
   "0orbwo2rq97": "Hiển thị",
   "0st4gsntvyz": "Đã xuất bản",
   "0tew9rwib3q": "Vẫn hoạt động, không còn cập nhật",
-  "0wcym4vfbqp": "Chưa xuất bản ứng dụng nào",
   "0wu6xghqzxh": "Đã bị thành phố này hủy xuất bản. Không thể xuất bản phiên bản mới.",
   "0xc3fqzc26t": "Xuất bản",
   "0xyuobm5gow": "Dịch vụ mới ",
@@ -4420,7 +4418,6 @@
   "04128cct86i": "Xác minh, xuất và nhập tất cả bản ghi đã ký",
   "04b1m929lfx": "Cho ứng dụng biết bạn đang ở thành phố nào và vai trò của bạn ở đó",
   "04v10d1ikgv": "Quản lý trong Đại sứ quán",
-  "05bgptfxhfh": "Gói",
   "05sudgpqj0e": "Bản ghi",
   "07a4sz0mawm": "Giữ khóa của bạn và ký từng bản ghi",
   "07im0l80xnp": "Thành phố này đã đóng cửa. Không thể thay đổi các ứng dụng của thành phố nữa.",
@@ -4461,7 +4458,6 @@
   "1b47wy1ovic": "Phê duyệt và cập nhật",
   "1b4fz2tk6xn": "Ghi",
   "1bafdfez28w": "Khe",
-  "1bt3iwm900j": "Đi kèm pol",
   "1cgirydztgu": "Đang duyệt Xưởng của {city}",
   "1dcpp4hie0a": "Đưa danh tính và bản ghi của bạn từ phiên bản cũ sang phiên bản này",
   "1g2kfx4tkmv": "Duyệt",
@@ -4499,8 +4495,7 @@
   "2aynjzpb9p1": "Dịch vụ tùy chọn",
   "2bti7bj98fr": "Ghi lại nguồn của từng dịch vụ",
   "2cnbf9ee687": "Số ngẫu nhiên",
-  "2fev25vbm2l": "Hình ảnh, âm thanh và các tệp khác từ ứng dụng, lưu trên thiết bị này trước, sau đó gửi đến máy chủ của thành phố",
-  "2g9nbs7f5v5": "Chưa có."
+  "2fev25vbm2l": "Hình ảnh, âm thanh và các tệp khác từ ứng dụng, lưu trên thiết bị này trước, sau đó gửi đến máy chủ của thành phố"
  },
  "polis": {},
  "post": {

@@ -1,6 +1,6 @@
 import { evaluateBundle, type InspectedBundle, inspectBundleInWorker } from "@pol/boot/sandbox";
 import * as zu from "@pol/zu";
-import { base32Encode, Cid, type CityState, hasRole, RAW, sha256, utf8, type ValueMap } from "@pol/zu";
+import { type BlobRef, base32Encode, Cid, type CityState, hasRole, isBlobRef, RAW, sha256, utf8, type Value, type ValueMap } from "@pol/zu";
 import type { HeldRecord } from "./records.ts";
 import * as sourceContract from "./source.ts";
 import { v } from "./view.ts";
@@ -25,6 +25,49 @@ export const WITHDRAWAL_TYPE = "app/withdrawal";
 export const TAKEDOWN_TYPE = "app/takedown";
 export const DEFAULT_TYPE = "app/default";
 export const DESK_TYPE = "app/desk";
+
+/** Maximum byte size for a single-file resident bundle kept inline in `app/listing.code`; larger or chunked apps use RASL blobs. */
+export const INLINE_LISTING_CODE_MAX = 16_384;
+
+const CHUNK_PATH = /^\.\/[A-Za-z0-9_./-]+\.[cm]?js$/;
+
+/** Normalizes a relative bundle chunk specifier (for example `"panel.js"` -> `"./panel.js"`), or returns `undefined` if unsafe. */
+export function normalizeChunkPath(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (trimmed === "") return undefined;
+  const prefixed = trimmed.startsWith("./") ? trimmed : trimmed.startsWith("/") || trimmed.startsWith(".") ? trimmed : `./${trimmed}`;
+  if (!CHUNK_PATH.test(prefixed)) return undefined;
+  if (prefixed.includes("..") || prefixed.includes("//")) return undefined;
+  return prefixed;
+}
+
+/** Version of the fixed web platform module ABI shared between the Pol shell and dynamic market plugins. */
+export const WEB_PLATFORM_ABI = 1;
+
+/** Content size and SHA-256 Subresource Integrity digest for a single built plugin asset file. */
+export interface PluginFileIntegrity {
+  readonly bytes: number;
+  readonly integrity: string;
+}
+
+/** Per-plugin immutable release descriptor emitted by single-plugin builds and overlaid at runtime. */
+export interface PluginDescriptor {
+  readonly abi: number;
+  readonly name: string;
+  readonly rev: string;
+  readonly entries: Readonly<Record<string, string>>;
+  readonly external: Readonly<Record<string, readonly string[]>>;
+  readonly files: Readonly<Record<string, PluginFileIntegrity>>;
+  readonly lazy: readonly string[];
+  readonly shipped: ShippedEntry;
+}
+
+/** Merged catalog of active web plugins served by the host or emitted alongside a site build. */
+export interface PluginCatalogPayload {
+  readonly abi: number;
+  readonly plugins: readonly PluginDescriptor[];
+  readonly specifierFiles?: Readonly<Record<string, readonly string[]>>;
+}
 
 /** An app's short name: its path, and half of its ID; it does not change once published (0135). */
 export const SHORT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
@@ -88,6 +131,18 @@ export interface Listing {
   readonly notes: string;
   /** The bundle: script text that evaluates to (require) => exports. */
   readonly code: string;
+  /** Content-addressed entry bundle blob when `code` is stored in RASL instead of inline. */
+  readonly bundle?: BlobRef;
+  /** Stringified CID of `bundle`, when present. */
+  readonly bundleCid?: string;
+  /** Combined byte size of `bundle` and all `chunks`, when stored as RASL blobs. */
+  readonly bundleSize?: number;
+  /** Additional relative JS chunks (`./<path>.js`) stored as content-addressed RASL blobs. */
+  readonly chunks?: Readonly<Record<string, BlobRef>>;
+  /** Stringified CIDs of `chunks`, keyed by normalized relative path. */
+  readonly chunkCids?: Readonly<Record<string, string>>;
+  /** Optional city services declared by this listing so Workshop avoids loading bundles while browsing. */
+  readonly optional?: readonly string[];
   /** What the app asks for, by service: its row's intercept once the person agrees. */
   readonly grants: Readonly<Record<string, unknown>>;
   /** The city services it uses, such as "llm" (0120). */
@@ -268,14 +323,35 @@ export const isPicture = (icon: string): boolean => icon.startsWith("p-");
 
 /** The body a listing is written with. */
 export function listingBody(
-  input: Omit<Listing, "id" | "cid" | "publisher" | "at" | "services" | "category" | "icon" | "color" | "notes" | "for" | "desk"> &
+  input: Omit<
+    Listing,
+    | "id"
+    | "cid"
+    | "publisher"
+    | "at"
+    | "services"
+    | "category"
+    | "icon"
+    | "color"
+    | "notes"
+    | "for"
+    | "desk"
+    | "bundleCid"
+    | "bundleSize"
+    | "chunkCids"
+  > &
     Partial<Pick<Listing, "services" | "category" | "icon" | "color" | "notes" | "for" | "desk">>,
 ): ValueMap {
   const audience = audienceOf(input.for);
+  const chunkEntries = input.chunks ? Object.entries(input.chunks) : [];
   return {
     ...(input.notes ? { notes: input.notes } : {}),
     ...(audience.length > 0 ? { for: audience } : {}),
     ...(input.desk === false ? { desk: false } : {}),
+    ...(input.bundle ? { bundle: input.bundle } : {}),
+    ...(chunkEntries.length > 0 ? { chunks: Object.fromEntries(chunkEntries) as ValueMap } : {}),
+    ...(input.types && input.types.length > 0 ? { types: input.types.map((t) => ({ ...t })) } : {}),
+    ...(input.optional !== undefined ? { optional: [...input.optional] } : {}),
     name: input.name,
     title: input.title,
     summary: input.summary,
@@ -299,6 +375,63 @@ export function parseListing(held: HeldRecord): Listing | undefined {
   const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
     allowed.includes(value as T) ? (value as T) : fallback;
   const services = Array.isArray(body.services) ? body.services.filter((x): x is string => typeof x === "string") : [];
+  let bundle: BlobRef | undefined;
+  let bundleCid: string | undefined;
+  let bundleSize: number | undefined;
+  if (body.bundle !== undefined && isBlobRef(body.bundle as Value)) {
+    bundle = body.bundle as BlobRef;
+    bundleCid = bundle.ref.toString();
+    bundleSize = Number(bundle.size);
+  }
+  let chunks: Record<string, BlobRef> | undefined;
+  let chunkCids: Record<string, string> | undefined;
+  if (isPlainRecord(body.chunks)) {
+    const parsedChunks: Record<string, BlobRef> = {};
+    const parsedChunkCids: Record<string, string> = {};
+    let extraBytes = 0;
+    let valid = true;
+    for (const [k, v] of Object.entries(body.chunks)) {
+      if (normalizeChunkPath(k) !== k || !isBlobRef(v as Value)) {
+        valid = false;
+        break;
+      }
+      const ref = v as BlobRef;
+      parsedChunks[k] = ref;
+      parsedChunkCids[k] = ref.ref.toString();
+      extraBytes += Number(ref.size);
+    }
+    if (valid && Object.keys(parsedChunks).length > 0) {
+      chunks = parsedChunks;
+      chunkCids = parsedChunkCids;
+      bundleSize = (bundleSize ?? 0) + extraBytes;
+    }
+  }
+  let types: Listing["types"];
+  if (Array.isArray(body.types)) {
+    const validTypes: NonNullable<Listing["types"]>[number][] = [];
+    for (const item of body.types) {
+      if (!isPlainRecord(item)) continue;
+      if (
+        typeof item.type !== "string" ||
+        typeof item.word !== "string" ||
+        typeof item.reach !== "string" ||
+        typeof item.growth !== "string"
+      ) {
+        continue;
+      }
+      validTypes.push({
+        type: item.type,
+        word: item.word,
+        reach: item.reach,
+        growth: item.growth,
+        ...(typeof item.sign === "string" ? { sign: item.sign } : {}),
+        ...(typeof item.key === "string" ? { key: item.key } : {}),
+      });
+    }
+    if (validTypes.length > 0) types = validTypes;
+  }
+  const optional =
+    Array.isArray(body.optional) && body.optional.every((x): x is string => typeof x === "string") ? [...body.optional] : undefined;
   return {
     id: appId(header.by, name),
     cid: held.cid.toString(),
@@ -309,6 +442,10 @@ export function parseListing(held: HeldRecord): Listing | undefined {
     version,
     notes: typeof body.notes === "string" ? body.notes : "",
     code,
+    ...(bundle && bundleCid !== undefined && bundleSize !== undefined ? { bundle, bundleCid, bundleSize } : {}),
+    ...(chunks && chunkCids ? { chunks, chunkCids } : {}),
+    ...(types ? { types } : {}),
+    ...(optional !== undefined ? { optional } : {}),
     grants: grants as Record<string, unknown>,
     services,
     category: pick(body.category, CATEGORIES, "工具"),
@@ -497,10 +634,14 @@ export function manifestFromExports(exports: unknown): Manifest {
 }
 
 /** Evaluates a trusted bundle via its factory and reads its manifest; throws ManifestError when it is not a plugin. */
-export function manifestOf(code: string, shared: Readonly<Record<string, unknown>> = MARKET_SHARED): Manifest {
+export function manifestOf(
+  code: string,
+  shared: Readonly<Record<string, unknown>> = MARKET_SHARED,
+  chunks?: Readonly<Record<string, string>>,
+): Manifest {
   let exports: unknown;
   try {
-    exports = evaluateBundle("manifest", code, { shared, print: () => {} });
+    exports = evaluateBundle("manifest", code, { shared, print: () => {}, ...(chunks ? { chunks } : {}) });
   } catch (err) {
     throw new ManifestError(err instanceof Error ? err.message : String(err));
   }
@@ -510,7 +651,7 @@ export function manifestOf(code: string, shared: Readonly<Record<string, unknown
 /** Evaluates an untrusted bundle inside an isolated Worker with preemptive timeout and reads its manifest. */
 export async function manifestOfInWorker(
   code: string,
-  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number } = {},
+  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number; readonly chunks?: Readonly<Record<string, string>> } = {},
 ): Promise<Manifest> {
   let inspected: InspectedBundle;
   try {
@@ -644,9 +785,15 @@ export function optionalFromExports(exports: unknown): readonly string[] {
 }
 
 /** The city services a trusted bundle names in `inject.optional`; empty when it names none or cannot be read. */
-export function optionalOf(code: string, shared: Readonly<Record<string, unknown>> = MARKET_SHARED): readonly string[] {
+export function optionalOf(
+  code: string,
+  shared: Readonly<Record<string, unknown>> = MARKET_SHARED,
+  chunks?: Readonly<Record<string, string>>,
+): readonly string[] {
   try {
-    const exports = evaluateBundle("manifest", code, { shared, print: () => {} }) as { inject?: unknown } | null;
+    const exports = evaluateBundle("manifest", code, { shared, print: () => {}, ...(chunks ? { chunks } : {}) }) as {
+      inject?: unknown;
+    } | null;
     return extractOptionalServices(exports?.inject);
   } catch {
     return [];
@@ -656,7 +803,7 @@ export function optionalOf(code: string, shared: Readonly<Record<string, unknown
 /** Reads `inject.optional` city services of an untrusted bundle inside an isolated Worker without main-thread execution. */
 export async function optionalOfInWorker(
   code: string,
-  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number } = {},
+  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number; readonly chunks?: Readonly<Record<string, string>> } = {},
 ): Promise<readonly string[]> {
   try {
     const inspected = await inspectBundleInWorker(code, options);
@@ -664,4 +811,204 @@ export async function optionalOfInWorker(
   } catch {
     return [];
   }
+}
+
+const PLUGIN_REV = /^[a-f0-9]{12,64}$/;
+const SHA256_INTEGRITY = /^sha256-[A-Za-z0-9+/=]+$/;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isSafePluginPath(path: string): boolean {
+  if (!path.startsWith("/assets/plugins/")) return false;
+  if (path.includes("\\") || path.includes("?") || path.includes("#") || path.includes("//")) return false;
+  return !path.split("/").some((segment) => segment === "..");
+}
+
+function isSafeAssetPath(path: string): boolean {
+  if (!path.startsWith("/assets/")) return false;
+  if (path.includes("\\") || path.includes("?") || path.includes("#") || path.includes("//")) return false;
+  return !path.split("/").some((segment) => segment === "..");
+}
+
+function parseShippedEntry(raw: unknown): ShippedEntry | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const { name, title, summary, version, category, icon, color, cid, grants, services } = raw;
+  if (typeof name !== "string" || !SHORT_NAME.test(name)) return undefined;
+  if (
+    typeof title !== "string" ||
+    typeof summary !== "string" ||
+    typeof version !== "string" ||
+    typeof category !== "string" ||
+    typeof icon !== "string" ||
+    typeof color !== "string" ||
+    typeof cid !== "string" ||
+    cid.length === 0
+  ) {
+    return undefined;
+  }
+  if (typeof raw.default !== "boolean" || typeof raw.desk !== "boolean") return undefined;
+  if (!Array.isArray(raw.for) || !isPlainRecord(grants) || !Array.isArray(services)) return undefined;
+  if (!services.every((item): item is string => typeof item === "string")) return undefined;
+
+  let optional: readonly string[] | undefined;
+  if (raw.optional !== undefined) {
+    if (!Array.isArray(raw.optional) || !raw.optional.every((item): item is string => typeof item === "string")) return undefined;
+    optional = [...raw.optional];
+  }
+
+  let fills: readonly string[] | undefined;
+  if (raw.fills !== undefined) {
+    if (!Array.isArray(raw.fills) || !raw.fills.every((item): item is string => typeof item === "string")) return undefined;
+    fills = [...raw.fills];
+  }
+
+  let hasTile: boolean | undefined;
+  if (raw.hasTile !== undefined) {
+    if (typeof raw.hasTile !== "boolean") return undefined;
+    hasTile = raw.hasTile;
+  }
+
+  let types: ShippedEntry["types"];
+  if (raw.types !== undefined) {
+    if (!Array.isArray(raw.types)) return undefined;
+    const parsedTypes: NonNullable<ShippedEntry["types"]>[number][] = [];
+    for (const item of raw.types) {
+      if (!isPlainRecord(item)) return undefined;
+      if (
+        typeof item.type !== "string" ||
+        typeof item.word !== "string" ||
+        typeof item.reach !== "string" ||
+        typeof item.growth !== "string"
+      ) {
+        return undefined;
+      }
+      if (item.sign !== undefined && typeof item.sign !== "string") return undefined;
+      if (item.key !== undefined && typeof item.key !== "string") return undefined;
+      parsedTypes.push({
+        type: item.type,
+        word: item.word,
+        reach: item.reach,
+        growth: item.growth,
+        ...(item.sign !== undefined ? { sign: item.sign } : {}),
+        ...(item.key !== undefined ? { key: item.key } : {}),
+      });
+    }
+    types = parsedTypes;
+  }
+
+  return {
+    name,
+    title,
+    summary,
+    version,
+    category,
+    icon,
+    color,
+    default: raw.default,
+    for: audienceOf(raw.for),
+    desk: raw.desk,
+    cid,
+    grants: grants as Readonly<Record<string, JsonValue>>,
+    services: [...services],
+    ...(optional !== undefined ? { optional } : {}),
+    ...(types !== undefined ? { types } : {}),
+    ...(fills !== undefined ? { fills } : {}),
+    ...(hasTile !== undefined ? { hasTile } : {}),
+  };
+}
+
+/** Validates an untrusted JSON value as a `PluginDescriptor` at system boundaries. */
+export function parsePluginDescriptor(raw: unknown): PluginDescriptor | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const { abi, name, rev, entries, external, files, lazy, shipped } = raw;
+  if (typeof abi !== "number" || !Number.isInteger(abi) || abi <= 0) return undefined;
+  if (typeof name !== "string" || !SHORT_NAME.test(name)) return undefined;
+  if (typeof rev !== "string" || !PLUGIN_REV.test(rev)) return undefined;
+  if (!isPlainRecord(entries) || !isPlainRecord(external) || !isPlainRecord(files) || !Array.isArray(lazy)) return undefined;
+
+  const modelId = `@pol-market/${name}`;
+  const viewId = `@pol-view/${name}`;
+  const allowedEntryIds = new Set([modelId, viewId]);
+  const parsedEntries: Record<string, string> = {};
+  for (const [id, path] of Object.entries(entries)) {
+    if (!allowedEntryIds.has(id) || typeof path !== "string" || !isSafePluginPath(path)) return undefined;
+    parsedEntries[id] = path;
+  }
+  if (!Object.hasOwn(parsedEntries, modelId)) return undefined;
+
+  const parsedExternal: Record<string, readonly string[]> = {};
+  for (const [id, specs] of Object.entries(external)) {
+    if (!allowedEntryIds.has(id) || !Array.isArray(specs)) return undefined;
+    if (!specs.every((spec): spec is string => typeof spec === "string" && spec.length > 0)) return undefined;
+    parsedExternal[id] = [...specs];
+  }
+
+  const parsedFiles: Record<string, PluginFileIntegrity> = {};
+  for (const [path, meta] of Object.entries(files)) {
+    if (!isSafePluginPath(path) || !isPlainRecord(meta)) return undefined;
+    const { bytes, integrity } = meta;
+    if (typeof bytes !== "number" || !Number.isInteger(bytes) || bytes <= 0) return undefined;
+    if (typeof integrity !== "string" || !SHA256_INTEGRITY.test(integrity)) return undefined;
+    parsedFiles[path] = { bytes, integrity };
+  }
+
+  for (const entryPath of Object.values(parsedEntries)) {
+    if (!Object.hasOwn(parsedFiles, entryPath)) return undefined;
+  }
+
+  const parsedLazy: string[] = [];
+  for (const item of lazy) {
+    if (typeof item !== "string" || !Object.hasOwn(parsedFiles, item)) return undefined;
+    parsedLazy.push(item);
+  }
+
+  const parsedShipped = parseShippedEntry(shipped);
+  if (!parsedShipped || parsedShipped.name !== name) return undefined;
+
+  return {
+    abi,
+    name,
+    rev,
+    entries: parsedEntries,
+    external: parsedExternal,
+    files: parsedFiles,
+    lazy: parsedLazy,
+    shipped: parsedShipped,
+  };
+}
+
+/** Validates an untrusted JSON value as a `PluginCatalogPayload` at system boundaries. */
+export function parsePluginCatalog(raw: unknown): PluginCatalogPayload | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const { abi, plugins, specifierFiles } = raw;
+  if (typeof abi !== "number" || !Number.isInteger(abi) || abi <= 0) return undefined;
+  if (!Array.isArray(plugins)) return undefined;
+
+  const seen = new Set<string>();
+  const parsedPlugins: PluginDescriptor[] = [];
+  for (const item of plugins) {
+    const parsed = parsePluginDescriptor(item);
+    if (!parsed || parsed.abi !== abi || seen.has(parsed.name)) return undefined;
+    seen.add(parsed.name);
+    parsedPlugins.push(parsed);
+  }
+
+  let parsedSpecifierFiles: Record<string, readonly string[]> | undefined;
+  if (specifierFiles !== undefined) {
+    if (!isPlainRecord(specifierFiles)) return undefined;
+    parsedSpecifierFiles = {};
+    for (const [spec, paths] of Object.entries(specifierFiles)) {
+      if (spec.length === 0 || !Array.isArray(paths)) return undefined;
+      if (!paths.every((path): path is string => typeof path === "string" && isSafeAssetPath(path))) return undefined;
+      parsedSpecifierFiles[spec] = [...paths];
+    }
+  }
+
+  return {
+    abi,
+    plugins: parsedPlugins,
+    ...(parsedSpecifierFiles !== undefined ? { specifierFiles: parsedSpecifierFiles } : {}),
+  };
 }

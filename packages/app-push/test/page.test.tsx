@@ -55,7 +55,7 @@ type Store = ReturnType<ReturnType<typeof pushStore>["create"]>;
 const HOME: CityNow = { did: data.CITY, name: "测试城", loaded: true, resident: true, roles: [] };
 
 async function draw(
-  over: { store?: Store; publish?: (app: NewApp) => Promise<string>; city?: ReturnType<typeof cell<CityNow>> } = {},
+  over: { store?: Store; publish?: (app: NewApp) => Promise<string>; city?: ReturnType<typeof cell<CityNow>>; push?: Push } = {},
 ): Promise<{ box: HTMLElement; asked: Asked; store: Store }> {
   const store = over.store ?? pushStore().create();
   const asked: Asked = { published: [], released: [], withdrawn: [] };
@@ -69,7 +69,7 @@ async function draw(
       <PushPage
         {...standardKit({ useMe: hookOf({ did: data.ME }), useCity: hookOf(over.city ?? HOME) })}
         sub=""
-        usePush={hookOf(PUSH)}
+        usePush={hookOf(over.push ?? PUSH)}
         useStore={hookOf(store)}
         actions={store.actions}
         words={words as never}
@@ -244,4 +244,10 @@ test("in a closed city the apps are shown and nothing writes: no 新应用, no f
   expect(box.querySelector('button[aria-label="更多"]')).not.toBeNull();
   expect(button(box, "编辑")).toBeDefined();
   expect(box.querySelector("p.muted")).toBeNull();
+});
+
+test("empty published list ends with punctuation and offers a primary New App CTA", async () => {
+  const { box } = await draw({ push: { ...PUSH, apps: [] } });
+  expect(box.querySelector(".empty b")?.textContent).toBe("还没有发布应用。");
+  expect(box.querySelector(".empty button.btn.accent")?.textContent).toContain("新应用");
 });

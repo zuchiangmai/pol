@@ -1,6 +1,7 @@
 import { field, fields } from "@pol/boot/config";
 import { LISTING_TYPE, WITHDRAWAL_TYPE } from "@pol/contract/market";
 import { domain, fmt } from "@pol/locale/words";
+import { isBlobRef, type Value } from "@pol/zu";
 import type { Context } from "cordis";
 import pkg from "../package.json" with { type: "json" };
 import { PushError, pushOf } from "./push.ts";
@@ -51,7 +52,7 @@ export function apply(ctx: Context, config: Config): void {
     rows: [
       [tEmbassy("Signature"), signer(record.by)],
       [tKiln("Version"), word(body, "version")],
-      [tPol("App file"), fmt.bytes(bytesOf(word(body, "code")))],
+      [tPol("App file"), fmt.bytes(listingBytesOf(body))],
       [tPol("Visible"), tPol("{city} Workshop, now", { city: here() })],
     ],
     yes: tPol("Sign and Publish"),
@@ -87,4 +88,22 @@ function short(did: string): string {
 
 function bytesOf(code: string): number {
   return new TextEncoder().encode(code).length;
+}
+
+function listingBytesOf(body: Readonly<Record<string, unknown>> | undefined): number {
+  const bundle = body?.bundle as Value | undefined;
+  if (bundle !== undefined && isBlobRef(bundle)) {
+    let total = Number(bundle.size);
+    const chunks = body?.chunks;
+    if (chunks !== null && typeof chunks === "object" && !Array.isArray(chunks)) {
+      for (const value of Object.values(chunks)) {
+        const ref = value as Value;
+        if (isBlobRef(ref)) total += Number(ref.size);
+      }
+    }
+    return total;
+  }
+  const code = body?.code;
+  if (typeof code !== "string") throw new PushError("the record has no code");
+  return bytesOf(code);
 }

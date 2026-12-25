@@ -501,9 +501,48 @@ export const GUEST_RUNTIME = String.raw`((send, setReceiver) => {
         configurable: true
       });
       try {
+        const CHUNK_RE = /^\.\/[A-Za-z0-9_./-]+\.[cm]?js$/;
+        const normChunk = (raw) => {
+          if (typeof raw !== "string") return undefined;
+          const t = raw.trim();
+          if (t === "") return undefined;
+          const p = t.startsWith("./") ? t : t.startsWith("/") || t.startsWith(".") ? t : "./" + t;
+          if (!CHUNK_RE.test(p) || p.includes("..") || p.includes("//")) return undefined;
+          return p;
+        };
+        const chunkSources = Object.create(null);
+        if (msg.chunks && typeof msg.chunks === "object" && !Array.isArray(msg.chunks)) {
+          for (const [k, src] of Object.entries(msg.chunks)) {
+            const norm = normChunk(k);
+            if (norm && typeof src === "string") chunkSources[norm] = src;
+          }
+        }
+        const chunkExports = new Map();
+        const evaluatingChunks = new Set();
+        const req = Object.assign(
+          (spec) => {
+            if (Object.hasOwn(SHARED, spec)) return SHARED[spec];
+            const norm = normChunk(spec);
+            if (norm && Object.hasOwn(chunkSources, norm)) {
+              if (chunkExports.has(norm)) return chunkExports.get(norm);
+              if (evaluatingChunks.has(norm)) throw new SandboxError(pluginName + ": circular chunk import " + norm);
+              evaluatingChunks.add(norm);
+              try {
+                const loaded = (0, eval)('"use strict";\n(\n' + chunkSources[norm] + "\n)");
+                const mod = typeof loaded === "function" ? loaded(req) : loaded;
+                chunkExports.set(norm, mod);
+                return mod;
+              } finally {
+                evaluatingChunks.delete(norm);
+              }
+            }
+            throw new SandboxError(pluginName + " may not import " + spec);
+          },
+          { async: async (spec) => req(spec) }
+        );
         const factory = (0, eval)('"use strict";\n(\n' + msg.source + "\n)");
         if (typeof factory !== "function") throw new SandboxError(pluginName + ": a bundle evaluates to (require) => exports");
-        const raw = factory((spec) => { if (Object.hasOwn(SHARED, spec)) return SHARED[spec]; throw new SandboxError(pluginName + " may not import " + spec); });
+        const raw = factory(req);
         plugin = raw !== null && typeof raw === "object" && "default" in raw ? raw.default : raw;
         if (!(typeof plugin === "function" || (plugin !== null && typeof plugin === "object" && typeof plugin.apply === "function"))) throw new SandboxError(pluginName + " does not export a plugin");
         const rawGrants = plugin.grants;

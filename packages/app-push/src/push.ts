@@ -1,13 +1,16 @@
 import { cell, derive, keepFields, keepSame, localReady, type Source, sameData } from "@pol/app-kit";
-import { manifestOfInWorker } from "@pol/app-kit/platform";
+import { manifestOfInWorker, optionalOfInWorker } from "@pol/app-kit/platform";
 import { type City, readCityLocal } from "@pol/contract/city";
 import {
   type Audience,
   appId,
+  INLINE_LISTING_CODE_MAX,
   LISTING_TYPE,
+  type Listing,
   listingBody,
   type Manifest,
   marketOf,
+  normalizeChunkPath,
   publishedBy,
   RESERVED_NAMES,
   SHORT_NAME,
@@ -15,6 +18,7 @@ import {
   withdrawalBody,
 } from "@pol/contract/market";
 import type { ProjectionSource, ProjectionState } from "@pol/contract/projection";
+import { type BlobRef, utf8 } from "@pol/zu";
 import type { Context } from "cordis";
 import { pushCommands } from "./commands.ts";
 import { type Change, type Code, type NewApp, type Push, type PushApp, type PushModel, SUMMARY_MAX } from "./model.ts";
@@ -36,12 +40,35 @@ interface Release {
   readonly version: string;
   readonly notes: string;
   readonly code: string;
+  readonly chunks?: Readonly<Record<string, string>>;
+  readonly existingBundle?: BlobRef;
+  readonly existingChunks?: Readonly<Record<string, BlobRef>>;
+  readonly existingTypes?: Listing["types"];
+  readonly optional?: readonly string[];
+  readonly replacingCode: boolean;
   readonly manifest: Manifest;
   readonly category: string;
   readonly icon: string;
   readonly color: string;
   readonly for?: readonly Audience[];
   readonly desk?: boolean;
+}
+
+function normalizeChunks(raw: Readonly<Record<string, string>> | undefined): Readonly<Record<string, string>> | undefined {
+  if (!raw) return undefined;
+  const entries = Object.entries(raw);
+  if (entries.length === 0) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, src] of entries) {
+    const norm = normalizeChunkPath(key);
+    if (!norm || norm in out) throw new PushError(`invalid chunk path: ${key}`);
+    out[norm] = src;
+  }
+  return Object.fromEntries(
+    Object.keys(out)
+      .sort()
+      .map((k) => [k, out[k] as string]),
+  );
 }
 
 interface PushInside {
@@ -334,18 +361,50 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
       if (!existing) throw new PushError(`${release.name} is not published`);
       if (existing.status === "takenDown") throw new PushError(`${city} took ${release.name} down`);
       if (existing.status === "withdrawn") throw new PushError(`${release.name} is withdrawn`);
-      const details = release.version.trim() === existing.latest.version && release.code === existing.latest.code;
+      const details = release.version.trim() === existing.latest.version && !release.replacingCode;
       if (!details && existing.versions.some((x) => x.version === release.version.trim())) {
         throw new PushError(`${release.version} is published already`);
       }
     }
+    const files = ctx.get("files", false) as { put(bytes: Uint8Array, type: string): Promise<{ readonly ref: BlobRef }> } | undefined;
+    const chunkEntries = release.chunks ? Object.entries(release.chunks) : [];
+    const entryBytes = utf8(release.code);
+    const hasChunks = chunkEntries.length > 0;
+    if (release.replacingCode && hasChunks && !files) {
+      throw new PushError("file storage is required for multi-chunk apps");
+    }
+    const useBlobs = Boolean(release.replacingCode && files && (hasChunks || entryBytes.byteLength > INLINE_LISTING_CODE_MAX));
+    let code = release.code;
+    let bundle: BlobRef | undefined = release.replacingCode ? undefined : release.existingBundle;
+    let chunks: Record<string, BlobRef> | undefined = release.replacingCode
+      ? undefined
+      : release.existingChunks
+        ? { ...release.existingChunks }
+        : undefined;
+    if (useBlobs && files) {
+      const keptEntry = await files.put(entryBytes, "text/javascript");
+      bundle = keptEntry.ref;
+      code = "";
+      if (hasChunks) {
+        const storedChunks: Record<string, BlobRef> = {};
+        for (const [path, src] of chunkEntries) {
+          storedChunks[path] = (await files.put(utf8(src), "text/javascript")).ref;
+        }
+        chunks = storedChunks;
+      }
+    }
+    const types = release.replacingCode ? release.manifest.types : release.existingTypes;
     const body = listingBody({
       name: release.name,
       title: release.title.trim(),
       summary: release.summary.trim(),
       version: release.version.trim(),
       notes: release.notes.trim(),
-      code: release.code,
+      code,
+      ...(bundle ? { bundle } : {}),
+      ...(chunks && Object.keys(chunks).length > 0 ? { chunks } : {}),
+      ...(types && types.length > 0 ? { types } : {}),
+      ...(release.optional !== undefined ? { optional: release.optional } : {}),
       grants: release.manifest.grants,
       services: release.manifest.services,
       category: release.category,
@@ -358,24 +417,46 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
     await fresh();
   }
 
-  const manifestIn = async (code: string): Promise<Manifest> => {
+  const manifestIn = async (code: string, chunks?: Readonly<Record<string, string>>): Promise<Manifest> => {
     try {
-      return await manifestOfInWorker(code);
+      return await manifestOfInWorker(code, chunks ? { chunks } : {});
     } catch {
       throw new PushError("this is not a pol app's code");
     }
   };
 
-  const inspectAction = async (file: { readonly name: string; readonly size: number; readonly text: string }): Promise<Code> => {
+  const inspectAction = async (file: {
+    readonly name: string;
+    readonly size: number;
+    readonly text: string;
+    readonly chunks?: Readonly<Record<string, string>>;
+  }): Promise<Code> => {
     const base = { file: file.name, size: file.size, text: file.text };
     try {
-      return { ...base, manifest: await manifestOfInWorker(file.text) } satisfies Code;
+      const chunks = normalizeChunks(file.chunks);
+      const manifest = await manifestOfInWorker(file.text, chunks ? { chunks } : {});
+      return { ...base, ...(chunks ? { chunks } : {}), manifest } satisfies Code;
     } catch {
       return { ...base, manifest: undefined } satisfies Code;
     }
   };
   const publishAction = async (next: NewApp): Promise<string> => {
-    await write({ ...next, notes: "", manifest: await manifestIn(next.code) }, true);
+    const chunks = normalizeChunks(next.chunks);
+    const [manifest, optional] = await Promise.all([
+      manifestIn(next.code, chunks),
+      optionalOfInWorker(next.code, chunks ? { chunks } : {}),
+    ]);
+    await write(
+      {
+        ...next,
+        ...(chunks ? { chunks } : {}),
+        notes: "",
+        manifest,
+        optional,
+        replacingCode: true,
+      },
+      true,
+    );
     return appId(me() ?? "", next.name);
   };
   const releaseAction = async (id: string, change: Change): Promise<void> => {
@@ -383,9 +464,19 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
     const target = app(id);
     if (!target) throw new PushError(`no app ${id} of yours is in ${city}`);
     const l = target.latest;
-    const code = change.code ?? l.code;
-    const manifest = change.code === undefined ? { services: l.services, grants: l.grants, types: [] } : await manifestIn(change.code);
-    const details = code === l.code && change.version.trim() === l.version;
+    const replacingCode = change.code !== undefined || change.chunks !== undefined;
+    const chunks = replacingCode ? normalizeChunks(change.chunks) : undefined;
+    let code = replacingCode ? (change.code ?? l.code) : l.code;
+    if (replacingCode && change.code === undefined && code === "" && l.bundleCid) {
+      const reader = ctx.get("files", false) as { read(cid: string): Promise<Uint8Array | undefined> } | undefined;
+      const bytes = await reader?.read(l.bundleCid);
+      if (bytes) code = new TextDecoder().decode(bytes);
+    }
+    const manifest = replacingCode
+      ? await manifestIn(code, chunks)
+      : { services: l.services, grants: l.grants, types: l.types ? [...l.types] : [] };
+    const optional = replacingCode ? await optionalOfInWorker(code, chunks ? { chunks } : {}) : l.optional;
+    const details = !replacingCode && change.version.trim() === l.version;
     const notes = details ? l.notes : change.notes;
     const { title, summary, category, color, icon, version } = change;
     await write(
@@ -399,6 +490,12 @@ export function pushOf(ctx: Context, config: PushConfig): PushInside {
         version,
         notes,
         code,
+        ...(chunks ? { chunks } : {}),
+        ...(l.bundle ? { existingBundle: l.bundle } : {}),
+        ...(l.chunks ? { existingChunks: l.chunks } : {}),
+        ...(l.types ? { existingTypes: l.types } : {}),
+        ...(optional !== undefined ? { optional } : {}),
+        replacingCode,
         manifest,
         for: l.for,
         desk: l.desk,

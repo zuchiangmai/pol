@@ -118,7 +118,7 @@ function List(props: Shown): ReactNode {
           <p className="empty">…</p>
         ) : (
           <div className="empty">
-            <b>{t("No apps published yet")}</b>
+            <b>{t("No published apps yet.")}</b>
             {may ? newButton(true) : null}
           </div>
         )}

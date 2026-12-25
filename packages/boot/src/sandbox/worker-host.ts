@@ -13,6 +13,7 @@ export interface WorkerSandboxOptions {
   readonly spawnTimeoutMs?: number;
   readonly print?: (line: string) => void;
   readonly inject?: readonly string[];
+  readonly chunks?: Readonly<Record<string, string>>;
   readonly validateInject?: (inject: unknown) => void;
   readonly onTypes?: (types: unknown) => void;
 }
@@ -615,7 +616,7 @@ function parseWorkerCommands(raw: unknown): Record<string, WorkerCommandDescript
 /** Evaluates a bundle inside a short-lived isolated Worker to extract its manifest without main-thread execution. */
 export async function inspectBundleInWorker(
   source: string,
-  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number } = {},
+  options: { readonly timeoutMs?: number; readonly spawnTimeoutMs?: number; readonly chunks?: Readonly<Record<string, string>> } = {},
 ): Promise<InspectedBundle> {
   const transport = await spawnTransport();
   const timeoutMs = options.timeoutMs ?? 2_000;
@@ -635,7 +636,7 @@ export async function inspectBundleInWorker(
           watchdog = setTimeout(() => {
             reject(new SandboxError(`manifest timed out after ${timeoutMs}ms`));
           }, timeoutMs);
-          transport.send({ kind: "eval", name: "manifest", source });
+          transport.send({ kind: "eval", name: "manifest", source, ...(options.chunks ? { chunks: options.chunks } : {}) });
         } else if (msg.kind === "hello") {
           clearTimeout(watchdog);
           const commands = parseWorkerCommands(msg.commands);
@@ -732,7 +733,7 @@ export class WorkerSandbox {
             const err = new SandboxError(`${name} timed out after ${box.timeoutMs}ms`);
             settle(() => void box.terminate(err).then(() => reject(err)));
           }, box.timeoutMs);
-          transport.send({ kind: "eval", name, source });
+          transport.send({ kind: "eval", name, source, ...(options.chunks ? { chunks: options.chunks } : {}) });
         } else if (msg.kind === "log" && typeof msg.line === "string") {
           box.print(msg.line);
         } else if (msg.kind === "hello") {

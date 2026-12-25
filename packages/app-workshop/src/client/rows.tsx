@@ -17,25 +17,25 @@ export interface Grants {
 
 type RowOf = readonly [icon: string, verb: string, what: string, who: string];
 
-function Row({ row: [ico, verb, what, who] }: { readonly row: RowOf }): ReactNode {
+function Row({ row: [ico, verb, what, who], plain = false }: { readonly row: RowOf; readonly plain?: boolean }): ReactNode {
   return (
     <div className={ico === "i-key" ? "r key" : "r"}>
       <span className="ico">
         <Icon name={ico === "i-sheet" ? "a-sheet" : ico} />
       </span>
       <span className="what">
-        {verb} <code>{what}</code>
+        {verb} {plain ? what : <code>{what}</code>}
       </span>
       <span className="who">{who}</span>
     </div>
   );
 }
 
-export function Rows({ rows }: { readonly rows: readonly RowOf[] }): ReactNode {
+export function Rows({ rows, plain = false }: { readonly rows: readonly RowOf[]; readonly plain?: boolean }): ReactNode {
   return (
     <div className="rows">
       {rows.map((row) => (
-        <Row key={row.join(" ")} row={row} />
+        <Row key={row.join(" ")} row={row} plain={plain} />
       ))}
     </div>
   );

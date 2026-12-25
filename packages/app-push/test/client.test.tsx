@@ -127,7 +127,7 @@ test("with no network, 出品's page is drawn at /push, an app is published and 
   expect(ctx.layout.panelInfo.getSnapshot()).toMatchObject({ activePanelId: "push", path: "/push" });
   const pushPages = () => ctx.slots.entriesOfSlot("main").filter((e) => e.options.key === "push");
   await vi.waitFor(() => expect(pushPages()).toHaveLength(1));
-  await vi.waitFor(() => expect(box.querySelector(".push .empty b")?.textContent).toBe("你还没有发布应用"), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".push .empty b")?.textContent).toBe("还没有发布应用。"), { timeout: 5000 });
 
   (button(box, "新应用") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('input[type="file"]')).not.toBeNull());
@@ -174,7 +174,7 @@ test("with no identity on the device, 新应用 opens the form, and publishing g
   });
   const box = mounted(ctx);
   ctx.layout.go("/push");
-  await vi.waitFor(() => expect(box.querySelector(".push .empty b")?.textContent).toBe("你还没有发布应用"), { timeout: 5000 });
+  await vi.waitFor(() => expect(box.querySelector(".push .empty b")?.textContent).toBe("还没有发布应用。"), { timeout: 5000 });
   (button(box, "新应用") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector('input[type="file"]')).not.toBeNull());
   pick(box, "minutes-1.2.0.js", MINUTES);

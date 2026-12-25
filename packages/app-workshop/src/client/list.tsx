@@ -4,9 +4,10 @@ import type { AppStatus } from "@pol/apps";
 import type { Listing } from "@pol/contract/market";
 import { fmt } from "@pol/ui/helpers";
 import { Icon } from "@pol/ui-kit/figures";
+import { EmptyState } from "@pol/ui-kit/page-state";
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { addressOf, pageOf } from "./address.ts";
-import { AppIcon, Err, type Parts, useByDefault, useDown, useMayUse, useMissing } from "./parts.tsx";
+import { AppIcon, Err, type Parts, useByDefault, useClosed, useDown, useMayUse, useMissing } from "./parts.tsx";
 import { CATEGORY_ORDER, categoryOf, categoryTitle, serviceTitle, summaryOf, titleOf } from "./words.tsx";
 
 type Act = "install" | "open" | "view" | "blocked" | "none";
@@ -165,25 +166,47 @@ export function List({
   readonly paged: boolean;
   readonly searching: boolean;
 }): ReactNode {
-  const { useMarket, useDevice, say, t } = parts;
+  const { useCity, useCities, useMarket, useDevice, say, t } = parts;
   const read = useMarket((m) => m.read);
   const loading = useMarket((m) => m.loading);
-  const listings = useMarket((m) => m.listings);
   const shipped = useDevice((d) => d.shipped);
+  const cities = useCities((c) => c);
+  const closed = useClosed(useCity, cities.shown);
+  const mayUse = useMayUse(useMarket);
+  const canPublish = cities.shown === cities.home && mayUse({ for: ["resident"] }) && !closed;
   const tKiln = say("kiln");
-  const empty =
-    tab === "browse"
-      ? loading && !read
-        ? "…"
-        : listings.length === 0
-          ? tKiln("No apps yet")
-          : tKiln("No results")
-      : searching
-        ? tKiln("No results")
-        : t("None yet.");
+  const emptyNode = ((): ReactNode => {
+    if (entries.all.length > 0) return null;
+    if (searching) return <p className="empty">{tKiln("No results")}</p>;
+    if (tab === "browse") {
+      if (loading && !read) return <p className="empty">…</p>;
+      return (
+        <EmptyState
+          title={t("No apps in Workshop yet.")}
+          action={
+            canPublish ? (
+              <a className="btn accent" href="/push">
+                {tKiln("Publish App", { $note: "publish an app you made to this city's workshop" })}
+              </a>
+            ) : undefined
+          }
+        />
+      );
+    }
+    return (
+      <EmptyState
+        title={t("No installed apps yet.")}
+        action={
+          <a className="btn accent" href={addressOf("")}>
+            {t("Browse")}
+          </a>
+        }
+      />
+    );
+  })();
   return (
     <div className="ws-rows">
-      {entries.all.length === 0 ? <p className="empty">{empty}</p> : null}
+      {emptyNode}
       {entries.sections.map((section) => (
         <section key={section.title} className="ws-section">
           {section.title ? <h5>{section.title}</h5> : null}
@@ -201,7 +224,7 @@ export function List({
       ))}
       {tab === "installed" && shipped.length > 0 ? (
         <a className="ws-system" href={addressOf("system")}>
-          <span>{t("System parts included with pol · {n}", { n: shipped.length })}</span>
+          <span>{t("Built-in system components · {n}", { n: shipped.length })}</span>
           <Icon name="i-right" />
         </a>
       ) : null}

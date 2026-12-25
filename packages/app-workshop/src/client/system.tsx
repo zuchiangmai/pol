@@ -1,11 +1,12 @@
 // The words of `t`: pol-workshop.
 
 import type { Shipped } from "@pol/apps";
+import { describe } from "@pol/locale/perm";
 import type { ReactNode } from "react";
 import { addressOf } from "./address.ts";
 import { AppIcon, Err, type Parts } from "./parts.tsx";
 import { Rows } from "./rows.tsx";
-import { partSummary, pluginName } from "./words.tsx";
+import { partSummary, pluginName, systemServiceTitle } from "./words.tsx";
 
 export function SystemList(parts: Parts): ReactNode {
   const { useDevice, say } = parts;
@@ -23,19 +24,13 @@ export function SystemList(parts: Parts): ReactNode {
 }
 
 function PartRow({ p, say, t }: Parts & { readonly p: Shipped }): ReactNode {
+  const running = say("kernel")("Running");
   return (
     <div className="item">
       <AppIcon app={{ icon: "keys" in p.grants ? "i-key" : "a-sheet", color: "blue" }} size="sm" />
       <a href={addressOf(`installed/${p.id}`)}>
         <b>{pluginName(say, p)}</b>
-        {p.running ? (
-          <div className="sub">
-            {p.version ? `${p.version} · ` : null}
-            <code>{p.id}</code>
-          </div>
-        ) : (
-          <Err text={t("Not running")} />
-        )}
+        {p.running ? <div className="sub">{p.version ? `${p.version} · ${running}` : running}</div> : <Err text={t("Not running")} />}
       </a>
     </div>
   );
@@ -44,6 +39,10 @@ function PartRow({ p, say, t }: Parts & { readonly p: Shipped }): ReactNode {
 export function PartPage({ p, say, t }: Parts & { readonly p: Shipped }): ReactNode {
   const types = (p.grants as { keys?: { types?: readonly string[] } }).keys?.types ?? [];
   const tKiln = say("kiln");
+  const sourceRow: readonly [string, string, string, string] = p.version
+    ? ["a-sheet", tKiln("Version"), p.version, t("Built-in")]
+    : ["a-sheet", tKiln("Source", { $ctx: "App page: which city hosts this app, or built-in app" }), t("Built-in"), ""];
+  const signActions = [...new Set(types.map((type) => describe(type, "write").text))];
   return (
     <div className="ws-app part">
       <div className="hero">
@@ -61,12 +60,12 @@ export function PartPage({ p, say, t }: Parts & { readonly p: Shipped }): ReactN
         </div>
       </div>
       <Rows
+        plain
         rows={[
-          ["a-sheet", tKiln("Version"), p.version, t("Comes with pol")],
-          ["a-sheet", t("Package"), p.name, p.id],
+          sourceRow,
           ["a-sheet", say("events")("Status"), p.running ? say("kernel")("Running") : t("Not running"), ""],
-          ...p.uses.map((svc) => ["i-spark", t("Uses"), svc, ""] as const),
-          ...types.map((type) => ["i-key", t("Sign"), type, t("As you")] as const),
+          ...p.uses.map((svc) => ["i-spark", t("Uses"), systemServiceTitle(say, svc), ""] as const),
+          ...signActions.map((action) => ["i-key", t("Sign"), action, t("As you")] as const),
         ]}
       />
     </div>

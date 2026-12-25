@@ -6,7 +6,7 @@ import { type Code, type Details, type Push, type PushApp, SUMMARY_MAX } from ".
 import { BLANK, type Draft, type PushProps, type Say } from "./draft.ts";
 import { AppIcon, Cap, differences, Err, Group, MissingNote, Needs, none, RecordRows, ServiceRows } from "./parts.tsx";
 
-export type FormProps = Pick<PushProps, "useStore" | "actions" | "t" | "words" | "describe" | "host" | "readFile"> & {
+export type FormProps = Pick<PushProps, "useStore" | "actions" | "t" | "words" | "describe" | "host" | "readFile" | "readFiles"> & {
   readonly push: Push;
 };
 
@@ -54,19 +54,31 @@ function CodeBox({
   code,
   current,
   readFile,
+  readFiles,
   onPick,
   t,
   words,
-}: Pick<FormProps, "readFile" | "t" | "words"> & {
+}: Pick<FormProps, "readFile" | "readFiles" | "t" | "words"> & {
   readonly code: Code | undefined;
   readonly current?: { readonly version: string; readonly size: number };
   readonly onPick: (code: Code) => void;
 }): ReactNode {
   const picked = (e: ChangeEvent<HTMLInputElement>): void => {
-    const file = e.currentTarget.files?.[0];
+    const pickedFiles = e.currentTarget.files ? [...e.currentTarget.files] : [];
     e.currentTarget.value = "";
-    if (file) void readFile(file).then(onPick);
+    if (pickedFiles.length === 0) return;
+    if (pickedFiles.length === 1) {
+      const file = pickedFiles[0];
+      if (file) void readFile(file).then(onPick);
+      return;
+    }
+    if (readFiles) {
+      void readFiles(pickedFiles).then(onPick);
+    } else if (pickedFiles[0]) {
+      void readFile(pickedFiles[0]).then(onPick);
+    }
   };
+  const chunkCount = code?.chunks ? Object.keys(code.chunks).length : 0;
   return (
     <label className="file">
       <span className="fi">
@@ -76,7 +88,7 @@ function CodeBox({
         <div>
           <b>{code.file}</b>
           {code.manifest ? (
-            <div className="sub">{fmt.bytes(code.size)}</div>
+            <div className="sub">{chunkCount > 0 ? `${fmt.bytes(code.size)} · +${chunkCount}` : fmt.bytes(code.size)}</div>
           ) : (
             <Err text={t("This isn’t a pol app file. Choose a packaged app file (.js).")} />
           )}
@@ -92,7 +104,7 @@ function CodeBox({
         </div>
       )}
       <span className="btn sm">{code || current ? words.health("Change", { $ctx: "import review row" }) : words.echo("Select")}</span>
-      <input type="file" accept=".js,.mjs,.cjs,text/javascript" onChange={picked} />
+      <input type="file" multiple accept=".js,.mjs,.cjs,text/javascript" onChange={picked} />
     </label>
   );
 }
@@ -325,7 +337,7 @@ export function NewForm(props: FormProps & { readonly me: string | undefined; re
   const form = (
     <div className="form">
       <Group label={t("App file")}>
-        <CodeBox code={d.code} readFile={props.readFile} onPick={pick} t={t} words={words} />
+        <CodeBox code={d.code} readFile={props.readFile} readFiles={props.readFiles} onPick={pick} t={t} words={words} />
       </Group>
       {ready ? (
         <>
@@ -357,7 +369,17 @@ export function NewForm(props: FormProps & { readonly me: string | undefined; re
     press(async () => {
       if (!code?.manifest) throw new Error("no code is read");
       const { name, title, summary, category, version, color, icon } = d;
-      const id = await publish({ name, title, summary, category, version, color, icon, code: code.text });
+      const id = await publish({
+        name,
+        title,
+        summary,
+        category,
+        version,
+        color,
+        icon,
+        code: code.text,
+        ...(code.chunks ? { chunks: code.chunks } : {}),
+      });
       actions.start({ kind: "app", id }, BLANK);
     });
   };
@@ -398,9 +420,8 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
   };
   const write = actions.write;
   const version = d.version.trim();
-  const code = d.code?.text ?? l.code;
   const manifest: Manifest | undefined = d.code ? d.code.manifest : { services: l.services, grants: l.grants, types: [] };
-  const details = code === l.code && version === l.version;
+  const details = d.code === undefined && version === l.version;
   const repeated = !details && a.versions.some((x) => x.version === version);
   const changed = (["title", "summary", "category", "color", "icon"] as const satisfies readonly (keyof Details)[]).some(
     (k) => d[k] !== l[k],
@@ -420,8 +441,9 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
       <Group label={t("App file")}>
         <CodeBox
           code={d.code}
-          current={{ version: l.version, size: bytesOf(l.code) }}
+          current={{ version: l.version, size: l.bundleSize ?? bytesOf(l.code) }}
           readFile={props.readFile}
+          readFiles={props.readFiles}
           onPick={pick}
           t={t}
           words={words}
@@ -455,7 +477,17 @@ export function EditForm(props: FormProps & { readonly app: PushApp; readonly re
     press(async () => {
       if (!manifest) throw new Error("no code is read");
       const { title, summary, category, color, icon, notes } = d;
-      await release(a.id, { title, summary, category, color, icon, version, notes, code: picked?.text });
+      await release(a.id, {
+        title,
+        summary,
+        category,
+        color,
+        icon,
+        version,
+        notes,
+        code: picked?.text,
+        ...(picked?.chunks ? { chunks: picked.chunks } : {}),
+      });
       actions.start({ kind: "app", id: a.id }, BLANK);
     });
   };
