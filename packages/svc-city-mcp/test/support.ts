@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cityKeys, deliver, Storage as HostStorage, madeBlobs, openBlob, Services, staticKeys } from "@pol/host";
 import { DemosServer } from "@pol/srv-demos";
-import type { Provider } from "@pol/svc-kit";
+import { type MeterSpec, memoryLimits, type Provider, Quota, QuotaLedger } from "@pol/svc-kit";
 import {
   bodyCid,
   CAP_GRANT_TYPE,
@@ -20,7 +20,7 @@ import {
 import { Context } from "cordis";
 import { afterEach, vi } from "vitest";
 import { obey, type Script, scripted, tell } from "../../srv-demos/test/support.ts";
-import { apply } from "../src/index.ts";
+import { apply, Config } from "../src/index.ts";
 
 export const CITY = "did:zu:testcity2222222222222222";
 export const CAROL = "did:zu:carol2222222222222222222";
@@ -53,7 +53,7 @@ export function makeRoot(): string {
   return root;
 }
 
-export async function openCity(root = makeRoot(), script: Script = obey) {
+export async function openCity(root = makeRoot(), script: Script = obey, settings: { readonly tokensPerDay?: number } = {}) {
   const storage = new HostStorage(root);
   const signers = new Map(PEOPLE.map((did) => [did, secretKeySigner(randomSecretKey())]));
   const keys = staticKeys(Object.fromEntries([...signers].map(([did, signer]) => [did, [signer.pub]])));
@@ -76,7 +76,18 @@ export async function openCity(root = makeRoot(), script: Script = obey) {
     if (stat !== "ok") throw new Error(`${type} ${key} was not kept: ${stat}`);
     return cid;
   };
-  const state = { residents: new Set([CAROL, ALICE, BOB]), roles: new Map([[CAROL, new Set(["coordinator"])]]) };
+  const state = {
+    residents: new Set([CAROL, ALICE, BOB]),
+    roles: new Map([[CAROL, new Set(["coordinator"])]]),
+    seatDids: new Map(),
+    openSeats: new Map(),
+  };
+
+  const quota = new Quota({
+    ledger: new QuotaLedger(join(root, "quota.sqlite")),
+    limits: memoryLimits(),
+    ai: { city: CITY, roles: () => ["resident"], aliases: () => new Map() },
+  });
 
   const ctx = new Context();
   Object.assign(ctx, {
@@ -92,8 +103,10 @@ export async function openCity(root = makeRoot(), script: Script = obey) {
     cities: {
       city: () => CITY,
       state: () => state,
+      terms: () => [],
       putRecord: async (type: string, key: string, body: ValueMap) => keep(await sign(CITY, type, key, body), body),
     },
+    quota: { city: quota, meter: (spec: MeterSpec) => quota.register(spec).meter },
     svc: { services, provide: (city: string, provider: Provider) => services.load(city, provider) },
   });
 
@@ -102,7 +115,7 @@ export async function openCity(root = makeRoot(), script: Script = obey) {
     demos = await openServer({ ...options, ...scripted(script) });
     return demos;
   });
-  await apply(ctx, {} as Parameters<typeof apply>[1]);
+  await apply(ctx, Config({ keyEnv: "POL_TEST_NO_KEY", exeTokenEnv: "POL_TEST_NO_TOKEN", ...settings }));
 
   let closed = false;
   const close = async () => {
@@ -110,6 +123,7 @@ export async function openCity(root = makeRoot(), script: Script = obey) {
     closed = true;
     await demos.close();
     await ctx.fiber.dispose();
+    quota.ledger.close();
     storage.close();
   };
   cleanups.push(close);
@@ -126,6 +140,7 @@ export async function openCity(root = makeRoot(), script: Script = obey) {
     ctx,
     demos,
     services,
+    quota,
     sign,
     keep,
     put,

@@ -38,6 +38,7 @@ export {
   SqliteMarkdownMemoryStore,
   type StoredMemoryDoc,
 } from "./memory/index.ts";
+export { deepSeekModels, type MeterModel, type ModelRequest } from "./models.ts";
 export {
   type DemosRoutineRecord,
   type DemosSkillSummary,

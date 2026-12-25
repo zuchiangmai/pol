@@ -26,7 +26,7 @@ export interface CityRoster {
   setStatus(id: string, revision: number, status: CityAgentEntry["status"], changed?: () => void): void;
 }
 
-export interface SavedList {
+interface SavedList {
   readonly revision: string;
   readonly state: string;
 }

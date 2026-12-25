@@ -1,6 +1,6 @@
 import { checkStatement, originOf, readAuthorization, type StatementContext } from "@pol/zu";
 
-export interface StatementKeys {
+interface StatementKeys {
   readonly keys: { isCurrentKey(by: string, pub: string): boolean | Promise<boolean> };
   readonly nonces: StatementContext["nonces"];
   readonly dev: boolean;

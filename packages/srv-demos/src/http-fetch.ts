@@ -17,14 +17,14 @@ const HOP_HEADERS = new Set([
   "upgrade",
 ]);
 
-export interface HttpFetchRequest {
+interface HttpFetchRequest {
   readonly url: string;
   readonly method?: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: string;
 }
 
-export interface HttpFetchAnswer {
+interface HttpFetchAnswer {
   readonly status: number;
   readonly url: string;
   readonly text: string;

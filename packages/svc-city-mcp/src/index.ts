@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { field, fields, type LiveFields } from "@pol/boot/config";
+import { type LiveFields, readLive } from "@pol/boot/config";
 import { CORS } from "@pol/boot/http";
 import {
   type ActionOutcome,
@@ -15,22 +15,28 @@ import { type AgentJobState, description as agentDescription, type PolTurnEntryK
 import { description as demosDescription } from "@pol/contract/svc/demos";
 import type {} from "@pol/host";
 import type {} from "@pol/host/http";
-import { createDemosHttpHandler, DemosServer, type DemosThreadMessage, type DemosThreadState } from "@pol/srv-demos";
+import type {} from "@pol/host/quota";
+import { createDemosHttpHandler, DemosServer, type DemosThreadMessage, deepSeekModels } from "@pol/srv-demos";
 import {
   type AiSubCapability,
   type CallContext,
+  CityServiceHub,
   isWho,
   KeyState,
   keyCalls,
   operatedCity,
   provider,
+  readKey,
   SvcFailure,
   type Who,
 } from "@pol/svc-kit";
 import { fromJson, isValue, isValueMap, toHex, toJson, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { BotLists, type CityRoster } from "./bot-lists.ts";
+import { type CityWorkService, cityWork, toAgentJobState } from "./city-work.ts";
+import type { Config } from "./config.ts";
 import { compileThreadDeliverables } from "./deliverables.ts";
+import { assigningEditor, type CityAssigningEditor, cityView } from "./editorial.ts";
 import { memberOf } from "./member-request.ts";
 import {
   createPolMcpConnector,
@@ -41,53 +47,12 @@ import {
   readBodyMap,
   toJsonValue,
 } from "./pol-mcp.ts";
+import { agentMeter, billedModels, payerOf } from "./usage.ts";
 
 export type { CityAgentEntry, CityRoster } from "./bot-lists.ts";
-
-export interface CityWorkInput {
-  readonly requestId: string;
-  readonly agentId: string;
-  readonly prompt: string;
-  readonly budgetMicros?: number;
-  readonly groupMessage?: boolean;
-  readonly practice?: "record" | "report";
-  readonly replyTo?: { readonly coordinator: string; readonly bot: string; readonly revision?: string };
-  readonly authorized?: () => boolean;
-}
-
-export interface CityWorkReceipt {
-  readonly requestId: string;
-  readonly agentId: string;
-  readonly job: string;
-  readonly task: string;
-  readonly city: string;
-  readonly owner: string;
-  readonly payer: string;
-  readonly bot?: string;
-  readonly state: AgentJobState;
-  readonly text: string;
-  readonly error?: string;
-  readonly spent: number;
-  readonly held: number;
-  readonly pending: number;
-  readonly unresolved: number;
-  readonly attempts: number;
-  readonly tokens: number;
-}
-
-export interface CityWorkService {
-  persist(): Promise<void>;
-  primary(coordinator: string): string | undefined;
-  primaryBinding(coordinator: string): { readonly bot: string; readonly revision: string } | undefined;
-  submit(input: CityWorkInput): CityWorkReceipt;
-  get(requestId: string): CityWorkReceipt | undefined;
-  stop(requestId: string): CityWorkReceipt | undefined;
-}
-
-export interface CityAssigningEditor {
-  manage(city: string, read?: unknown): (() => void) | undefined;
-  progress(city: string, me: string, now: number, read?: unknown): readonly unknown[];
-}
+export type { CityWorkInput, CityWorkReceipt, CityWorkService } from "./city-work.ts";
+export { Config } from "./config.ts";
+export type { CityAssigningEditor } from "./editorial.ts";
 
 export interface AgentCommandEnv extends CommandEnv {
   readonly personalJob?: string;
@@ -214,37 +179,16 @@ export class AgentHostService extends Service {
   readonly cityRoster: CityRoster;
   readonly assigningEditor: CityAssigningEditor;
 
-  constructor(ctx: Context, work: CityWorkService, cityRoster: CityRoster) {
+  constructor(ctx: Context, work: CityWorkService, cityRoster: CityRoster, assigningEditor: CityAssigningEditor) {
     super(ctx, "agent");
     this.work = work;
     this.cityRoster = cityRoster;
-    this.assigningEditor = {
-      manage: () => undefined,
-      progress: () => [],
-    };
+    this.assigningEditor = assigningEditor;
   }
 }
 
 export const name = "agent";
-export const inject = ["svc", "cities", "records"];
-
-export interface Config {
-  readonly model: string;
-  readonly base: string;
-}
-
-export const Config = fields<Config>({
-  model: field.string("deepseek-flash"),
-  base: field.string("https://api.deepseek.com"),
-});
-
-function toAgentJobState(state: DemosThreadState, hasPendingDevice: boolean): AgentJobState {
-  if (hasPendingDevice || state === "waiting_input") return "waiting_approval";
-  if (state === "running") return "running";
-  if (state === "failed") return "failed";
-  if (state === "stopped") return "stopped";
-  return "done";
-}
+export const inject = ["svc", "cities", "records", "quota"];
 
 function answerIn(input: string | undefined): { readonly skip?: true; readonly answer?: string } {
   if (!input) return {};
@@ -272,7 +216,7 @@ function toWireDemosMessage(m: DemosThreadMessage) {
   };
 }
 
-export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<void> {
+export async function apply(ctx: Context, config: LiveFields<Config>): Promise<void> {
   const city = operatedCity(ctx, name);
   const storage = ctx.records.storage;
   const pluginTools = new Map<string, RegisteredPluginTool>();
@@ -287,8 +231,26 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       demosRef.engine.vmPool.writeWorkspaceFile({ ownerId, botId, ...(forOwner ? {} : { guestThreadId: threadId }) }, path, bytes),
   });
 
+  const keyStore = ctx.records.cityKeys(city);
+  const cityKeys = new CityServiceHub({ root: storage.root, city, env: {} });
+  const ownModelKey = () => keyStore.read(name) ?? cityKeys.keyOf("deepseek");
+  const exeToken = readKey(config.exeTokenEnv) ?? cityKeys.keyOf("exe");
+  const meter = ctx.quota.meter(agentMeter(config));
+  const limits = new Map<string, number>();
+
   const demos = await DemosServer.open({
     dataDir: join(storage.root, "demos"),
+    models: deepSeekModels({ baseUrl: config.base, key: () => ownModelKey() ?? readKey(config.keyEnv) }),
+    meterModel: billedModels({
+      limits,
+      city,
+      meter,
+      ledger: ctx.quota.city.ai,
+      microsPerMillionTokens: () => readLive(config.microsPerMillionTokens),
+    }),
+    ...(config.model ? { defaultModel: { provider: "deepseek", modelId: config.model } } : {}),
+    exeToken: exeToken?.includes("PRIVATE KEY") ? "" : (exeToken ?? ""),
+    exeBaseVm: config.exeBaseVm,
     mcpServers: [polMcp],
     localCommands: ctx.records.dev,
     actsFor: (askerId, ownerId) => ownerId === city && isWho(ctx, city, askerId, "coordinator"),
@@ -298,68 +260,10 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
 
   new AgentToolsService(ctx, pluginTools, city);
 
-  const workReceipts = new Map<string, CityWorkReceipt>();
-  const cityWork: CityWorkService = {
-    persist: async () => undefined,
-    primary: () => "demos",
-    primaryBinding: () => ({ bot: "demos", revision: "1" }),
-    submit: (input) => {
-      const thread = demos.threads.create({
-        ownerId: city,
-        botId: input.agentId,
-        title: input.prompt.slice(0, 64),
-        isHome: true,
-      });
-      const receipt: CityWorkReceipt = {
-        requestId: input.requestId,
-        agentId: input.agentId,
-        job: thread.threadId,
-        task: input.requestId,
-        city,
-        owner: city,
-        payer: city,
-        bot: input.agentId,
-        state: "running",
-        text: "",
-        spent: 0,
-        held: 0,
-        pending: 0,
-        unresolved: 0,
-        attempts: 1,
-        tokens: 0,
-      };
-      workReceipts.set(input.requestId, receipt);
-      void demos.threads
-        .send({
-          ownerId: city,
-          askerId: city,
-          botId: input.agentId,
-          threadId: thread.threadId,
-          text: input.prompt,
-          requestId: input.requestId,
-        })
-        .catch((err) => {
-          workReceipts.set(input.requestId, {
-            ...receipt,
-            state: "failed",
-            error: err instanceof Error ? err.message : String(err),
-          });
-        });
-      return receipt;
-    },
-    get: (requestId) => workReceipts.get(requestId),
-    stop: (requestId) => {
-      const cur = workReceipts.get(requestId);
-      if (!cur) return undefined;
-      void demos.threads.stop({ threadId: cur.job });
-      const stopped: CityWorkReceipt = { ...cur, state: "stopped" };
-      workReceipts.set(requestId, stopped);
-      return stopped;
-    },
-  };
-
   const lists = new BotLists(join(storage.root, "demos", "ui-state.json"));
-  new AgentHostService(ctx, cityWork, lists.cityRoster(city));
+  const editor = assigningEditor(storage, () => cityView(ctx, city));
+  const work = cityWork({ city, demos, ledger: ctx.quota.city.ai, checkAllowance: () => meter.check(city), limits });
+  new AgentHostService(ctx, work, lists.cityRoster(city), editor);
 
   ctx.on("records/kept", (header, cid) => {
     if (header.body === null) return;
@@ -400,10 +304,12 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
   });
 
   const checkWho = (did: string | undefined, who: Who): boolean => did !== undefined && isWho(ctx, city, did, who);
-  const isMember = (did: string | undefined): boolean => checkWho(did, "resident") || checkWho(did, "coordinator");
+  const isMember = (did: string | undefined): boolean => checkWho(did, readLive(config.who)) || checkWho(did, "coordinator");
   const isCoord = (did: string | undefined): boolean => checkWho(did, "coordinator");
 
   const decidesFor = (asker: string, ownerId: string): boolean => ownerId === asker || (ownerId === city && isCoord(asker));
+
+  const checkAllowance = (ownerId: string, askerId: string): void => meter.check(payerOf(city, { ownerId, askerId }));
 
   const requireCaller = (c: CallContext): string => {
     if (!c.asker || !isMember(c.asker)) throw new SvcFailure("deny", "Member sign-in required.");
@@ -473,27 +379,20 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
     }
   };
 
-  const envKey =
-    process.env.DEEPSEEK_API_KEY ||
+  const hostKey =
+    readKey(config.keyEnv) ||
     process.env.ANTHROPIC_API_KEY ||
     process.env.OPENAI_API_KEY ||
     process.env.GEMINI_API_KEY ||
     process.env.GOOGLE_API_KEY ||
     process.env.OPENROUTER_API_KEY ||
     process.env.XAI_API_KEY;
-  const keys = new KeyState(envKey, () => storage.now());
-  if (envKey) keys.worked();
-  const keyStore = ctx.records.cityKeys(city);
-  const demosKeyCalls = keyCalls({
-    service: "demos",
-    keys,
-    store: keyStore,
-    provider: demos.engine.activeModelInfo().model.provider,
-    model: () => demos.engine.activeModelInfo().model.modelId,
-    is: checkWho,
-  });
-  const agentKeyCalls = keyCalls({
-    service: "agent",
+  const keys = new KeyState(hostKey, () => storage.now());
+  keys.setOwn(ownModelKey());
+  if (keys.key) keys.worked();
+  ctx.on("svc/key", () => keys.setOwn(ownModelKey()));
+  const modelKeyCalls = keyCalls({
+    service: name,
     keys,
     store: keyStore,
     provider: demos.engine.activeModelInfo().model.provider,
@@ -502,7 +401,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
   });
 
   const demosProvider = provider(demosDescription, {
-    ...demosKeyCalls,
+    ...modelKeyCalls,
     async "threads-list"(args, c) {
       const ownerId = resolveReadOwner(c, args.owner);
       const list = await demos.threads.list({
@@ -543,6 +442,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
     async "threads-send"(args, c) {
       const asker = requireCaller(c);
       const ownerId = resolveWriteOwner(c, args.owner);
+      checkAllowance(ownerId, asker);
       return demos.threads.send({
         ownerId,
         askerId: asker,
@@ -1030,7 +930,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
   const agentBridgeProvider = provider(
     agentDescription,
     {
-      ...agentKeyCalls,
+      ...modelKeyCalls,
       async upload(args, c) {
         const asker = requireCaller(c);
         const uploaded = demos.artifacts.upload({
@@ -1050,6 +950,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       async start(args, c) {
         const asker = requireCaller(c);
         const ownerId = resolveWriteOwner(c, args.owner);
+        checkAllowance(ownerId, asker);
         const botId = args.bot?.trim() || "demos";
         const reqId = args.requestId ?? args.id;
         const thread =
@@ -1157,6 +1058,7 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       async say(args, c) {
         const view = await getThreadOrNone(args.job, 1);
         const asker = requireDecider(c, view.thread.ownerId);
+        checkAllowance(view.thread.ownerId, asker);
         const res = await demos.threads.send({
           ownerId: view.thread.ownerId,
           askerId: asker,

@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@earendil-works/pi-mcp": "1.11.0",
+    "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/contract": "*",
     "@pol/host": "*",

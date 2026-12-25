@@ -182,6 +182,7 @@ export class DemosVmPool {
   readonly #exeVms = new Map<string, Promise<VM>>();
   readonly #exeToken: string | undefined;
   readonly #exePool: string;
+  readonly #exeBaseVm: string | undefined;
   readonly #sshTargetFactory: ((botKey: string) => SshTarget | undefined) | undefined;
   readonly #localCommands: boolean;
 
@@ -191,6 +192,7 @@ export class DemosVmPool {
     skillsRoot?: string;
     exeToken?: string;
     exePool?: string;
+    exeBaseVm?: string;
     sshTargetFactory?: (botKey: string) => SshTarget | undefined;
     localCommands?: boolean;
   }) {
@@ -199,6 +201,7 @@ export class DemosVmPool {
     this.#skillsRoot = opts.skillsRoot;
     this.#exeToken = opts.exeToken?.trim() || undefined;
     this.#exePool = opts.exePool?.trim() || "demospol";
+    this.#exeBaseVm = opts.exeBaseVm?.trim() || undefined;
     this.#sshTargetFactory = opts.sshTargetFactory;
     this.#localCommands = opts.localCommands === true;
   }
@@ -242,11 +245,8 @@ export class DemosVmPool {
     if (existing) return existing;
     const created = (async () => {
       const client = exedev(this.#exeToken ? { token: this.#exeToken } : {});
-      const vm = await client.new({
-        pool: this.#exePool,
-        "no-email": true,
-        egress: "all",
-      });
+      const place = { pool: this.#exePool, egress: "all" } as const;
+      const vm = await (this.#exeBaseVm ? client.vm(this.#exeBaseVm).cp(place) : client.new({ ...place, "no-email": true }));
       await vm.ssh(
         `if [ ! -d /workspace ]; then (mkdir -p /workspace 2>/dev/null || (sudo -n mkdir -p /workspace && sudo -n chown $(id -u):$(id -g) /workspace)); fi && mkdir -p ${shellQuote(remoteCwd)}/outputs ${shellQuote(remoteCwd)}/inputs`,
       );

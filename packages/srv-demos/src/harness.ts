@@ -19,6 +19,7 @@ import {
   type ModelRef,
   type Observation,
   type Storage as PiStorage,
+  ProviderDoc,
   type Registry,
   type TaskId,
   ToolResultEntry,
@@ -46,6 +47,7 @@ import { BotHistoryIndex } from "./history.ts";
 import type { HttpFetchNet } from "./http-fetch.ts";
 import { SqliteMarkdownMemoryStore } from "./memory/index.ts";
 import { mentioned } from "./mentions.ts";
+import { type MeterModel, meteredModels } from "./models.ts";
 import { RoutineAndSkillManager, resolvePortableSkillsDir } from "./routines.ts";
 import { formatSenderHeader, isWorkReport, stripSenderEnvelope } from "./senders.ts";
 import { type DemosDeviceWorkRecord, type DeviceWorkResult, type McpConnectorSpec, ToolGate } from "./tool-gate.ts";
@@ -178,10 +180,14 @@ export interface DemosHarnessOptions {
   readonly dataDir: string;
   readonly skillsDir?: string;
   readonly models?: Models;
+  /** Passes or refuses every model request, sub-tasks and summaries included, and counts what it used. */
+  readonly meterModel?: MeterModel;
   readonly defaultModel?: ModelRef;
   readonly mcpServers?: readonly McpConnectorSpec[];
   readonly exeToken?: string;
   readonly exePool?: string;
+  /** The cloud computer that a Bot's own is copied from. Without it, a Bot starts with an empty one. */
+  readonly exeBaseVm?: string;
   readonly sshTargetFactory?: (botKey: string) => SshTarget | undefined;
   /** Runs commands on this machine, unconfined, when there is no cloud computer. For development only. */
   readonly localCommands?: boolean;
@@ -274,6 +280,7 @@ export class DemosHarness {
         ? {
             exeToken: (opts.exeToken ?? process.env.EXE_TOKEN) as string,
             exePool: opts.exePool ?? process.env.EXE_POOL ?? "demospol",
+            ...(opts.exeBaseVm ? { exeBaseVm: opts.exeBaseVm } : {}),
           }
         : {}),
       ...(opts.sshTargetFactory ? { sshTargetFactory: opts.sshTargetFactory } : {}),
@@ -490,10 +497,23 @@ export class DemosHarness {
     );
 
     const models = opts.models ?? builtinModels();
+    const sessions = new Map<string, number>();
+    const scopeOfSession = async (sessionId = ""): Promise<ConversationScope> => {
+      const read = new Set(sessions.values());
+      for (const id of sessions.has(sessionId) ? [] : collab.conversationIds()) {
+        if (read.has(id)) continue;
+        const session = await harness.snapshot(ProviderDoc, id as ConversationId, BACKGROUND_CONTEXT);
+        if (session) sessions.set(session.sessionId, id);
+        if (session?.sessionId === sessionId) break;
+      }
+      const conversationId = sessions.get(sessionId);
+      if (conversationId === undefined) throw new Error("This model request belongs to no Bot.");
+      return resolveScope(conversationId);
+    };
     const harness = await Harness.open(
       piStorage,
       {
-        models,
+        models: opts.meterModel ? meteredModels(models, opts.meterModel, scopeOfSession) : models,
         registry,
         env: (target) => {
           const scope = resolveScope(Number(target.conversationId));

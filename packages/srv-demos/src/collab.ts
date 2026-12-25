@@ -135,7 +135,7 @@ export interface BotRef {
   readonly botId: string;
 }
 
-export interface ReplyGrant {
+interface ReplyGrant {
   readonly grantId: number;
   readonly replyThreadId: string;
 }
@@ -636,6 +636,14 @@ export class CollabStore {
   listContextsForThread(threadId: string): DemosContextRecord[] {
     const rows = this.#db.prepare("SELECT * FROM demos_contexts WHERE thread_id = ?").all(threadId) as Record<string, unknown>[];
     return rows.map(mapContextRow);
+  }
+
+  /** The conversations of every Bot and sub-task, the newest first. */
+  conversationIds(): number[] {
+    const rows = this.#db
+      .prepare("SELECT conversation_id AS id FROM demos_contexts UNION SELECT conversation_id FROM demos_subagents ORDER BY id DESC")
+      .all();
+    return rows.map((row) => Number(row.id));
   }
 
   bindSubagent(parentConversationId: number, childConversationId: number): void {
