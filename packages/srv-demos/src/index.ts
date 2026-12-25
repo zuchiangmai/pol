@@ -1,4 +1,7 @@
 export {
+  type BotMessage,
+  type BotMessageDelivery,
+  type BotRef,
   CollabStore,
   type ConversationScope,
   createCollabExtension,
@@ -9,7 +12,6 @@ export {
   type DemosThreadState,
   type DemosThreadSummary,
   type MessageBlock,
-  type MessageBotBridge,
 } from "./collab.ts";
 export {
   DemosHarness,
@@ -20,6 +22,12 @@ export {
   type DemosTranscriptEntry,
   selectActiveModel,
 } from "./harness.ts";
+export {
+  BotHistoryIndex,
+  createBotHistoryExtension,
+  type HistoryScopeResolution,
+} from "./history.ts";
+export { type HttpFetchNet, httpFetch } from "./http-fetch.ts";
 export {
   createRakazoMemoryExtension,
   looksLikeCredential,
@@ -36,12 +44,18 @@ export {
   resolvePortableSkillsDir,
 } from "./routines.ts";
 export {
+  formatChatDigest,
+  formatSenderHeader,
+  SENDERS_TEXT,
+} from "./senders.ts";
+export {
   createDemosHttpHandler,
   createDemosSseStream,
   type DemosBotDetailView,
   type DemosBotView,
   DemosServer,
 } from "./server.ts";
+export { createSubagentsExtension } from "./subagents.ts";
 export {
   type AgentIdentity,
   type DemosAgentGrantRecord,
@@ -61,15 +75,6 @@ export {
   installTwelvePrimitives,
   QuestionSignal,
 } from "./tools.ts";
-export {
-  BotHistoryIndex,
-  createBotHistoryExtension,
-  createSubagentsExtension,
-  formatChatDigest,
-  formatSenderHeader,
-  type HistoryScopeResolution,
-  SENDERS_TEXT,
-} from "./vendor-pi/index.ts";
 export {
   AgentSecretVault,
   DemosVmPool,

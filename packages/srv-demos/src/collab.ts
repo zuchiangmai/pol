@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { defineDoc, defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
 import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
-import { formatChatDigest, formatSenderHeader } from "./vendor-pi/index.ts";
+import { decide, refusalText } from "pi-roam-parts";
+import { formatChatDigest } from "./senders.ts";
 
 export type DemosThreadState = "idle" | "running" | "waiting_input" | "failed" | "stopped";
 
@@ -106,19 +107,37 @@ export interface DemosContextRecord {
   readonly ownerId: string;
   readonly botId: string;
   readonly conversationId: number;
+  readonly askerId: string;
   readonly lastSeenSeq: number;
-  readonly allowReplyToken: boolean;
   readonly updatedAt: number;
 }
 
 export interface ConversationScope {
+  /** The Bot's conversation in the thread; for a subagent, that of the Bot it works for. */
+  readonly conversationId: number;
+  readonly isSubagent: boolean;
   readonly threadId: string;
   readonly ownerId: string;
   readonly askerId: string;
   readonly botId: string;
   readonly botOnly: boolean;
   readonly isGroupThread: boolean;
-  readonly allowReplyToken: boolean;
+}
+
+export interface BotRef {
+  readonly ownerId: string;
+  readonly botId: string;
+}
+
+export interface ReplyGrant {
+  readonly grantId: number;
+  readonly replyThreadId: string;
+}
+
+const MAIN_BOT = "demos";
+
+export function botKey(bot: BotRef): string {
+  return `${bot.ownerId}:${bot.botId}`;
 }
 
 export class CollabStore {
@@ -188,9 +207,25 @@ export class CollabStore {
         conversation_id INTEGER NOT NULL UNIQUE,
         asker_id TEXT NOT NULL,
         last_seen_seq INTEGER NOT NULL DEFAULT 0,
-        allow_reply_token INTEGER NOT NULL DEFAULT 1,
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (thread_id, owner_id, bot_id)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS demos_subagents (
+        conversation_id INTEGER PRIMARY KEY,
+        parent_conversation_id INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS demos_exchange_chains (
+        conversation_id INTEGER PRIMARY KEY,
+        chain_json TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS demos_reply_grants (
+        grant_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        holder_conversation_id INTEGER NOT NULL,
+        from_bot_key TEXT NOT NULL,
+        reply_thread_id TEXT NOT NULL,
+        request_id TEXT NOT NULL,
+        spent_by TEXT,
+        UNIQUE (holder_conversation_id, request_id)
       ) STRICT;
     `);
   }
@@ -376,6 +411,14 @@ export class CollabStore {
     }
   }
 
+  /** Whether this owner, or a Bot of theirs, is in the thread. */
+  isInThread(threadId: string, ownerId: string): boolean {
+    return (
+      this.#db.prepare("SELECT 1 FROM demos_thread_members WHERE thread_id = ? AND owner_id = ? LIMIT 1").get(threadId, ownerId) !==
+      undefined
+    );
+  }
+
   listThreadMembers(threadId: string): DemosThreadMember[] {
     const rows = this.#db.prepare("SELECT * FROM demos_thread_members WHERE thread_id = ? ORDER BY joined_at ASC").all(threadId) as Record<
       string,
@@ -555,25 +598,17 @@ export class CollabStore {
     return { messages: [], cursor: top ? Math.max(0, Number(top.next_seq) - 1) : (afterSeq ?? 0) };
   }
 
-  bindContext(opts: {
-    threadId: string;
-    ownerId: string;
-    botId: string;
-    conversationId: number;
-    askerId: string;
-    allowReplyToken?: boolean;
-  }): DemosContextRecord {
+  bindContext(opts: { threadId: string; ownerId: string; botId: string; conversationId: number; askerId: string }): DemosContextRecord {
     const now = Date.now();
     this.#db
       .prepare(
-        `INSERT INTO demos_contexts (thread_id, owner_id, bot_id, conversation_id, asker_id, last_seen_seq, allow_reply_token, updated_at)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+        `INSERT INTO demos_contexts (thread_id, owner_id, bot_id, conversation_id, asker_id, last_seen_seq, updated_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?)
          ON CONFLICT(thread_id, owner_id, bot_id) DO UPDATE SET
            asker_id = excluded.asker_id,
-           allow_reply_token = excluded.allow_reply_token,
            updated_at = excluded.updated_at`,
       )
-      .run(opts.threadId, opts.ownerId, opts.botId, opts.conversationId, opts.askerId, opts.allowReplyToken !== false ? 1 : 0, now);
+      .run(opts.threadId, opts.ownerId, opts.botId, opts.conversationId, opts.askerId, now);
     const loaded = this.getContext(opts.threadId, opts.ownerId, opts.botId);
     if (!loaded) throw new Error("Failed to bind context.");
     return loaded;
@@ -591,37 +626,94 @@ export class CollabStore {
     return rows.map(mapContextRow);
   }
 
-  resolveConversationScope(conversationId: number, fallbackOwner = "default"): ConversationScope {
+  bindSubagent(parentConversationId: number, childConversationId: number): void {
+    this.#db
+      .prepare(
+        `INSERT INTO demos_subagents (conversation_id, parent_conversation_id) VALUES (?, ?)
+         ON CONFLICT(conversation_id) DO UPDATE SET parent_conversation_id = excluded.parent_conversation_id`,
+      )
+      .run(childConversationId, parentConversationId);
+  }
+
+  /** Whose conversation this is. Throws for one that belongs to no Bot: nothing may run under a guessed owner. */
+  resolveConversationScope(conversationId: number): ConversationScope {
+    const own = this.#scopeOf(conversationId);
+    if (own) return own;
+    const link = this.#db.prepare("SELECT parent_conversation_id FROM demos_subagents WHERE conversation_id = ?").get(conversationId) as
+      | { parent_conversation_id: number }
+      | undefined;
+    const parent = link && this.#scopeOf(link.parent_conversation_id);
+    if (!parent) throw new Error(`Conversation ${conversationId} belongs to no Bot.`);
+    return { ...parent, isSubagent: true };
+  }
+
+  #scopeOf(conversationId: number): ConversationScope | undefined {
     const r = this.#db
       .prepare(
-        `SELECT c.thread_id, c.owner_id, c.bot_id, c.asker_id, c.allow_reply_token,
-                t.is_group, COALESCE(b.bot_only, 0) AS bot_only
+        `SELECT c.thread_id, c.owner_id, c.bot_id, c.asker_id, t.is_group, COALESCE(b.bot_only, 0) AS bot_only
          FROM demos_contexts c
          JOIN demos_threads t ON t.thread_id = c.thread_id
          LEFT JOIN demos_bots b ON b.owner_id = c.owner_id AND b.bot_id = c.bot_id
          WHERE c.conversation_id = ?`,
       )
       .get(conversationId) as Record<string, unknown> | undefined;
-    if (!r) {
-      return {
-        threadId: "",
-        ownerId: fallbackOwner,
-        askerId: fallbackOwner,
-        botId: "demos",
-        botOnly: false,
-        isGroupThread: false,
-        allowReplyToken: true,
-      };
-    }
+    if (!r) return undefined;
     return {
+      conversationId,
+      isSubagent: false,
       threadId: String(r.thread_id),
       ownerId: String(r.owner_id),
       askerId: String(r.asker_id),
       botId: String(r.bot_id),
       botOnly: Number(r.bot_only) === 1,
       isGroupThread: Number(r.is_group) === 1,
-      allowReplyToken: Number(r.allow_reply_token) === 1,
     };
+  }
+
+  hasBot(bot: BotRef, sameOwnerAs?: string): boolean {
+    return (bot.botId === MAIN_BOT && bot.ownerId === sameOwnerAs) || this.getBot(bot.ownerId, bot.botId) !== undefined;
+  }
+
+  /** The Bots whose messages led to what this conversation does now, since a person last spoke in it. */
+  exchangeChain(conversationId: number): readonly string[] {
+    const r = this.#db.prepare("SELECT chain_json FROM demos_exchange_chains WHERE conversation_id = ?").get(conversationId) as
+      | { chain_json: string }
+      | undefined;
+    return r ? (JSON.parse(r.chain_json) as string[]) : [];
+  }
+
+  setExchangeChain(conversationId: number, chain: Iterable<string>): void {
+    this.#db
+      .prepare(
+        `INSERT INTO demos_exchange_chains (conversation_id, chain_json) VALUES (?, ?)
+         ON CONFLICT(conversation_id) DO UPDATE SET chain_json = excluded.chain_json`,
+      )
+      .run(conversationId, JSON.stringify([...new Set(chain)]));
+  }
+
+  giveReplyGrant(opts: { holderConversationId: number; from: BotRef; replyThreadId: string; requestId: string }): void {
+    this.#db
+      .prepare(
+        `INSERT INTO demos_reply_grants (holder_conversation_id, from_bot_key, reply_thread_id, request_id) VALUES (?, ?, ?, ?)
+         ON CONFLICT(holder_conversation_id, request_id) DO NOTHING`,
+      )
+      .run(opts.holderConversationId, botKey(opts.from), opts.replyThreadId, opts.requestId);
+  }
+
+  /** The newest reply this conversation still owes `to`; one `requestId` already spent counts as its own. */
+  findReplyGrant(holderConversationId: number, to: BotRef, requestId: string): ReplyGrant | undefined {
+    const r = this.#db
+      .prepare(
+        `SELECT grant_id, reply_thread_id FROM demos_reply_grants
+         WHERE holder_conversation_id = ? AND from_bot_key = ? AND (spent_by IS NULL OR spent_by = ?)
+         ORDER BY spent_by IS NULL, grant_id DESC LIMIT 1`,
+      )
+      .get(holderConversationId, botKey(to), requestId) as { grant_id: number; reply_thread_id: string } | undefined;
+    return r && { grantId: Number(r.grant_id), replyThreadId: r.reply_thread_id };
+  }
+
+  spendReplyGrant(grantId: number, requestId: string): void {
+    this.#db.prepare("UPDATE demos_reply_grants SET spent_by = ? WHERE grant_id = ?").run(requestId, grantId);
   }
 
   buildRoomDigestAndAdvance(threadId: string, ownerId: string, botId: string, excludeSeq?: number): string {
@@ -774,26 +866,33 @@ function mapContextRow(r: Record<string, unknown>): DemosContextRecord {
     ownerId: String(r.owner_id),
     botId: String(r.bot_id),
     conversationId: Number(r.conversation_id),
+    askerId: String(r.asker_id),
     lastSeenSeq: Number(r.last_seen_seq ?? 0),
-    allowReplyToken: Number(r.allow_reply_token ?? 1) === 1,
     updatedAt: Number(r.updated_at),
   };
 }
 
-export interface MessageBotBridge {
-  deliverBotToBot(opts: {
-    fromThreadId: string;
-    fromOwnerId: string;
-    fromBotId: string;
-    targets: readonly { ownerId: string; botId: string }[];
-    message: string;
-    groupTitle?: string;
-    targetThreadId?: string;
-    allowSingleReply: boolean;
-  }): Promise<{
-    threadId: string;
-    delivered: readonly { ownerId: string; botId: string; conversationId: number }[];
-  }>;
+export interface BotMessage {
+  readonly requestId: string;
+  readonly from: BotRef;
+  readonly fromThreadId: string;
+  /** The person whose request led to this message. */
+  readonly askerId: string;
+  readonly targets: readonly BotRef[];
+  readonly text: string;
+  readonly groupTitle?: string;
+  readonly targetThreadId?: string;
+  /** The Bots that led to this message, the sender included. */
+  readonly chain: readonly string[];
+  /** Whether this answers a message of the target. It goes to the thread that asked. */
+  readonly isReply: boolean;
+  /** Whether each target may answer the sender once. */
+  readonly expectReply: boolean;
+}
+
+export interface BotMessageDelivery {
+  readonly threadId: string;
+  readonly delivered: readonly { ownerId: string; botId: string; conversationId: number }[];
 }
 
 const checkpointAt16 = (_v: unknown, _ops: unknown, info: { readonly deltasSinceBase: number }) => info.deltasSinceBase >= 16;
@@ -808,7 +907,13 @@ const CollabSleepDoc = defineDoc<{ wakeAtByTask: Record<string, number> }>({
   checkpointWhen: checkpointAt16,
 });
 
-export function createCollabExtension(bridge: MessageBotBridge, resolveScope: (conversationId: number) => ConversationScope): Extension {
+const NETWORK = "bots";
+
+export function createCollabExtension(
+  deliver: (message: BotMessage) => Promise<BotMessageDelivery>,
+  collab: CollabStore,
+  resolveScope: (conversationId: number) => ConversationScope,
+): Extension {
   const peerSchema = obj({
     ownerId: opt(str()),
     botId: str(),
@@ -817,7 +922,8 @@ export function createCollabExtension(bridge: MessageBotBridge, resolveScope: (c
   const messageBot = defineTool({
     name: "message_bot",
     description:
-      "Send a direct message, handoff, or multi-Bot group room invitation to one or more peer Bots (optionally after a zero-RAM durable sleepMinutes delay).",
+      "Send a direct message, handoff, or multi-Bot group room invitation to one or more peer Bots (optionally after a zero-RAM durable sleepMinutes delay). " +
+      "A Bot you write to may answer you once; when a Bot wrote to you, answer it with one message and finish. expectReply: false asks for no answer.",
     parameters: obj({
       targetBotId: opt(str()),
       targetOwnerId: opt(str()),
@@ -847,16 +953,7 @@ export function createCollabExtension(bridge: MessageBotBridge, resolveScope: (c
         }
       }
 
-      if (!scope.allowReplyToken && args.expectReply === true) {
-        return {
-          output: [
-            { type: "text", text: "Single-reply anti-loop limit reached; cannot request further automatic bot replies in this chain." },
-          ],
-          isError: true,
-        };
-      }
-
-      const targets: { ownerId: string; botId: string }[] = [];
+      const targets: BotRef[] = [];
       if (args.targetBotId?.trim()) {
         targets.push({
           ownerId: args.targetOwnerId?.trim() || scope.ownerId,
@@ -876,22 +973,63 @@ export function createCollabExtension(bridge: MessageBotBridge, resolveScope: (c
         return { output: [{ type: "text", text: "Provide targetBotId or peers." }], isError: true };
       }
 
-      const sender = formatSenderHeader({
-        kind: "agent",
-        id: `${scope.ownerId}:${scope.botId}`,
-        name: scope.botId,
-        ...(scope.threadId ? { threadId: scope.threadId } : {}),
-      });
-      const res = await bridge.deliverBotToBot({
+      const from: BotRef = { ownerId: scope.ownerId, botId: scope.botId };
+      const requestId = `message_bot:${api.taskId}`;
+      const chain = collab.exchangeChain(scope.conversationId);
+      const targetThreadId = args.threadId?.trim();
+      if (targetThreadId && !collab.listThreadMembers(targetThreadId).some((m) => m.ownerId === from.ownerId && m.botId === from.botId)) {
+        return { output: [{ type: "text", text: `message_bot: this Bot is not in thread ${targetThreadId}` }], isError: true };
+      }
+
+      const refusals: string[] = [];
+      const starts: BotRef[] = [];
+      const replies: { to: BotRef; grant: ReplyGrant }[] = [];
+      for (const target of targets) {
+        const key = botKey(target);
+        const grant = collab.findReplyGrant(scope.conversationId, target, requestId);
+        const decision = decide({
+          verb: "send",
+          network: NETWORK,
+          self: key === botKey(from),
+          target: collab.hasBot(target, from.ownerId)
+            ? { kind: "live", name: key, network: NETWORK, inbox: chain.includes(key) ? "replies" : "open", admin: false }
+            : { kind: "gone" },
+          grant: grant !== undefined,
+        });
+        if (decision.kind === "refused") refusals.push(refusalText(decision.why, key));
+        else if (decision.kind === "reply" && grant) replies.push({ to: target, grant });
+        else starts.push(target);
+      }
+      if (refusals.length > 0) {
+        return { output: [{ type: "text", text: refusals.join("\n") }], isError: true };
+      }
+
+      const common = {
+        requestId,
+        from,
         fromThreadId: scope.threadId,
-        fromOwnerId: scope.ownerId,
-        fromBotId: scope.botId,
-        targets,
-        message: `${sender}\n${args.message}`,
-        ...(args.groupTitle !== undefined ? { groupTitle: args.groupTitle } : {}),
-        ...(args.threadId !== undefined ? { targetThreadId: args.threadId } : {}),
-        allowSingleReply: scope.allowReplyToken && args.expectReply !== false,
-      });
+        askerId: scope.askerId,
+        text: args.message,
+        chain: [...chain, botKey(from)],
+      };
+      const sent: BotMessageDelivery[] = [];
+      for (const { to, grant } of replies) {
+        collab.spendReplyGrant(grant.grantId, requestId);
+        sent.push(await deliver({ ...common, targets: [to], targetThreadId: grant.replyThreadId, isReply: true, expectReply: false }));
+      }
+      if (starts.length > 0) {
+        sent.push(
+          await deliver({
+            ...common,
+            targets: starts,
+            ...(args.groupTitle !== undefined ? { groupTitle: args.groupTitle } : {}),
+            ...(targetThreadId ? { targetThreadId } : {}),
+            isReply: false,
+            expectReply: args.expectReply !== false,
+          }),
+        );
+      }
+      const res = sent.length === 1 ? sent[0] : sent;
 
       return {
         output: [{ type: "text", text: JSON.stringify(res, null, 2) }],

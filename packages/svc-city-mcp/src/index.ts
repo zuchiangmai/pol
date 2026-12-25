@@ -31,6 +31,7 @@ import {
 import { fromJson, isValue, isValueMap, toHex, toJson, valueProblem } from "@pol/zu";
 import { type Context, Service } from "cordis";
 import { compileThreadDeliverables } from "./deliverables.ts";
+import { memberOf } from "./member-request.ts";
 import {
   createPolMcpConnector,
   type DemosWireContext,
@@ -434,8 +435,8 @@ export async function apply(ctx: Context, _config: LiveFields<Config>): Promise<
       .catch(() => undefined);
   });
 
-  const httpHandler = createDemosHttpHandler(demos);
   ctx.inject(["http"], (httpCtx) => {
+    const httpHandler = createDemosHttpHandler(demos, (req) => memberOf(req, ctx.records, httpCtx.http.origins, isMember));
     httpCtx.http.mount({
       path: "pol-demos/",
       methods: ["GET", "POST"],

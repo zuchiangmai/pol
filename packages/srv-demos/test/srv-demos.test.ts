@@ -467,11 +467,11 @@ describe("@pol/srv-demos zero-business-code harness", () => {
     expect(whDup).toEqual({ accepted: false, matchedCount: 0 });
     await server.waitForThreadIdle(qTurn.threadId);
 
-    const handler = createDemosHttpHandler(server);
+    const handler = createDemosHttpHandler(server, () => "bob");
     const httpRes = await handler(
       new Request("http://127.0.0.1/demos/threads/list", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-demos-owner": "bob" },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({}),
       }),
     );

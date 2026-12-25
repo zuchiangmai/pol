@@ -3,25 +3,24 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, extname, isAbsolute, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
-import {
-  defineExtension,
-  defineSignal,
-  defineTool,
-  type Extension,
-  type Harness,
-  type Registry,
-  section,
-  type TaskId,
-} from "@earendil-works/pi-durable";
+import { defineExtension, defineSignal, defineTool, type Extension, type Registry, section, type TaskId } from "@earendil-works/pi-durable";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { createFitImagesExtension } from "@earendil-works/pi-durable/images/fit";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import { arr, bool, obj, opt, str } from "@earendil-works/pi-schema";
-import { type ConversationScope, createCollabExtension, type MessageBlock, type MessageBotBridge } from "./collab.ts";
+import {
+  type BotMessage,
+  type BotMessageDelivery,
+  type CollabStore,
+  type ConversationScope,
+  createCollabExtension,
+  type MessageBlock,
+} from "./collab.ts";
+import { type BotHistoryIndex, createBotHistoryExtension } from "./history.ts";
 import { createRakazoMemoryExtension, type SqliteMarkdownMemoryStore } from "./memory/index.ts";
+import { createSubagentsExtension } from "./subagents.ts";
 import type { ToolGate } from "./tool-gate.ts";
-import { type BotHistoryIndex, createBotHistoryExtension, createSubagentsExtension } from "./vendor-pi/index.ts";
 
 export const EXPECTED_TWELVE_PRIMITIVES = [
   "read",
@@ -71,7 +70,7 @@ export interface DemosQuestionRecord {
   readonly prompt: string;
   readonly options: readonly string[];
   readonly multiSelect: boolean;
-  readonly status: "pending" | "answered";
+  readonly status: "pending" | "answered" | "withdrawn";
   readonly answer?: string;
   readonly createdAt: number;
 }
@@ -335,7 +334,7 @@ export class ArtifactAndQuestionStore {
       prompt: String(r.prompt),
       options: JSON.parse(String(r.options_json || "[]")) as string[],
       multiSelect: Number(r.multi_select) === 1,
-      status: r.status === "answered" ? "answered" : "pending",
+      status: r.status === "answered" || r.status === "withdrawn" ? r.status : "pending",
       ...(typeof r.answer === "string" ? { answer: r.answer } : {}),
       createdAt: Number(r.created_at),
     };
@@ -364,6 +363,18 @@ export class ArtifactAndQuestionStore {
     const updated = this.getQuestion(questionId);
     if (!updated) throw new Error(`Question ${questionId} missing.`);
     return updated;
+  }
+
+  /** Closes the questions of a stopped thread, so it no longer waits for an answer. */
+  withdrawPendingQuestions(threadId: string): void {
+    for (const { questionId } of this.listPendingQuestions(threadId)) {
+      this.#db.prepare("UPDATE demos_questions SET status = 'withdrawn', updated_at = ? WHERE question_id = ?").run(Date.now(), questionId);
+      this.#updateThreadBlock(
+        threadId,
+        (b) => b.kind === "question" && b.questionId === questionId,
+        (b) => (b.kind === "question" ? { ...b, status: "answered" } : b),
+      );
+    }
   }
 }
 
@@ -503,12 +514,12 @@ export function installTwelvePrimitives(opts: {
   toolGate: ToolGate;
   memory: SqliteMarkdownMemoryStore;
   history: BotHistoryIndex;
-  collabBridge: MessageBotBridge;
-  getHarness: () => Harness;
+  collab: CollabStore;
+  deliverBotMessage: (message: BotMessage) => Promise<BotMessageDelivery>;
   resolveScope: (conversationId: number) => ConversationScope;
   resolveWorkspaceDir: (ownerId: string, botId: string) => string;
   renderSkillsPrompt: (scope: ConversationScope) => Promise<string | undefined> | string | undefined;
-  onSubagentCreated?: (parentConversationId: number, childConversationId: number) => void;
+  onSubagentCreated: (parentConversationId: number, childConversationId: number) => void;
   onThreadWaitingInput?: (threadId: string, waiting: boolean) => void;
 }): void {
   const [mcpGlobal, httpFetchGlobal] = opts.toolGate.createCodemodeGlobals(opts.resolveScope);
@@ -541,6 +552,6 @@ export function installTwelvePrimitives(opts: {
   );
   opts.registry.install(createRakazoMemoryExtension(opts.memory, opts.resolveScope));
   opts.registry.install(createBotHistoryExtension(opts.history, opts.resolveScope));
-  opts.registry.install(createSubagentsExtension(opts.getHarness, opts.onSubagentCreated));
-  opts.registry.install(createCollabExtension(opts.collabBridge, opts.resolveScope));
+  opts.registry.install(createSubagentsExtension(opts.onSubagentCreated));
+  opts.registry.install(createCollabExtension(opts.deliverBotMessage, opts.collab, opts.resolveScope));
 }

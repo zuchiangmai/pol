@@ -6,6 +6,7 @@ import { McpClient, type Tool as McpTool, type McpTransport, StdioTransport, Str
 import { fromHex, multikeyToDidKey, randomSecretKey, secretKeySigner, toHex, utf8 } from "@pol/zu";
 import { redactKeptToolText } from "rakazo-context";
 import type { ConversationScope, MessageBlock } from "./collab.ts";
+import { type HttpFetchNet, httpFetch } from "./http-fetch.ts";
 import type { AgentSecretVault } from "./vm-pool.ts";
 
 export interface AgentIdentity {
@@ -103,6 +104,7 @@ export class ToolGate {
   readonly #onDeviceWorkSubmitted:
     | ((item: DemosDeviceWorkRecord, opts: { approve: boolean; signedPayloadJson?: string }) => Promise<void> | void)
     | undefined;
+  readonly #httpNet: HttpFetchNet | undefined;
 
   constructor(opts: {
     db: DatabaseSync;
@@ -110,12 +112,14 @@ export class ToolGate {
     appendThreadBlock: (threadId: string, ownerId: string, botId: string, block: MessageBlock) => void;
     updateThreadBlock: (threadId: string, predicate: (b: MessageBlock) => boolean, updater: (b: MessageBlock) => MessageBlock) => void;
     onDeviceWorkSubmitted?: (item: DemosDeviceWorkRecord, res: { approve: boolean; signedPayloadJson?: string }) => Promise<void> | void;
+    httpNet?: HttpFetchNet;
   }) {
     this.#db = opts.db;
     this.#vault = opts.vault;
     this.#appendThreadBlock = opts.appendThreadBlock;
     this.#updateThreadBlock = opts.updateThreadBlock;
     this.#onDeviceWorkSubmitted = opts.onDeviceWorkSubmitted;
+    this.#httpNet = opts.httpNet;
     this.#db.exec(`
       CREATE TABLE IF NOT EXISTS demos_device_works (
         work_id TEXT PRIMARY KEY,
@@ -576,41 +580,18 @@ export class ToolGate {
       execute: async (rawArgs, api): Promise<JsonValue> => {
         const req = (rawArgs && typeof rawArgs === "object" ? rawArgs : {}) as Record<string, unknown>;
         const urlRaw = typeof req.url === "string" ? req.url.trim() : "";
-        let parsed: URL;
-        try {
-          parsed = new URL(urlRaw);
-        } catch {
-          return { ok: false, error: "Invalid URL." };
-        }
-        if (parsed.protocol !== "https:") {
-          return { ok: false, error: "Only https:// endpoints are permitted." };
-        }
-        const host = parsed.hostname.toLowerCase();
-        if (
-          host === "localhost" ||
-          host === "127.0.0.1" ||
-          host === "::1" ||
-          host === "169.254.169.254" ||
-          host.startsWith("10.") ||
-          host.startsWith("192.168.") ||
-          /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-          host.startsWith("100.64.") ||
-          host.endsWith(".internal")
-        ) {
-          return { ok: false, error: "Private, loopback, or metadata hosts are blocked." };
-        }
         const scope = resolveScope(Number(api.conversationId));
-        const headers: Record<string, string> = { "user-agent": "srv-demos/1.0" };
+        const headers: Record<string, string> = {};
         if (req.headers && typeof req.headers === "object" && !Array.isArray(req.headers)) {
           for (const [k, v] of Object.entries(req.headers as Record<string, unknown>)) {
-            if (typeof v === "string") headers[k] = v;
+            if (typeof v === "string") headers[k.toLowerCase()] = v;
           }
         }
         const secretsToRedact: string[] = [];
         if (typeof req.secretEnvName === "string" && req.secretEnvName.trim()) {
           const envName = req.secretEnvName.trim();
-          const secret =
-            this.#vault.getSecret(scope.ownerId, scope.botId, envName) ?? this.#vault.getSecret(scope.ownerId, "__shared__", envName);
+          const secrets = this.#vault.getAllEnvSecrets(scope.ownerId, scope.botId);
+          const secret = Object.hasOwn(secrets, envName) ? secrets[envName] : undefined;
           if (!secret) {
             return { ok: false, error: `Vault secret ${envName} is not configured for this Bot.` };
           }
@@ -620,20 +601,25 @@ export class ToolGate {
         }
         const body = typeof req.body === "string" ? req.body : undefined;
         if (body && !headers["content-type"]) headers["content-type"] = "application/json";
-        const method = typeof req.method === "string" ? req.method.toUpperCase() : "GET";
-        const resp = await fetch(parsed.toString(), {
-          method,
-          headers,
-          ...(body !== undefined ? { body } : {}),
-          signal: AbortSignal.timeout(25_000),
-        });
-        const rawText = (await resp.text()).slice(0, 32_768);
-        const redacted = redactKeptToolText(rawText, secretsToRedact);
-        return {
-          ok: resp.ok,
-          status: resp.status,
-          text: wrapUntrustedDataFence(parsed.origin, redacted),
-        };
+        try {
+          const answer = await httpFetch(
+            {
+              url: urlRaw,
+              ...(typeof req.method === "string" ? { method: req.method } : {}),
+              headers,
+              ...(body !== undefined ? { body } : {}),
+            },
+            this.#httpNet,
+          );
+          const redacted = redactKeptToolText(answer.text, secretsToRedact).slice(0, 32_768);
+          return {
+            ok: answer.status >= 200 && answer.status < 300,
+            status: answer.status,
+            text: wrapUntrustedDataFence(new URL(answer.url).origin, redacted),
+          };
+        } catch (err) {
+          return { ok: false, error: redactKeptToolText(err instanceof Error ? err.message : String(err), secretsToRedact) };
+        }
       },
     };
 

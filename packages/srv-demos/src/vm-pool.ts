@@ -16,7 +16,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { RemoteExecutionEnv, type SshTarget, sshConnection } from "@earendil-works/pi-env";
 import { exedev, quote as shellQuote, type VM } from "@exedev/sdk";
 import { EXECUTION_LEASE_MS, resolveBotWorkspacePath, shouldSkipPortableWorkspaceFile } from "rakazo-computer";
-import { redactKeptToolText } from "rakazo-context";
+import { createStreamingRedactor, redactKeptToolText } from "rakazo-context";
 
 export class AgentSecretVault {
   readonly #db: DatabaseSync;
@@ -101,6 +101,28 @@ export class AgentSecretVault {
   }
 }
 
+type OnOutput = NonNullable<ShellExecOptions["onOutput"]>;
+
+function redactedOutput(onOutput: OnOutput, secrets: readonly string[]): { readonly onOutput: OnOutput; end(context: Context): void } {
+  const streams = { stdout: createStreamingRedactor(secrets), stderr: createStreamingRedactor(secrets) };
+  const flush = (stream: ShellOutputInfo["stream"], context: Context) => {
+    const rest = redactKeptToolText(streams[stream].finish(), []);
+    if (rest) onOutput(rest, context, { stream });
+  };
+  const end = (context: Context) => {
+    flush("stdout", context);
+    flush("stderr", context);
+  };
+  return {
+    onOutput(text, context, info) {
+      if (info.skipped) end(context);
+      const shown = redactKeptToolText(streams[info.stream].push(text), []);
+      if (shown || info.skipped) onOutput(shown, context, info);
+    },
+    end,
+  };
+}
+
 interface ActiveVmLease {
   readonly env: ExecutionEnv;
   expiresAt: number;
@@ -114,34 +136,25 @@ function wrapRedactedEnv(
     options: ShellExecOptions | undefined,
     context: Context,
     injected: Record<string, string>,
-    secretValues: string[],
   ) => Promise<Result<ShellExecResult, ExecutionError>>,
 ): ExecutionEnv {
   return new Proxy(inner, {
     get(target, prop, receiver) {
       if (prop === "exec") {
-        return (
+        return async (
           command: string | readonly string[],
           options: ShellExecOptions | undefined,
           context: Context,
         ): Promise<Result<ShellExecResult, ExecutionError>> => {
           const injected = getSecrets();
-          const secretValues = Object.values(injected);
-          if (exeCloudExec) {
-            return exeCloudExec(command, options, context, injected, secretValues);
+          const output = options?.onOutput && redactedOutput(options.onOutput, Object.values(injected));
+          const redacted: ShellExecOptions = { ...options, ...(output ? { onOutput: output.onOutput } : {}) };
+          try {
+            if (exeCloudExec) return await exeCloudExec(command, redacted, context, injected);
+            return await target.exec(command, { ...redacted, env: { ...injected, ...(options?.env ?? {}) } }, context);
+          } finally {
+            output?.end(context);
           }
-          const origOnOutput = options?.onOutput;
-          const onOutput = origOnOutput
-            ? (text: string, ctx: Context, info: ShellOutputInfo) => {
-                origOnOutput(redactKeptToolText(text, secretValues), ctx, info);
-              }
-            : undefined;
-          const mergedOptions: ShellExecOptions = {
-            ...options,
-            env: { ...injected, ...(options?.env ?? {}) },
-            ...(onOutput ? { onOutput } : {}),
-          };
-          return target.exec(command, mergedOptions, context);
         };
       }
       const value = Reflect.get(target, prop, receiver);
@@ -257,7 +270,6 @@ export class DemosVmPool {
           options: ShellExecOptions | undefined,
           context: Context,
           injected: Record<string, string>,
-          secretValues: string[],
         ): Promise<Result<ShellExecResult, ExecutionError>> => {
           try {
             const vm = await this.#ensureExeVm(key, remoteCwd);
@@ -271,10 +283,10 @@ export class DemosVmPool {
             const fullCmd = `${envPrefix ? `${envPrefix}; ` : ""}cd ${shellQuote(remoteCwd)} && ${cmdText}`;
             const res = await vm.ssh(fullCmd, {
               onStdout: (chunk) => {
-                options?.onOutput?.(redactKeptToolText(chunk, secretValues), context, { stream: "stdout" });
+                options?.onOutput?.(chunk, context, { stream: "stdout" });
               },
               onStderr: (chunk) => {
-                options?.onOutput?.(redactKeptToolText(chunk, secretValues), context, { stream: "stderr" });
+                options?.onOutput?.(chunk, context, { stream: "stderr" });
               },
             });
             await vm.download(remoteCwd, localCwd).catch(() => undefined);

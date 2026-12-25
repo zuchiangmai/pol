@@ -5,9 +5,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { loadSkillCatalog, manifest, parseSkill, type SkillManifestEntry } from "agents/skills";
 import { Cron } from "croner";
+import { buildSkillMd, parseSkillMd } from "rakazo-context/agent-skill";
 import type { DemosThreadState } from "./collab.ts";
+import { formatSenderHeader } from "./senders.ts";
 import { wrapUntrustedDataFence } from "./tool-gate.ts";
-import { formatSenderHeader } from "./vendor-pi/index.ts";
 
 export interface DemosSkillSummary {
   readonly slug: string;
@@ -45,6 +46,23 @@ export function resolvePortableSkillsDir(): string | undefined {
     cur = parent;
   }
   return undefined;
+}
+
+function skillMarkdown(slug: string, given: string): { markdown: string; description: string } {
+  const parsed = parseSkillMd(given);
+  if ("error" in parsed) throw new Error(`Skill ${slug}: ${parsed.error}`);
+  const markdown = parseSkill(given, { directory: slug }).ok ? given : buildSkillMd({ ...parsed, name: slug });
+  return { markdown, description: parsed.description };
+}
+
+function checkSchedule(schedule: string, timezone: string): void {
+  let next: Date | null;
+  try {
+    next = new Cron(schedule, { timezone, paused: true }).nextRun();
+  } catch (err) {
+    throw new Error(`Schedule "${schedule}" (${timezone}) is not valid: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!next) throw new Error(`Schedule "${schedule}" (${timezone}) has no next run.`);
 }
 
 export class RoutineAndSkillManager {
@@ -225,9 +243,10 @@ export class RoutineAndSkillManager {
       return this.listSkills(opts.ownerId, opts.botId);
     }
     const name = opts.name?.trim() || opts.slug;
-    const summary = opts.summary?.trim() || name;
-    const body = (opts.steps ?? [summary]).map((s, i) => `${i + 1}. ${s}`).join("\n");
-    const markdown = opts.markdown?.trim() || `---\nname: ${opts.slug}\ndescription: ${summary.replace(/\n/g, " ")}\n---\n\n${body}\n`;
+    const given = opts.markdown?.trim() ? skillMarkdown(opts.slug, opts.markdown) : undefined;
+    const summary = opts.summary?.trim() || given?.description || name;
+    const body = `${(opts.steps ?? [summary]).map((s, i) => `${i + 1}. ${s}`).join("\n")}\n`;
+    const markdown = given?.markdown ?? buildSkillMd({ name: opts.slug, description: summary, body });
     const rev = randomUUID().slice(0, 8);
     this.#db
       .prepare(
@@ -274,6 +293,10 @@ export class RoutineAndSkillManager {
     const id = opts.id?.trim() || `rtn_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
     const now = Date.now();
     const tz = opts.timezone?.trim() || "UTC";
+    const schedule = opts.schedule?.trim() || undefined;
+    if (schedule) checkSchedule(schedule, tz);
+    const existing = this.getRoutine(id);
+    if (existing && existing.ownerId !== opts.ownerId) throw new Error(`Routine ${id} not found.`);
     const enabled = opts.enabled !== false ? 1 : 0;
     this.#db
       .prepare(
@@ -289,7 +312,7 @@ export class RoutineAndSkillManager {
            event_type = excluded.event_type,
            updated_at = excluded.updated_at`,
       )
-      .run(id, opts.ownerId, opts.botId, opts.name, opts.prompt, enabled, opts.schedule ?? null, tz, opts.eventType ?? null, now, now);
+      .run(id, opts.ownerId, opts.botId, opts.name, opts.prompt, enabled, schedule ?? null, tz, opts.eventType ?? null, now, now);
     this.#armCron(id);
     const saved = this.getRoutine(id);
     if (!saved) throw new Error(`Failed to load routine ${id}`);
@@ -311,10 +334,11 @@ export class RoutineAndSkillManager {
   }
 
   removeRoutine(ownerId: string, id: string): boolean {
+    const res = this.#db.prepare("DELETE FROM demos_routines WHERE id = ? AND owner_id = ?").run(id, ownerId);
+    if (res.changes === 0) return false;
     this.#crons.get(id)?.stop();
     this.#crons.delete(id);
-    const res = this.#db.prepare("DELETE FROM demos_routines WHERE id = ? AND owner_id = ?").run(id, ownerId);
-    return res.changes > 0;
+    return true;
   }
 
   async runRoutineNow(ownerId: string, id: string): Promise<{ threadId?: string; state: DemosThreadState; skipped?: boolean }> {
@@ -403,11 +427,13 @@ export class RoutineAndSkillManager {
           botId: r.botId,
           prompt: r.prompt,
           requestId: `cron:${r.id}:${minuteSlot}`,
-        }).then((res) => {
-          this.#db
-            .prepare("UPDATE demos_routines SET last_run_at = ?, last_thread_id = ? WHERE id = ?")
-            .run(Date.now(), res.threadId, r.id);
-        });
+        })
+          .then((res) => {
+            this.#db
+              .prepare("UPDATE demos_routines SET last_run_at = ?, last_thread_id = ? WHERE id = ?")
+              .run(Date.now(), res.threadId, r.id);
+          })
+          .catch((err: unknown) => console.warn(JSON.stringify({ source: "demos.routine", id: r.id, error: String(err) })));
       });
       this.#crons.set(id, job);
     } catch {

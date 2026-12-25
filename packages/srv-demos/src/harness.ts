@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -28,12 +29,23 @@ import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { NodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { SshTarget } from "@earendil-works/pi-env";
-import { CollabStore, type ConversationScope, type DemosThreadState, type MessageBlock, type MessageBotBridge } from "./collab.ts";
+import { callFailed, resultStatus } from "pi-roam-parts";
+import {
+  type BotMessage,
+  type BotMessageDelivery,
+  type BotRef,
+  botKey,
+  CollabStore,
+  type DemosThreadState,
+  type MessageBlock,
+} from "./collab.ts";
+import { BotHistoryIndex } from "./history.ts";
+import type { HttpFetchNet } from "./http-fetch.ts";
 import { SqliteMarkdownMemoryStore } from "./memory/index.ts";
 import { RoutineAndSkillManager, resolvePortableSkillsDir } from "./routines.ts";
+import { formatSenderHeader, isSubagentReport, stripSenderEnvelope } from "./senders.ts";
 import { type DemosDeviceWorkRecord, type McpConnectorSpec, ToolGate } from "./tool-gate.ts";
 import { ArtifactAndQuestionStore, installTwelvePrimitives, QuestionSignal } from "./tools.ts";
-import { BotHistoryIndex, formatSenderHeader } from "./vendor-pi/index.ts";
 import { AgentSecretVault, DemosVmPool } from "./vm-pool.ts";
 
 const SYSTEM_BASE_INSTRUCTIONS =
@@ -92,14 +104,8 @@ function clampSingleLine(raw: string, maxLen = 220): string {
   return clean.length <= maxLen ? clean : `${clean.slice(0, maxLen - 1)}…`;
 }
 
-function stripSenderEnvelope(raw: string): string {
-  let out = raw;
-  if (out.startsWith("<chat")) {
-    const closeIdx = out.indexOf("</chat>");
-    if (closeIdx !== -1) out = out.slice(closeIdx + "</chat>".length).trimStart();
-  }
-  out = out.replace(/^<sender\b[^>]*\/>\s*/m, "");
-  return out;
+function threadIdFor(...parts: readonly string[]): string {
+  return `thr_${createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 16)}`;
 }
 
 function summarizeGenericToolDetail(name: string, rawArgs: unknown): string | undefined {
@@ -173,6 +179,16 @@ export interface DemosHarnessOptions {
     item: DemosDeviceWorkRecord,
     res: { approve: boolean; signedPayloadJson?: string },
   ) => Promise<void> | void;
+  /** How `http_fetch` resolves and requests an address; tests replace it. */
+  readonly httpNet?: HttpFetchNet;
+}
+
+interface BotContextRequest {
+  readonly threadId: string;
+  readonly ownerId: string;
+  readonly askerId?: string;
+  readonly botId: string;
+  readonly soul?: string;
 }
 
 export class DemosHarness {
@@ -190,8 +206,10 @@ export class DemosHarness {
   readonly artifactsAndQuestions: ArtifactAndQuestionStore;
   readonly routines: RoutineAndSkillManager;
   readonly #defaultModel: ModelRef | undefined;
-  readonly #childConversationScopes = new Map<number, ConversationScope>();
   readonly #pendingRunEnds = new Set<Promise<void>>();
+  readonly #contexts = new Map<string, Promise<unknown>>();
+  #deliveries: Promise<unknown> = Promise.resolve();
+  #closed = false;
 
   private constructor(opts: {
     dataDir: string;
@@ -272,6 +290,7 @@ export class DemosHarness {
       appendThreadBlock,
       updateThreadBlock,
       ...(opts.onDeviceWorkSubmitted ? { onDeviceWorkSubmitted: opts.onDeviceWorkSubmitted } : {}),
+      ...(opts.httpNet ? { httpNet: opts.httpNet } : {}),
     });
     if (opts.mcpServers) {
       for (const s of opts.mcpServers) toolGate.registerMcpServer(s);
@@ -302,120 +321,10 @@ export class DemosHarness {
       },
     });
 
-    const childScopes = new Map<number, ConversationScope>();
-    const resolveScope = (conversationId: number): ConversationScope => {
-      const childHit = childScopes.get(conversationId);
-      if (childHit) return childHit;
-      return collab.resolveConversationScope(conversationId);
-    };
-
-    const collabBridge: MessageBotBridge = {
-      deliverBotToBot: async (req) => {
-        let targetThreadId = req.targetThreadId?.trim();
-        if (!targetThreadId) {
-          if (req.groupTitle?.trim() || req.targets.length > 1) {
-            const room = collab.createThread({
-              ownerId: req.fromOwnerId,
-              botId: req.fromBotId,
-              title: req.groupTitle?.trim() || `${req.fromBotId} collaboration`,
-              isGroup: true,
-              members: req.targets.map((t) => ({
-                memberKind: "bot" as const,
-                ownerId: t.ownerId,
-                botId: t.botId,
-                displayName: t.botId,
-              })),
-            });
-            targetThreadId = room.threadId;
-          } else {
-            const single = req.targets[0];
-            if (!single) throw new Error("Missing target bot.");
-            const home = collab.createThread({
-              ownerId: single.ownerId,
-              botId: single.botId,
-              isHome: true,
-            });
-            targetThreadId = home.threadId;
-          }
-        } else {
-          for (const t of req.targets) {
-            collab.addThreadMember({
-              threadId: targetThreadId,
-              memberKind: "bot",
-              ownerId: t.ownerId,
-              botId: t.botId,
-              displayName: t.botId,
-            });
-          }
-        }
-
-        if (req.fromThreadId && req.fromThreadId !== targetThreadId) {
-          for (const t of req.targets) {
-            collab.appendMessage({
-              threadId: req.fromThreadId,
-              role: "bot",
-              authorId: req.fromOwnerId,
-              authorBotId: req.fromBotId,
-              blocks: [
-                {
-                  kind: "bot_message",
-                  direction: "sent",
-                  peerOwnerId: t.ownerId,
-                  peerBotId: t.botId,
-                  text: req.message,
-                },
-              ],
-            });
-          }
-        }
-
-        const appended = collab.appendMessage({
-          threadId: targetThreadId,
-          role: "bot",
-          authorId: req.fromOwnerId,
-          authorBotId: req.fromBotId,
-          blocks: [
-            {
-              kind: "bot_message",
-              direction: "received",
-              peerOwnerId: req.fromOwnerId,
-              peerBotId: req.fromBotId,
-              text: req.message,
-            },
-            { kind: "text", text: req.message },
-          ],
-        });
-
-        const delivered: { ownerId: string; botId: string; conversationId: number }[] = [];
-        for (const t of req.targets) {
-          const { conv } = await instanceRef.ensureBotContext({
-            threadId: targetThreadId,
-            ownerId: t.ownerId,
-            askerId: req.fromOwnerId,
-            botId: t.botId,
-            allowReplyToken: req.allowSingleReply,
-          });
-          const digest = collab.buildRoomDigestAndAdvance(targetThreadId, t.ownerId, t.botId, appended.message.seq);
-          const fullInput = digest ? `${digest}\n\n${req.message}` : req.message;
-          collab.updateThreadMeta(targetThreadId, { state: "running" });
-          await conv.submit(
-            {
-              type: "input",
-              content: fullInput,
-              onAbort: "keep",
-              whenBusy: "followUp",
-            },
-            BACKGROUND_CONTEXT,
-          );
-          delivered.push({ ownerId: t.ownerId, botId: t.botId, conversationId: Number(conv.id) });
-        }
-        return { threadId: targetThreadId, delivered };
-      },
-    };
+    const resolveScope = (conversationId: number) => collab.resolveConversationScope(conversationId);
 
     const registry = createRegistry();
     const imageProcessor = await createNodePiImages();
-    let harnessRef!: Harness;
 
     installTwelvePrimitives({
       registry,
@@ -424,14 +333,12 @@ export class DemosHarness {
       toolGate,
       memory,
       history,
-      collabBridge,
-      getHarness: () => harnessRef,
+      collab,
+      deliverBotMessage: (message) => instanceRef.deliverBotMessage(message),
       resolveScope,
       resolveWorkspaceDir: (ownerId, botId) => vmPool.botWorkspaceDir(ownerId, botId),
       renderSkillsPrompt: (scope) => routines.renderSkillsPrompt(scope.ownerId, scope.botId),
-      onSubagentCreated: (parentConvId, childConvId) => {
-        childScopes.set(childConvId, resolveScope(parentConvId));
-      },
+      onSubagentCreated: (parentConvId, childConvId) => collab.bindSubagent(parentConvId, childConvId),
       onThreadWaitingInput: (threadId, waiting) => {
         collab.updateThreadMeta(threadId, { state: waiting ? "waiting_input" : "running" });
       },
@@ -445,8 +352,8 @@ export class DemosHarness {
             async onRunEnd(end, api, ctx) {
               const runEndWork = (async () => {
                 const convNum = Number(api.conversationId);
-                if (childScopes.has(convNum)) return;
                 const scope = resolveScope(convNum);
+                if (scope.isSubagent) return;
                 const page = await api.entries(end.first !== undefined ? { minEntryId: end.first } : {}, 80, undefined, ctx);
                 const orderedEntries = [...page.items].sort((a, b) => Number(a.id) - Number(b.id));
 
@@ -458,7 +365,7 @@ export class DemosHarness {
                   if (ToolResultEntry.is(entry)) {
                     const m = entry.model?.[0];
                     if (m?.role === "toolResult") {
-                      resultFailures.set(m.toolCallId, m.isError === true);
+                      resultFailures.set(m.toolCallId, callFailed(resultStatus(entry)));
                     }
                   }
                 }
@@ -467,7 +374,7 @@ export class DemosHarness {
                   if (UserEntry.is(entry)) {
                     const msg = entry.model?.[0];
                     const txt = typeof msg?.content === "string" ? msg.content : msg?.content ? contentText(msg.content) : "";
-                    if (txt && scope.threadId) {
+                    if (txt && scope.threadId && !isSubagentReport(txt)) {
                       history.indexEntry({
                         ownerId: scope.ownerId,
                         botId: scope.botId,
@@ -584,7 +491,6 @@ export class DemosHarness {
       },
       BACKGROUND_CONTEXT,
     );
-    harnessRef = harness;
 
     instanceRef = new DemosHarness({
       dataDir: opts.dataDir,
@@ -602,14 +508,10 @@ export class DemosHarness {
       routines,
       ...(opts.defaultModel ? { defaultModel: opts.defaultModel } : {}),
     });
-    for (const [k, v] of childScopes.entries()) instanceRef.#childConversationScopes.set(k, v);
-    const origSet = childScopes.set.bind(childScopes);
-    childScopes.set = (k, v) => {
-      instanceRef.#childConversationScopes.set(k, v);
-      return origSet(k, v);
-    };
-
     routines.startAllCrons();
+    setImmediate(() => {
+      if (!instanceRef.#closed) harness.resume();
+    });
     return instanceRef;
   }
 
@@ -625,20 +527,29 @@ export class DemosHarness {
     return selectActiveModel(this.#defaultModel);
   }
 
-  async ensureBotContext(opts: {
-    threadId: string;
-    ownerId: string;
-    askerId: string;
-    botId: string;
-    soul?: string;
-    allowReplyToken?: boolean;
-  }): Promise<{ conversationId: number; conv: Conversation }> {
+  /** A Bot's conversation in a thread, made once. Without `askerId`, whom the Bot works for stays as it is. */
+  ensureBotContext(opts: BotContextRequest): Promise<{ conversationId: number; conv: Conversation }> {
+    const key = JSON.stringify([opts.threadId, opts.ownerId, opts.botId]);
+    const context = (this.#contexts.get(key) ?? Promise.resolve()).then(() => this.#ensureBotContext(opts));
+    const settled = context.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#contexts.set(key, settled);
+    void settled.then(() => {
+      if (this.#contexts.get(key) === settled) this.#contexts.delete(key);
+    });
+    return context;
+  }
+
+  async #ensureBotContext(opts: BotContextRequest): Promise<{ conversationId: number; conv: Conversation }> {
     const bot = this.collab.ensureBot({
       ownerId: opts.ownerId,
       botId: opts.botId,
       ...(opts.soul !== undefined ? { soul: opts.soul } : {}),
     });
     const existing = this.collab.getContext(opts.threadId, opts.ownerId, opts.botId);
+    const askerId = opts.askerId ?? existing?.askerId ?? opts.ownerId;
     if (existing) {
       const conv = await this.harness.conversation(existing.conversationId as ConversationId, BACKGROUND_CONTEXT);
       if (conv) {
@@ -647,8 +558,7 @@ export class DemosHarness {
           ownerId: opts.ownerId,
           botId: opts.botId,
           conversationId: existing.conversationId,
-          askerId: opts.askerId,
-          ...(opts.allowReplyToken !== undefined ? { allowReplyToken: opts.allowReplyToken } : {}),
+          askerId,
         });
         if (opts.soul !== undefined) {
           const cid = conv.id;
@@ -680,10 +590,17 @@ export class DemosHarness {
       ownerId: opts.ownerId,
       botId: opts.botId,
       conversationId: convNum,
-      askerId: opts.askerId,
-      ...(opts.allowReplyToken !== undefined ? { allowReplyToken: opts.allowReplyToken } : {}),
+      askerId,
     });
     return { conversationId: convNum, conv };
+  }
+
+  /** The conversation of a thread's own Bot, made on first use. */
+  async threadConversation(threadId: string): Promise<Conversation> {
+    const thread = this.collab.getThread(threadId);
+    if (!thread) throw new Error(`Thread ${threadId} not found.`);
+    const { ownerId, botId } = thread;
+    return (await this.ensureBotContext({ threadId, ownerId, botId })).conv;
   }
 
   async sendToThread(opts: {
@@ -700,6 +617,9 @@ export class DemosHarness {
   }): Promise<{ threadId: string; conversationId: number; state: DemosThreadState }> {
     const botId = opts.botId?.trim() || "demos";
     let thread = opts.threadId ? this.collab.getThread(opts.threadId) : undefined;
+    if (thread && !this.collab.isInThread(thread.threadId, opts.ownerId) && !this.collab.isInThread(thread.threadId, opts.askerId)) {
+      throw new Error(`Thread ${thread.threadId} not found.`);
+    }
     if (!thread) {
       thread = this.collab.createThread({
         ...(opts.threadId ? { threadId: opts.threadId } : {}),
@@ -750,9 +670,9 @@ export class DemosHarness {
         askerId: opts.askerId,
         botId: tb.botId,
         ...(opts.soul !== undefined && tb.botId === botId ? { soul: opts.soul } : {}),
-        allowReplyToken: true,
       });
       if (tb.botId === botId || primaryConvId === 0) primaryConvId = conversationId;
+      this.collab.setExchangeChain(conversationId, []);
       const digest = thread.isGroup
         ? this.collab.buildRoomDigestAndAdvance(thread.threadId, tb.ownerId, tb.botId, appended.message.seq)
         : "";
@@ -773,12 +693,114 @@ export class DemosHarness {
     return { threadId: thread.threadId, conversationId: primaryConvId, state };
   }
 
+  /** Delivers what `message_bot` sends, one message at a time. The same `requestId` again delivers nothing twice. */
+  deliverBotMessage(message: BotMessage): Promise<BotMessageDelivery> {
+    const delivery = this.#deliveries.then(() => this.#deliverBotMessage(message));
+    this.#deliveries = delivery.catch(() => undefined);
+    return delivery;
+  }
+
+  #threadForBotMessage(message: BotMessage): string {
+    const { from, targets, targetThreadId } = message;
+    const targetMembers = targets.map((t) => ({ memberKind: "bot" as const, ...t, displayName: t.botId }));
+    if (targetThreadId) {
+      if (!message.isReply) for (const member of targetMembers) this.collab.addThreadMember({ threadId: targetThreadId, ...member });
+      return targetThreadId;
+    }
+    const [only, ...others] = targets;
+    if (!only) throw new Error("Missing target bot.");
+    if (message.groupTitle?.trim() || others.length > 0) {
+      return this.collab.createThread({
+        threadId: threadIdFor("room", message.requestId),
+        ...from,
+        title: message.groupTitle?.trim() || `${from.botId} collaboration`,
+        isGroup: true,
+        members: targetMembers,
+      }).threadId;
+    }
+    if (only.ownerId === from.ownerId && message.askerId === from.ownerId) {
+      return this.collab.createThread({ ...only, isHome: true }).threadId;
+    }
+    return this.collab.createThread({
+      threadId: threadIdFor("pair", ...[botKey(from), botKey(only)].sort(), message.askerId),
+      ...from,
+      title: `${from.botId} · ${only.botId}`,
+      isGroup: true,
+      members: targetMembers,
+    }).threadId;
+  }
+
+  async #deliverBotMessage(message: BotMessage): Promise<BotMessageDelivery> {
+    const { from, targets, fromThreadId, requestId } = message;
+    const threadId = this.#threadForBotMessage(message);
+    const delivery = `${requestId}:${targets.map(botKey).join(",")}`;
+    if (fromThreadId !== threadId) {
+      for (const t of targets) {
+        this.collab.appendMessage({
+          threadId: fromThreadId,
+          role: "bot",
+          authorId: from.ownerId,
+          authorBotId: from.botId,
+          requestId: `${requestId}:sent:${botKey(t)}`,
+          blocks: [{ kind: "bot_message", direction: "sent", peerOwnerId: t.ownerId, peerBotId: t.botId, text: message.text }],
+        });
+      }
+    }
+    const appended = this.collab.appendMessage({
+      threadId,
+      role: "bot",
+      authorId: from.ownerId,
+      authorBotId: from.botId,
+      requestId: delivery,
+      blocks: [
+        { kind: "bot_message", direction: "received", peerOwnerId: from.ownerId, peerBotId: from.botId, text: message.text },
+        { kind: "text", text: message.text },
+      ],
+    });
+    const sender = formatSenderHeader({ kind: "agent", id: botKey(from), name: from.botId, threadId });
+    const delivered: { ownerId: string; botId: string; conversationId: number }[] = [];
+    for (const target of targets) {
+      const conversationId = await this.#submitBotMessage(message, target, threadId, appended.message.seq, sender);
+      delivered.push({ ...target, conversationId });
+    }
+    return { threadId, delivered };
+  }
+
+  async #submitBotMessage(message: BotMessage, target: BotRef, threadId: string, seq: number, sender: string): Promise<number> {
+    const { from, fromThreadId, requestId } = message;
+    const asking = message.isReply ? this.collab.getContext(threadId, target.ownerId, target.botId)?.askerId : undefined;
+    const { conversationId, conv } = await this.ensureBotContext({ threadId, ...target, askerId: asking ?? message.askerId });
+    const live = await this.harness.snapshot(LiveDoc, conv.id, BACKGROUND_CONTEXT);
+    const current = live?.run === undefined ? [] : this.collab.exchangeChain(conversationId);
+    this.collab.setExchangeChain(conversationId, [...current, ...message.chain]);
+    if (message.expectReply) {
+      this.collab.giveReplyGrant({ holderConversationId: conversationId, from, replyThreadId: fromThreadId, requestId });
+    }
+    const digest = this.collab.getThread(threadId)?.isGroup
+      ? this.collab.buildRoomDigestAndAdvance(threadId, target.ownerId, target.botId, seq)
+      : "";
+    this.collab.updateThreadMeta(threadId, { state: "running" });
+    await conv.submit(
+      {
+        type: "input",
+        content: [digest, `${sender}\n${message.text}`].filter(Boolean).join("\n\n"),
+        onAbort: "keep",
+        whenBusy: "followUp",
+        requestId: `${requestId}:${botKey(target)}`,
+      },
+      BACKGROUND_CONTEXT,
+    );
+    return conversationId;
+  }
+
   async stopThread(threadId: string): Promise<{ threadId: string; state: DemosThreadState }> {
     const contexts = this.collab.listContextsForThread(threadId);
     for (const c of contexts) {
       const conv = await this.harness.conversation(c.conversationId as ConversationId, BACKGROUND_CONTEXT);
-      await conv?.abort(BACKGROUND_CONTEXT);
+      await conv?.abort(BACKGROUND_CONTEXT, { background: true });
     }
+    this.artifactsAndQuestions.withdrawPendingQuestions(threadId);
+    await Promise.allSettled([...this.#pendingRunEnds]);
     this.collab.updateThreadMeta(threadId, { state: "stopped" });
     return { threadId, state: "stopped" };
   }
@@ -792,6 +814,7 @@ export class DemosHarness {
     if (!q || q.threadId !== opts.threadId) {
       throw new Error(`Pending question ${opts.questionId} not found on thread ${opts.threadId}.`);
     }
+    if (q.status === "withdrawn") throw new Error(`Question ${opts.questionId} was withdrawn when the thread was stopped.`);
     this.artifactsAndQuestions.markQuestionAnswered(opts.questionId, opts.answer);
     await this.harness.signal(Number(q.taskId) as TaskId, QuestionSignal, opts.questionId, { answer: opts.answer }, BACKGROUND_CONTEXT);
     const state = await this.computeThreadState(opts.threadId);
@@ -824,7 +847,7 @@ export class DemosHarness {
     for (const c of contexts) {
       const live = await this.harness.snapshot(LiveDoc, c.conversationId as ConversationId, BACKGROUND_CONTEXT);
       if (live?.run !== undefined) anyRunning = true;
-      if (live?.runFailure !== undefined) anyFailed = true;
+      if (live?.runFailure !== undefined && live.runFailure.reason !== "aborted") anyFailed = true;
     }
     if (anyRunning) return "running";
     if (anyFailed) return "failed";
@@ -876,7 +899,7 @@ export class DemosHarness {
         if (msg?.role !== "user") continue;
         const rawText = typeof msg.content === "string" ? msg.content : contentText(msg.content);
         const visibleText = stripSenderEnvelope(rawText);
-        if (!visibleText.trim()) continue;
+        if (!visibleText.trim() || isSubagentReport(rawText)) continue;
         const matchedReq = userReqs.find((r) => !usedReqSeqs.has(r.seq) && r.text === visibleText);
         if (matchedReq) usedReqSeqs.add(matchedReq.seq);
         entries.push({
@@ -939,10 +962,11 @@ export class DemosHarness {
       } else if (ToolResultEntry.is(entry)) {
         const msg = entry.model?.[0];
         if (msg?.role !== "toolResult") continue;
-        const isError = msg.isError === true;
+        const status = resultStatus(entry);
+        const isError = callFailed(status);
         const detail = callDetails.get(msg.toolCallId)?.detail;
         let artifactId: string | undefined;
-        if (!isError && msg.toolName === "attach_artifact") {
+        if (status === "done" && msg.toolName === "attach_artifact") {
           try {
             const parsedOut = JSON.parse(contentText(msg.content)) as { artifactId?: unknown };
             if (typeof parsedOut?.artifactId === "string" && parsedOut.artifactId) {
@@ -959,7 +983,7 @@ export class DemosHarness {
           ...(isError ? { isError: true } : {}),
           ...(detail ? { detail } : {}),
           ...(artifactId ? { artifactId } : {}),
-          data: JSON.stringify({ ok: !isError, ...(detail ? { detail } : {}), ...(artifactId ? { artifactId } : {}) }),
+          data: JSON.stringify({ ok: !isError, status, ...(detail ? { detail } : {}), ...(artifactId ? { artifactId } : {}) }),
         });
       }
     }
@@ -1053,6 +1077,7 @@ export class DemosHarness {
   }
 
   async close(): Promise<void> {
+    this.#closed = true;
     this.routines.stopAllCrons();
     await this.harness.close(BACKGROUND_CONTEXT);
     await this.piStorage.close(BACKGROUND_CONTEXT);
