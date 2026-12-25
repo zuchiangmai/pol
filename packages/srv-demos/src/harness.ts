@@ -31,6 +31,7 @@ import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { NodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { SshTarget } from "@earendil-works/pi-env";
 import { callFailed, resultStatus } from "pi-roam-parts";
+import { CloudComputers } from "./cloud-computers.ts";
 import {
   type ActsFor,
   type BotMessage,
@@ -186,9 +187,9 @@ export interface DemosHarnessOptions {
   readonly mcpServers?: readonly McpConnectorSpec[];
   readonly exeToken?: string;
   readonly exePool?: string;
-  /** The cloud computer that a Bot's own is copied from. Without it, a Bot starts with an empty one. */
+  /** The cloud computer that an owner's is copied from. Without it, an owner starts with an empty one. */
   readonly exeBaseVm?: string;
-  readonly sshTargetFactory?: (botKey: string) => SshTarget | undefined;
+  readonly sshTargetFactory?: (ownerId: string) => SshTarget | undefined;
   /** Runs commands on this machine, unconfined, when there is no cloud computer. For development only. */
   readonly localCommands?: boolean;
   /** Checks and delivers a record that the owner signed on their own device to approve `item`. */
@@ -272,17 +273,13 @@ export class DemosHarness {
     const memory = new SqliteMarkdownMemoryStore(db);
     const history = new BotHistoryIndex(db);
     const vault = new AgentSecretVault(db, opts.dataDir);
+    const exeToken = (opts.exeToken ?? process.env.EXE_TOKEN)?.trim();
+    const exePool = (opts.exePool ?? process.env.EXE_POOL)?.trim() || "demospol";
     const vmPool = new DemosVmPool({
       dataDir: opts.dataDir,
       vault,
       ...(skillsRoot !== undefined ? { skillsRoot } : {}),
-      ...((opts.exeToken ?? process.env.EXE_TOKEN)
-        ? {
-            exeToken: (opts.exeToken ?? process.env.EXE_TOKEN) as string,
-            exePool: opts.exePool ?? process.env.EXE_POOL ?? "demospol",
-            ...(opts.exeBaseVm ? { exeBaseVm: opts.exeBaseVm } : {}),
-          }
-        : {}),
+      computers: exeToken ? new CloudComputers(db, { token: exeToken, pool: exePool, baseVm: opts.exeBaseVm?.trim() }) : undefined,
       ...(opts.sshTargetFactory ? { sshTargetFactory: opts.sshTargetFactory } : {}),
       ...(opts.localCommands ? { localCommands: true } : {}),
     });

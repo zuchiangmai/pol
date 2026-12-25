@@ -6,6 +6,7 @@ import type { Context } from "@earendil-works/chord/context";
 import {
   type ExecutionEnv,
   ExecutionError,
+  err,
   ok,
   type Result,
   type ShellExecOptions,
@@ -14,9 +15,10 @@ import {
 } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { RemoteExecutionEnv, type SshTarget, sshConnection } from "@earendil-works/pi-env";
-import { exedev, quote as shellQuote, type VM } from "@exedev/sdk";
+import { quote as shellQuote } from "@exedev/sdk";
 import { EXECUTION_LEASE_MS, resolveBotWorkspacePath, shouldSkipPortableWorkspaceFile } from "rakazo-computer";
 import { createStreamingRedactor, redactKeptToolText } from "rakazo-context";
+import type { CloudComputers } from "./cloud-computers.ts";
 import { confineFiles, pathInside } from "./workspace-files.ts";
 
 export class AgentSecretVault {
@@ -132,22 +134,34 @@ export interface WorkspaceScope {
 }
 
 const NO_COMPUTER = "This Bot has no cloud computer, so it cannot run commands. Its files, connectors and codemode still work.";
+const OWNERS_COMPUTER =
+  "Only this Bot's owner can have it run commands, because the cloud computer holds the work of all the owner's Bots. Its files, connectors and codemode still work.";
+
+type CloudExec = (
+  command: string | readonly string[],
+  options: ShellExecOptions | undefined,
+  context: Context,
+  injected: Record<string, string>,
+) => Promise<Result<ShellExecResult, ExecutionError>>;
+
+const refuse =
+  (reason: string): CloudExec =>
+  async () =>
+    err(new ExecutionError("spawn_error", reason));
+
+const shortHash = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 12);
+
+function cloudFolder(botId: string): string {
+  const plain = botId.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return posix.join("/workspace/bots", plain === botId ? plain : `${plain}-${shortHash(botId)}`);
+}
 
 interface ActiveVmLease {
   readonly env: ExecutionEnv;
   expiresAt: number;
 }
 
-function wrapRedactedEnv(
-  inner: ExecutionEnv,
-  getSecrets: () => Record<string, string>,
-  exeCloudExec?: (
-    command: string | readonly string[],
-    options: ShellExecOptions | undefined,
-    context: Context,
-    injected: Record<string, string>,
-  ) => Promise<Result<ShellExecResult, ExecutionError>>,
-): ExecutionEnv {
+function wrapRedactedEnv(inner: ExecutionEnv, getSecrets: () => Record<string, string>, exeCloudExec?: CloudExec): ExecutionEnv {
   return new Proxy(inner, {
     get(target, prop, receiver) {
       if (prop === "exec") {
@@ -179,37 +193,29 @@ export class DemosVmPool {
   readonly #skillsRoot: string | undefined;
   readonly #leases = new Map<string, ActiveVmLease>();
   readonly #syncedWorkspaces = new Set<string>();
-  readonly #exeVms = new Map<string, Promise<VM>>();
-  readonly #exeToken: string | undefined;
-  readonly #exePool: string;
-  readonly #exeBaseVm: string | undefined;
-  readonly #sshTargetFactory: ((botKey: string) => SshTarget | undefined) | undefined;
+  readonly #computers: CloudComputers | undefined;
+  readonly #sshTargetFactory: ((ownerId: string) => SshTarget | undefined) | undefined;
   readonly #localCommands: boolean;
 
   constructor(opts: {
     dataDir: string;
     vault: AgentSecretVault;
     skillsRoot?: string;
-    exeToken?: string;
-    exePool?: string;
-    exeBaseVm?: string;
-    sshTargetFactory?: (botKey: string) => SshTarget | undefined;
+    computers?: CloudComputers | undefined;
+    sshTargetFactory?: (ownerId: string) => SshTarget | undefined;
     localCommands?: boolean;
   }) {
     this.#dataDir = opts.dataDir;
     this.#vault = opts.vault;
     this.#skillsRoot = opts.skillsRoot;
-    this.#exeToken = opts.exeToken?.trim() || undefined;
-    this.#exePool = opts.exePool?.trim() || "demospol";
-    this.#exeBaseVm = opts.exeBaseVm?.trim() || undefined;
+    this.#computers = opts.computers;
     this.#sshTargetFactory = opts.sshTargetFactory;
     this.#localCommands = opts.localCommands === true;
   }
 
   botWorkspaceDir(ownerId: string, botId: string, guestThreadId?: string): string {
-    const short = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
-    const guest = guestThreadId === undefined ? "" : `-guest-${short(guestThreadId)}`;
-    const rel = resolveBotWorkspacePath("team", `${short(ownerId)}-${botId}${guest}`, "outputs");
+    const guest = guestThreadId === undefined ? "" : `-guest-${shortHash(guestThreadId)}`;
+    const rel = resolveBotWorkspacePath("team", `${shortHash(ownerId)}-${botId}${guest}`, "outputs");
     const baseDir = join(this.#dataDir, "workspaces", dirname(rel));
     mkdirSync(join(baseDir, "outputs"), { recursive: true });
     mkdirSync(join(baseDir, "inputs"), { recursive: true });
@@ -240,23 +246,6 @@ export class DemosVmPool {
     return shouldSkipPortableWorkspaceFile(relativePath);
   }
 
-  #ensureExeVm(key: string, remoteCwd: string): Promise<VM> {
-    const existing = this.#exeVms.get(key);
-    if (existing) return existing;
-    const created = (async () => {
-      const client = exedev(this.#exeToken ? { token: this.#exeToken } : {});
-      const place = { pool: this.#exePool, egress: "all" } as const;
-      const vm = await (this.#exeBaseVm ? client.vm(this.#exeBaseVm).cp(place) : client.new({ ...place, "no-email": true }));
-      await vm.ssh(
-        `if [ ! -d /workspace ]; then (mkdir -p /workspace 2>/dev/null || (sudo -n mkdir -p /workspace && sudo -n chown $(id -u):$(id -g) /workspace)); fi && mkdir -p ${shellQuote(remoteCwd)}/outputs ${shellQuote(remoteCwd)}/inputs`,
-      );
-      return vm;
-    })();
-    created.catch(() => this.#exeVms.delete(key));
-    this.#exeVms.set(key, created);
-    return created;
-  }
-
   resolveEnv(scope: WorkspaceScope): ExecutionEnv {
     const guest = scope.guestThreadId;
     const key = `${scope.ownerId}:${scope.botId}${guest === undefined ? "" : `:guest:${guest}`}`;
@@ -267,10 +256,9 @@ export class DemosVmPool {
       return current.env;
     }
     const getSecrets = () => (guest === undefined ? this.#vault.getAllEnvSecrets(scope.ownerId, scope.botId) : {});
-    const sshTarget = this.#sshTargetFactory?.(key);
+    const sshTarget = guest === undefined ? this.#sshTargetFactory?.(scope.ownerId) : undefined;
     const localCwd = this.botWorkspaceDir(scope.ownerId, scope.botId, guest);
-    const safeBot = scope.botId.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const remoteCwd = posix.join("/workspace/bots", safeBot);
+    const remoteCwd = cloudFolder(scope.botId);
 
     if (sshTarget) {
       const lazy = sshConnection(sshTarget);
@@ -285,61 +273,62 @@ export class DemosVmPool {
     }
 
     const baseLocalEnv = confineFiles(new NodeExecutionEnv({ cwd: localCwd }), { root: localCwd, mountedAt: remoteCwd });
-    const noComputer = async (): Promise<Result<ShellExecResult, ExecutionError>> => ({
-      ok: false,
-      error: new ExecutionError("spawn_error", NO_COMPUTER),
-    });
-    const exeCloudExec = this.#exeToken
-      ? async (
-          command: string | readonly string[],
-          options: ShellExecOptions | undefined,
-          context: Context,
-          injected: Record<string, string>,
-        ): Promise<Result<ShellExecResult, ExecutionError>> => {
-          try {
-            const vm = await this.#ensureExeVm(key, remoteCwd);
-            await vm.upload(localCwd, remoteCwd).catch(() => undefined);
-            const envVars = { ...injected, ...(options?.env ?? {}) };
-            const envPrefix = Object.entries(envVars)
-              .filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k))
-              .map(([k, v]) => `export ${k}=${shellQuote(v)}`)
-              .join("; ");
-            const cmdText = Array.isArray(command) ? command.map((c) => shellQuote(String(c))).join(" ") : String(command);
-            const fullCmd = `${envPrefix ? `${envPrefix}; ` : ""}cd ${shellQuote(remoteCwd)} && ${cmdText}`;
-            const res = await vm.ssh(fullCmd, {
-              onStdout: (chunk) => {
-                options?.onOutput?.(chunk, context, { stream: "stdout" });
-              },
-              onStderr: (chunk) => {
-                options?.onOutput?.(chunk, context, { stream: "stderr" });
-              },
-            });
-            await vm.download(remoteCwd, localCwd).catch(() => undefined);
-            return ok({ exitCode: res.exitCode });
-          } catch (e) {
-            return {
-              ok: false,
-              error: new ExecutionError("spawn_error", e instanceof Error ? e.message : String(e)),
-            };
-          }
-        }
+    const computers = this.#computers;
+    const exeCloudExec: CloudExec | undefined = computers
+      ? guest === undefined
+        ? (command, options, context, injected) =>
+            this.#runInCloud(computers, scope, { localCwd, remoteCwd }, command, options, context, injected)
+        : refuse(OWNERS_COMPUTER)
       : this.#localCommands
         ? undefined
-        : noComputer;
+        : refuse(NO_COMPUTER);
 
     const wrapped = wrapRedactedEnv(baseLocalEnv, getSecrets, exeCloudExec);
     this.#leases.set(key, { env: wrapped, expiresAt: now + EXECUTION_LEASE_MS });
     return wrapped;
   }
 
+  async #runInCloud(
+    computers: CloudComputers,
+    { ownerId }: WorkspaceScope,
+    { localCwd, remoteCwd }: { readonly localCwd: string; readonly remoteCwd: string },
+    ...[command, options, context, injected]: Parameters<CloudExec>
+  ): ReturnType<CloudExec> {
+    const stopped = context.abortSignal;
+    const seconds = options?.timeout;
+    const exports = Object.entries({ ...injected, ...options?.env })
+      .filter(([name]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+      .map(([name, value]) => `export ${name}=${shellQuote(value)}; `)
+      .join("");
+    const line = typeof command === "string" ? command : command.map((word) => shellQuote(word)).join(" ");
+    try {
+      return await computers.use(ownerId, async (vm) => {
+        stopped?.throwIfAborted();
+        await vm.upload(localCwd, remoteCwd, stopped ? { signal: stopped } : {});
+        const limit = seconds === undefined ? undefined : AbortSignal.timeout(seconds * 1000);
+        const signal = AbortSignal.any([stopped, limit].filter((each) => each !== undefined));
+        const ran = await vm
+          .ssh(`${exports}cd ${shellQuote(remoteCwd)} && ${line}`, {
+            signal,
+            capture: false,
+            onStdout: (chunk) => options?.onOutput?.(chunk, context, { stream: "stdout" }),
+            onStderr: (chunk) => options?.onOutput?.(chunk, context, { stream: "stderr" }),
+          })
+          .catch((error: unknown) => {
+            if (signal.aborted) return undefined;
+            throw error;
+          });
+        await vm.download(remoteCwd, localCwd).catch(() => undefined);
+        if (ran) return ok({ exitCode: ran.exitCode });
+        return err(stopped?.aborted ? new ExecutionError("aborted", "aborted") : new ExecutionError("timeout", `timeout:${seconds}`));
+      });
+    } catch (error) {
+      if (stopped?.aborted) return err(new ExecutionError("aborted", "aborted"));
+      return err(new ExecutionError("spawn_error", error instanceof Error ? error.message : String(error)));
+    }
+  }
+
   async close(): Promise<void> {
-    const vms = [...this.#exeVms.values()];
-    this.#exeVms.clear();
-    await Promise.allSettled(
-      vms.map(async (p) => {
-        const vm = await p;
-        await vm.pause().catch(() => vm.rm().catch(() => undefined));
-      }),
-    );
+    await this.#computers?.close();
   }
 }
