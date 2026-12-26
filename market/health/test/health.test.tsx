@@ -683,6 +683,11 @@ test("a report opened from all data goes back to all data, and from the dashboar
   await show("seca");
   back();
   expect(went.at(-1)).toBe("health");
+  await show("all");
+  act(() => [...box.querySelectorAll<HTMLButtonElement>(".h-side-i")].find((b) => b.textContent?.includes("睡眠房"))?.click());
+  await show("sleep-room");
+  back();
+  expect(went.at(-1)).toBe("health");
 });
 
 test("隐私说明 says where the data lives and to back it up, and goes back to 更多", async () => {

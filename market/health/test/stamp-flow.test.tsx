@@ -95,8 +95,10 @@ test("SECA: one tap starts, the scan opens by itself, and the stamp is given onc
 
 const jumps = (at: number, hs: number[]) => hs.map((v, i) => ({ code: "x:fd/cmj/jump_height_imp_mom", v, u: "cm", t: at + i * 9_000 }));
 
-function decks(d: Deps) {
-  let lease: { state: "open" | "closed"; since: number; code: null } | null = null;
+type Lease = { state: "open" | "closed"; since: number; code: null };
+
+function decks(d: Deps, from: Lease | null = null) {
+  let lease = from;
   let on: ((r: FetchResult) => void) | undefined;
   const say = (ids: string[] = []) =>
     on?.({
@@ -119,9 +121,9 @@ function decks(d: Deps) {
     lease = { state: "open", since: Date.now(), code: null };
     return { ok: true };
   };
-  return async (id: string, hs: number[]) => {
+  return async (id: string, hs: number[], end = true) => {
     await save(d, id, "forcedecks-01", Date.now(), jumps(Date.now(), hs));
-    if (lease) lease = { ...lease, state: "closed" };
+    if (lease && end) lease = { ...lease, state: "closed" };
     await act(async () => say([id]));
     await flush();
   };
@@ -147,6 +149,19 @@ test("ForceDecks: jumps open by themselves, and testing again shows the steps, n
   await flush(3_000);
   expect(page.box.querySelector(".h-tk-n")?.textContent).toContain("30.1");
   expect(page.box.textContent).toContain("这次到访已经盖过章");
+});
+
+test("ForceDecks: a page reloaded during the test opens its result, even while the test is still running", async () => {
+  let land: ReturnType<typeof decks> | undefined;
+  const page = await openApp("s/forcedecks-01", (d) => {
+    person(d);
+    land = decks(d, { state: "open", since: Date.now() - 30_000, code: null });
+  });
+  expect(page.box.textContent).toContain("放下手机");
+  await land?.("jump-1", [36.3, 37.5], false);
+  await flush(3_000);
+  expect(page.box.querySelector(".h-tk-n")?.textContent).toContain("37.5");
+  expect(button(page.box, "盖章")).toBeDefined();
 });
 
 test("ForceDecks: the stamp given on the test page isn't offered again on the dashboard", async () => {

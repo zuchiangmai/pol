@@ -155,7 +155,8 @@ export function FdSelf({
     kind: "fd" as const,
     device,
     ids,
-    since: st.s === "closed" && !mine.current && lease !== null && lease !== aside && deps.now() - lease < SHOWN_MS ? lease : null,
+    since:
+      !mine.current && (earlier || st.s === "closed") && lease !== null && lease !== aside && deps.now() - lease < SHOWN_MS ? lease : null,
   };
   const { results } = useStampBook();
   const ended = (st.s === "open" || st.s === "closed") && (ids.length > 0 || outcomeOf(results, test) !== null);

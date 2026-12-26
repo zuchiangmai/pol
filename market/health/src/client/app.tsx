@@ -519,51 +519,49 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   } else {
     at = "home";
     page = (
-      <>
-        <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh}>
-          {(board, heart) => (
-            <Home
-              view={view}
-              rows={rows}
-              scans={scans}
-              fd={fd}
-              rides={rides}
-              dynamo={dyn}
-              counts={counts}
-              fresh={fresh}
-              dropped={dropped}
-              first={first}
-              onDismissFirst={() => setTip(false)}
-              onDismissFresh={() => setFresh(0)}
-              onDismissDropped={() => setDropped(0)}
-              onRetry={retryNow}
-              onClear={clearDamaged}
-              trying={trying}
-              readFailed={readFailed}
-              dbDetail={dbDetail}
-              onReload={refresh}
-              go={go}
-              scan={() => scanDevice(deps)}
-              upload={upload}
-              apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
-              keepStart={appleSheet}
-              room={<RoomNotices deps={deps} room={room} />}
-              roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
-              roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
-              board={board}
-              risk={heart && hasBoardCard(heart) ? <RiskRow view={heart} go={go} /> : null}
-              vo2={heart?.bikeVo2?.value ?? null}
-              award={{
-                due,
-                hold: asking || !!scanAsk || !!shown || appleSheet || !!editing,
-                opened: (d) => setPlayed((p) => ({ ...p, ...d })),
-                landed: (d) => keepStamped(deps, d),
-                showing: setAwarding,
-              }}
-            />
-          )}
-        </Board>
-      </>
+      <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh}>
+        {(board, heart) => (
+          <Home
+            view={view}
+            rows={rows}
+            scans={scans}
+            fd={fd}
+            rides={rides}
+            dynamo={dyn}
+            counts={counts}
+            fresh={fresh}
+            dropped={dropped}
+            first={first}
+            onDismissFirst={() => setTip(false)}
+            onDismissFresh={() => setFresh(0)}
+            onDismissDropped={() => setDropped(0)}
+            onRetry={retryNow}
+            onClear={clearDamaged}
+            trying={trying}
+            readFailed={readFailed}
+            dbDetail={dbDetail}
+            onReload={refresh}
+            go={go}
+            scan={() => scanDevice(deps)}
+            upload={upload}
+            apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
+            keepStart={appleSheet}
+            room={<RoomNotices deps={deps} room={room} />}
+            roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
+            roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
+            board={board}
+            risk={heart && hasBoardCard(heart) ? <RiskRow view={heart} go={go} /> : null}
+            vo2={heart?.bikeVo2?.value ?? null}
+            award={{
+              due,
+              hold: asking || !!scanAsk || !!shown || appleSheet || !!editing,
+              opened: (d) => setPlayed((p) => ({ ...p, ...d })),
+              landed: (d) => keepStamped(deps, d),
+              showing: setAwarding,
+            }}
+          />
+        )}
+      </Board>
     );
   }
 
@@ -592,7 +590,10 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
                     ? "room"
                     : null)
               }
-              go={go}
+              go={(path) => {
+                fromAll.current = false;
+                go(path);
+              }}
               room={navRoom}
               roomPast={!!pastStays?.length}
               roomKnown={room.loaded && (pastStays !== null || stayList.failed || (!ready && view !== "opening"))}
