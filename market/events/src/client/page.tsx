@@ -40,6 +40,7 @@ export function EventsPage(props: EventsProps): ReactNode {
   const me = useEvents((s) => s.me);
   const city = useEvents((s) => s.city);
   const gone = useEvents((s) => s.gone);
+  const syncing = useEvents((s) => !s.loaded || s.syncing === true);
   const pref = useEvents((s) => s.pref);
   const reviewSeen = useEvents((s) => s.reviewSeen);
   const joinSeen = useEvents((s) => s.joinSeen);
@@ -58,6 +59,7 @@ export function EventsPage(props: EventsProps): ReactNode {
     codes,
     forms,
     gone,
+    syncing,
     pref,
     ui,
     uiActions,

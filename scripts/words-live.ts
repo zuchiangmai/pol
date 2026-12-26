@@ -183,6 +183,13 @@ function saidIn(ast: AstNode, said: Set<string>, pairs: Set<string>): void {
   }
 }
 
+export function wordIdsIn(files: readonly string[]): Set<string> {
+  const said = new Set<string>();
+  const pairs = new Set<string>();
+  for (const path of files) saidIn(parseModule(readFileSync(path, "utf8"), path), said, pairs);
+  return idsOf({ said, pairs }, localeHashId);
+}
+
 export function liveOf(root: string): Live {
   const said = new Set<string>();
   const pairs = new Set<string>();

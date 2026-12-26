@@ -1404,7 +1404,7 @@ function city() {
     let updates = 0;
     const publish = (keepPrevious = false) => {
       if (!keepPrevious) network.clear();
-      for (const path of ["/", "/health", "/health/", "/health/more", "/@alice"]) {
+      for (const path of ["/", "/health", "/health/", "/health/more", "/@alice", "/events/day-k1a2b3/upload", "/events/k1a2b3/upload/"]) {
         network.set(path, new Response(html, { headers: { "Content-Type": "text/html" } }));
       }
       for (const path of [...core, ...Object.values(modules).flat()]) {
@@ -1798,7 +1798,7 @@ test("an unprepared plugin cannot roll a confirmed page back to a release withou
   expect(await b.navigate()).toBe(a.html);
 });
 
-test("browser reload and /health or /@handle routes serve a newly deployed release immediately without overwriting cached '/' before pol:ready", async () => {
+test("browser reload, event uploads, /health and /@handle routes serve a newly deployed release immediately without overwriting cached '/' before pol:ready", async () => {
   const c = city();
   const a = c.version("a");
   a.publish();
@@ -1819,7 +1819,7 @@ test("browser reload and /health or /@handle routes serve a newly deployed relea
   expect(await a.load("/", { isReloadNavigation: true })).toBe(b.html);
   expect(a.updates()).toBe(2);
 
-  for (const livePath of ["/health", "/health/", "/health/more"]) {
+  for (const livePath of ["/health", "/health/", "/health/more", "/events/day-k1a2b3/upload", "/events/k1a2b3/upload/"]) {
     expect(await a.load(livePath, true)).toBe(b.html);
   }
   expect(await a.load("/@alice", true)).toBeUndefined();

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type {} from "@pol/boot";
@@ -27,6 +27,7 @@ import {
   fillPage,
   hasHead,
   headOf,
+  isEventUploadRoute,
   isIndexed,
   isKnownSpaShellRoute,
   isPublicMarkdownRoute,
@@ -129,6 +130,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   if (config.page === undefined) return;
   const file = resolve(config.page);
   const page = readFileSync(file, "utf8");
+  const uploadFile = join(dirname(file), "event-upload.html");
+  const upload = existsSync(uploadFile) ? readFileSync(uploadFile, "utf8") : page;
   if (!hasHead(page)) throw new HeadError(`${file} has no </head>`);
 
   let seen:
@@ -284,8 +287,9 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
               "x-content-type-options": "nosniff",
             });
           }
+          const forUpload = isEventUploadRoute(reqPath);
           const pendingPreview =
-            reqPath && PREVIEW_ROUTE.test(reqPath)
+            reqPath && !forUpload && PREVIEW_ROUTE.test(reqPath)
               ? ctx.bail("head/preview", reqPath, articleLang ? { lang: articleLang } : undefined)
               : undefined;
           const preview = await pendingPreview;
@@ -344,7 +348,9 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
             },
             preview,
           );
-          const html = isScriptlessCrawlerUa(req.headers.get("user-agent")) ? crawlerPage(card, head, preview) : fillPage(page, head);
+          const html = isScriptlessCrawlerUa(req.headers.get("user-agent"))
+            ? crawlerPage(card, head, preview)
+            : fillPage(forUpload ? upload : page, head);
           return text(
             html,
             "text/html; charset=utf-8",

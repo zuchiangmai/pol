@@ -11,6 +11,12 @@ export const description = service({
   name: "eventinbox",
   doc: "Private review of guest submissions for public events.",
   calls: {
+    resolve: {
+      anon: true,
+      doc: "Resolve an event upload URL slug to the current public event accepting guest submissions.",
+      args: { type: "map", req: ["slug"], fields: { slug: string } },
+      ret: { type: "map", req: ["event", "title"], fields: { event, title: string } },
+    },
     submit: {
       anon: true,
       doc: "Send one item or a sequential file chunk up to 4 MiB. Repeat the same event, random 32-hex ID and metadata for each chunk.",

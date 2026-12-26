@@ -100,7 +100,15 @@ export function EventShare({
   const [destination, setDestination] = useState<"event" | "upload">("event");
   const canUpload = k.world.has(e.id) && acceptsGuestUploads(k, e);
   const upload = canUpload && destination === "upload";
-  const url = k.a.publicUrl(`/events/${evSlug(k, e)}${upload ? "/upload" : ""}`);
+  const slug = evSlug(k, e);
+  const url = k.a.publicUrl(`/events/${slug}${upload ? "/upload" : ""}`);
+  const saveQr = async (): Promise<void> => {
+    try {
+      await k.a.saveQrImage(url, `${slug}-upload-qr.png`);
+    } catch {
+      k.toast(t("Couldn’t save the QR code. Copy the upload link instead."), true);
+    }
+  };
   const copy = async (): Promise<void> => {
     if (await k.a.copyText(url)) k.toast(t("Copied"));
     else k.toast(t("Couldn’t copy."), true);
@@ -128,7 +136,12 @@ export function EventShare({
             : t("Poster QR code: residents open it with Scan in the app.")}
       </p>
       <div className="ev-sheet-acts center">
-        <button type="button" className="ev-sbtn primary" onClick={copy}>
+        {upload ? (
+          <button type="button" className="ev-sbtn primary" onClick={saveQr}>
+            {t("Save QR Code")}
+          </button>
+        ) : null}
+        <button type="button" className={upload ? "ev-sbtn" : "ev-sbtn primary"} onClick={copy}>
           {upload ? t("Copy Upload Link") : t("Copy Link")}
         </button>
         {k.a.canShare() ? (

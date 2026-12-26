@@ -48,24 +48,26 @@ async function prepare(event: string, item: IntakeItem): Promise<{ meta: Omit<Pa
   return { meta: { ...base, kind, name, mime, size: file.size }, file };
 }
 
+export async function submitGuestItem(send: Commands["submitGuestItem"], event: string, item: IntakeItem): Promise<string> {
+  try {
+    const { meta, file } = await prepare(event, item);
+    let offset = 0;
+    do {
+      const end = Math.min(offset + GUEST_PART, meta.size);
+      const bytes = file ? new Uint8Array(await file.slice(offset, end).arrayBuffer()) : undefined;
+      const result = await send({ ...meta, offset, ...(bytes ? { bytes } : {}) });
+      if (result.id !== meta.id || result.next !== end) throw new Error("Couldn’t confirm the upload. Try again.");
+      offset = end;
+    } while (offset < meta.size);
+    return meta.id;
+  } catch (err) {
+    throw sayError("archive", err);
+  }
+}
+
 export function guestActions(cmds: Commands): GuestActions {
   return {
-    async submit(event, item) {
-      try {
-        const { meta, file } = await prepare(event, item);
-        let offset = 0;
-        do {
-          const end = Math.min(offset + GUEST_PART, meta.size);
-          const bytes = file ? new Uint8Array(await file.slice(offset, end).arrayBuffer()) : undefined;
-          const result = await cmds.submitGuestItem({ ...meta, offset, ...(bytes ? { bytes } : {}) });
-          if (result.id !== meta.id || result.next !== end) throw new Error("Couldn’t confirm the upload. Try again.");
-          offset = end;
-        } while (offset < meta.size);
-        return meta.id;
-      } catch (err) {
-        throw sayError("archive", err);
-      }
-    },
+    submit: (event, item) => submitGuestItem(cmds.submitGuestItem, event, item),
     async list(event) {
       return (await cmds.guestItems({ event })).items;
     },

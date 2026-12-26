@@ -15,6 +15,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./guest": "./src/client/guest-page.tsx",
     "./client": "./src/client/index.ts",
     "./commands": "./src/commands.ts",
     "./records": "./src/records.ts"
