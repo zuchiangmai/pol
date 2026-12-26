@@ -2,7 +2,7 @@ import { hold } from "@pol/ui/fresh";
 import type { HealthOs } from "../lib/health/os.ts";
 import type { Handlers } from "./handlers.ts";
 import { dirOf, getDbKey, opfsHasDb } from "./key.ts";
-import { opSpec } from "./ops.ts";
+import { opSpec, writes } from "./ops.ts";
 import { type Client, clientOf, createCaller, type FailCode, isEvent, isReply, type Reply, RpcError, type Wire } from "./rpc.ts";
 import { type Peer, type TabEnv, type TabMsg, tabBus } from "./tabs.ts";
 
@@ -273,7 +273,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   };
 
   const changedBy = (op: string, by: string) => {
-    if (opSpec(op)?.kind === "read") return;
+    if (!writes(op)) return;
     if (op !== "syncMerge") for (const fn of [...writtenSubs]) fn();
     if (!tabs) return;
     bus?.post({ t: "changed", by });
@@ -403,7 +403,8 @@ export function createDbClient(deps: DbDeps): DbClient {
       case "hello":
         if (role === "leader" && serving && msg.shown && !tabs.visible()) {
           wanted = true;
-          return maybeYield();
+          maybeYield();
+          if (yielding) return;
         }
         if (role === "leader") bus?.post(serving ? { t: "leader", tab: me, ...ver } : { t: "starting", tab: me, ...ver });
         if (claiming) bus?.post({ t: "claim", tab: me, claimId: claiming.id, at: claiming.at });

@@ -18,7 +18,7 @@ export interface AppleImportResult {
 export async function importApple(
   db: Db,
   a: { file: Blob },
-  env: { now: number; progress?: (done: number, total: number) => void },
+  env: { now: () => number; progress?: (done: number, total: number) => void },
 ): Promise<AppleImportResult> {
   const read = async (pos: number, len: number) => new Uint8Array(await a.file.slice(pos, pos + len).arrayBuffer());
   let entries: Awaited<ReturnType<typeof listEntries>>;
@@ -65,7 +65,7 @@ export async function importApple(
       parser.push(dec.decode());
       parser.end();
       if (!parser.stats().records) throw new HealthDbError("not_apple");
-      for (const id of imports.values()) finish(db, id, { now: env.now });
+      for (const id of imports.values()) finish(db, id, { now: env.now() });
     });
     result.added = rows() - before;
   } catch (e) {

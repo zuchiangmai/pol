@@ -181,7 +181,12 @@ function Everyday({ view, go }: { view: CvdView; go: (path: string) => void }) {
               ].join(" · "),
             )
           : null}
-        {monitorRow(t("Resting heart rate"), facts.restingHr, `${num(facts.restingHr?.value ?? 0, 0)} bpm`, t("30-day average"))}
+        {monitorRow(
+          t("Resting heart rate"),
+          facts.restingHr,
+          t("{n, number} bpm", { n: Math.round(facts.restingHr?.value ?? 0) }),
+          t("30-day average"),
+        )}
         {monitorRow(t("HRV"), facts.hrv, `${num(facts.hrv?.value ?? 0, 0)} ms`, t("30-day average"))}
         {vo2Rows(view)}
       </ul>

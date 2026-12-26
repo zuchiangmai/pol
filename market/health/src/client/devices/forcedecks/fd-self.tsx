@@ -282,7 +282,7 @@ export function FdSelf({
                 <Need
                   icon={<ChevronsUp />}
                   title={t("Jump straight up as high as you can, 3 times")}
-                  note={`${t("Land and stand still before the next one.")} ${t("You can also choose another test on the device’s screen.")}`}
+                  note={t("Land and stand still before the next one. You can also choose another test on the device’s screen.")}
                 />
                 {label ? (
                   <Need

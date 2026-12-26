@@ -344,7 +344,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     },
 
     async importApple(a: { file: Blob }): Promise<AppleImportResult> {
-      return importApple(db, a, { now: now(), progress: (done, total) => env.progress?.({ op: "apple", done, total }) });
+      return importApple(db, a, { now, progress: (done, total) => env.progress?.({ op: "apple", done, total }) });
     },
 
     importRoom(a: RoomImport) {

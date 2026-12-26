@@ -1,12 +1,13 @@
 import type { Handlers } from "./handlers.ts";
 
-type OpSpec = { kind: "read" } | { kind: "write"; db: "main" | "lib"; fkOff?: true } | { kind: "heavy" };
+type OpSpec = { kind: "read" } | { kind: "write"; db: "main" | "lib"; fkOff?: true } | { kind: "heavy"; reads?: true };
 
 const read: OpSpec = { kind: "read" };
 const main: OpSpec = { kind: "write", db: "main" };
 const lib: OpSpec = { kind: "write", db: "lib" };
 const fkOff: OpSpec = { kind: "write", db: "main", fkOff: true };
 const heavy: OpSpec = { kind: "heavy" };
+const dump: OpSpec = { kind: "heavy", reads: true };
 
 export const OPS: Record<keyof Handlers, OpSpec> = {
   latest: read,
@@ -55,7 +56,7 @@ export const OPS: Record<keyof Handlers, OpSpec> = {
   eraseBatch: fkOff,
   eraseSource: fkOff,
   counts: read,
-  exportPlain: heavy,
+  exportPlain: dump,
   chatSessions: read,
   chatRead: read,
   chatAdd: main,
@@ -74,7 +75,7 @@ export const OPS: Record<keyof Handlers, OpSpec> = {
   libResetSeen: lib,
   libAdd: heavy,
   libRemove: lib,
-  libMine: heavy,
+  libMine: dump,
   libFlags: read,
   libSetFlag: lib,
   libWithdrawn: read,
@@ -102,7 +103,7 @@ export const OPS: Record<keyof Handlers, OpSpec> = {
   syncInventory: read,
   syncJoinable: read,
   syncImportStatus: read,
-  syncExport: heavy,
+  syncExport: dump,
   syncMerge: heavy,
   mergeBackup: heavy,
 };
@@ -110,3 +111,8 @@ export const OPS: Record<keyof Handlers, OpSpec> = {
 const BY_NAME: Readonly<Record<string, OpSpec>> = OPS;
 
 export const opSpec = (op: string): OpSpec | undefined => (Object.hasOwn(BY_NAME, op) ? BY_NAME[op] : undefined);
+
+export const writes = (op: string): boolean => {
+  const spec = opSpec(op);
+  return !!spec && spec.kind !== "read" && !(spec.kind === "heavy" && spec.reads);
+};

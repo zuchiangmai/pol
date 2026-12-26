@@ -49,6 +49,26 @@ describe("two tabs open at once", () => {
     await expect(counts).resolves.toBeTruthy();
   });
 
+  it("answers a new tab when the hidden one holding the database is busy, then hands it over", async () => {
+    const w = world({ freezes: true });
+    const a = w.tab();
+    const b = w.tab();
+    const opened = a.db.open();
+    await tick(3_000);
+    await opened;
+    const unpin = a.db.pin();
+    a.show(false);
+    b.show(true);
+    const second = b.db.open();
+    await tick(3_000);
+    await second;
+    expect(b.db.status()).toMatchObject({ state: "ready" });
+    expect(a.db.leading()).toBe(true);
+    unpin();
+    await tick(5_000);
+    expect(b.db.leading()).toBe(true);
+  });
+
   it("tells the tab that holds the database about writes from any tab, and not about reads", async () => {
     const w = world();
     const a = w.tab();
@@ -63,6 +83,10 @@ describe("two tabs open at once", () => {
     const read = b.db.rpc.counts();
     await tick(500);
     await read;
+    expect(wrote).not.toHaveBeenCalled();
+    const dump = a.db.rpc.libMine({ cap: 1 });
+    await tick(500);
+    await dump;
     expect(wrote).not.toHaveBeenCalled();
     const set = b.db.rpc.setSettings({ values: { "sleep.goal.min": 420 } });
     await tick(500);

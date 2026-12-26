@@ -87,6 +87,6 @@ test("the power bike's test page shows the bike, as the seca mBCA Pro and VALD F
   });
   vi.unstubAllGlobals();
   const img = box.querySelector(".h-dev-photo[data-kind=bike] img");
-  expect(img?.getAttribute("alt")).toBe("Wahoo KICKR BIKE SHIFT");
+  expect(img?.getAttribute("alt")).toBe("KICKR BIKE SHIFT");
   expect(img?.getAttribute("width")).toBe("720");
 });

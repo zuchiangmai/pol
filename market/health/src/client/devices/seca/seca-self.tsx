@@ -294,7 +294,10 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         title={t("Start the test?")}
         description={
           st.s === "confirm" && st.queue > 0
-            ? `${t("The previous person may still be measuring. Make sure no one is on the device before you start.")} ${t("{n, plural, one {# person is} other {# people are}} still waiting ahead of you. Wait your turn to measure.", { n: st.queue })}`
+            ? t(
+                "The previous person may still be measuring. Make sure no one is on the device before you start. {n, plural, one {# person is} other {# people are}} still waiting ahead of you. Wait your turn to measure.",
+                { n: st.queue },
+              )
             : t("The previous person may still be measuring. Make sure no one is on the device before you start.")
         }
         cancelLabel={t("Cancel")}

@@ -10392,15 +10392,6 @@
     "src/apps/health/seca-self.tsx"
    ]
   },
-  "0onofwrttd1": {
-   "s": "{n, plural, one {# person is} other {# people are}} still waiting ahead of you. Wait your turn to measure.",
-   "prev": [
-    "2an8r7vgxqe"
-   ],
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
   "193upk74uk7": {
    "s": "Waiting for the result… {n, number} min so far (up to 10 min)",
    "f": [
