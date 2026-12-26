@@ -268,6 +268,7 @@ export function isKnownSpaShellRoute(path: string | undefined): boolean {
   if (!path.startsWith("/") || DOT_OR_ENCODED_SLASH.test(path) || /\\|\/\//.test(path)) return false;
   if (path === "/" || /^\/(?:events|archive|plaza)\/?$/.test(path)) return true;
   if (/^\/events\/(?:new|host-apply|peek)\/?$/.test(path)) return true;
+  if (/^\/events\/[a-z0-9_-]+\/upload\/?$/.test(path)) return true;
   if (/^\/did:[^/]+\/?$/.test(path)) return true;
   const domainMatch = CITY_DOMAIN_ROUTE.exec(path);
   if (domainMatch) {

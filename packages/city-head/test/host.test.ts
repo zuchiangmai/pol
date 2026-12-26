@@ -591,6 +591,7 @@ test("head/preview forwards ?article=<lang>, marks missing entity routes noindex
 
   for (const spaShellPath of [
     "/events/new",
+    "/events/open-day-k1a2b3/upload?from=qr",
     "/plaza",
     "/board",
     "/board?task=review",
@@ -609,6 +610,7 @@ test("head/preview forwards ?article=<lang>, marks missing entity routes noindex
     "/does-not-exist-xyz",
     "/wp-login.php",
     "/events/no-such-talk",
+    "/events/open-day-k1a2b3/uploads",
     "/archive/b/no-such-work",
     "/archive/e/no-such",
     "/archive/c/no-such",
