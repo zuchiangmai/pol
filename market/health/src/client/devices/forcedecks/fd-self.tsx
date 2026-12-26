@@ -11,6 +11,7 @@ import { BirthFields, birthFrom, birthParts, failText, NO_BIRTH, NotSaved, SexFi
 import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";
 import { Finish } from "../visit/finish.tsx";
+import { useLeave } from "../visit/leave.tsx";
 import { measuredBefore, outcomeOf } from "../visit/outcome.ts";
 import { PhoneDown } from "../visit/phone-down.tsx";
 import { Need, Prepare } from "../visit/ticket.tsx";
@@ -167,6 +168,7 @@ export function FdSelf({
   useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
   const using = (st.s === "opening" || st.s === "open") && !ended;
   useEffect(() => (using ? holdScreen() : undefined), [using]);
+  const leave = useLeave(using, back);
   const chime = useChime();
   const more = () => {
     setAside(lease);
@@ -223,14 +225,14 @@ export function FdSelf({
 
   return (
     <div className="h-page h-self">
-      <TopBar title={deviceTitle("fd")} sub={DEVICE_MODEL.fd} back="page" onBack={back} />
+      <TopBar title={deviceTitle("fd")} sub={DEVICE_MODEL.fd} back="page" onBack={leave.back} />
       {name === DEVICE_MODEL.fd ? null : <p className="h-dev">{name}</p>}
       {ended ? (
         <Finish
           deps={deps}
           test={test}
           again={
-            <Button variant="ghost" onClick={more}>
+            <Button variant="secondary" onClick={more}>
               {t("Test again")}
             </Button>
           }
@@ -280,7 +282,7 @@ export function FdSelf({
                 <Need
                   icon={<ChevronsUp />}
                   title={t("Jump straight up as high as you can, 3 times")}
-                  note={t("Land and stand still before the next one.")}
+                  note={`${t("Land and stand still before the next one.")} ${t("You can also choose another test on the device’s screen.")}`}
                 />
                 {label ? (
                   <Need
@@ -321,11 +323,10 @@ export function FdSelf({
             { text: t("Tap these two in order"), keys: [{ name: "Stop Recording" }, { name: "Analyse & Save" }] },
           ]}
         >
-          <p className="h-note">
-            {t("You can also choose another test on the device’s screen, or leave Auto Detect on and the device detects it.")}
-          </p>
+          {leave.button}
         </PhoneDown>
       ) : null}
+      {leave.dialog}
       {unsaved ? <NotSaved /> : null}
       {bad ? <Unreadable /> : null}
       {late && !ended ? (

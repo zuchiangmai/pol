@@ -10,6 +10,8 @@ import { RowButton, TopBar, useSheetHost, Waiting } from "../parts.tsx";
 
 const t = domain("health");
 
+const PLAIN = { autoComplete: "off", autoCapitalize: "none", autoCorrect: "off", spellCheck: false } as const;
+
 interface Cloud {
   name: string;
   link: Link;
@@ -234,12 +236,12 @@ export function CloudRow({
                       "Set Confidential to No, so the app needs no Client Secret, and turn on the user_read, workouts_read and offline_data permissions. Then enter its Client ID.",
                     )}
                   </span>
-                  <Input label="Client ID" value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" />
+                  <Input label="Client ID" value={id} onChange={(e) => setId(e.target.value)} {...PLAIN} />
                 </li>
               ) : (
                 <li>
                   <span>{t("Enter the app’s Client ID and Client Secret.")}</span>
-                  <Input label="Client ID" value={id} onChange={(e) => setId(e.target.value)} autoComplete="off" />
+                  <Input label="Client ID" value={id} onChange={(e) => setId(e.target.value)} {...PLAIN} />
                   <Input
                     label="Client Secret"
                     type="password"

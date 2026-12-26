@@ -11,6 +11,7 @@ import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { failText, NotSaved, Unreadable, useOnce } from "../station-parts.tsx";
 import { useChime } from "../visit/chime.ts";
 import { Finish } from "../visit/finish.tsx";
+import { useLeave } from "../visit/leave.tsx";
 import { Need, Prepare } from "../visit/ticket.tsx";
 import { AboutYouForm, useAboutYou } from "./bike-about.tsx";
 import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_WARN_MS, readinessOf } from "./bike-flow.ts";
@@ -206,6 +207,7 @@ export function BikeSelf({
     return () => clearInterval(id);
   }, [riding, deps]);
   useEffect(() => (riding ? holdScreen() : undefined), [riding]);
+  const leave = useLeave(riding, back);
   const ride = riding && own ? own : null;
   const rideId = ride?.id;
   const rideFrom = ride?.from;
@@ -304,7 +306,7 @@ export function BikeSelf({
 
   return (
     <div className="h-page h-self h-bike">
-      <TopBar title={deviceTitle("bike")} sub={DEVICE_MODEL.bike} back="page" onBack={back} />
+      <TopBar title={deviceTitle("bike")} sub={DEVICE_MODEL.bike} back="page" onBack={leave.back} />
       {name === DEVICE_MODEL.bike ? null : <p className="h-dev">{name}</p>}
       {saved ? (
         <>
@@ -314,7 +316,7 @@ export function BikeSelf({
             deps={deps}
             test={{ kind: "bike", uid: own.id, rider: rider ?? (failed ? null : undefined) }}
             again={
-              <Button variant="ghost" onClick={() => setAside(own.id)}>
+              <Button variant="secondary" onClick={() => setAside(own.id)}>
                 {t("Ride again")}
               </Button>
             }
@@ -353,15 +355,10 @@ export function BikeSelf({
           </p>
         </div>
       ) : null}
-      {scene && rider ? (
-        <LiveEstimate key={rideId} live={live} left={left} scene={scene} hrWarn={page.hrWarn} rider={rider} noRest={<NoRest />} />
-      ) : null}
+      {scene && rider ? <LiveEstimate key={rideId} live={live} left={left} scene={scene} hrWarn={page.hrWarn} rider={rider} /> : null}
       {page.phase === "riding" ? <LiveFigures sample={connected ? sample : null} /> : null}
       {page.phase === "riding" ? (
         <section className="h-card h-bike-ride">
-          <p className="h-bike-clock" role="timer">
-            {clockOf(page.elapsed)}
-          </p>
           {!connected ? (
             <p className="h-notice-t" role="alert">
               {t("This phone lost its connection. The bike keeps recording your ride.")}
@@ -376,10 +373,17 @@ export function BikeSelf({
               {failText(err)}
             </p>
           ) : null}
-          <Button variant={done ? "primary" : "secondary"} className="h-bike-end" disabled={pending} onClick={() => void end()}>
-            {pending ? t("Ending…") : done ? t("End Test") : t("End early")}
-          </Button>
-          {done || !scene || live?.partial ? null : <p className="h-note">{t("If you end now, this ride won’t have a VO2 max.")}</p>}
+          <div className="h-bike-bar">
+            <div>
+              <p className="h-bike-clock" role="timer">
+                {clockOf(page.elapsed)}
+              </p>
+              {done || !scene || live?.partial ? null : <p className="h-note">{t("If you end now, this ride won’t have a VO2 max.")}</p>}
+            </div>
+            <Button variant={done ? "primary" : "secondary"} className="h-bike-end" disabled={pending} onClick={() => void end()}>
+              {pending ? t("Ending…") : done ? t("End Test") : t("End early")}
+            </Button>
+          </div>
         </section>
       ) : null}
       {page.phase === "riding" || saved ? null : (
@@ -430,6 +434,7 @@ export function BikeSelf({
           {page.phase !== "sorting" && page.phase !== "unsaved" && fit && fit.base.rest === null ? <NoRest /> : null}
         </>
       )}
+      {leave.dialog}
     </div>
   );
 }

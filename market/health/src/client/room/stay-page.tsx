@@ -458,6 +458,7 @@ export function StayBody({
           description={t("You’ll stop getting this room’s data, and the next guest can check in. Data already on this device stays.")}
           cancelLabel={t("Cancel")}
           actionLabel={t("Leave Room")}
+          danger
           onAction={() => void leave()}
         />
       </section>

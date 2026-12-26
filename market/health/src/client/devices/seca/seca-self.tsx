@@ -13,6 +13,7 @@ import { BirthFields, birthFrom, birthParts, Choice, failText, NO_BIRTH, NotSave
 import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";
 import { Finish } from "../visit/finish.tsx";
+import { useLeave } from "../visit/leave.tsx";
 import { CLOCKS_MS } from "../visit/outcome.ts";
 import { PhoneDown } from "../visit/phone-down.tsx";
 import { Need, Prepare } from "../visit/ticket.tsx";
@@ -206,6 +207,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
     else await go();
   }, [deps, go, chime]);
 
+  const leave = useLeave(waits, back);
   const cancel = useCallback(async () => {
     setAsked(false);
     setSt({ s: "ready" });
@@ -217,7 +219,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
 
   return (
     <div className="h-page h-self">
-      <TopBar title={deviceTitle("seca")} sub={DEVICE_MODEL.seca} back="page" onBack={back} />
+      <TopBar title={deviceTitle("seca")} sub={DEVICE_MODEL.seca} back="page" onBack={leave.back} />
       {st.s === "finished" ? <Finish deps={deps} test={{ kind: "seca", device: st.device, at: st.at }} /> : null}
       {st.s === "loading" ? (
         <Placeholder title={t("Opening…")}>
@@ -303,7 +305,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       {st.s === "waiting" && !st.unsaved ? (
         <SecaDown>
           <p className="h-note">{t("Waiting for the result… {n, number} min so far (up to 10 min)", { n: mins })}</p>
-          <Button variant="ghost" className="h-down-x" onClick={() => setAsked(true)}>
+          <Button variant="secondary" className="h-down-x" onClick={() => setAsked(true)}>
             {t("Cancel this test")}
           </Button>
         </SecaDown>
@@ -315,8 +317,10 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         description={t("The result of this measurement won’t be saved.")}
         cancelLabel={t("Keep waiting")}
         actionLabel={t("Cancel this test")}
+        danger
         onAction={() => void cancel()}
       />
+      {leave.dialog}
     </div>
   );
 }

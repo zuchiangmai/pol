@@ -272,9 +272,7 @@ test("while riding, the page keeps the screen on and shows the VO2 max building 
   expect(request).toHaveBeenCalledWith("screen");
   expect(box.querySelector(".h-bike-goal")?.textContent).toBe("Ride easy first. 01:00 of warm-up left.");
   expect(box.querySelector(".h-bike-zone")?.textContent).toMatch(/^Target heart rate 1\d\d–1\d\d \/min$/);
-  expect(box.querySelector(".h-vo2")?.textContent).toContain(
-    "There’s no resting heart rate from the last 30 days, so the result will be less precise.",
-  );
+  expect(box.textContent).not.toContain("There’s no resting heart rate");
   expect(box.querySelector(".h-dev-photo")).toBeNull();
   let beat = 80;
   const ride = async (from: number, to: number) => {

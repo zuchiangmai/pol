@@ -147,7 +147,7 @@ function Stamping({ deps, outcome, again }: { deps: FinishDeps; outcome: Outcome
               <Button variant="primary" onClick={() => deps.shell.go(`health/${outcome.kind}`)}>
                 {t("See report")}
               </Button>
-              <Button variant="ghost" onClick={() => deps.shell.go("health")}>
+              <Button variant="secondary" onClick={() => deps.shell.go("health")}>
                 {t("Back to the Dashboard")}
               </Button>
               {again}

@@ -264,6 +264,7 @@ export function createDeps(
       for (const f of lanSynced) f();
     },
   });
+  db.onWritten(() => lan.changed());
   const lanSynced = new Set<() => void>();
   const wipeHeard = new Set<(m: WipeMsg) => void>();
   let wipeCh: Channel | null | undefined;

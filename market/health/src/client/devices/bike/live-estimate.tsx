@@ -102,14 +102,12 @@ export function LiveEstimate({
   scene,
   hrWarn,
   rider,
-  noRest,
 }: {
   live: LiveVo2 | null;
   left: number;
   scene: Scene;
   hrWarn: boolean;
   rider: Rider;
-  noRest: ReactNode;
 }) {
   const [still, setStill] = useState(false);
   const calm = useCalm();
@@ -155,7 +153,6 @@ export function LiveEstimate({
       {scene === "hold" || scene === "back" ? (
         <p className="h-note">{t("Outside the power range, the time moves back. Return to it and keep riding.")}</p>
       ) : null}
-      {warm && live && !live.rest ? noRest : null}
       {!warm && live?.partial ? (
         <p className="h-note">
           {t("This page opened after the ride started, so it counts from then. The ride report uses the whole ride.")}

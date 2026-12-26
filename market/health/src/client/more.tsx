@@ -113,6 +113,14 @@ function BackupRow({
   const [typed, setTyped] = useState("");
   const [tried, setTried] = useState(false);
   const pick = useRef<HTMLInputElement>(null);
+  const fields = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (form) fields.current?.querySelector("input")?.focus();
+  }, [form]);
+  const [refused, setRefused] = useState(0);
+  useEffect(() => {
+    if (refused) fields.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus();
+  }, [refused]);
 
   const close = () => {
     setForm(null);
@@ -126,7 +134,8 @@ function BackupRow({
 
   const doExport = async () => {
     setTried(true);
-    if (problem || busy) return;
+    if (problem) return setRefused((n) => n + 1);
+    if (busy) return;
     setBusy(true);
     setSince(deps.now());
     setMsg(null);
@@ -156,7 +165,8 @@ function BackupRow({
   };
   const doImport = async () => {
     setTried(true);
-    if (!file || !pw || busy) return;
+    if (!pw) return setRefused((n) => n + 1);
+    if (!file || busy) return;
     setBusy(true);
     setSince(deps.now());
     setMsg(null);
@@ -291,7 +301,9 @@ function BackupRow({
           )
         }
       >
-        <p className="h-help">{t("Moves data between devices. Importing merges it with existing data automatically.", { $key: true })}</p>
+        {form === "wipe" ? null : (
+          <p className="h-help">{t("Moves data between devices. Importing merges it with existing data automatically.", { $key: true })}</p>
+        )}
         {dbReady || form === "wipe" ? null : <p className="h-m">{t("Available once the database on this device is open.")}</p>}
         <input ref={pick} type="file" hidden onChange={chosen} aria-label={t("Choose Backup File")} />
         {working ? (
@@ -307,7 +319,7 @@ function BackupRow({
           </Waiting>
         ) : null}
         {form === "export" && !working ? (
-          <div className="h-form-in">
+          <div className="h-form-in" ref={fields}>
             <Input
               label={t("Password")}
               type="password"
@@ -328,7 +340,7 @@ function BackupRow({
           </div>
         ) : null}
         {form === "import" && file && !working ? (
-          <div className="h-form-in">
+          <div className="h-form-in" ref={fields}>
             <p className="h-m">{file.name}</p>
             <Input
               label={t("Password")}
@@ -341,7 +353,7 @@ function BackupRow({
           </div>
         ) : null}
         {form === "wipe" ? (
-          <div className="h-form-in">
+          <div className="h-form-in" ref={fields}>
             <p className="h-warn" data-tone="bad">
               {t(
                 "This deletes all health data on this device: every record, your PhysiMind account and identity code, connections to other devices, and settings. This can’t be undone.",

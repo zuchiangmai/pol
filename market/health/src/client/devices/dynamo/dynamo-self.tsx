@@ -13,6 +13,7 @@ import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";
 import { Finish } from "../visit/finish.tsx";
 import { InkRing } from "../visit/ink-ring.tsx";
+import { useLeave } from "../visit/leave.tsx";
 import { handArcs, REPS } from "../visit/ring.ts";
 import { Need, Prepare } from "../visit/ticket.tsx";
 import {
@@ -226,6 +227,7 @@ export function DynamoSelf({
     return () => clearInterval(id);
   }, [open, deps]);
   useEffect(() => (open ? holdScreen() : undefined), [open]);
+  const leave = useLeave(open, back);
 
   const take = mine ? repsOf(mine.mode, samples) : null;
   const best = take?.best ?? null;
@@ -323,7 +325,7 @@ export function DynamoSelf({
 
   return (
     <div className="h-page h-self h-dyn">
-      <TopBar title={deviceTitle("dynamo")} sub={DEVICE_MODEL.dynamo} back="page" onBack={back} />
+      <TopBar title={deviceTitle("dynamo")} sub={DEVICE_MODEL.dynamo} back="page" onBack={leave.back} />
       {name === DEVICE_MODEL.dynamo ? null : <p className="h-dev">{name}</p>}
       {finished && shown ? (
         <>
@@ -334,7 +336,7 @@ export function DynamoSelf({
             test={{ kind: "dynamo", device, uid: shown.id, movement: shown.movement, mode: shown.mode, at: shown.from }}
             again={
               <Button
-                variant="ghost"
+                variant="secondary"
                 onClick={() => {
                   setAside(shown.id);
                   setTallies({});
@@ -528,6 +530,7 @@ export function DynamoSelf({
           <p className="h-note">{reasonText(page.reason)}</p>
         </div>
       ) : null}
+      {leave.dialog}
     </div>
   );
 }
