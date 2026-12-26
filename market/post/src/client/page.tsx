@@ -105,9 +105,9 @@ import { EditionSheet, languageName } from "./edition-sheet.tsx";
 import {
   hasZuPostEditions,
   openDraftInZuPost,
-  openZuPostChannels,
   openZuPostSidePanel,
   queueDraftsInZuPost,
+  requestChannelForm,
   useZuPostExtension,
   useZuPostExtensionState,
 } from "./zupost-bridge.ts";
@@ -2181,9 +2181,7 @@ export function PostPage(props: PostPageProps): ReactNode {
       onOpenZuPost={() => {
         void openZuPostSidePanel();
       }}
-      onOpenZuPostChannels={(channel) => {
-        void openZuPostChannels(channel);
-      }}
+      onOpenZuPostChannels={requestChannelForm}
       onToast={toast}
       onStartOAuth={async (pl, owner) => {
         const res = await startPlatformAuth(pl, owner);

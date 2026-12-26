@@ -926,6 +926,57 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
     expect(page.querySelectorAll('[data-source="browser"] .ps-source-tag')[0]?.textContent).toBe(t("Browser"));
 
     spy.mockClear();
+    const xCard = page.querySelector<HTMLElement>('.ps-platform-card[data-platform="x"]');
+    if (!xCard) throw new Error("Missing X card");
+    const xButton = xCard.querySelector<HTMLButtonElement>('[data-mode="browser"]');
+    if (!xButton) throw new Error("Missing browser button");
+    const clickX = async () => {
+      await act(async () => xButton.click());
+      expect(xButton.textContent).toMatch(/Opening ZuPost…|正在打开 ZuPost…/);
+      const message = spy.mock.calls.at(-1)?.[0];
+      expect(message).toMatchObject({ reqId: expect.any(String), payload: { channel: "x" } });
+      return message.reqId;
+    };
+    const result = (reqId: string, status = "ready", target = "x", origin = window.location.origin) => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: window,
+          origin,
+          data: { channel: "zupost-city-bridge", direction: "from-extension", type: "ZUPOST_CHANNELS_RESULT", target, reqId, status },
+        }),
+      );
+    };
+    const first = await clickX();
+    const second = await clickX();
+    expect(first).not.toBe(second);
+    await act(async () => {
+      result(first);
+      result(second, "ready", "medium");
+      result(second, "ready", "x", "https://example.org");
+    });
+    expect(xButton.textContent).toMatch(/Opening ZuPost…|正在打开 ZuPost…/);
+    await act(async () => result(second));
+    expect(xButton.textContent).toContain(t("Browser (ZuPost)"));
+    const failed = await clickX();
+    await act(async () => result(failed, "failed"));
+    expect(xCard.textContent).toMatch(/refresh this page|刷新本页/);
+    vi.useFakeTimers();
+    try {
+      const old = await clickX();
+      await act(async () => vi.advanceTimersByTime(5000));
+      expect(xCard.textContent).toMatch(/Channels → Add Channel|渠道 → 添加渠道/);
+      expect(page.querySelector(".ps-setup-card")?.textContent).not.toContain("v0.4.2");
+      await act(async () => {
+        result(old);
+        emitExtensionState({ version: "0.4.2", workspaceMode: true, channels: [], runs: [] });
+      });
+      expect(page.querySelector(".ps-setup-card")?.textContent).toContain("v0.4.2");
+      const retry = await clickX();
+      await act(async () => result(retry));
+      expect(xCard.textContent).not.toMatch(/refresh this page|刷新本页/);
+    } finally {
+      vi.useRealTimers();
+    }
     const subAdd = page.querySelector<HTMLButtonElement>('[data-platform="substack"] [data-mode="browser"]')!;
     await act(async () => subAdd.click());
     expect(spy).toHaveBeenLastCalledWith(
@@ -934,6 +985,7 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
         direction: "from-city",
         type: "ZUPOST_OPEN_SIDEPANEL",
         openChannels: true,
+        reqId: expect.any(String),
         payload: { channel: "substack" },
       },
       window.location.origin,

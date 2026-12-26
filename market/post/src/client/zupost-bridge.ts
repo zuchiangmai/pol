@@ -1017,36 +1017,36 @@ export function useZuPostConnection(
   readonly status: "connected" | "checking" | "connecting" | "not_installed" | "not_connected";
   readonly recheck: () => void;
 } {
+  const [stale, setStale] = useState(true);
+  useEffect(() => {
+    const received = (): void => setStale(false);
+    extensionStateListeners.add(received);
+    return () => {
+      extensionStateListeners.delete(received);
+    };
+  }, []);
   const connected =
     installed &&
+    !stale &&
     (extensionState.workspaceMode === true ||
       (extensionState.workspaceMode !== false && (Boolean(extensionState.version) || extensionState.channels.length > 0)));
   const [phase, setPhase] = useState<"idle" | "checking" | "connecting">(() => (installed ? "connecting" : "checking"));
   const timerRef = useRef<number | undefined>(undefined);
-  const installedRef = useRef(installed);
-  installedRef.current = installed;
-  const connectedRef = useRef(connected);
-  connectedRef.current = connected;
-
   const recheck = useCallback((): void => {
     if (typeof window === "undefined") return;
-    if (timerRef.current !== undefined) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = undefined;
-    }
-    if (connectedRef.current) {
-      setPhase("idle");
-      return;
-    }
-    const isInstalled = installedRef.current || hasZuPostExtension();
+    setStale(true);
+    if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+    const isInstalled = installed || hasZuPostExtension();
     setPhase(isInstalled ? "connecting" : "checking");
     requestZuPostExtensionState();
-    const delayMs = isInstalled ? 1500 : 500;
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = undefined;
-      setPhase("idle");
-    }, delayMs);
-  }, []);
+    timerRef.current = window.setTimeout(
+      () => {
+        timerRef.current = undefined;
+        setPhase("idle");
+      },
+      isInstalled ? 1500 : 500,
+    );
+  }, [installed]);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return undefined;
@@ -1058,14 +1058,7 @@ export function useZuPostConnection(
       setPhase("idle");
       return undefined;
     }
-    const isInstalled = installed || hasZuPostExtension();
-    setPhase(isInstalled ? "connecting" : "checking");
-    requestZuPostExtensionState();
-    const delayMs = isInstalled ? 1500 : 500;
-    timerRef.current = window.setTimeout(() => {
-      timerRef.current = undefined;
-      setPhase("idle");
-    }, delayMs);
+    if (timerRef.current === undefined) recheck();
     const onVisibility = (): void => {
       if (document.visibilityState === "visible") recheck();
     };
@@ -1081,7 +1074,7 @@ export function useZuPostConnection(
       window.removeEventListener("zupost:ready", recheck);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [connected, installed, recheck]);
+  }, [connected, recheck]);
 
   const status = connected
     ? "connected"
@@ -1109,6 +1102,7 @@ interface ZuPostOpenChannelsMessage {
   readonly direction: "from-city";
   readonly type: "ZUPOST_OPEN_SIDEPANEL";
   readonly openChannels: true;
+  readonly reqId?: string;
   readonly payload?: ZuPostOpenChannelsPayload;
 }
 
@@ -1127,7 +1121,36 @@ export function openZuPostSidePanel(opts?: { readonly draftId?: string; readonly
   return true;
 }
 
-export function openZuPostChannels(channel?: string): boolean {
+export function requestChannelForm(target: string, complete: (ready: boolean) => void): () => void {
+  const reqId = crypto.randomUUID();
+  const cleanup = (): void => {
+    window.removeEventListener("message", receive);
+    window.clearTimeout(timer);
+  };
+  const finish = (ready: boolean): void => {
+    cleanup();
+    complete(ready);
+  };
+  const receive = (event: MessageEvent): void => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const msg = asRecord(event.data);
+    if (
+      msg?.channel !== BRIDGE_CHANNEL ||
+      msg.direction !== "from-extension" ||
+      msg.type !== "ZUPOST_CHANNELS_RESULT" ||
+      msg.reqId !== reqId ||
+      msg.target !== target
+    )
+      return;
+    if (msg.status === "ready" || msg.status === "failed") finish(msg.status === "ready");
+  };
+  const timer = window.setTimeout(() => finish(false), 3000);
+  window.addEventListener("message", receive);
+  if (!openZuPostChannels(target, reqId)) finish(false);
+  return cleanup;
+}
+
+export function openZuPostChannels(channel?: string, reqId?: string): boolean {
   if (typeof window === "undefined" || typeof window.postMessage !== "function") return false;
   const cleanChannel = channel?.trim();
   const message: ZuPostOpenChannelsMessage = {
@@ -1135,6 +1158,7 @@ export function openZuPostChannels(channel?: string): boolean {
     direction: "from-city",
     type: "ZUPOST_OPEN_SIDEPANEL",
     openChannels: true,
+    ...(reqId ? { reqId } : {}),
     ...(cleanChannel ? { payload: { channel: cleanChannel } } : {}),
   };
   window.postMessage(message, window.location.origin);
