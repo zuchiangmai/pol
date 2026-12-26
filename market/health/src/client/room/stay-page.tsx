@@ -438,7 +438,7 @@ export function StayBody({
           trigger={
             <Button variant="secondary" className="h-stay-out" disabled={busy}>
               <DoorOpen aria-hidden="true" />
-              {t("Leave Room")}
+              {busy ? t("Leaving…") : t("Leave Room")}
             </Button>
           }
           title={t("Leave {room}?", { room: stay.name })}
