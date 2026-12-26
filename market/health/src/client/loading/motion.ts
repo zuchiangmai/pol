@@ -79,4 +79,5 @@ export function flyAt(from: Spot, to: Spot, grain: Grain, k: number): Spot {
 }
 
 export const LEVELS = 4;
+export const TRACK = 112;
 export const nightLevel = (along: number, s: number): number => 1.5 - 1.5 * Math.sin(s * 1.5 - along * 8.6);

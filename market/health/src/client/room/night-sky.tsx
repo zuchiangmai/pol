@@ -2,7 +2,7 @@ import { domain, fmt } from "@pol/locale/words";
 import { type CSSProperties, type ReactNode, useId, useState } from "react";
 import type { RoomNight, RoomStage } from "../lib/health/score/room/report.ts";
 import { skyTime } from "../loading/dots.tsx";
-import { nightLevel } from "../loading/motion.ts";
+import { LEVELS, nightLevel, TRACK } from "../loading/motion.ts";
 import { metricName } from "../names.ts";
 import { Duration } from "../value.tsx";
 import { leadOf, type Told } from "./night-heading.ts";
@@ -14,7 +14,7 @@ const ROWS: readonly RoomStage[] = ["awake", "rem", "light", "deep"];
 const EDGE = 16;
 const STEPS_H = [1, 2, 3, 4, 6, 12];
 const HOUR_MS = 3_600_000;
-const ROW_PX = 28;
+const ROW_PX = TRACK / LEVELS;
 
 const airName = (code: string): string => (code === "x:room_co2" ? "CO₂" : code === "x:room_pm25" ? "PM2.5" : metricName(code, code));
 

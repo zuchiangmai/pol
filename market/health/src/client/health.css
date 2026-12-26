@@ -1463,7 +1463,7 @@
   .h-dots[data-on] ~ i:not(.h-bone-night), .h-dots[data-on] ~ * i:not(.h-bone-night) { background-color: transparent; }
   .h-dot-mark { position: relative; flex: none; display: block; inline-size: 56px; block-size: 56px; }
   .h-dot-value { position: relative; display: inline-block; vertical-align: middle; inline-size: 52px; block-size: 22px; }
-  @media (forced-colors: active) { .h-dots { --h-spark: CanvasText; color: CanvasText; } }
+  @media (forced-colors: active) { .h-dots, .h-dots[data-night] { --h-spark: CanvasText; --h-st-awake: CanvasText; --h-st-rem: CanvasText; --h-st-light: CanvasText; --h-st-deep: CanvasText; color: CanvasText; } .h-bones-b .h-bone-night { forced-color-adjust: none; background: Canvas; border: 1px solid CanvasText; } }
   .h-page > .h-bones, .h-page > .h-bones-b { gap: 12px; }
   :is(.h-stay, .h-stay-page) > .h-bones { gap: 16px; }
   :is(.h-card, .h-sec, .h-cat, .h-unfold-b, .h-lib-mine) .h-bones { gap: 12px; }
@@ -1478,7 +1478,7 @@
   .h-bone-air > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; row-gap: 6px; min-block-size: 40px; }
   .h-qr-wait { box-sizing: border-box; display: grid; place-items: center; background: var(--h-card); }
   .h-hold-wait { box-sizing: border-box; justify-content: center; min-block-size: 427px; padding-block: 24px; border-radius: 20px; background: var(--h-card); box-shadow: var(--h-card-shadow); }
-  .h-bones-b .h-hold-wait > i { flex: none; inline-size: 150px; block-size: 150px; background: none; }
+  .h-bones-b .h-hold-wait > i { flex: none; inline-size: 150px; block-size: 150px; border-radius: 50%; }
   .h-hold-next { display: grid; gap: 12px; }
   .h-rw { position: relative; animation: h-fade .2s ease-out both; }
   .h-rw > p { position: absolute; z-index: 1; inset-inline: 18px; inset-block-start: 172px; margin: 0; text-align: center; }

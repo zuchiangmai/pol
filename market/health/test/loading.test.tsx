@@ -152,6 +152,25 @@ test("without a canvas the plain placeholder stays", async () => {
   expect(box.querySelector("i")).not.toBeNull();
 });
 
+test("a picture that cannot be drawn gives the plain placeholder back and leaves the others running", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  let first = true;
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => {
+    const broken = first;
+    first = false;
+    const g = pen();
+    return (broken ? new Proxy(g, { get: (o, k) => (k === "beginPath" ? undefined : Reflect.get(o, k)) }) : g) as never;
+  });
+  await show(
+    <>
+      <Waits />
+      <Waits />
+    </>,
+  );
+  await wait(120);
+  expect([...box.querySelectorAll<HTMLCanvasElement>("canvas")].map((c) => c.dataset.on)).toEqual([undefined, ""]);
+});
+
 test("a value says it is loading and a mark stays silent", async () => {
   await applyLanguages(["en"]);
   await show(

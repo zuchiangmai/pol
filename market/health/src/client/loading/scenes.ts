@@ -12,6 +12,7 @@ import {
   type Slot,
   type Spot,
   swell,
+  TRACK,
 } from "./motion.ts";
 import { type Shape, SIDE, shapeOf, starsOf } from "./shapes.ts";
 import type { Ink, Scene } from "./stage.ts";
@@ -118,7 +119,6 @@ export function gather(shapes: readonly Shape[], place: Slot, slots: readonly Sl
 }
 
 const BLOCKS = 24;
-const TRACK = 112;
 const TALL = 250;
 const TRACK_TOP = 146;
 const PAD = 20;

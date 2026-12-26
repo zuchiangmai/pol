@@ -66,8 +66,11 @@ function flyOut(root: HTMLElement, canvas: HTMLCanvasElement, at: Slot, draw: Re
     over.width = canvas.width;
     over.height = canvas.height;
     over.setAttribute("aria-hidden", "true");
-    Object.assign(over.style, { left: `${at.x}px`, top: `${at.y}px`, width: `${w}px`, height: `${h}px` });
+    Object.assign(over.style, { left: "0", top: "0", width: `${w}px`, height: `${h}px` });
     home.append(over);
+    const zero = over.getBoundingClientRect();
+    const around = home.getBoundingClientRect();
+    Object.assign(over.style, { left: `${around.left + at.x - zero.left}px`, top: `${around.top + at.y - zero.top}px` });
     g.setTransform(dense, 0, 0, dense, 0, 0);
     const step = (now: number): void => {
       const k = (now - from) / FLY_MS;
@@ -83,10 +86,15 @@ function flyOut(root: HTMLElement, canvas: HTMLCanvasElement, at: Slot, draw: Re
   });
 }
 
-function useScene(ref: RefObject<HTMLCanvasElement | null>, sceneOf: (box: HTMLElement, w: number, h: number) => Scene | Leaving) {
+function useScene(
+  ref: RefObject<HTMLCanvasElement | null>,
+  sceneOf: (box: HTMLElement, w: number, h: number) => Scene | Leaving,
+  look = "",
+) {
   const calm = useCalm();
   const latest = useRef(sceneOf);
   latest.current = sceneOf;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new look needs a new picture
   useLayoutEffect(() => {
     const canvas = ref.current;
     const box = canvas?.parentElement;
@@ -104,8 +112,7 @@ function useScene(ref: RefObject<HTMLCanvasElement | null>, sceneOf: (box: HTMLE
       if (!w || !h || (w === at.w && h === at.h)) return;
       const drawn = latest.current(box, w, h);
       scene = drawn;
-      const inner = box === root ? { x: 0, y: 0 } : { x: box.offsetLeft, y: box.offsetTop };
-      at = { x: inner.x, y: inner.y, w, h };
+      at = { x: 0, y: 0, w, h };
       on.fit(w, h, {
         paint: (g, s, colors) => {
           ink = colors;
@@ -119,12 +126,14 @@ function useScene(ref: RefObject<HTMLCanvasElement | null>, sceneOf: (box: HTMLE
     return () => {
       size?.disconnect();
       const s = waited();
-      const place = { ...at, x: root.offsetLeft + at.x, y: root.offsetTop + at.y };
+      const seen = canvas.getBoundingClientRect();
+      const around = root.parentElement?.getBoundingClientRect();
+      const place = { ...at, x: seen.left - (around?.left ?? 0), y: seen.top - (around?.top ?? 0) };
       on.leave();
       if (!calm && ink && scene && "leaving" in scene && performance.now() - began > SHOWN_MS)
         flyOut(root, canvas, place, scene.leaving(s), ink);
     };
-  }, [ref, calm]);
+  }, [ref, calm, look]);
 }
 
 export function Bones({
@@ -142,7 +151,7 @@ export function Bones({
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const shapes = shape === undefined ? [] : typeof shape === "string" ? [shape] : shape;
-  useScene(ref, (box) => sceneFor(box, shapes, night));
+  useScene(ref, (box) => sceneFor(box, shapes, night), `${shapes.join(" ")} ${night}`);
   const Box = inline ? "span" : "div";
   return (
     <Box className="h-bones-b" aria-hidden={spoken ? undefined : "true"}>

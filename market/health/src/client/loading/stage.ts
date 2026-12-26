@@ -26,6 +26,7 @@ const INK_MS = 1_000;
 const SAME_WAIT_MS = 500;
 const STILL_S = 0.4;
 const DENSEST = 2;
+const MOST_PIXELS = 8_000_000;
 
 const layers = new Set<Layer>();
 let frame = 0;
@@ -48,7 +49,15 @@ function draw(l: Layer, at: number): void {
     l.inkAt = at;
   }
   l.g.clearRect(0, 0, l.w, l.h);
-  l.scene.paint(l.g, l.still ? STILL_S : waited(), l.ink);
+  try {
+    l.scene.paint(l.g, l.still ? STILL_S : waited(), l.ink);
+  } catch (e) {
+    layers.delete(l);
+    l.g.clearRect(0, 0, l.w, l.h);
+    delete l.canvas.dataset.on;
+    console.warn("health: a waiting picture could not be drawn", e);
+    return;
+  }
   l.g.globalAlpha = 1;
   l.dirty = false;
   if (l.canvas.dataset.on === undefined) l.canvas.dataset.on = "";
@@ -88,7 +97,7 @@ export function mount(canvas: HTMLCanvasElement, still: boolean): Mounted | null
   start();
   return {
     fit(w, h, scene) {
-      const dense = Math.min(devicePixelRatio || 1, DENSEST);
+      const dense = Math.min(devicePixelRatio || 1, DENSEST, Math.sqrt(MOST_PIXELS / (w * h)));
       canvas.width = Math.round(w * dense);
       canvas.height = Math.round(h * dense);
       g.setTransform(dense, 0, 0, dense, 0, 0);
