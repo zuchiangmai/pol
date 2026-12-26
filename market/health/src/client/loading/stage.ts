@@ -67,7 +67,7 @@ function start(): void {
   if (!frame && layers.size) frame = requestAnimationFrame(run);
 }
 
-export interface Mounted {
+interface Mounted {
   fit(w: number, h: number, scene: Scene): void;
   leave(): void;
 }
