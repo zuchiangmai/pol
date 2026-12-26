@@ -135,7 +135,11 @@ test("a station's own name is a heading once, and every report has the same hist
     const box = await mount(page);
     const heads = [...box.querySelectorAll("h1, h2, h3")].map((x) => x.textContent?.toLowerCase());
     expect(heads.filter((x) => x === title.toLowerCase())).toHaveLength(1);
-    expect(heads[1]).toBe("over time");
+    const first =
+      title === "Body Fat & Muscle"
+        ? ["skeletal muscle mass", "body fat percentage", "visceral adipose tissue", "over time"]
+        : ["over time"];
+    expect(heads.slice(1, 1 + first.length)).toEqual(first);
     expect(box.querySelector(".h-top p")?.textContent).toMatch(/ · Oct 8, 2026$/);
     const button = box.querySelector<HTMLButtonElement>('.h-top-r [aria-label="History"]');
     await act(async () => button?.click());
