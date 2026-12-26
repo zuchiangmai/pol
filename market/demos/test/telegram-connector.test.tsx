@@ -12,11 +12,11 @@ import { ViewService } from "@pol/views";
 import type { ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
-import { nextTelegramTurn } from "../../../packages/svc-agent/src/im-guide.ts";
-import type { AgentImChannelRow } from "../../../packages/svc-agent/src/im-store.ts";
 import * as client from "../src/client/index.ts";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
+import type { AgentImChannelRow } from "./telegram-guide-fixture.ts";
+import { nextTelegramTurn } from "./telegram-guide-fixture.ts";
 
 vi.mock("@pol/svc-kit", () => ({ SvcFailure: Error }));
 
@@ -159,7 +159,7 @@ function startDemos(options: StubOptions = {}) {
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: async (call, input) => {
+      demos: async (call, input) => {
         calls.push({ call, input });
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };

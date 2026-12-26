@@ -10,11 +10,10 @@ import { boot, type Layer } from "@pol/boot";
 import { buildCliModules } from "@pol/bundle-cli/modules";
 import { BUILTIN_CLI_TOOL_NAMES } from "@pol/command/cli-tools";
 import { tryExecViaDaemon } from "@pol/command/daemon-client";
-import { Services, svcCall, svcList } from "@pol/host";
+import { description as demosDescription } from "@pol/contract/svc/demos";
+import { Services, SvcFailure, svcCall, svcList } from "@pol/host";
 import { profiles } from "@pol/profiles";
-import { AgentStore, agentDbPath, agentMeter, agentProvider, Config, createBuiltinTools, ToolRegistry } from "@pol/svc-agent";
-import { createPiVm } from "@pol/svc-agent/testing";
-import { KeyState, memoryQuota } from "@pol/svc-kit";
+import { provider as createSvcProvider } from "@pol/svc-kit";
 import { NonceStore, randomSecretKey, secretKeySigner, service, toHex } from "@pol/zu";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { type CliIo, runResumeCli } from "../src/command.ts";
@@ -408,56 +407,135 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
   const keyFile = join(dir, "alice-key.json");
   writeFileSync(keyFile, JSON.stringify({ did: ALICE, secret: toHex(secret) }));
 
-  const vm = createPiVm(join(dir, "vms"));
-  const sandbox = vm.sandbox();
-  const store = await AgentStore.open(agentDbPath(dir));
-  const cfg = Config({});
-  const { meter } = memoryQuota(() => 20_000).register(agentMeter(cfg));
-  let turn = 0;
-  const { provider, runner, gate } = agentProvider({
-    config: cfg,
-    city: CITY,
-    store,
-    tools: new ToolRegistry(
-      createBuiltinTools({
-        getSandbox: () => sandbox,
-        sandboxTimeoutMs: cfg.sandboxTimeoutMs,
-      }),
-    ),
-    keys: new KeyState("sk-mcp-ops-test"),
-    completer: {
-      provider: "Mock",
-      model: "mock-ops",
-      async chat() {
-        turn += 1;
-        if (turn === 1) {
-          return {
-            text: "Requesting draft approval",
-            model: "mock-ops",
-            tokens: 40,
-            cut: false,
-            calls: [
-              {
-                id: "call_mcp_1",
-                type: "function",
-                function: {
-                  name: "propose_draft",
-                  arguments: JSON.stringify({ type: "note/item", key: "m1", summary: "MCP Draft", body: { ok: true } }),
-                },
-              },
-            ],
-          };
-        }
-        return { text: "Completed job.", model: "mock-ops", tokens: 20, cut: false };
+  let jobSeq = 0;
+  const jobs = new Map<string, { id: string; ask: string; state: "waiting_approval" | "done" }>();
+  const entriesFor = (j: { id: string; ask: string; state: "waiting_approval" | "done" }) =>
+    j.id === "ag_mcp_1"
+      ? [
+          { entryId: 1, kind: "user" as const, at: 20_000, text: j.ask },
+          { entryId: 2, kind: "tool_call" as const, at: 20_001, callId: "call_mcp_1", tool: "propose_draft", text: "MCP Draft" },
+          { entryId: 3, kind: "approval" as const, at: 20_002, callId: "call_mcp_1", tool: "propose_draft", text: "Approve MCP Draft" },
+          ...(j.state === "done"
+            ? [
+                { entryId: 4, kind: "tool_result" as const, at: 20_003, callId: "call_mcp_1", tool: "propose_draft", text: "Approved" },
+                { entryId: 5, kind: "assistant" as const, at: 20_004, text: "Completed job." },
+              ]
+            : []),
+        ]
+      : [
+          { entryId: 1, kind: "user" as const, at: 20_010, text: j.ask },
+          { entryId: 2, kind: "assistant" as const, at: 20_011, text: "Completed job." },
+        ];
+  const sliceJobEntries = (
+    j: { id: string; ask: string; state: "waiting_approval" | "done" },
+    args: { limit?: number | bigint; afterEntryId?: number | bigint; fromEntryId?: number | bigint },
+  ) => {
+    const all = entriesFor(j);
+    const max = Math.max(1, Number(args.limit ?? 100));
+    if (args.afterEntryId !== undefined) {
+      const afterId = Number(args.afterEntryId);
+      const filtered = all.filter((e) => e.entryId > afterId);
+      return {
+        entries: filtered.slice(0, max),
+        hasMoreBefore: all.some((e) => e.entryId <= afterId),
+        hasMoreAfter: filtered.length > max,
+      };
+    }
+    const from = args.fromEntryId !== undefined ? Number(args.fromEntryId) : undefined;
+    const filtered = from !== undefined ? all.filter((e) => e.entryId >= from) : all;
+    const window = from !== undefined ? filtered.slice(0, max) : filtered.slice(-max);
+    return {
+      entries: window,
+      hasMoreBefore: from !== undefined ? all.some((e) => e.entryId < from) : all.length > max,
+      hasMoreAfter: from !== undefined ? filtered.length > max : false,
+    };
+  };
+  const buildMcpView = (args: { job: string; limit?: number | bigint; fromEntryId?: number | bigint }) => {
+    const j = jobs.get(args.job);
+    if (!j) throw new SvcFailure("none", "no such job");
+    const sliced = sliceJobEntries(j, args);
+    return {
+      job: j.id,
+      revision: j.state === "done" ? 2 : 1,
+      meta: {
+        state: j.state,
+        owner: ALICE,
+        bot: "demos",
+        role: "general" as const,
+        steps: 1,
+        tokens: 60,
+        createdAt: 20_000,
+        updatedAt: 20_004,
+        ...(j.state === "done" ? { text: "Completed job." } : {}),
       },
+      entries: sliced.entries,
+      hasMoreBefore: sliced.hasMoreBefore,
+      ...(sliced.hasMoreAfter ? { hasMoreAfter: true } : {}),
+      ...(j.state === "waiting_approval" ? { pending: { callId: "call_mcp_1", tool: "propose_draft", input: '{"key":"m1"}' } } : {}),
+    };
+  };
+  const mcpHandlers = new Proxy({} as Parameters<typeof createSvcProvider<typeof demosDescription>>[1], {
+    get(_target, prop) {
+      if (prop === "start") {
+        return async (args: { ask: string }) => {
+          jobSeq += 1;
+          const id = `ag_mcp_${jobSeq}`;
+          const state = jobSeq === 1 ? ("waiting_approval" as const) : ("done" as const);
+          jobs.set(id, { id, ask: args.ask, state });
+          return { job: id, state, bot: "demos", owner: ALICE, role: "general" as const };
+        };
+      }
+      if (prop === "view") {
+        return async (args: { job: string; limit?: number | bigint; fromEntryId?: number | bigint }) => buildMcpView(args);
+      }
+      if (prop === "entries") {
+        return async (args: { job: string; limit?: number | bigint; fromEntryId?: number | bigint }) => {
+          const j = jobs.get(args.job);
+          if (!j) throw new SvcFailure("none", "no such job");
+          return { job: j.id, ...sliceJobEntries(j, args) };
+        };
+      }
+      if (prop === "approve") {
+        return async (args: { job: string }) => {
+          const j = jobs.get(args.job);
+          if (!j) throw new SvcFailure("none", "no such job");
+          j.state = "done";
+          return { job: j.id, state: "done" as const };
+        };
+      }
+      if (prop === "list") {
+        return async () => ({
+          jobs: [...jobs.values()].reverse().map((j, idx) => ({
+            job: j.id,
+            bot: "demos",
+            owner: ALICE,
+            role: "general" as const,
+            state: j.state,
+            ask: j.ask,
+            steps: 1,
+            tokens: 60,
+            createdAt: 20_000 + idx,
+            updatedAt: 20_010 - idx,
+          })),
+        });
+      }
+      return async () => ({});
     },
-    meter,
-    getSandbox: () => sandbox,
-    getPublicGateUrl: vm.getPublicGateUrl,
-    is: (asker) => asker === ALICE,
-    now: () => 20_000,
+    has() {
+      return true;
+    },
+    ownKeys() {
+      return Reflect.ownKeys(demosDescription.calls);
+    },
+    getOwnPropertyDescriptor() {
+      return { enumerable: true, configurable: true };
+    },
   });
-  vm.attach(gate);
+  const provider = createSvcProvider(demosDescription, mcpHandlers, (asker) => asker === ALICE, undefined, {
+    async *view(args) {
+      yield buildMcpView(args);
+    },
+  });
 
   const alphaDesc = service({
     $type: "svc",
@@ -518,14 +596,14 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
       ...(req.method !== "GET" && req.method !== "HEAD" ? { body: Buffer.concat(chunks) } : {}),
     });
     const path = new URL(url).pathname.replace(/^\/\.well-known\//, "");
-    if (path.startsWith("zu-svc/agent/")) agentPaths.push(path);
+    if (path.startsWith("zu-svc/demos/")) agentPaths.push(path);
     const response =
       path === "zu-svc"
         ? await svcList.handle(webReq, "", { services, keys, nonces })
         : path.startsWith("zu-svc/")
           ? await svcCall.handle(webReq, path.slice("zu-svc/".length), { services, keys, nonces })
           : new Response("not found", { status: 404 });
-    if (path === "zu-svc/agent/view" && webReq.headers.get("accept") === "text/event-stream") {
+    if (path === "zu-svc/demos/view" && webReq.headers.get("accept") === "text/event-stream") {
       watchResponses.push(response.headers.get("content-type")?.split(";")[0] ?? "");
     }
     res.statusCode = response.status;
@@ -557,8 +635,8 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
       services: { name: string }[];
       nextCursor?: string;
     };
-    expect(svcData1.services.map((s) => s.name)).toEqual(["agent", "alpha"]);
-    expect(svcData1.nextCursor).toBe("alpha");
+    expect(svcData1.services.map((s) => s.name)).toEqual(["alpha", "demos"]);
+    expect(svcData1.nextCursor).toBe("demos");
 
     const svcPage2 = await client.request<ToolCallRpcResult>("tools/call", {
       name: "svc.list",
@@ -674,8 +752,8 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     expect(watched2.result?.isError).toBe(false);
 
     expect(watchResponses).toEqual(["text/event-stream", "text/event-stream", "text/event-stream"]);
-    expect(agentPaths.includes("zu-svc/agent/entries")).toBe(true);
-    expect(agentPaths.includes("zu-svc/agent/get")).toBe(false);
+    expect(agentPaths.includes("zu-svc/demos/entries")).toBe(true);
+    expect(agentPaths.includes("zu-svc/demos/get")).toBe(false);
 
     const listPage1 = await client.request<ToolCallRpcResult>("tools/call", {
       name: "host-agent.list",
@@ -696,8 +774,6 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     expect(jobsPage2.jobs[0]?.job).not.toBe(jobsPage1.jobs[0]?.job);
   } finally {
     expect(await client.close()).toBe(0);
-    runner.dispose();
-    await store.close();
     await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
   }
 

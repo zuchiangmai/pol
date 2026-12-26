@@ -39,7 +39,7 @@ export interface Choice {
   readonly at: number;
 }
 
-export function choiceOf(storage: Storage, city: string, id: string): Choice | undefined {
+function readSwitchRecord(storage: Storage, city: string, id: string): Choice | undefined {
   const store = storage.existing(city);
   if (!store) return undefined;
   const top = resolvePath(store.atPath(SWITCH_TYPE, id), storage.lookup).refersTo;
@@ -50,6 +50,10 @@ export function choiceOf(storage: Storage, city: string, id: string): Choice | u
   const { on, by } = body as { on?: unknown; by?: unknown };
   if (typeof on !== "boolean" || typeof by !== "string") return undefined;
   return { on, by, at: Number(top.header.at) };
+}
+
+export function choiceOf(storage: Storage, city: string, id: string): Choice | undefined {
+  return readSwitchRecord(storage, city, id) ?? (id === "demos" ? readSwitchRecord(storage, city, "agent") : undefined);
 }
 
 export function offerProblem(loader: PolLoader, id: string): string | undefined {

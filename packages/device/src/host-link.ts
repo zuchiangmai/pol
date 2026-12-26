@@ -424,32 +424,36 @@ export class HostLink extends Service {
       spec,
       description,
       call: (call, input) => this.call(name, call, input, description),
-      ...(name === "agent" && {
-        watch: agentWatch(() => {
-          let lastAttempt: AuthAttempt | undefined;
-          const base = this.baseFetch();
-          return {
-            origin,
-            ...(this.config.city && { city: this.config.city }),
-            fetch: async (input, init) => {
-              const res = await base(input, init);
-              if (res.status === 401 && lastAttempt?.header) {
-                const action = this.session.reportUnauthorized(lastAttempt);
-                if (action === "scheduled" || action === "terminal") {
-                  void this.enqueueRefresh(false).catch(() => undefined);
+      ...((name === "demos" || name === "agent") && {
+        watch: agentWatch(
+          () => {
+            let lastAttempt: AuthAttempt | undefined;
+            const base = this.baseFetch();
+            return {
+              origin,
+              ...(this.config.city && { city: this.config.city }),
+              fetch: async (input, init) => {
+                const res = await base(input, init);
+                if (res.status === 401 && lastAttempt?.header) {
+                  const action = this.session.reportUnauthorized(lastAttempt);
+                  if (action === "scheduled" || action === "terminal") {
+                    void this.enqueueRefresh(false).catch(() => undefined);
+                  }
+                } else if (res.ok && lastAttempt?.header) {
+                  this.session.reportAuthorized(lastAttempt);
                 }
-              } else if (res.ok && lastAttempt?.header) {
-                this.session.reportAuthorized(lastAttempt);
-              }
-              return res;
-            },
-            statement: async () => {
-              lastAttempt = await this.session.authorize(origin);
-              return lastAttempt.header;
-            },
-            lifetime: AbortSignal.any([this.s.lifetime.signal, this.session.watchSignal(), offered.signal]),
-          };
-        }, description),
+                return res;
+              },
+              statement: async () => {
+                lastAttempt = await this.session.authorize(origin);
+                return lastAttempt.header;
+              },
+              lifetime: AbortSignal.any([this.s.lifetime.signal, this.session.watchSignal(), offered.signal]),
+            };
+          },
+          description,
+          name,
+        ),
       }),
     };
     return this.home.use({

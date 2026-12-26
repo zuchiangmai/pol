@@ -445,7 +445,7 @@ describe("CityServiceHub unified vault & multi-provider failover", () => {
     const okSnap = await hub.setCredentials("exe", { key: "exe1_embassy_token" });
     expect(okSnap.status).toBe("ok");
     expect(okSnap.from).toBe("city");
-    expect(okSnap.powers).toEqual(["agent"]);
+    expect(okSnap.powers).toEqual(["demos"]);
     expect(hub.keyStore.read("exe")).toBe("exe1_embassy_token");
     expect(seenAuth).toBe("Bearer exe1_embassy_token");
     expect(seenBody).toBe("ls");

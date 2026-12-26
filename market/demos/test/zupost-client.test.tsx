@@ -507,7 +507,7 @@ test("post_article adopt derives a stable (job, lang) demos-* draft key, overwri
       },
     }),
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "get") {
@@ -639,7 +639,7 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
     now: NOW,
     commandBus: createPeerCommandBus(() => livePeer!),
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "memory-list") return { memories: [] };

@@ -107,7 +107,7 @@ export type ProviderId =
   | "neynar";
 
 /** Built-in city capability identifiers surfaced in Embassy and Settings. */
-export type CapabilityId = "ai" | "agent" | "stt" | "zutalk" | "art" | "echo" | "link" | "shot" | "geo" | "sola" | "social" | "live";
+export type CapabilityId = "ai" | "demos" | "stt" | "zutalk" | "art" | "echo" | "link" | "shot" | "geo" | "sola" | "social" | "live";
 
 /** Metadata for one domain category. */
 export interface CategoryMeta {
@@ -207,7 +207,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       art: [OPENROUTER_IMAGE_MODEL, "openai/gpt-image-2.5-flare"],
     },
     fields: singleKeyField("openrouter", "OPENROUTER_API_KEY", "openrouter"),
-    powers: ["ai", "agent", "art", "echo", "zutalk"],
+    powers: ["ai", "demos", "art", "echo", "zutalk"],
     probeSupported: true,
   },
   {
@@ -224,7 +224,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       vision: [DEEPSEEK_FLASH],
     },
     fields: singleKeyField("deepseek", "DEEPSEEK_API_KEY", "ai", ["deepseek", "echo.ai"]),
-    powers: ["ai", "agent", "echo", "zutalk"],
+    powers: ["ai", "demos", "echo", "zutalk"],
     probeSupported: true,
   },
   {
@@ -243,7 +243,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       stt: ["gpt-4o-mini-transcribe", "whisper-1"],
     },
     fields: singleKeyField("openai", "OPENAI_API_KEY"),
-    powers: ["ai", "agent", "art", "stt", "echo", "zutalk"],
+    powers: ["ai", "demos", "art", "stt", "echo", "zutalk"],
     probeSupported: true,
   },
   {
@@ -260,7 +260,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       vision: ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"],
     },
     fields: singleKeyField("anthropic", "ANTHROPIC_API_KEY"),
-    powers: ["ai", "agent", "echo", "zutalk"],
+    powers: ["ai", "demos", "echo", "zutalk"],
     probeSupported: true,
   },
   {
@@ -277,7 +277,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       vision: ["gemini-4-neon", "gemini-4-hydrogen"],
     },
     fields: singleKeyField("gemini", "GEMINI_API_KEY"),
-    powers: ["ai", "agent", "echo", "zutalk"],
+    powers: ["ai", "demos", "echo", "zutalk"],
     probeSupported: true,
   },
   {
@@ -294,7 +294,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       stt: ["whisper-large-v3-turbo", "whisper-large-v3"],
     },
     fields: singleKeyField("groq", "GROQ_API_KEY"),
-    powers: ["stt", "ai", "agent"],
+    powers: ["stt", "ai", "demos"],
     probeSupported: true,
   },
   {
@@ -310,7 +310,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
       vision: ["glm-4.6v-flash"],
     },
     fields: singleKeyField("zhipu", "ZHIPU_API_KEY", "echo.zhipu", ["zhipu"]),
-    powers: ["ai", "agent", "echo"],
+    powers: ["ai", "demos", "echo"],
     probeSupported: true,
   },
   {
@@ -321,7 +321,7 @@ export const PROVIDER_CATALOG: readonly ProviderMeta[] = [
     summary: "Provides a cloud computer on demand for each person’s assistants.",
     defaultBase: "https://exe.dev",
     fields: singleKeyField("exe", "EXE_TOKEN", "exe", [], "API Token"),
-    powers: ["agent"],
+    powers: ["demos"],
     probeSupported: true,
   },
   {
@@ -548,7 +548,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityMeta[] = [
     consumers: ["回声", "ZuTalk", "档案馆"],
   },
   {
-    id: "agent",
+    id: "demos",
     category: "ai",
     title: "云端行政助手",
     summary: "Your personal assistants in this city share a cloud computer as needed. Regular chats don’t start it.",

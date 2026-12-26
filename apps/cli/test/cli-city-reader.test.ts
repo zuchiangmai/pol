@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { s } from "@pol/app-kit";
 import { createHandler, DiffSets, Storage, staticKeys } from "@pol/host";
-import { createPiToolResultHook } from "@pol/svc-agent/testing";
 import {
   blobRef,
   bodyCid,
@@ -54,7 +53,6 @@ async function startCity() {
     return id;
   }
 
-  let bridge: ReturnType<typeof createPiToolResultHook> | undefined;
   async function readIn(dir: string, args: string[], expectedStatus = 0) {
     const out: string[] = [];
     const err: string[] = [];
@@ -66,20 +64,6 @@ async function startCity() {
     expect(status, err.join("\n")).toBe(expectedStatus);
     const text = out.join("");
     const result: unknown = JSON.parse(text);
-    if (args[0] === "archive" && (args[1] === "index" || args[1] === "readRange")) {
-      bridge ??= createPiToolResultHook(root);
-      const handle = await bridge;
-      const patch = await handle(
-        {
-          toolName: "bash",
-          input: { command: `pol ${args.join(" ")} --json` },
-          content: [{ type: "text", text }],
-          isError: status !== 0,
-        },
-        { cwd: root },
-      );
-      expect(JSON.parse(patch?.content[0]?.text ?? text)).toEqual(result);
-    }
     return result;
   }
 

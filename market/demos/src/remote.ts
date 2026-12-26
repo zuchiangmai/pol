@@ -1,4 +1,4 @@
-import type { description } from "@pol/contract/svc/agent";
+import type { description } from "@pol/contract/svc/demos";
 import type { Args, Ret } from "@pol/zu";
 import type { DemosCtx } from "./bus.ts";
 import { type DemosTaskDetail, type DemosTurnEntry, isPlainRecord, stripStandingInstructionsPrefix } from "./model.ts";
@@ -69,7 +69,7 @@ function extractEntryErrorText(entries: readonly DemosTurnEntry[]): string | und
 }
 
 export async function callAgentView(
-  agent: NonNullable<DemosCtx["svc.agent"]>,
+  agent: NonNullable<DemosCtx["svc.demos"]>,
   args: Args<typeof description, "view">,
 ): Promise<{ readonly view: RemoteAgentViewPayload; readonly gapped?: boolean }> {
   const fromEntryId = args.fromEntryId !== undefined ? Number(args.fromEntryId) : 0;

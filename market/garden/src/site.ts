@@ -917,7 +917,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     return roles.includes("coordinator") || roles.includes("curator");
   };
   const aiClient = createServiceClient(ctx, "svc.ai");
-  const agentClient = createServiceClient(ctx, "svc.agent");
+  const agentClient = createServiceClient(ctx, "svc.demos");
   const linkClient = createServiceClient(ctx, "svc.link");
   const aiAvailable = (): boolean => agentClient.status().ready || aiClient.status().ready;
   ctx.effect(() => {
@@ -1405,7 +1405,7 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
   };
 
   const runGardenAgent = async (
-    agent: NonNullable<Ctx["svc.agent"]>,
+    agent: NonNullable<Ctx["svc.demos"]>,
     messages: readonly { readonly role: string; readonly content: string }[],
   ): Promise<string> => {
     const combined = messages.map((m) => `[${m.role}]\n${m.content}`).join("\n\n");

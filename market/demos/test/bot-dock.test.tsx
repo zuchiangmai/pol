@@ -56,7 +56,7 @@ test("only supporting hosts offer short texts and the editor saves or discards t
   await button(".dm-creator-submit");
   expect(box.querySelector(selector)).toBeNull();
   device.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call) => {
       if (call === "state") return { key: "ok", shortTexts: true };
       if (call === "list") return { jobs: [] };
@@ -256,7 +256,7 @@ test("duplicate opens a clean conversation immediately and leaves the original B
   ).toBe(true);
   const granted: string[] = [];
   device.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call, input) => {
       if (call === "state") return { key: "ok" };
       if (call === "list") return { jobs: [] };
@@ -388,7 +388,7 @@ async function eventChat(muted = false) {
     ),
   );
   device.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call) => {
       if (call === "state") return { key: "ok" };
       if (call === "list") return { jobs: [] };
@@ -636,7 +636,7 @@ test("private @ preserves the selected name inline, sends to this Bot only and d
   const { model, device, button, box } = await eventChat(true);
   const starts: Record<string, unknown>[] = [];
   device.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (method, input) => {
       if (method === "state") return { key: "ok" };
       if (method === "start") starts.push(input);
@@ -707,7 +707,7 @@ test("dock Connect Apps icon button opens the 2-column catalog and Manage Plugin
       },
     },
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
@@ -845,7 +845,7 @@ test("sidebar tiles and hover previews show already-outputted replies and never 
   let freshLiveText = "";
 
   device.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call, raw) => {
       const args = (raw ?? {}) as Record<string, unknown>;
       if (call === "state") return { key: "ok" };

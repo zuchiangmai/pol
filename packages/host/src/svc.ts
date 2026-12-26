@@ -111,6 +111,10 @@ export function resolveSvcPass(
   return checked.ok ? { ok: true, giver: checked.giver, grant: checked.grant } : { ok: false };
 }
 
+function allowsPassCall(grant: PassGrant, service: string, call: string): boolean {
+  return passAllowsCall(grant, service, call) || (service === "demos" && passAllowsCall(grant, "agent", call));
+}
+
 export const svcList: Endpoint<
   Pick<HandlerOptions, "keys" | "dev" | "nonces" | "origins" | "services"> & { storage?: Storage | undefined }
 > = {
@@ -134,7 +138,7 @@ export const svcList: Endpoint<
         const calls: Description["calls"] = {};
         let count = 0;
         for (const [callName, callDesc] of Object.entries(p.description.calls)) {
-          if (!passAllowsCall(resolved.grant, p.description.name, callName)) continue;
+          if (!allowsPassCall(resolved.grant, p.description.name, callName)) continue;
           const guard = guardOf(p, callName);
           if (guard && !guard.allows(resolved.giver)) continue;
           calls[callName] = callDesc;
@@ -188,7 +192,7 @@ export const svcCall: Endpoint<
     if (caller?.cap !== undefined) {
       const nowMs = opts.storage?.now() ?? Date.now();
       const resolved = resolveSvcPass(opts.storage, city, caller, nowMs);
-      if (!resolved.ok || !passAllowsCall(resolved.grant, service, call)) {
+      if (!resolved.ok || !allowsPassCall(resolved.grant, service, call)) {
         return failure("deny", COMMON_ERRORS.deny);
       }
       effectiveAsker = resolved.giver;
@@ -209,7 +213,7 @@ export const svcCall: Endpoint<
       return failure("deny", COMMON_ERRORS.deny, callWard.reason);
     }
 
-    const defaultMaxRequestBytes = service === "agent" || service === "stt" ? 48 * 1024 * 1024 : 8 * 1024 * 1024;
+    const defaultMaxRequestBytes = service === "demos" || service === "agent" || service === "stt" ? 48 * 1024 * 1024 : 8 * 1024 * 1024;
     let input: Value;
     try {
       input = decode(await readLimited(req, opts.maxRequestBytes ?? defaultMaxRequestBytes));

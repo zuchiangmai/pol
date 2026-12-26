@@ -383,7 +383,7 @@ test("workflows, CODEOWNERS, and production nginx enforce environment isolation 
   expect(prodLayer).not.toContain("pol-agent-base-preview");
   for (const source of [previewLayer, prodLayer]) {
     const { patches } = JSON.parse(source);
-    for (const id of ["agent", "venue", "workflow"]) {
+    for (const id of ["demos", "venue", "workflow"]) {
       expect(patches).toContainEqual({ op: "disabled", id, disabled: false });
     }
   }

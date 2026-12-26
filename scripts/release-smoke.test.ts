@@ -46,7 +46,7 @@ test("the side host cannot restart Agent work copied from the live data director
   const render = (...flags: string[]) => {
     const args = ["scripts/render-layer.ts", "deploy/zuchiangmai.com/layer.json", values, ...flags];
     const layer = JSON.parse(execFileSync(process.execPath, args, { cwd: ROOT, encoding: "utf8" }));
-    return ["agent", "venue", "workflow"].map(
+    return ["demos", "venue", "workflow"].map(
       (id) => layer.patches.find((p: { id: string; op: string }) => p.id === id && p.op === "disabled")?.disabled,
     );
   };

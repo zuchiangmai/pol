@@ -43,7 +43,7 @@ async function device(store: Map<string, Map<string, ValueMap>>, starts: string[
   dev.seed(city, { type: "city/role", key: "coord", to: city, at: now - 1, body: { who: me, kind: "coordinator", ok: true } });
   await seedContent(dev);
   dev.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call, input) => {
       if (call === "state") return { key: "ok", shortTexts: true };
       if (call === "start") {
@@ -137,7 +137,7 @@ test.each([
   const starts: string[] = [];
   const blocked = await device(rows, starts);
   blocked.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call, input) => {
       if (call === "start") {
         starts.push(String(input.id));
@@ -178,7 +178,7 @@ test.each([
   disconnected.dispose();
   const retry = await device(rows, starts);
   retry.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call, input) => {
       if (call === "start") {
         starts.push(String(input.id));

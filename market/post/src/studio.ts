@@ -152,7 +152,7 @@ type PostOptional =
   | "svc.bsky"
   | "svc.farcaster"
   | "svc.ai"
-  | "svc.agent"
+  | "svc.demos"
   | "domain.services"
   | "domain.events";
 export type PostCtx = AppContext<PostRequired, PostOptional>;
@@ -482,7 +482,7 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
   void ctx.city.refresh().catch(() => {});
 
   const aiClient = createServiceClient(ctx, "svc.ai");
-  const agentClient = createServiceClient(ctx, "svc.agent");
+  const agentClient = createServiceClient(ctx, "svc.demos");
   const socialClients: { readonly [P in SocialPlatform]: SharedServiceClient<`svc.${P}`> } = {
     x: createServiceClient(ctx, "svc.x"),
     ins: createServiceClient(ctx, "svc.ins"),

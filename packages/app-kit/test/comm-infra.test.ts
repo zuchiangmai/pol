@@ -171,7 +171,7 @@ function makeDirectorySnapshot(overrides: Partial<ServiceDirectorySnapshot> = {}
     ownerEpoch: 1,
     credentialGeneration: 1,
     services: ["agent", "ai", "workflow"],
-    active: { agent: "cid-agent", ai: "cid-ai" },
+    active: { demos: "cid-demos", ai: "cid-ai" },
     updatedAt: 1_000,
     ...overrides,
   };
@@ -232,7 +232,7 @@ describe("PLATFORM_MODULES['@pol/app-kit'] compartment exposure", () => {
   test("wires directly into real AppContext via start() across offline/online transitions", async () => {
     const inject = {
       required: ["city", "clock", "data", "random"],
-      optional: ["svc.agent", "domain.services"],
+      optional: ["svc.demos", "domain.services"],
     } as const;
     type PluginCtx = AppContext<(typeof inject.required)[number], (typeof inject.optional)[number]>;
 
@@ -249,7 +249,7 @@ describe("PLATFORM_MODULES['@pol/app-kit'] compartment exposure", () => {
         me: "did:zu:ada",
         offline: false,
         services: {
-          agent: async (call, input) => {
+          demos: async (call, input) => {
             if (call === "start") {
               return { job: "job-int-1", state: "running", owner: "did:zu:ada", bot: String(input.bot ?? "pol") };
             }
@@ -276,7 +276,7 @@ describe("PLATFORM_MODULES['@pol/app-kit'] compartment exposure", () => {
       },
     );
 
-    const svc = createServiceClient(pluginCtx, "svc.agent", { requiresAuth: true });
+    const svc = createServiceClient(pluginCtx, "svc.demos", { requiresAuth: true });
     const outbox = createReliableOutbox(pluginCtx);
     const idemStore = createOutboxIdempotencyStore(pluginCtx);
     expect(svc.status().ready).toBe(true);
@@ -545,13 +545,13 @@ describe("Layer 4 — classifyServiceFailure & SharedServiceClient", () => {
         clock,
         "domain.services": dirCell,
       },
-      "svc.agent",
+      "svc.demos",
       { requiresAuth: true },
     );
 
     const readyWait = client.waitForReady({ timeoutMs: 5_000 });
     dirCell.set(makeDirectorySnapshot({ phase: "offline", active: {} }));
-    dirCell.set(makeDirectorySnapshot({ phase: "ready", active: { agent: "cid-agent" } }));
+    dirCell.set(makeDirectorySnapshot({ phase: "ready", active: { demos: "cid-demos" } }));
     await expect(readyWait).resolves.toMatchObject({ readiness: "ready", ready: true });
 
     await expect(client.waitForReady()).resolves.toMatchObject({ readiness: "ready" });
@@ -1479,8 +1479,8 @@ describe("Layer 7 — normalizeStreamEvents & StreamSubscription", () => {
   test("handles SSE disconnect with Retry-After backoff, generation fencing, and serviceClient auto-wake", async () => {
     const clock = createFakeClock();
     const { city } = createFakeCity({ did: "did:zu:city-a", me: "did:zu:alice" });
-    const dirCell = cell<ServiceDirectorySnapshot>(makeDirectorySnapshot({ phase: "ready", active: { agent: "cid-agent" } }));
-    const svcClient = createServiceClient({ city, clock, "domain.services": dirCell }, "svc.agent");
+    const dirCell = cell<ServiceDirectorySnapshot>(makeDirectorySnapshot({ phase: "ready", active: { demos: "cid-demos" } }));
+    const svcClient = createServiceClient({ city, clock, "domain.services": dirCell }, "svc.demos");
 
     const watches: {
       after: number;
@@ -1545,7 +1545,7 @@ describe("Layer 7 — normalizeStreamEvents & StreamSubscription", () => {
     await flushMicrotasks();
     expect(sub.phase()).toBe("paused");
 
-    dirCell.set(makeDirectorySnapshot({ phase: "ready", active: { agent: "cid-agent" } }));
+    dirCell.set(makeDirectorySnapshot({ phase: "ready", active: { demos: "cid-demos" } }));
     await flushMicrotasks();
     expect(watches).toHaveLength(3);
     expect(watches[2]?.after).toBe(1);
@@ -1714,14 +1714,14 @@ describe("Red-Team Adversary A (C1–C10, C13, L515) regressions", () => {
         city,
         clock,
         "domain.services": dirCell,
-        "svc.agent": {
+        "svc.demos": {
           call: async () => {
             wireCalls += 1;
             return { job: "j1", state: "running" };
           },
         } as never,
       },
-      "svc.agent",
+      "svc.demos",
       { requiresAuth: true },
     );
     expect(svc.status().readiness).toBe("offline");
@@ -1765,7 +1765,7 @@ describe("Red-Team Adversary A (C1–C10, C13, L515) regressions", () => {
           },
         },
       },
-      "svc.agent",
+      "svc.demos",
     );
     await expect(staticClockSvc.waitForReady({ timeoutMs: 2_300 })).rejects.toMatchObject({
       kind: "unavailable",
@@ -1802,12 +1802,12 @@ describe("Red-Team Adversary A (C1–C10, C13, L515) regressions", () => {
 
     try {
       const timerDir = cell<ServiceDirectorySnapshot>(makeDirectorySnapshot({ phase: "discovering", services: [], active: {} }));
-      const noClockClient = createServiceClient({ "domain.services": timerDir }, "svc.agent");
+      const noClockClient = createServiceClient({ "domain.services": timerDir }, "svc.demos");
 
       const earlyReady = noClockClient.waitForReady({ timeoutMs: 60_000 });
       expect(activeTimers.size).toBe(1);
       expect(unrefCount).toBe(1);
-      timerDir.set(makeDirectorySnapshot({ phase: "ready", active: { agent: "city" } }));
+      timerDir.set(makeDirectorySnapshot({ phase: "ready", active: { demos: "city" } }));
       await expect(earlyReady).resolves.toMatchObject({ ready: true });
       expect(activeTimers.size).toBe(0);
 

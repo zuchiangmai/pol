@@ -61,7 +61,7 @@ async function setup() {
       },
     },
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "say")

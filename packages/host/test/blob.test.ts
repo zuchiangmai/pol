@@ -148,9 +148,9 @@ describe("uploading a blob", () => {
   });
 
   test("agent marker cleanup leaves Pi storage and its journal untouched", () => {
-    const made = madeBlobs(storage, "agent");
+    const made = madeBlobs(storage, "demos");
     const generated = made.put(utf8("old"), T);
-    const files = ["durable.sqlite", "durable.sqlite-wal", "durable.sqlite-shm"].map((name) => join(root, "agent", name));
+    const files = ["durable.sqlite", "durable.sqlite-wal", "durable.sqlite-shm"].map((name) => join(root, "demos", name));
     for (const path of files) writeFileSync(path, new Uint8Array([83, 81, 76, 0]));
     made.sweep(Date.now() + 1000);
     expect(made.has(generated)).toBe(false);

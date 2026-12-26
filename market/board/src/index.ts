@@ -4,7 +4,7 @@ import { type BoardContext, boardModel } from "./model.ts";
 export const name = "board";
 export const inject = {
   required: ["city", "random"],
-  optional: ["svc.workflow", "svc.agent", "domain.services", "data", "clock"],
+  optional: ["svc.workflow", "svc.demos", "domain.services", "data", "clock"],
 } as const;
 export const grants: Grants = {
   data: {

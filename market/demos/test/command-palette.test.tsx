@@ -22,7 +22,7 @@ async function setupDemos(includeWorkRoom = false) {
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };
@@ -187,7 +187,7 @@ test("omni-search queries chat messages via demos.search while filtering bots, a
     ],
   };
   device.serve(
-    "agent",
+    "demos",
     adaptAgentView(async (call) => {
       if (call === "state") return { key: "ok" };
       if (call === "list") return { jobs: [invJob] };

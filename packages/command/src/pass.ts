@@ -466,7 +466,12 @@ export function passAllows(pass: ScopedPass, app: string, command: string, effec
   for (const raw of pass.allow) {
     const p = normalizeScopePattern(raw);
     if (p === "*" || p === "*.*" || p === full || p === app || p === `${app}.*`) return true;
-    if (isRemoteCapPass && app === "host-agent" && (p === `agent.${command}` || p === "agent.*")) return true;
+    if (
+      isRemoteCapPass &&
+      (app === "host-demos" || app === "host-agent") &&
+      (p === `demos.${command}` || p === "demos.*" || p === `agent.${command}` || p === "agent.*")
+    )
+      return true;
     if (isRemoteCapPass && app === "svc" && (command === "list" || command === "describe" || command === "call") && p.includes(".")) {
       return true;
     }

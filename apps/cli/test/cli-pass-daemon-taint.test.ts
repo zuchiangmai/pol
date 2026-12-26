@@ -46,7 +46,7 @@ const sttDesc = service({
 const agentDesc = service({
   $type: "svc",
   v: 1,
-  name: "agent",
+  name: "demos",
   doc: "Remote host agent runner.",
   calls: {
     start: {
@@ -331,7 +331,7 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
     const grantIo = captureIo();
     expect(
       await runCommandCli(
-        ["pass", "grant", "--can", "stt/start,agent/*", "--key", "assistant-1", "--out", credFile, "--json"],
+        ["pass", "grant", "--can", "stt/start,demos/*", "--key", "assistant-1", "--out", credFile, "--json"],
         grantIo.io,
         { warmRuntime: ownerRuntime },
       ),
@@ -345,7 +345,7 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
     expect(grantJson.data.who).toMatch(/^did:key:z6Mk/);
     expect(grantJson.data.city).toBe(CITY_DID);
     expect(grantJson.data.key).toBe("assistant-1");
-    expect(grantJson.data.can).toEqual(["stt/start", "agent/*"]);
+    expect(grantJson.data.can).toEqual(["stt/start", "demos/*"]);
     expect(grantJson.data.file).toBe(credFile);
     expect(lstatSync(credFile).mode & 0o777).toBe(0o600);
 
@@ -365,7 +365,7 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
         key: "assistant-1",
         who: grantJson.data.who,
         cap: grantJson.data.cap,
-        can: ["stt/start", "agent/*"],
+        can: ["stt/start", "demos/*"],
       }),
     ]);
 
@@ -383,7 +383,7 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
         city: CITY_DID,
         cap: grantJson.data.cap,
         key: "assistant-1",
-        allow: ["stt/start", "agent/*"],
+        allow: ["stt/start", "demos/*"],
         hasHolderKey: true,
         isBrokerToken: false,
       },
@@ -405,7 +405,7 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
     };
     expect(svcListed.ok).toBe(true);
     expect(svcListed.data.services.map((s) => ({ name: s.name, calls: s.calls }))).toEqual([
-      { name: "agent", calls: ["get", "list", "start"] },
+      { name: "demos", calls: ["get", "list", "start"] },
       { name: "stt", calls: ["start"] },
     ]);
 

@@ -96,7 +96,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
       residents: ["did:zu:bob"],
       now: NOW,
       services: {
-        agent: adaptAgentView(async () => {
+        demos: adaptAgentView(async () => {
           visitorAgentCalled = true;
           return {};
         }),
@@ -174,7 +174,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
       now: NOW,
       commandBus: residentBus,
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "memory-list") return { memories: [] };
@@ -315,7 +315,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
       residents: ["did:zu:ada"],
       now: NOW,
       services: {
-        agent: adaptAgentView(async (method) => {
+        demos: adaptAgentView(async (method) => {
           if (method === "state") return { key: "ok", provider: "DeepSeek", model: "deepseek-chat" };
           if (method === "bots") return { bots: [] };
           if (method === "brain") return { memories: [], routines: [] };
@@ -514,7 +514,7 @@ describe("dead-host offline cold read and local sign-off", () => {
       now: NOW,
       commandBus: createPeerCommandBus(() => deadHostPeer!),
       services: {
-        agent: adaptAgentView(async (call, args) => {
+        demos: adaptAgentView(async (call, args) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: seededDataRows.map((r) => r.value) };
           if (call === "get") return seededDataRows.find((r) => r.key === args.job)?.value ?? {};
@@ -526,7 +526,7 @@ describe("dead-host offline cold read and local sign-off", () => {
     seedCoordinatorRole(deadHost);
     await deadHost.settle();
     await settle();
-    deadHost.serve("agent", undefined);
+    deadHost.serve("demos", undefined);
     deadHost.online(false);
 
     const model = deadHost.model<DemosModel>("demos");
@@ -663,7 +663,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
     let seqCounter = 0;
 
     coordDevice.serve(
-      "agent",
+      "demos",
       adaptAgentView(async (call, input) => {
         if (
           call === "start" ||
@@ -1133,7 +1133,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
       now: NOW,
       commandBus: fakeCommandBus,
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           if (call === "list") return { jobs: [] };
           if (call === "start") {
             lastStartPayload = input;
@@ -1363,7 +1363,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        agent: adaptAgentView(async (call) => {
+        demos: adaptAgentView(async (call) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "start") {
@@ -1426,7 +1426,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        agent: adaptAgentView(async (call) => {
+        demos: adaptAgentView(async (call) => {
           if (call === "state") return { key: "missing", provider: "DeepSeek" };
           if (call === "list") return { jobs: [] };
           if (call === "start") throw new Error("no DeepSeek key is configured for this city");
@@ -1509,7 +1509,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
 
     const serveAgent = (dev: ReturnType<typeof start>) => {
       dev.serve(
-        "agent",
+        "demos",
         adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok", provider: "DeepSeek" };
           if (call === "list") {
@@ -1762,7 +1762,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok", provider: "DeepSeek" };
           if (call === "list") return { jobs: [] };
           if (call === "start") {
@@ -2063,7 +2063,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           if (
             call === "start" ||
             call === "list" ||
@@ -2433,7 +2433,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       now: NOW,
       commandBus: fakeBus,
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "memory-list") return { memories: [] };

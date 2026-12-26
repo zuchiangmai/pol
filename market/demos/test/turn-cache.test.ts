@@ -345,11 +345,11 @@ describe("0143 offline IndexedDB turn cache and ReliableOutbox requestId reconci
     const app = {
       ...demosApp,
       apply(ctx: DemosCtx) {
-        const agent = ctx["svc.agent"];
+        const agent = ctx["svc.demos"];
         if (!agent) throw new Error("Missing agent service");
         demosApp.apply({
           ...ctx,
-          "svc.agent": {
+          "svc.demos": {
             ...agent,
             watch(...args) {
               const [, , next] = args;
@@ -367,7 +367,7 @@ describe("0143 offline IndexedDB turn cache and ReliableOutbox requestId reconci
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: async (call, input): Promise<ValueMap> => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "start") return { job, bot: "demos", owner: ADA, role: "general", state: "running" };
           if (call === "say") {

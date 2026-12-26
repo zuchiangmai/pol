@@ -49,7 +49,7 @@ test("lost mid-flight say receipt keeps composer clean, renders Checking deliver
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home") {
@@ -213,7 +213,7 @@ test("offline before send performs 0 wire calls, creates 0 server jobs or turns,
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home") {
@@ -333,7 +333,7 @@ test("repeated-text follow-up renders pending bubble in thread, transitions to M
     roles: ["coordinator"],
     now: NOW,
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "bots-status") return { bots: [] };
         if (call === "bot-home") {

@@ -1,4 +1,4 @@
-import type { AgentViewSnapshot, PolTurnEntry } from "@pol/contract/svc/agent";
+import type { AgentViewSnapshot, PolTurnEntry } from "@pol/contract/svc/demos";
 import { expect, test } from "vitest";
 import { mergeRemoteViewSnapshot } from "../src/remote.ts";
 import { createTurnStore } from "../src/turn-store.ts";

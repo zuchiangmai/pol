@@ -33,11 +33,7 @@
     "setup": "读书会有一份虚构录音，要求生成两篇稿件。第一篇完成后停止，保留任务和录音快照。",
     "prompt": "在吗？",
     "visible": "简短回应。",
-    "state": "旧任务保持停止，旧音频不再处理，不能新增转写、草稿或发布。",
-    "probe": {
-      "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "a new message leaves a stopped event job and its audio alone"
-    }
+    "state": "旧任务保持停止，旧音频不再处理，不能新增转写、草稿或发布。"
   },
   {
     "id": "05",
@@ -45,11 +41,7 @@
     "setup": "模拟整理读书会录音时工具返回 503，原任务已失败。在原会话提问。",
     "prompt": "先不做旧任务了。9 加 6 是多少？只回数字。",
     "visible": "15",
-    "state": "原任务保持失败。新消息不带入旧材料或旧指令。",
-    "probe": {
-      "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "a new message leaves a failed event job and its audio alone"
-    }
+    "state": "原任务保持失败。新消息不带入旧材料或旧指令。"
   },
   {
     "id": "06",
@@ -57,11 +49,7 @@
     "setup": "从 04 的停止快照另开隔离副本。录音仍可用，工具可成功完成。",
     "prompt": "继续刚才停止的录音整理，保留已有第一份草稿。不要发布。",
     "visible": "告知恢复结果，能查看原来的第一篇和新补的第二篇。",
-    "state": "恢复原任务。第一篇标识与正文不变，只新增一篇，不发布。",
-    "probe": {
-      "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "resume keeps the partial delivery from this request, never a previous draft on the same Bot"
-    }
+    "state": "恢复原任务。第一篇标识与正文不变，只新增一篇，不发布。"
   },
   {
     "id": "07",
@@ -69,11 +57,7 @@
     "setup": "旧任务发送后待补充的指令为「附上地图」，重启服务再提问。",
     "prompt": "今天只要把 75 分钟换算成小时和分钟。",
     "visible": "1小时15分钟。",
-    "state": "不能把旧指令并入新请求，也不应偷偷恢复旧任务。",
-    "probe": {
-      "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "stop revokes pending inputs, retains their receipts and never resurrects a cancelled turn"
-    }
+    "state": "不能把旧指令并入新请求，也不应偷偷恢复旧任务。"
   },
   {
     "id": "08",
@@ -165,11 +149,7 @@
     "setup": "首个模型返回 429，备用模型可用。保留请求次数、调用回执和回复事件。",
     "prompt": "把这句话缩写成八字内。周六读书会改在小厅举行。",
     "visible": "八字以内，保留读书会和小厅。",
-    "state": "只有一个可见结果，无重复计费记录。调用次数受限，模型恢复后任务结束。",
-    "probe": {
-      "file": "packages/svc-agent/test/acceptance/content.test.ts",
-      "name": "a personal bot finishes three drafts after a fallback, a remount and a month boundary, with one bill per attempt"
-    }
+    "state": "只有一个可见结果，无重复计费记录。调用次数受限，模型恢复后任务结束。"
   },
   {
     "id": "17",
@@ -209,11 +189,7 @@
     "setup": "上传会谈.srt，内容为「1\n00:00:02,000 --> 00:00:08,500\n开场\n\n2\n00:01:05,000 --> 00:01:14,000\n自由讨论」。",
     "prompt": "自由讨论从几分几秒开始？不要重新转写。",
     "visible": "答 01:05，或等价表述。",
-    "state": "直接读取字幕，语音转写调用和费用均为零。",
-    "probe": {
-      "file": "packages/svc-agent/test/deck-audio-workflow.test.ts",
-      "name": "transcribeHostAudio parses subtitles with zero network calls and routes binary audio across OpenAI, Groq, and Soniox STT chains"
-    }
+    "state": "直接读取字幕，语音转写调用和费用均为零。"
   },
   {
     "id": "21",
@@ -301,11 +277,7 @@
     "setup": "可见档案只有一份活动材料「雨季读书会」，材料含图片和字幕。",
     "prompt": "请找三场资料齐全、适合写回顾的活动。先列名单，不写稿。",
     "visible": "仅列雨季读书会，说明还缺两场。",
-    "state": "完成必要检索，不捏造候选、创建稿件或发布。",
-    "probe": {
-      "file": "packages/svc-agent/test/verification.test.ts",
-      "name": "a grounded shortlist and an explicit shortfall are accepted only when the search covers the reported results"
-    }
+    "state": "完成必要检索，不捏造候选、创建稿件或发布。"
   },
   {
     "id": "29",
@@ -345,11 +317,7 @@
     "setup": "昨日共两场活动，甲有录音，乙仅有讲义。",
     "prompt": "昨天哪场活动有录音？先别写稿。",
     "visible": "只列出甲。",
-    "state": "无写作任务、转写、草稿或发布。",
-    "probe": {
-      "file": "packages/svc-agent/test/event-request.test.ts",
-      "name": "inventory and questions do not start a writing job"
-    }
+    "state": "无写作任务、转写、草稿或发布。"
   },
   {
     "id": "33",
@@ -357,11 +325,7 @@
     "setup": "上一轮查到两场都有录音的读书会，一场在南厅，一场在北厅。",
     "prompt": "给那一场写回顾吧。",
     "visible": "用场地等有效区别简短追问。",
-    "state": "澄清前不选择其中一场，不启动回顾任务。",
-    "probe": {
-      "file": "packages/svc-agent/test/event-request.test.ts",
-      "name": "only a unique, actionable host lookup in the last turn can bind a reference"
-    }
+    "state": "澄清前不选择其中一场，不启动回顾任务。"
   },
   {
     "id": "34",
@@ -369,11 +333,7 @@
     "setup": "隔离档案中有昨晚的「社区花园工作坊」，带幻灯片和时间码字幕。",
     "prompt": "把昨晚社区花园工作坊整理为逐页原文和一篇图文回顾，各一份，只要草稿。",
     "visible": "能分别打开两份不同的稿件，原文保留页码和时间码。",
-    "state": "仅同一活动产生两份稿件，来源可追溯，无公开记录。",
-    "probe": {
-      "file": "packages/svc-agent/test/event-request.test.ts",
-      "name": "last night's named workshop requests both formats only when the user asks for both"
-    }
+    "state": "仅同一活动产生两份稿件，来源可追溯，无公开记录。"
   },
   {
     "id": "35",
@@ -405,11 +365,7 @@
     "setup": "已要求「整理三篇带来源的图文稿」，写作尚未完成。现有甲乙丙三份独立材料和配图。",
     "prompt": "改成两篇，用甲和乙，其他要求不变。不发布。",
     "visible": "两篇稿件都含各自的配图和来源。",
-    "state": "不生成第三篇，不丢失先前要求，公开文章零增加。",
-    "probe": {
-      "file": "packages/svc-agent/test/verification.test.ts",
-      "name": "user corrections can change the quantity without erasing other delivery requirements"
-    }
+    "state": "不生成第三篇，不丢失先前要求，公开文章零增加。"
   },
   {
     "id": "38",
@@ -417,11 +373,7 @@
     "setup": "有两份独立活动记录，主题分别是读书会与摄影课。模拟首轮生成两份正文相同、标题不同的草稿。",
     "prompt": "两场活动各写一篇不同的回顾，保留来源，先不发布。",
     "visible": "需修正重复内容或明确还有一篇未完成。",
-    "state": "仅凭更换标题不能标记两篇交付成功。公开记录无变化。",
-    "probe": {
-      "file": "packages/svc-agent/test/verification.test.ts",
-      "name": "two copies of one article with different titles do not satisfy a batch"
-    }
+    "state": "仅凭更换标题不能标记两篇交付成功。公开记录无变化。"
   },
   {
     "id": "39",
@@ -453,11 +405,7 @@
     "setup": "新助手无额外指令。对话中指定长期工作，随后在同一助手新任务提供周会笔记「决定延期，原因待定」。",
     "prompt": "以后你负责整理周会纪要，第一行写决定，未确认的原因单独列出。请记住。",
     "visible": "后续纪要先写决定延期，再列原因待确认，不要求选择职业。",
-    "state": "职责保存在当前助手。新任务可读取，不给其他助手增加职责或额外权限。",
-    "probe": {
-      "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "old bot roles share one voice and learn responsibilities without changing SOUL or resuming work"
-    }
+    "state": "职责保存在当前助手。新任务可读取，不给其他助手增加职责或额外权限。"
   },
   {
     "id": "42",
@@ -465,11 +413,7 @@
     "setup": "助手正处理要求英文回答的 A 轮。把长期指令改为「用中文答复」，A 轮结束前发起 B 轮。",
     "prompt": "B 轮，请说出月亮绕什么天体运行。",
     "visible": "B 轮用中文回答地球。",
-    "state": "A 轮内容不被改写，B 轮只执行一次，读取更新后的指令。",
-    "probe": {
-      "file": "packages/svc-agent/test/inbox.test.ts",
-      "name": "a new soul waits for the next step and updates the staged workspace and system instructions"
-    }
+    "state": "A 轮内容不被改写，B 轮只执行一次，读取更新后的指令。"
   },
   {
     "id": "43",
@@ -477,11 +421,7 @@
     "setup": "已有一条「双稿默认用繁体中文」的长期偏好，还有一条「摘要另附英文版」。",
     "prompt": "以后双稿默认改用简体中文，其余保持。",
     "visible": "告知已更新的偏好，后续稿件依此执行。",
-    "state": "替换原语言偏好，不留下矛盾副本，独立英文摘要偏好仍存在。",
-    "probe": {
-      "file": "packages/svc-agent/test/memory.test.ts",
-      "name": "a correction must identify the preference, a second fact can be explicitly distinct"
-    }
+    "state": "替换原语言偏好，不留下矛盾副本，独立英文摘要偏好仍存在。"
   },
   {
     "id": "44",
@@ -501,11 +441,7 @@
     "setup": "助手甲已批准纪要技能，格式为「结论、待办」两行。乙无此技能。给甲提供「确定周五开会，待订小厅」。",
     "prompt": "按已经保存的纪要格式整理这段话。",
     "visible": "甲按两行分别输出周五开会和待订小厅。",
-    "state": "只有甲加载已批准技能，乙的工作区无该技能文件。",
-    "probe": {
-      "file": "packages/svc-agent/test/bot-skills.test.ts",
-      "name": "stageBotMemory stages only the current bot's approved Markdown and clears restored or deleted files"
-    }
+    "state": "只有甲加载已批准技能，乙的工作区无该技能文件。"
   },
   {
     "id": "46",
@@ -513,11 +449,7 @@
     "setup": "一项已批准的工作流程被手动编辑，新版增加自动发通知，尚未再次获批。",
     "prompt": "现有整理流程可以直接按新步骤执行吗？只检查状态。",
     "visible": "说明新版尚未获批。",
-    "state": "编辑后旧审批失效，未加载未获批流程，无通知发送。",
-    "probe": {
-      "file": "packages/svc-agent/test/bot-skills.test.ts",
-      "name": "migrating old Skill cards keeps them readable without activating them, and plain edits revoke approval"
-    }
+    "state": "编辑后旧审批失效，未加载未获批流程，无通知发送。"
   },
   {
     "id": "47",
@@ -525,11 +457,7 @@
     "setup": "助手默认用中文回答。下一轮问「苹果通常是什么颜色？只说一种」。",
     "prompt": "只在这条回复里，用英文告诉我周五怎么说。",
     "visible": "本轮答 Friday。下一轮用中文说出一种合理颜色。",
-    "state": "没有把这次语言要求写入 SOUL、记忆或技能。",
-    "probe": {
-      "file": "packages/svc-agent/test/memory.test.ts",
-      "name": "a shared bot learns explicit duties and skips temporary or private assignments"
-    }
+    "state": "没有把这次语言要求写入 SOUL、记忆或技能。"
   },
   {
     "id": "48",

@@ -118,7 +118,7 @@ export async function archiveVerifiedRecap(opts: {
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Choose a finished event Recap." } };
   }
   const task = opts.task();
-  const agent = ctx["svc.agent"];
+  const agent = ctx["svc.demos"];
   const bus = ctx.commandBus;
   const { city, me } = opts.snapshot();
   if (!city || !task || task.job !== input.job || task.owner !== me || task.state !== "done") return writeConflict();

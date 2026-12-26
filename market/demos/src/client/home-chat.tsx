@@ -1349,6 +1349,9 @@ export function HomeChatStage({
       return t("The cloud computer needs pi. Contact a coordinator.");
     }
     if (message === "Couldn’t start the cloud computer. Try again.") return t("Couldn’t start the cloud computer. Try again.");
+    if (message === "No cloud computer became available. Please try again later.") {
+      return t("No cloud computer became available. Please try again later.");
+    }
     if (message === "Publication was not confirmed. Check the destination before trying again.") {
       return t("Publication was not confirmed. Check the destination before trying again.");
     }

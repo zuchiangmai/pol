@@ -1,0 +1,31 @@
+{
+  "name": "@pol/srv-demos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./live-client": "./src/live-client.ts",
+    "./server": "./src/server.ts"
+  },
+  "dependencies": {
+    "@earendil-works/chord": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-codemode": "1.11.0",
+    "@earendil-works/pi-durable": "1.11.0",
+    "@earendil-works/pi-env": "1.11.0",
+    "@earendil-works/pi-mcp": "1.11.0",
+    "@earendil-works/pi-schema": "1.11.0",
+    "@exedev/sdk": "0.7.0",
+    "@pol/public-net": "*",
+    "@pol/zu": "*",
+    "agents": "0.38.1",
+    "croner": "11.2.0",
+    "pi-roam-parts": "*",
+    "pi-session-view": "*",
+    "rakazo-computer": "*",
+    "rakazo-context": "*",
+    "rakazo-memory": "*",
+    "sqlite-vec": "0.1.9"
+  }
+}

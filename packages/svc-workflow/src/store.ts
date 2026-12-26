@@ -8,7 +8,7 @@ import {
   type Method,
   type WorkRoom,
 } from "@pol/contract/svc/workflow";
-import type { CityRoster } from "@pol/svc-agent";
+import type { CityRoster } from "@pol/svc-city-mcp";
 import { feedAgent, type Release, recapAgent, replayAgent, seedMethod } from "./rules.ts";
 import type { Policy, ServiceWork, Subscription } from "./services.ts";
 

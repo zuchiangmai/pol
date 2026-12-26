@@ -3,7 +3,7 @@
 import { hashCommandInput } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
-import { AGENT_ATTACHMENT_MAX_BYTES, AGENT_SERVICE } from "@pol/contract/svc/agent";
+import { AGENT_ATTACHMENT_MAX_BYTES, AGENT_SERVICE } from "@pol/contract/svc/demos";
 import * as locale from "@pol/locale";
 import { applyLanguages, appWords } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
@@ -929,7 +929,7 @@ test("full Cordis client integration uploads binary attachments via agent/upload
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") {
           return { key: "ok", provider: "DeepSeek", maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES, maxAttachments: 20 };
         }

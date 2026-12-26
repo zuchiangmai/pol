@@ -1,18 +1,16 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { PolLoader } from "@pol/boot";
 import { isVolatile } from "@pol/boot/config";
-import { Storage, SvcRegistry } from "@pol/host";
-import * as svcAgent from "@pol/svc-agent";
-import { createPiVm } from "@pol/svc-agent/testing";
+import { cityKeys, deliver, madeBlobs, openBlob, Storage, SvcRegistry, staticKeys } from "@pol/host";
 import * as svcAi from "@pol/svc-ai";
 import * as svcArt from "@pol/svc-art";
+import * as svcCityMcp from "@pol/svc-city-mcp";
 import * as svcConfig from "@pol/svc-config";
 import * as svcEcho from "@pol/svc-echo";
 import * as svcGeo from "@pol/svc-geo";
-import { Allowance, cityKeys, KeyState, memoryQuota, type Prober, Running, SvcFailure, type Who, ward, watchKey } from "@pol/svc-kit";
+import { Allowance, KeyState, memoryQuota, type Prober, Running, SvcFailure, type Who, ward, watchKey } from "@pol/svc-kit";
 import * as svcLink from "@pol/svc-link";
 import * as svcLive from "@pol/svc-live";
 import * as svcShot from "@pol/svc-shot";
@@ -21,6 +19,7 @@ import * as svcSola from "@pol/svc-sola";
 import * as svcStt from "@pol/svc-stt";
 import * as svcVenue from "@pol/svc-venue";
 import * as svcZutalk from "@pol/svc-zutalk";
+import type { Cid, ValueMap } from "@pol/zu";
 import { Context, createVolatile, Service, updateVolatile } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -45,21 +44,19 @@ test("all 12 svc-* Config schemas wrap operational knobs in Volatile while keepi
     isVolatile(ai.probeMs),
   ]).toEqual([true, true, true, true, true]);
 
-  const agent = svcAgent.Config({});
+  const demos = svcCityMcp.Config({});
+  expect([isVolatile(demos.base), isVolatile(demos.keyEnv), isVolatile(demos.exeTokenEnv), isVolatile(demos.exeBaseVm)]).toEqual([
+    false,
+    false,
+    false,
+    false,
+  ]);
   expect([
-    isVolatile(agent.base),
-    isVolatile(agent.keyEnv),
-    isVolatile(agent.exeBase),
-    isVolatile(agent.exeTokenEnv),
-    isVolatile(agent.ironProxyUrl),
-  ]).toEqual([false, false, false, false, false]);
-  expect([
-    isVolatile(agent.enabled),
-    isVolatile(agent.who),
-    isVolatile(agent.maxSteps),
-    isVolatile(agent.running),
-    isVolatile(agent.sandboxEgress),
-  ]).toEqual([true, true, true, true, true]);
+    isVolatile(demos.who),
+    isVolatile(demos.tokensPerDay),
+    isVolatile(demos.cityTokensPerDay),
+    isVolatile(demos.microsPerMillionTokens),
+  ]).toEqual([true, true, true, true]);
 
   const art = svcArt.Config({});
   expect([isVolatile(art.base), isVolatile(art.keyEnv)]).toEqual([false, false]);
@@ -359,78 +356,35 @@ test("PolLoader hot-updates svc-ai config in place without dropping in-flight ca
   }
 });
 
-test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integrations, and none and drains VM leases before closing SQLite on remount", async () => {
-  const badEgress = svcAgent.Config["~standard"].validate({ sandboxEgress: "bogus" });
-  expect("issues" in badEgress && badEgress.issues?.length).toBe(1);
+test("PolLoader hot-updates svc-city-mcp volatile knobs in place without remounting and cleanly remounts when base changes", async () => {
+  const badWho = svcCityMcp.Config["~standard"].validate({ who: "bogus" });
+  expect("issues" in badWho && badWho.issues?.length).toBe(1);
 
-  const dir = mkdtempSync(join(tmpdir(), "pol-svc-agent-cordis-"));
+  const dir = mkdtempSync(join(tmpdir(), "pol-svc-demos-cordis-"));
   const storage = new Storage(dir);
-  const vm = createPiVm(join(dir, "vms"));
   const quota = memoryQuota(() => Date.UTC(2026, 11, 6, 12));
-  cityKeys(dir, CITY).write("exe", "exe1_live_tok");
-  cityKeys(dir, CITY).write("deepseek", "ds_live_tok");
-
-  let parkNext = false;
-  let rmDelayed = false;
-  let rmFinishedCount = 0;
-  vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    const url = String(input);
-    if (url.includes("api.deepseek.com")) {
-      if (!String(init?.body).includes('"role":"tool"')) {
-        const inspect = { id: "inspect", type: "function", function: { name: "ls", arguments: "{}" } };
-        return Response.json({
-          model: "deepseek-flash",
-          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-          choices: [{ finish_reason: "tool_calls", message: { content: "", tool_calls: [inspect] } }],
-        });
-      }
-      if (parkNext) {
-        parkNext = false;
-        return Response.json({
-          model: "deepseek-flash",
-          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-          choices: [
-            {
-              finish_reason: "tool_calls",
-              message: {
-                content: "",
-                tool_calls: [
-                  {
-                    id: "park_1",
-                    type: "function",
-                    function: {
-                      name: "pol_ask_owner",
-                      arguments: JSON.stringify({ prompt: "Which format?", options: ["Short", "Long"] }),
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        });
-      }
-      return Response.json({
-        model: "deepseek-flash",
-        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-        choices: [{ finish_reason: "stop", message: { content: "ok" } }],
-      });
-    }
-    const body = typeof init?.body === "string" ? init.body : "";
-    if (rmDelayed && body.startsWith("rm ")) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      const res = await vm.fetcher(input, init);
-      rmFinishedCount++;
-      return res;
-    }
-    return vm.fetcher(input, init);
-  });
+  cityKeys(dir, CITY).write("agent", "ds_legacy_tok");
 
   const root = new Context();
   const svc = new SvcRegistry(root);
   class TestRecords extends Service {
     readonly storage = storage;
+    readonly keys = staticKeys({});
+    readonly dev = false;
     constructor(ctx: Context) {
       super(ctx, "records");
+    }
+    madeBlobs(tag: string) {
+      return madeBlobs(storage, tag);
+    }
+    openBlob(cid: Cid) {
+      return openBlob(storage.root, cid);
+    }
+    cityKeys(city: string) {
+      return cityKeys(storage.root, city);
+    }
+    deliver(req: ValueMap) {
+      return deliver({ storage, keys: this.keys }, req);
     }
   }
   class TestCities extends Service {
@@ -457,147 +411,56 @@ test("PolLoader hot-updates svc-agent sandboxEgress across undefined, integratio
       };
     }
     terms() {
-      return new Map();
-    }
-    async put() {
-      return { stat: "ok" };
+      return [];
     }
     async putRecord() {
       return { stat: "ok" };
     }
-    async remove() {
-      return { stat: "ok" };
-    }
   }
   class TestQuota extends Service {
-    readonly city = {};
+    readonly city = quota;
     constructor(ctx: Context) {
       super(ctx, "quota");
     }
     meter(spec: Parameters<typeof quota.register>[0]) {
-      return quota.register(spec).meter;
-    }
-  }
-  class TestHttp extends Service {
-    constructor(ctx: Context) {
-      super(ctx, "http");
-    }
-    mount(route: { readonly handle: (req: Request, rest: string) => Promise<Response> }) {
-      vm.attach({
-        handle: (req) => {
-          const rest = new URL(req.url).pathname.replace(/^\/\.well-known\/pol-agent-gate\/?/, "");
-          return route.handle(req, rest);
-        },
-      });
-      return () => undefined;
+      const { meter, dispose } = quota.register(spec);
+      this.ctx.effect(() => dispose);
+      return meter;
     }
   }
   new TestRecords(root);
   new TestCities(root);
   new TestQuota(root);
-  new TestHttp(root);
 
-  await root.use(PolLoader, { modules: { "@pol/svc-agent": async () => svcAgent } });
+  await root.use(PolLoader, { modules: { "@pol/svc-city-mcp": async () => svcCityMcp } });
   const loader = root.loader;
   const baseCfg = {
     base: "https://api.deepseek.com",
     keyEnv: "POL_NONE_AI",
-    exeBase: "https://exe.example",
     exeTokenEnv: "POL_NONE_EXE",
   };
 
-  const runJobAndWait = async (ask: string): Promise<void> => {
-    const provider = svc.services.get(CITY, "agent");
-    if (!provider) throw new Error("missing agent provider");
-    const started = await provider.call("start", { ask }, { asker: COORD, to: CITY });
-    const jobId = String(started.job);
-    for (let i = 0; i < 60; i++) {
-      const snap = (await provider.call("view", { job: jobId }, { asker: COORD, to: CITY })) as { meta: { state: string } };
-      if (snap.meta.state === "done" || snap.meta.state === "failed") {
-        expect(snap.meta.state).toBe("done");
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    throw new Error("job timed out");
-  };
-
   try {
-    await loader.create({ id: "agent", name: "@pol/svc-agent", config: baseCfg });
-    const firstFiber = loader.resolve("agent").innerFiber;
-    const current = svc.services.get(CITY, "agent");
-    if (!current) throw new Error("missing agent provider");
-    await expect(current.call("start", { ask: "Private assistant", bot: "pol" }, { asker: ANA, to: CITY })).rejects.toMatchObject({
-      word: "deny",
-    });
-    expect(vm.rawCommands.some((cmd) => cmd.startsWith("cp "))).toBe(false);
+    await loader.create({ id: "demos", name: "@pol/svc-city-mcp", config: baseCfg });
+    const firstFiber = loader.resolve("demos").innerFiber;
+    expect(cityKeys(dir, CITY).read("demos")).toBe("ds_legacy_tok");
+    const current = svc.services.get(CITY, "demos");
+    if (!current) throw new Error("missing demos provider");
+    await expect(current.call("list", {}, { asker: VISITOR, to: CITY })).rejects.toMatchObject({ word: "deny" });
+    await expect(current.call("list", {}, { asker: ANA, to: CITY })).resolves.toEqual({ jobs: [] });
 
-    await runJobAndWait("First with default none egress");
-    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
+    await loader.update("demos", { config: { ...baseCfg, who: "coordinator", tokensPerDay: 2_000_000 } });
+    expect(Object.is(loader.resolve("demos").innerFiber, firstFiber)).toBe(true);
+    expect(Object.is(svc.services.get(CITY, "demos"), current)).toBe(true);
+    await expect(current.call("list", {}, { asker: ANA, to: CITY })).rejects.toMatchObject({ word: "deny" });
+    await expect(current.call("list", {}, { asker: COORD, to: CITY })).resolves.toEqual({ jobs: [] });
+    expect(quota.overview().meters.find((m) => m.key === "demos.tokens")?.perPerson).toBe(2_000_000);
 
-    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "all" } });
-    expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
-
-    await runJobAndWait("Second with explicit all egress");
-    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=all");
-
-    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "integrations" } });
-    expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
-
-    await runJobAndWait("Third with explicit integrations egress");
-    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
-
-    await loader.update("agent", { config: baseCfg });
-    expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
-
-    await runJobAndWait("Fourth restored from integrations to default none egress");
-    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
-
-    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "all", maxSteps: -1 } });
-    expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
-
-    await runJobAndWait("Fifth after rejected volatile update preserves default none egress");
-    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
-
-    await loader.update("agent", { config: { ...baseCfg, sandboxEgress: "none" } });
-    expect(Object.is(loader.resolve("agent").innerFiber, firstFiber)).toBe(true);
-
-    await runJobAndWait("Sixth with hot-restricted none egress");
-    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp ")).at(-1)).toContain("--egress=integrations");
-
-    parkNext = true;
-    const provider = svc.services.get(CITY, "agent");
-    if (!provider) throw new Error("missing agent provider");
-    const parked = await provider.call("start", { ask: "Park with active leased VM" }, { asker: ANA, to: CITY });
-    const parkedId = String(parked.job);
-    for (let i = 0; i < 60; i++) {
-      const snap = (await provider.call("view", { job: parkedId }, { asker: ANA, to: CITY })) as { meta: { state: string } };
-      if (snap.meta.state === "waiting_approval") break;
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-
-    const countLeases = (): number => {
-      const db = new DatabaseSync(svcAgent.agentDbPath(dir));
-      try {
-        const row = db.prepare("select count(*) as n from agent_sandbox_leases").get();
-        return Number(row?.n ?? -1);
-      } finally {
-        db.close();
-      }
-    };
-    expect(((await provider.call("view", { job: parkedId }, { asker: ANA, to: CITY })) as { meta: { state: string } }).meta.state).toBe(
-      "waiting_approval",
-    );
-    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("cp "))).toHaveLength(5);
-    expect(vm.rawCommands.filter((cmd) => cmd.startsWith("rm "))).toHaveLength(3);
-    expect(countLeases()).toBe(2);
-
-    rmDelayed = true;
-    await loader.update("agent", { config: { ...baseCfg, exeBase: "https://exe2.example" } });
-    expect(rmFinishedCount).toBe(2);
-    expect(countLeases()).toBe(0);
+    await loader.update("demos", { config: { ...baseCfg, base: "https://other.deepseek.example" } });
+    const reloaded = svc.services.get(CITY, "demos");
+    expect(reloaded).toBeDefined();
+    expect(Object.is(reloaded, current)).toBe(false);
   } finally {
-    vi.unstubAllGlobals();
     await root.fiber.dispose();
     storage.close();
     rmSync(dir, { recursive: true, force: true });

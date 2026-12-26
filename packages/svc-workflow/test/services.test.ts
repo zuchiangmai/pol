@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentStore, type CityWorkReceipt, type CityWorkService, createCityWork } from "@pol/svc-agent";
+import type { CityWorkReceipt, CityWorkService } from "@pol/svc-city-mcp";
 import { memoryLimits, Quota, QuotaLedger, SvcFailure } from "@pol/svc-kit";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { CityBoard } from "../src/board.ts";
@@ -10,6 +10,7 @@ import { openKernel } from "../src/kernel/index.ts";
 import { hash } from "../src/rules.ts";
 import type { ServiceDriver } from "../src/services.ts";
 import { RegistryStore } from "../src/store.ts";
+import { AgentStore, createCityWork } from "./work-fixture.ts";
 
 async function setup(batchSpend = 400) {
   const dir = mkdtempSync(join(tmpdir(), "city-commission-"));

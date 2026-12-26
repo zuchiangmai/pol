@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { cell } from "@pol/app-kit";
 import { failure, start } from "@pol/app-kit/testing";
 import type { BoardSnapshot } from "@pol/contract/svc/workflow";
-import { AgentStore, agentDbPath } from "@pol/svc-agent";
+import { BotLists } from "@pol/svc-city-mcp";
 import { workflowProvider } from "@pol/svc-workflow";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { CityBoard } from "../../../packages/svc-workflow/src/board.ts";
@@ -32,14 +32,14 @@ afterEach(async () => {
 
 async function createWorkflowHarness(city = CITY_A, coordinators: readonly string[] = [COORD_A, COORD_B]) {
   const dir = mkdtempSync(join(tmpdir(), "pol-board-rel-"));
-  const agentStore = await AgentStore.open(agentDbPath(dir));
+  const lists = new BotLists(join(dir, "ui-state.json"));
   const kernel = openKernel(join(dir, "workflow.sqlite"), city);
   const registry = new RegistryStore(join(dir, "board.sqlite"), city);
   const board = new CityBoard({
     city,
     kernel,
     store: registry,
-    roster: agentStore.rosters.forCity(city),
+    roster: lists.cityRoster(city),
     agents: {
       async persist() {},
       primary: () => "pol",
@@ -85,7 +85,6 @@ async function createWorkflowHarness(city = CITY_A, coordinators: readonly strin
 
   cleanups.push(async () => {
     board.close();
-    await agentStore.close();
     rmSync(dir, { recursive: true, force: true });
   });
 

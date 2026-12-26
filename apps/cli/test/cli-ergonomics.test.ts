@@ -523,7 +523,7 @@ test("precedence flag > env > config.json drives command.ts, pol svc, and pol ho
     const agentDesc = service({
       $type: "svc",
       v: 1,
-      name: "agent",
+      name: "demos",
       doc: `Agent ${tag}`,
       calls: {
         list: {

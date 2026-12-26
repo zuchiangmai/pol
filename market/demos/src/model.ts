@@ -24,7 +24,7 @@ import type {
   AgentImPlatformId,
   AgentRoleId,
   AgentRoutineTriggerKind,
-} from "@pol/contract/svc/agent";
+} from "@pol/contract/svc/demos";
 import type { SlideSource } from "./adopt.ts";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
@@ -147,6 +147,8 @@ export interface DemosBot {
   readonly replyMode?: "chat" | "messages";
   readonly restored?: boolean;
   readonly preferredApps?: readonly string[];
+  readonly profile?: string;
+  readonly uses?: readonly string[];
   readonly id: string;
   readonly name: string;
   readonly icon: string;
@@ -1065,6 +1067,8 @@ export function normalizePersistentRoomId(raw: unknown): string | undefined {
   return id;
 }
 
+export const SIGNING_REQUEST = "pol_record_sign";
+
 const UNSCOPED_APPROVAL_TOOLS: ReadonlySet<string> = new Set([
   "publish_city_notice",
   "publish_city_archive",
@@ -1124,7 +1128,7 @@ export function canScopeToolApproval(tool: string, rawInput: unknown): boolean {
       }
     }
   }
-  return !hasSecretApprovalField(parsed);
+  return !hasSecretApprovalField(parsed) && !(isPlainRecord(parsed) && parsed.kind === SIGNING_REQUEST);
 }
 
 export function isActionField(key: string): boolean {

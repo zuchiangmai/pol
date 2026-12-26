@@ -4,7 +4,7 @@ import {
   agentAttachmentChunkBytes,
   agentAttachmentMaxBytes,
   agentAttachmentMaxCount,
-} from "@pol/contract/svc/agent";
+} from "@pol/contract/svc/demos";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
@@ -765,7 +765,7 @@ export function HomeComposer({
     <form
       className="dm-composer-wrap"
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) dismiss();
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) dismiss();
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape" && (ui.plusOpen || visaOpen)) {
@@ -1201,6 +1201,11 @@ export function HomeComposer({
             className="dm-send-btn"
             data-tone={activeTone}
             aria-label={t("Send")}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.preventDefault();
+              void submitComposer();
+            }}
             disabled={
               connections.blocked ||
               invalidEvent ||

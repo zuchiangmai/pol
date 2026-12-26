@@ -61,11 +61,11 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   const app = {
     ...demos,
     apply(ctx: DemosCtx) {
-      const agent = ctx["svc.agent"];
+      const agent = ctx["svc.demos"];
       if (!agent) throw new Error("Missing agent service");
       demos.apply({
         ...ctx,
-        "svc.agent": {
+        "svc.demos": {
           ...agent,
           watch(...args) {
             expect(args[0]).toBe("view");
@@ -104,7 +104,7 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
       },
     },
     services: {
-      async agent(call, input): Promise<ValueMap> {
+      async demos(call, input): Promise<ValueMap> {
         if (call === "state") return { key: "ok" };
         if (call === "start") return startHandler(input);
         if (call === "say") return sayHandler(input);
@@ -287,7 +287,7 @@ test("saveMemory and saveRoutine update state optimistically before RPC completi
     city,
     roles: ["coordinator"],
     services: {
-      async agent(call, input): Promise<ValueMap> {
+      async demos(call, input): Promise<ValueMap> {
         if (call === "state") return { key: "ok" };
         if (call === "memory-save") return memoryHandler(input);
         if (call === "routine-save") return routineHandler(input);
@@ -407,7 +407,7 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
   const app = {
     ...demos,
     apply(ctx: DemosCtx) {
-      const agent = ctx["svc.agent"];
+      const agent = ctx["svc.demos"];
       if (!agent) throw new Error("Missing agent service");
       demos.apply({
         ...ctx,
@@ -422,7 +422,7 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
             return ctx.clock.pause ? ctx.clock.pause(ms) : Promise.resolve();
           },
         },
-        "svc.agent": {
+        "svc.demos": {
           ...agent,
           watch(...args) {
             expect(args[0]).toBe("view");
@@ -450,7 +450,7 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
     city,
     roles: ["coordinator"],
     services: {
-      async agent(call, input): Promise<ValueMap> {
+      async demos(call, input): Promise<ValueMap> {
         if (call === "state") return { key: "ok" };
         if (call === "start") return { job: "stream-1", bot: String(input.bot), owner, role: "general", state: "running" };
         return { jobs: [], bots: [], memories: [], routines: [], channels: [] };

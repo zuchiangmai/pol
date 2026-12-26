@@ -14,14 +14,14 @@ import {
   recapSource,
   type ServiceReadinessState,
 } from "@pol/app-kit";
-import type { description as agentDescription } from "@pol/contract/svc/agent";
+import type { description as agentDescription } from "@pol/contract/svc/demos";
 import {
   AGENT_ATTACHMENT_MAX_BYTES,
   AGENT_ATTACHMENT_MAX_COUNT,
   agentAttachmentChunkBytes,
   agentAttachmentMaxBytes,
   agentAttachmentMaxCount,
-} from "@pol/contract/svc/agent";
+} from "@pol/contract/svc/demos";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { type Args, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
 import { type AdoptResult, adoptDeliverable, LOCAL_RECEIPTS_STORE_TYPE, parseStoredLocalReceipt, type SlideSource } from "./adopt.ts";
@@ -121,6 +121,7 @@ import {
   probeAgentReceipt,
 } from "./outbox-sync.ts";
 import { canReceiveInPost, childDrafts, sameArticle, verifiedArticle } from "./recap-delivery.ts";
+import { signRequested } from "./record-sign.ts";
 import { recoveryFor } from "./recovery.ts";
 import { callAgentView, mergeListedJobSummary, mergeRemoteViewSnapshot, type RemoteAgentViewPayload } from "./remote.ts";
 import { createRosterSync, personalBotKey, preferredApps } from "./roster-sync.ts";
@@ -186,6 +187,10 @@ function parsePersonalBotRecord(value: Record<string, unknown>):
       prompt: typeof value.prompt === "string" ? value.prompt.slice(0, 4000) : "",
       plugins: cleanPluginsList(value.plugins),
       preferredApps: cleanPluginsList(value.preferredApps ?? value.plugins),
+      ...(typeof value.profile === "string" && value.profile.trim() ? { profile: value.profile.trim().slice(0, 64) } : {}),
+      ...(Array.isArray(value.uses)
+        ? { uses: value.uses.filter((u): u is string => typeof u === "string" && u.trim() !== "").map((u) => u.trim().slice(0, 64)) }
+        : {}),
       ...(value.restored === true ? { restored: true } : {}),
       removed: value.removed === true,
       updatedAt: Number(value.updatedAt ?? 0),
@@ -381,15 +386,15 @@ const EMPTY_SNAPSHOT: DemosSnapshot = {
 export function demosStudio(ctx: DemosCtx): DemosModel {
   const initialLocal = (): LocalDemosState => ({
     hydrated: false,
-    initialHistorySettled: !ctx["svc.agent"],
-    stateCheckInFlight: Boolean(ctx["svc.agent"]),
+    initialHistorySettled: !ctx["svc.demos"],
+    stateCheckInFlight: Boolean(ctx["svc.demos"]),
     turnCacheHydrating: false,
     hydratingCacheBots: new Set(),
     loadingBots: new Set(),
     loadingJobs: new Set(),
-    syncingHistory: Boolean(ctx["svc.agent"]),
+    syncingHistory: Boolean(ctx["svc.demos"]),
     searchRevision: 0,
-    agentKeyState: ctx["svc.agent"] ? "checking" : "unknown",
+    agentKeyState: ctx["svc.demos"] ? "checking" : "unknown",
     busy: false,
     webEnabled: true,
     disabledPlugins: [],
@@ -433,7 +438,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!me || !cityDid) return false;
     return hasPersonalAccess(cityDid, me, view.holders.coordinator.includes(me), localState.getSnapshot());
   };
-  const agentClient = createServiceClient(ctx, "svc.agent", {
+  const agentClient = createServiceClient(ctx, "svc.demos", {
     requiresAuth: true,
     hasPermission: canUseAgentService,
   });
@@ -917,7 +922,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const curAfter = localState.getSnapshot();
         const activeJobBot = curAfter.activeJobId !== undefined ? curAfter.byJob.get(curAfter.activeJobId)?.bot : undefined;
         const known = findKnownBotJob(me, nextBotId);
-        const agent = ctx["svc.agent"];
+        const agent = ctx["svc.demos"];
         if (known) {
           const existing = curAfter.byJob.get(known);
           if (isTaskHydrated(existing)) {
@@ -1548,7 +1553,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const canUseAssistant = signedIn && hasPersonalAccess(cityDid, me, canManageCity, local);
       if (!canUseAssistant || !local.hydrated || identity !== personalBotScopeKey(cityDid, me)) {
         const probePending =
-          signedIn && !canManageCity && Boolean(ctx["svc.agent"]) && local.personalAccess?.scope !== personalBotScopeKey(cityDid, me);
+          signedIn && !canManageCity && Boolean(ctx["svc.demos"]) && local.personalAccess?.scope !== personalBotScopeKey(cityDid, me);
         const ready = !signedIn || (view.loaded && !canUseAssistant && !probePending);
         return {
           ...EMPTY_SNAPSHOT,
@@ -1679,13 +1684,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       let readiness: ServiceReadinessState = agentStatus.readiness;
       let connection: DemosSnapshot["connection"];
       if (
-        !ctx["svc.agent"] ||
+        !ctx["svc.demos"] ||
         agentStatus.readiness === "not_found" ||
         agentStatus.readiness === "auth_expired" ||
         agentStatus.readiness === "forbidden"
       ) {
         connection = "absent";
-        if (!ctx["svc.agent"]) readiness = "not_found";
+        if (!ctx["svc.demos"]) readiness = "not_found";
       } else if (agentStatus.readiness === "discovering" || agentStatus.readiness === "authenticating") {
         connection = "checking";
       } else if (agentStatus.readiness === "offline" || agentStatus.readiness === "unavailable") {
@@ -1727,7 +1732,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         !hasVisibleActiveChat &&
         (local.turnCacheHydrating ||
           local.hydratingCacheBots.has(activeBot.id) ||
-          (Boolean(ctx["svc.agent"]) &&
+          (Boolean(ctx["svc.demos"]) &&
             (connection === "checking" ||
               (connection === "offline" && local.stateCheckInFlight) ||
               (connection === "ready" &&
@@ -2238,7 +2243,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const refreshTask = async (
-    agent: NonNullable<DemosCtx["svc.agent"]>,
+    agent: NonNullable<DemosCtx["svc.demos"]>,
     job: string,
     current: () => boolean = () => true,
   ): Promise<DemosTaskDetail | undefined> => {
@@ -2347,7 +2352,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const loadEarlier = async (job: string): Promise<boolean> => {
     const auth = requireMember();
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!auth.ok || !agent || disposed) return false;
     const existing = localState.getSnapshot().byJob.get(job);
     if (!existing || existing.owner !== auth.me || existing.scope !== "self") return false;
@@ -2386,7 +2391,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const cached = local.byJob.get(job);
     if (cached && (cached.owner !== auth.me || cached.scope !== "self")) return;
     if (cached && activate) updateLocal({ activeJobId: job, activeBotId: cached.bot, scope: cached.scope, clearError: true });
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) return cached;
     if (cached) {
       const session = revisionId;
@@ -2427,7 +2432,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return detail;
     }
     if (!output || localState.getSnapshot().deletedJobs.has(jobId)) return;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     const task = known?.deliverables.some((item) => item.id === output)
       ? known
       : agent && (await refreshTask(agent, jobId).catch(() => undefined));
@@ -2435,14 +2440,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const resumeCachedRunningWatches = (): void => {
-    if (!ctx["svc.agent"] || disposed || !requireMember().ok) return;
+    if (!ctx["svc.demos"] || disposed || !requireMember().ok) return;
     for (const task of localState.getSnapshot().byJob.values())
       if (needsWatch(task) && !subscriptions.has(task.job)) void followJob(task.job);
   };
 
   let historyLoad: Promise<void> | undefined;
   const reconcilePendingOutbox = async (
-    agent: NonNullable<DemosCtx["svc.agent"]>,
+    agent: NonNullable<DemosCtx["svc.demos"]>,
     owner: string,
     cityDid: string,
     check: number,
@@ -2507,7 +2512,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
 
   const syncTasks = async (
-    agent: NonNullable<DemosCtx["svc.agent"]>,
+    agent: NonNullable<DemosCtx["svc.demos"]>,
     owner: string,
     cityDid: string,
     check: number,
@@ -2793,7 +2798,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!auth.ok) return;
     const owner = auth.me;
     const check = ++agentCheck;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     const status = agentClient.status();
     if (!agent || status.readiness === "not_found" || status.readiness === "auth_expired" || status.readiness === "forbidden") {
       updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false, stateCheckInFlight: false });
@@ -2879,7 +2884,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const draftsActive = async (owner: string, bot?: string) => {
     const active = (r: DemosRoutineItem) => r.owner === owner && (!bot || bot === r.bot) && r.enabled && !!draftSchedule(r.schedule);
     if ([...localState.getSnapshot().routines.values()].some(active)) return true;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) return false;
     const response = await agent.call("routine-list", { owner, ...(bot ? { bot } : {}) }).catch(() => undefined);
     if (!response) return true;
@@ -2958,6 +2963,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       (input.icon === undefined || input.icon === existing.icon) &&
       (input.prompt === undefined || input.prompt === existing.prompt) &&
       JSON.stringify(plugins) === JSON.stringify(existing.plugins);
+    const resolvedProfile = (input.profile?.trim() ?? existing?.profile)?.slice(0, 64);
+    const resolvedUses = input.uses ?? existing?.uses;
     const savedBot: DemosBot =
       changingRoster && target
         ? target
@@ -2972,6 +2979,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               role: "general",
               prompt: (input.prompt ?? existing?.prompt ?? "").slice(0, 4000),
               plugins,
+              ...(resolvedProfile ? { profile: resolvedProfile } : {}),
+              ...(resolvedUses ? { uses: resolvedUses } : {}),
               ...preferredApps(existing?.preferredApps ?? [], existing?.plugins ?? [], plugins),
               ...(!plugins.length && (existing?.restored || existing?.plugins.length) ? { restored: true } : {}),
               updatedAt: now,
@@ -3002,6 +3011,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         prompt: savedBot.prompt,
         plugins: savedBot.plugins,
         preferredApps: savedBot.preferredApps ?? [],
+        ...(savedBot.profile ? { profile: savedBot.profile } : {}),
+        ...(savedBot.uses ? { uses: savedBot.uses } : {}),
         ...(savedBot.restored ? { restored: true } : {}),
         removed,
         updatedAt: now,
@@ -3058,15 +3069,27 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     };
   };
 
-  const currentGrants = (botId: string, localOnly = false, web?: boolean) => {
+  const currentGrants = (
+    botId: string,
+    localOnly = false,
+    web?: boolean,
+    overrides?: { readonly profile?: string; readonly uses?: readonly string[] },
+  ) => {
     const view = state.getSnapshot();
     const bot = view.bots.find((b) => b.id === botId);
     if (!bot) return;
     const online = !localOnly && (web ?? view.webEnabled);
+    const baseUses = overrides?.uses ?? bot.uses;
+    const defaultUses = online ? WITH_WEB_USES : NON_WEB_USES;
+    const uses = baseUses
+      ? [...new Set(baseUses.map((u) => u.trim()).filter((u) => u !== "" && (online || u !== "web")))]
+      : [...defaultUses];
+    const profile = overrides?.profile?.trim() || bot.profile?.trim();
     return {
       bot: bot.id,
+      ...(profile ? { profile } : {}),
       plugins: [...resolveBotConnectedPlugins(bot, view.plugins, view.disabledPlugins)],
-      uses: online ? [...WITH_WEB_USES] : [...NON_WEB_USES],
+      uses,
     };
   };
 
@@ -3155,7 +3178,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
   const wakingConnections = new Set<string>();
   const resumeConnectedTask = async (task: DemosTaskDetail) => {
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     const pending = pendingInputs(task);
     if (!agent || !pending?.files.every((file) => pending.uploads.includes(file))) return;
     const revision = revisionId;
@@ -3302,7 +3325,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     };
   };
   const preflightAgentOutcome = (updateErrorOnMissing: boolean): ActionOutcome<never> | undefined => {
-    if (!ctx["svc.agent"]) {
+    if (!ctx["svc.demos"]) {
       const msg = "Cloud Agent service is not connected.";
       if (updateErrorOnMissing) updateLocal({ error: msg });
       return {
@@ -3359,7 +3382,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const check = agentCheck;
     const preflightFailure = preflightAgentOutcome(true);
     if (preflightFailure) return preflightFailure;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) return preflightAgentOutcome(true)!;
 
     if (options.idempotencyKey) {
@@ -3408,7 +3431,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       ) {
         await ensurePluginsLoaded(localState.getSnapshot().plugins.length === 0);
       }
-      const grants = currentGrants(botId, localOnly, options.web);
+      const grantsOverrides =
+        options.profile !== undefined || options.uses !== undefined
+          ? {
+              ...(options.profile !== undefined ? { profile: options.profile } : {}),
+              ...(options.uses !== undefined ? { uses: options.uses } : {}),
+            }
+          : undefined;
+      const grants = currentGrants(botId, localOnly, options.web, grantsOverrides);
       if (!grants) {
         return changedTask();
       }
@@ -3429,7 +3459,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         const view = state.getSnapshot();
         const bot = view.bots.find((b) => b.id === botId);
         if (!bot || view.me !== auth.me || view.city !== auth.cityDid || !(view.canManageCity || view.canUseAssistant)) return false;
-        return JSON.stringify(grants) === JSON.stringify(currentGrants(botId, localOnly, options.web));
+        return JSON.stringify(grants) === JSON.stringify(currentGrants(botId, localOnly, options.web, grantsOverrides));
       };
       const feedback = options.fromJob ? undefined : cardDevice.pending(botId, "", effectivePlugins);
       const request = {
@@ -3672,7 +3702,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!auth.ok) return auth.outcome;
     const preflightFailure = preflightAgentOutcome(false);
     if (preflightFailure) return preflightFailure;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) return preflightAgentOutcome(false)!;
     const target = resolveTargetTask(input.job);
     if (!target) {
@@ -3760,6 +3790,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!input.skip && (!access?.current() || separateAccess(target) || (allow && !isQuestion && grantsNarrowed(target))))
         return changedGrants();
       if (!isQuestion && overrideInput === undefined) submitted = access;
+      if (allow && !isQuestion) overrideInput = (await signRequested(ctx.store, target.pending?.input)) ?? overrideInput;
       await outbox.loadScope(jobScope);
       const approvePayload = { job: target.job, callId, allow, input: overrideInput ?? "" };
       const expectedHash = hashCommandInput(approvePayload);
@@ -3934,7 +3965,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!target) return { ok: false, error: { code: "not_found", retryable: false, messageKey: "No task matches that job identifier." } };
     const preflightFailure = preflightAgentOutcome(false);
     if (preflightFailure) return preflightFailure;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent || state.getSnapshot().mode === "none") {
       return { ok: false, error: { code: "offline", retryable: true, messageKey: "Cloud Agent service is not connected." } };
     }
@@ -4080,7 +4111,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         }
       }
       const reason = errorMessage(err);
-      const detail = isPlainRecord(err) && err.service === "agent" && typeof err.detail === "string" ? err.detail : reason;
+      const detail =
+        isPlainRecord(err) && (err.service === "demos" || err.service === "agent") && typeof err.detail === "string" ? err.detail : reason;
       const refusal = ["This task has changed. Open it again.", "This task can’t be resumed."].find((text) => detail.endsWith(text));
       const known = refusal ?? agentLimitMessage(err) ?? (cloudSetupIssue(reason) ? reason : undefined);
       if (known) {
@@ -4125,7 +4157,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
     const preflightFailure = preflightAgentOutcome(false);
     if (preflightFailure) return preflightFailure;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) return preflightAgentOutcome(false)!;
 
     if (input.idempotencyKey) {
@@ -4481,7 +4513,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!auth.ok) return auth.outcome;
     const preflightFailure = preflightAgentOutcome(false);
     if (preflightFailure) return preflightFailure;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) return preflightAgentOutcome(false)!;
     const targetId = input.job ?? localState.getSnapshot().activeJobId;
     if (!targetId) {
@@ -4685,7 +4717,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
     let task = resolveTargetTask(input.job);
-    if (!task && input.job !== undefined && ctx["svc.agent"] !== undefined) {
+    if (!task && input.job !== undefined && ctx["svc.demos"] !== undefined) {
       task = await openTask(input.job, false);
     }
     if (!task) {
@@ -4771,7 +4803,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!auth.ok) return auth.outcome;
     const preflightFailure = preflightAgentOutcome(false);
     if (preflightFailure) return preflightFailure;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) return preflightAgentOutcome(false)!;
     const target = resolveTargetTask(jobId);
     if (!target) {
@@ -5135,7 +5167,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
     const willLoadSelectedBot = Boolean(
       nextBot &&
-        ctx["svc.agent"] !== undefined &&
+        ctx["svc.demos"] !== undefined &&
         !input.clearActive &&
         !(nextActiveJobId !== undefined && isTaskHydrated(curPrefs.byJob.get(nextActiveJobId))),
     );
@@ -5184,7 +5216,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           .catch(() => {});
       }
 
-      const agent = ctx["svc.agent"];
+      const agent = ctx["svc.demos"];
       if (nextBot && agent !== undefined && selectionRevision === revision) {
         const botId = nextBot.id;
         const current = (): boolean => {
@@ -5291,7 +5323,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const cur = localState.getSnapshot();
     if (disposed || !cur.hydrated) return;
     const auth = requireMember();
-    if (!auth.ok || !ctx["svc.agent"] || agentClient.status().readiness === "offline") return;
+    if (!auth.ok || !ctx["svc.demos"] || agentClient.status().readiness === "offline") return;
     subscriptions.wake();
     resumeCachedRunningWatches();
     retryPendingWork();
@@ -5323,7 +5355,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       do {
         wakeQueued = false;
         const auth = requireMember();
-        const agent = ctx["svc.agent"];
+        const agent = ctx["svc.demos"];
         if (!agent || !auth.ok || agentClient.status().readiness === "offline") return;
         const keyState = localState.getSnapshot().agentKeyState;
         if (keyState === "offline" || keyState === "unknown") {
@@ -5353,10 +5385,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const next = auth.ok ? JSON.stringify([auth.me, auth.cityDid, auth.canManageCity, auth.canUseAssistant]) : undefined;
       if (!serviceChanged && sessionKey === next) return;
       sessionKey = next;
-      lastConnectedAgent = ctx["svc.agent"];
+      lastConnectedAgent = ctx["svc.demos"];
       agentCheck += 1;
       if (serviceChanged) subscriptions.wake(true);
-      if (!auth.ok || !ctx["svc.agent"]) {
+      if (!auth.ok || !ctx["svc.demos"]) {
         updateLocal({ agentKeyState: "unknown", supportsShortTexts: false, syncingHistory: false, stateCheckInFlight: false });
         return;
       }
@@ -5394,7 +5426,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const view = ctx.city.source.getSnapshot();
       const me = view.me ?? "";
       const cityDid = view.did;
-      const agent = ctx["svc.agent"];
+      const agent = ctx["svc.demos"];
       if (!me || !cityDid || view.holders.coordinator.includes(me) || !agent) return;
       const scope = personalBotScopeKey(cityDid, me);
       if (probedScope === scope) return;
@@ -5427,7 +5459,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       activate();
     });
     const stopServices = ctx.on?.("services/changed", (name) => {
-      if (name === "agent") {
+      if (name === "demos" || name === "agent") {
         probedScope = undefined;
         probedRosterReply = undefined;
         probePersonalAccess();
@@ -5444,7 +5476,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             if (!wasReady && nextReadiness === "ready") {
               const keyState = localState.getSnapshot().agentKeyState;
               if (keyState === "ready" || keyState === "setup") wake();
-              else if (ctx["svc.agent"] !== lastConnectedAgent || keyState === "offline" || keyState === "unknown") connect(true);
+              else if (ctx["svc.demos"] !== lastConnectedAgent || keyState === "offline" || keyState === "unknown") connect(true);
             }
           })
         : undefined;
@@ -5596,7 +5628,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const isStart = entry.operation === "agent.start";
     const preflightFailure = preflightAgentOutcome(isStart);
     if (preflightFailure) return preflightFailure;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) return preflightFailure!;
 
     let storedWire: Record<string, unknown> | undefined = inMemoryWirePayloads.get(`${entry.scope}\0${entry.requestId}`);
@@ -5821,7 +5853,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const preflightFailure = preflightAgentOutcome(true);
     if (preflightFailure) return preflightFailure;
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!agent) return preflightAgentOutcome(true)!;
     try {
       await assertServicePreflight(ctx, agentClient, "upload");
@@ -5857,7 +5889,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const cleanId = botId.trim();
     if (!cleanId || disposed) return;
     const auth = requireMember();
-    const agent = ctx["svc.agent"];
+    const agent = ctx["svc.demos"];
     if (!auth.ok || !agent) return;
     const snap = state.getSnapshot();
     if (snap.connection !== "ready" || snap.activeBot.id === cleanId) return;
@@ -5879,7 +5911,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       if (disposed || revision !== revisionId || check !== agentCheck || generation !== prefetchGeneration) return;
       const curAuth = requireMember();
-      const curAgent = ctx["svc.agent"];
+      const curAgent = ctx["svc.demos"];
       if (!curAuth.ok || !curAgent || state.getSnapshot().connection !== "ready") return;
       const jobToFetch = findKnownBotJob(curAuth.me, cleanId);
       if (!jobToFetch) return;

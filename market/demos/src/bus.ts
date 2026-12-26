@@ -23,7 +23,7 @@ import { type DemosOutboxMeta, reviewWrite, submitDeviceWrite, writeConflict } f
 
 export type DemosCtx = AppContext<
   (typeof PAGE_SERVICES)[number] | "data" | "random" | "files",
-  "svc.agent" | "svc.workflow" | "domain.services" | "commandBus" | "domain.events" | "domain.post"
+  "svc.demos" | "svc.workflow" | "domain.services" | "commandBus" | "domain.events" | "domain.post"
 >;
 
 export function isPreWireOfflineError(err: unknown): boolean {
@@ -39,7 +39,7 @@ export function isPreWireOfflineError(err: unknown): boolean {
 
 function isAnsweredHttpRefusal(err: unknown): boolean {
   if (!isPlainRecord(err) || typeof err.detail !== "string") return false;
-  return /^(?:agent|workflow)\/[\w-]+ answered \d{3}: /.test(err.detail);
+  return /^(?:demos|agent|workflow)\/[\w-]+ answered \d{3}: /.test(err.detail);
 }
 
 export function isDefiniteHostRefusal(err: unknown): boolean {
@@ -237,15 +237,18 @@ const limitMessages = new Set([
 ]);
 
 export function agentLimitMessage(err: unknown): string | undefined {
-  if (!isPlainRecord(err) || err.service !== "agent" || err.word !== "full" || typeof err.detail !== "string") return;
-  const match = /^agent\/([\w-]+) answered 429: (.+)$/.exec(err.detail);
+  if (!isPlainRecord(err) || (err.service !== "demos" && err.service !== "agent") || err.word !== "full" || typeof err.detail !== "string")
+    return;
+  const match = /^(?:demos|agent)\/([\w-]+) answered 429: (.+)$/.exec(err.detail);
   if (match?.[1] === err.call && match?.[2] && limitMessages.has(match[2])) return match[2];
 }
 
 function agentQueueFullMessage(err: unknown): string | undefined {
-  if (!isPlainRecord(err) || err.service !== "agent" || err.word !== "busy" || typeof err.call !== "string") return;
+  if (!isPlainRecord(err) || (err.service !== "demos" && err.service !== "agent") || err.word !== "busy" || typeof err.call !== "string")
+    return;
   const message = "The assistant queue is full. Please try again later.";
-  if (err.detail === `agent/${err.call} answered 503: ${message}`) return message;
+  if (err.detail === `demos/${err.call} answered 503: ${message}` || err.detail === `agent/${err.call} answered 503: ${message}`)
+    return message;
 }
 
 const imMessages = new Set([
@@ -270,9 +273,15 @@ const imMessages = new Set([
 ]);
 
 function agentImMessage(err: unknown): string | undefined {
-  if (!isPlainRecord(err) || err.service !== "agent" || typeof err.call !== "string" || typeof err.detail !== "string") return;
+  if (
+    !isPlainRecord(err) ||
+    (err.service !== "demos" && err.service !== "agent") ||
+    typeof err.call !== "string" ||
+    typeof err.detail !== "string"
+  )
+    return;
   if (!err.call.startsWith("im-")) return;
-  const match = /^agent\/([\w-]+) answered \d{3}: (.+)$/.exec(err.detail);
+  const match = /^(?:demos|agent)\/([\w-]+) answered \d{3}: (.+)$/.exec(err.detail);
   if (match?.[1] === err.call && match[2] && imMessages.has(match[2])) return match[2];
 }
 
@@ -291,7 +300,7 @@ function agentAttachmentMessage(err: unknown): string | undefined {
   if (typeof err.detail === "string") {
     const trimmed = err.detail.trim();
     if (attachmentMessages.has(trimmed)) return trimmed;
-    const match = /^agent\/([\w-]+) answered \d{3}: (.+)$/.exec(trimmed);
+    const match = /^(?:demos|agent)\/([\w-]+) answered \d{3}: (.+)$/.exec(trimmed);
     if ((!err.call || match?.[1] === err.call) && match?.[2] && attachmentMessages.has(match[2])) return match[2];
   }
   if (typeof err.message === "string" && attachmentMessages.has(err.message.trim())) {
@@ -303,8 +312,8 @@ function agentAttachmentMessage(err: unknown): string | undefined {
 export function errorMessage(err: unknown): string {
   const refusal = agentLimitMessage(err) ?? agentQueueFullMessage(err) ?? agentImMessage(err) ?? agentAttachmentMessage(err);
   if (refusal) return refusal;
-  if (isPlainRecord(err) && err.service === "agent" && err.word === "busy" && typeof err.detail === "string") {
-    const reason = err.detail.replace(/^agent\/[\w-]+ answered 503: /, "");
+  if (isPlainRecord(err) && (err.service === "demos" || err.service === "agent") && err.word === "busy" && typeof err.detail === "string") {
+    const reason = err.detail.replace(/^(?:demos|agent)\/[\w-]+ answered 503: /, "");
     if (cloudSetupIssue(reason)) return reason;
   }
   return err instanceof Error ? err.message : String(err);

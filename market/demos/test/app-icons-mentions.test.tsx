@@ -510,7 +510,7 @@ test("in-chat DeliverableAttachmentCard, connector permission_card, routine_card
       invoke: async () => ({ ok: true as const, data: {} }),
     },
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") {
           return {

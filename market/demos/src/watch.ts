@@ -61,9 +61,9 @@ function sameQueuedSig(queued: RemoteAgentViewPayload["queued"]): string {
   return queued.map((q) => `${q.submissionId}:${q.mode}:${q.requestId ?? ""}`).join("|");
 }
 
-export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "random" | "city">, options?: TaskSubscriptionsOptions) {
+export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.demos" | "clock" | "random" | "city">, options?: TaskSubscriptionsOptions) {
   const active = new Map<string, Subscription>();
-  const needsWatch = (task: { readonly state: string }) => (ctx["svc.agent"]?.watch ? hasOpenTask(task.state) : isRunning(task));
+  const needsWatch = (task: { readonly state: string }) => (ctx["svc.demos"]?.watch ? hasOpenTask(task.state) : isRunning(task));
   const cancel = (job: string) => active.get(job)?.stop();
   const random = () => (ctx.random.bytes(1)[0] ?? 0) / 256;
 
@@ -113,7 +113,7 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.agent" | "clock" | "r
         waiting = false;
         refresh = undefined;
         const attempt = generation;
-        const agent = ctx["svc.agent"];
+        const agent = ctx["svc.demos"];
         if (!agent) {
           waiting = true;
           return;

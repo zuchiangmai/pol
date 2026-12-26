@@ -53,6 +53,7 @@ function label(desk: Desk, key: string) {
       return t("Not Set");
     case "ai":
       return t("AI Chat & Translation");
+    case "demos":
     case "agent":
       return t("Assistant");
     case "legacy":

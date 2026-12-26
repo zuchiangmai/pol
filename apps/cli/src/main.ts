@@ -340,7 +340,7 @@ async function main(): Promise<number> {
     return runFastCatalog(argv);
   }
 
-  if (first === "host-agent") {
+  if (first === "host-demos" || first === "host-agent") {
     const { runAgentCli } = await import("@pol/command/agent");
     const { streamAgentView } = await import("@pol/device/agent-watch");
     return runAgentCli(argv.slice(1), undefined, streamAgentView);

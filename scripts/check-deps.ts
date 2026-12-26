@@ -5,7 +5,18 @@ import { type AstNode, parseModule, staticStringValue, walkAst } from "./ast.ts"
 
 export const KINDS = {
   base: ["@pol/zu", "@pol/boot", "@pol/contract"],
-  kit: ["@pol/app-kit", "@pol/health-kit", "@pol/landing", "@pol/locale", "@pol/qr", "@pol/svc-kit", "@pol/ui-kit", "@pol/ui"],
+  kit: [
+    "@pol/app-kit",
+    "@pol/health-kit",
+    "@pol/landing",
+    "@pol/locale",
+    "@pol/public-net",
+    "@pol/qr",
+    "@pol/srv-demos",
+    "@pol/svc-kit",
+    "@pol/ui-kit",
+    "@pol/ui",
+  ],
   framework: [
     "@pol/apps",
     "@pol/command",
@@ -40,7 +51,7 @@ export const KINDS = {
     "@pol/city-head",
     "@pol/city-index",
     "@pol/devdir",
-    "@pol/svc-agent",
+    "@pol/svc-city-mcp",
     "@pol/svc-ai",
     "@pol/svc-art",
     "@pol/svc-config",

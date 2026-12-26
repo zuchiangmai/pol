@@ -103,7 +103,7 @@ test("multi-turn peer exchanges fold securely without JSON leaks, render a View-
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         if (call === "get" && input.job === parentJob) {
@@ -219,7 +219,7 @@ test("Continue Together preserves existing unsent composer draft text, shifts ex
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         if (call === "get" && input.job === parentJob) {
@@ -399,7 +399,7 @@ test.each(["running", "queued"] as const)("subagent rounds fold into readTurns a
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         if (call === "get" && input.job === job) {
@@ -506,11 +506,11 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
   const app = {
     ...demos,
     apply(ctx: DemosCtx) {
-      const agent = ctx["svc.agent"];
+      const agent = ctx["svc.demos"];
       if (!agent) throw new Error("Missing agent service");
       demos.apply({
         ...ctx,
-        "svc.agent": {
+        "svc.demos": {
           ...agent,
           watch(_method, input, next, _end) {
             const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
@@ -532,7 +532,7 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         if (call === "get" && input.job === parentJob) {
@@ -669,7 +669,7 @@ test("unassigned open city tasks (owner === '') never render Waiting on banners 
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         return { jobs: [], bots: [], memories: [], routines: [] };
@@ -836,7 +836,7 @@ test("assigned city tasks (owner === PEER_COORD) in a 3-coordinator city resolve
     city: CITY,
     roles: ["coordinator"],
     services: {
-      agent: adaptAgentView(async (call): Promise<ValueMap> => {
+      demos: adaptAgentView(async (call): Promise<ValueMap> => {
         if (call === "state") return { key: "ok" };
         if (call === "mail-list") return { items: [] };
         return { jobs: [], bots: [], memories: [], routines: [] };

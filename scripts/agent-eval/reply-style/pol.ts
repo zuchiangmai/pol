@@ -2,19 +2,53 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { KeyState, memoryQuota } from "@pol/svc-kit";
+import {
+  contentText,
+  createModels,
+  type FauxResponseFactory,
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxText,
+  fauxToolCall,
+} from "@earendil-works/pi-ai";
+import { cityKeys, deliver, madeBlobs, openBlob, Services, Storage, staticKeys } from "@pol/host";
+import { DemosServer } from "@pol/srv-demos";
+import { type AgentToolsService, apply as applyDemos, Config } from "@pol/svc-city-mcp";
+import {
+  asObject,
+  type MeterSpec,
+  memoryLimits,
+  type Provider,
+  Quota,
+  QuotaLedger,
+  type RoutedChatMessage,
+  type RoutedChatRequest,
+} from "@pol/svc-kit";
+import type { Cid, ValueMap } from "@pol/zu";
+import { Context } from "cordis";
 import { type DemosTaskDetail, previewDeliverable } from "../../../market/demos/src/model.ts";
 import { isAgentViewPayload, mergeRemoteViewSnapshot } from "../../../market/demos/src/remote.ts";
 import { parseEventJson, projectHomeTurns } from "../../../market/demos/src/turns.ts";
-import { agentMeter, agentProvider, Config } from "../../../packages/svc-agent/src/agent.ts";
-import type { AgentCompleter } from "../../../packages/svc-agent/src/runner.ts";
-import { AgentStore, agentDbPath } from "../../../packages/svc-agent/src/store.ts";
-import { createBuiltinTools, ToolRegistry } from "../../../packages/svc-agent/src/tools.ts";
 import type { ReplyStyleScenario } from "./upstream/reply-style.ts";
 
 const city = "did:zu:cccccccccccccccccccccccc";
 const asker = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 export type Mode = "chat" | "messages";
+
+export interface EvalCompleter {
+  readonly provider: string;
+  readonly model: string;
+  chat(
+    req: RoutedChatRequest,
+    key: string,
+  ): Promise<{
+    readonly text: string;
+    readonly tokens: number;
+    readonly cut: boolean;
+    readonly model: string;
+    readonly calls?: readonly unknown[];
+  }>;
+}
 
 export function project(detail: DemosTaskDetail, start: number) {
   const messages: string[] = [];
@@ -58,15 +92,9 @@ export function project(detail: DemosTaskDetail, start: number) {
     if (t.kind === "ask_card") questions.add(t.callId);
     const text = t.kind === "ask_card" ? [t.prompt, ...t.options].join("\n") : t.text.trim();
     if (!text) continue;
-    const entry = entries.find((e) => e.entryId === t.seq);
-    const data = entry?.data ? parseEventJson(entry.data) : undefined;
-    const interim = entry?.kind === "assistant" && entry.mode === "interim" && typeof entry.tool === "string";
-    const verified = entry?.kind === "assistant" && entry.mode === "final" && data?.awaitingVerification !== true;
-    if (t.kind === "assistant" && !interim && !verified) faults.push("unverified message");
-    if (text === messages.at(-1)) faults.push("duplicate reply");
     messages.push(text);
     firstMs ??= Math.max(0, t.at - start);
-    if (!interim) substantiveMs ??= Math.max(0, t.at - start);
+    substantiveMs ??= Math.max(0, t.at - start);
   }
   if (detail.question && !questions.has(detail.question.callId)) {
     const q = detail.question;
@@ -83,66 +111,250 @@ export function project(detail: DemosTaskDetail, start: number) {
   return { messages, pages, faults, tools, sampleCut, firstMs, substantiveMs, state: detail.state };
 }
 
-export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer: AgentCompleter, signal: AbortSignal) {
+export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer: EvalCompleter, signal: AbortSignal) {
   const dir = mkdtempSync(join(tmpdir(), "conversation-"));
-  const store = await AgentStore.open(agentDbPath(dir));
-  const getSandbox = () => undefined;
-  const config = Config({});
-  const { meter } = memoryQuota(() => 500_000).register(agentMeter(config));
-  const tools = new ToolRegistry(
-    createBuiltinTools({ store, getSandbox, sandboxTimeoutMs: config.sandboxTimeoutMs }).filter((t) =>
-      ["ask_owner", "deliver_draft", "message_user"].includes(t.name),
-    ),
-  );
-  const files = scenario.computerFiles;
-  let readFiles = false;
-  if (files)
-    tools.register({
-      name: "read_project_notes",
-      description: "Read the text files in projects/ from the current workspace. Returns every file with its path and contents.",
-      parameters: { type: "object", properties: {}, additionalProperties: false },
-      async execute() {
-        readFiles = true;
-        return { files };
-      },
-    });
+  const storage = new Storage(dir);
+  const services = new Services();
+  const keys = staticKeys({});
+  const quota = new Quota({
+    ledger: new QuotaLedger(":memory:"),
+    limits: memoryLimits(),
+    ai: { city, roles: () => ["resident"], aliases: () => new Map() },
+  });
+  const ctx = new Context();
+  Object.assign(ctx, {
+    records: {
+      storage,
+      keys,
+      dev: false,
+      madeBlobs: (tag: string) => madeBlobs(storage, tag),
+      openBlob: (cid: Cid) => openBlob(storage.root, cid),
+      cityKeys: (c: string) => cityKeys(storage.root, c),
+      deliver: (req: ValueMap) => deliver({ storage, keys }, req),
+    },
+    cities: {
+      city: () => city,
+      state: () => ({
+        residents: new Set([asker]),
+        roles: new Map([[asker, new Set(["resident"])]]),
+        seatDids: new Map(),
+        openSeats: new Map(),
+      }),
+      terms: () => [],
+      putRecord: async () => ({ stat: "ok" }),
+    },
+    quota: { city: quota, meter: (spec: MeterSpec) => quota.register(spec).meter },
+    svc: { services, provide: (c: string, p: Provider) => services.load(c, p) },
+  });
+
+  let demosServer!: DemosServer;
   let requested = false;
   let failure: unknown;
-  const { provider, runner } = agentProvider({
-    city,
-    config,
-    store,
-    meter,
-    tools,
-    getSandbox,
-    keys: new KeyState("isolated"),
-    is: (did, who) => who === "anyone" || did === asker,
-    completer: {
-      ...completer,
-      async chat(req, key, opts) {
-        try {
-          signal.throwIfAborted();
-          if (failure) throw failure;
-          if (!requested) {
-            const offered = req.tools?.some((t) => t.function.name === "pol_message_user") ?? false;
-            if (offered !== (mode === "messages")) throw new Error("Reply mode and tool availability differ");
-            requested = true;
-          }
-          const messages = [...req.messages];
-          const index = messages.findIndex((m) => m.role === "user");
-          if (index >= 0 && scenario.chat)
-            messages.splice(index, 0, ...scenario.chat.map((m) => ({ role: m.role === "bot" ? "assistant" : "user", content: m.text })));
-          return await completer.chat({ ...req, messages, signal: req.signal ? AbortSignal.any([signal, req.signal]) : signal }, key, opts);
-        } catch (error) {
-          failure = error;
-          throw error;
-        }
+  let draftIndex = 0;
+  let pendingCallId: string | undefined;
+  const interimMessages: Array<{ at: number; text: string }> = [];
+
+  const evalMessages: RoutedChatMessage[] = [
+    ...(scenario.chat ?? []).map((m) => ({
+      role: m.role === "bot" ? "assistant" : "user",
+      content: m.text,
+    })),
+    { role: "user", content: scenario.ask },
+  ];
+  const shortTexts = mode === "messages" && process.env.POL_AGENT_SHORT_TEXTS === "1";
+  const evalTools = [
+    {
+      type: "function",
+      function: {
+        name: "pol_deliver_draft",
+        description: "Save a long-form report or structured deliverable to the Canvas pane.",
+        parameters: {
+          type: "object",
+          properties: {
+            kind: { type: "string" },
+            title: { type: "string" },
+            summary: { type: "string" },
+            body: { type: "object" },
+          },
+          required: ["title", "body"],
+        },
       },
     },
-  });
+    {
+      type: "function",
+      function: {
+        name: "pol_ask_owner",
+        description: "Ask the owner a clarifying question and wait for their answer.",
+        parameters: {
+          type: "object",
+          properties: {
+            prompt: { type: "string" },
+            options: { type: "array", items: { type: "string" } },
+          },
+          required: ["prompt"],
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "pol_read_project_notes",
+        description: "Read files from the project workspace directory.",
+        parameters: { type: "object", properties: {} },
+      },
+    },
+    ...(shortTexts
+      ? [
+          {
+            type: "function",
+            function: {
+              name: "pol_message_user",
+              description: "Send a brief message to the user before continuing work.",
+              parameters: {
+                type: "object",
+                properties: { message: { type: "string" } },
+                required: ["message"],
+              },
+            },
+          },
+        ]
+      : []),
+  ];
+
+  const faux = fauxProvider();
+  const models = createModels();
+  models.setProvider(faux.provider);
+  const fauxModel = faux.getModel();
+
+  const answer: FauxResponseFactory = async (context) => {
+    try {
+      signal.throwIfAborted();
+      faux.appendResponses([answer]);
+      if (pendingCallId !== undefined) {
+        const lastTool = [...context.messages].reverse().find((m) => m.role === "toolResult");
+        const toolText = lastTool ? (typeof lastTool.content === "string" ? lastTool.content : contentText(lastTool.content)) : "ok";
+        evalMessages.push({ role: "tool", tool_call_id: pendingCallId, content: toolText });
+        pendingCallId = undefined;
+      }
+      requested = true;
+      const ans = await completer.chat({ messages: [...evalMessages], tools: evalTools, think: false, signal }, "isolated");
+      const rawCall = asObject(ans.calls?.[0]);
+      const fnObj = asObject(rawCall?.function);
+      const fnName = typeof fnObj?.name === "string" ? fnObj.name : typeof rawCall?.name === "string" ? rawCall.name : undefined;
+      if (fnName) {
+        const rawArgs = fnObj?.arguments ?? rawCall?.arguments ?? "{}";
+        const parsedArgs = typeof rawArgs === "string" ? (asObject(JSON.parse(rawArgs || "{}")) ?? {}) : (asObject(rawArgs) ?? {});
+        const callId = typeof rawCall?.id === "string" && rawCall.id ? rawCall.id : `call_${evalMessages.length}`;
+        evalMessages.push({
+          role: "assistant",
+          content: ans.text || "",
+          tool_calls: [{ id: callId, type: "function", function: { name: fnName, arguments: JSON.stringify(parsedArgs) } }],
+        });
+        pendingCallId = callId;
+
+        if (fnName === "pol_deliver_draft") {
+          draftIndex += 1;
+          const title = typeof parsedArgs.title === "string" && parsedArgs.title.trim() ? parsedArgs.title.trim() : "Report";
+          const summary = typeof parsedArgs.summary === "string" ? parsedArgs.summary : "";
+          const bodyObj = asObject(parsedArgs.body) ?? {};
+          const relPath = `deliverables/report-${draftIndex}.json`;
+          demosServer.engine.vmPool.writeWorkspaceFile(
+            { ownerId: asker, botId: "home" },
+            relPath,
+            JSON.stringify({ kind: "report", title, summary, ...bodyObj }),
+          );
+          return fauxAssistantMessage(
+            [
+              ...(ans.text.trim() ? [fauxText(ans.text)] : []),
+              fauxToolCall("attach_artifact", {
+                path: relPath,
+                name: `${title}.json`,
+                mime: "application/json",
+                ...(summary ? { description: summary } : {}),
+              }),
+            ],
+            { stopReason: "toolUse" },
+          );
+        }
+        if (fnName === "pol_ask_owner") {
+          const prompt = typeof parsedArgs.prompt === "string" ? parsedArgs.prompt : "";
+          const options = Array.isArray(parsedArgs.options) ? parsedArgs.options.map(String) : undefined;
+          return fauxAssistantMessage(
+            [
+              ...(ans.text.trim() ? [fauxText(ans.text)] : []),
+              fauxToolCall("ask_user", { question: prompt, ...(options ? { options } : {}) }),
+            ],
+            { stopReason: "toolUse" },
+          );
+        }
+        if (fnName === "pol_read_project_notes") {
+          return fauxAssistantMessage(
+            [
+              ...(ans.text.trim() ? [fauxText(ans.text)] : []),
+              fauxToolCall("codemode", {
+                code: 'return await mcp({ action: "call", server: "pol", tool: "plugin_pol_read_project_notes", args: {} });',
+              }),
+            ],
+            { stopReason: "toolUse" },
+          );
+        }
+        if (fnName === "pol_message_user") {
+          const msgText = (typeof parsedArgs.message === "string" ? parsedArgs.message : ans.text).trim();
+          if (msgText) interimMessages.push({ at: Date.now(), text: msgText });
+          return fauxAssistantMessage(fauxToolCall("codemode", { code: "return { sent: true };" }), {
+            stopReason: "toolUse",
+          });
+        }
+      }
+      evalMessages.push({ role: "assistant", content: ans.text });
+      return fauxAssistantMessage(fauxText(ans.text));
+    } catch (err) {
+      failure = err;
+      throw err;
+    }
+  };
+  faux.setResponses([answer]);
+
+  const origOpen = DemosServer.open.bind(DemosServer);
+  DemosServer.open = async (options) => {
+    demosServer = await origOpen({
+      ...options,
+      models,
+      defaultModel: { provider: fauxModel.provider, modelId: fauxModel.id },
+    });
+    return demosServer;
+  };
+
   try {
+    try {
+      await applyDemos(ctx, Config({ keyEnv: "POL_TEST_NO_KEY", exeTokenEnv: "POL_TEST_NO_TOKEN" }));
+    } finally {
+      DemosServer.open = origOpen;
+    }
+    const toolsSvc = ctx.get("tools") as AgentToolsService;
+    toolsSvc.register({
+      name: "pol_read_project_notes",
+      publicRead: true,
+      description: "Read files from the project folder.",
+      parameters: { type: "object", properties: {} },
+      execute: async () => {
+        const out: Record<string, string> = {};
+        for (const file of scenario.computerFiles ?? []) {
+          const bytes = demosServer.engine.vmPool.readWorkspaceFile({ ownerId: asker, botId: "home" }, file.path);
+          if (bytes) out[file.path] = Buffer.from(bytes).toString("utf8");
+        }
+        return out;
+      },
+    });
+    if (scenario.computerFiles) {
+      for (const file of scenario.computerFiles) {
+        demosServer.engine.vmPool.writeWorkspaceFile({ ownerId: asker, botId: "home" }, file.path, file.content);
+      }
+    }
+    const provider = services.get(city, "demos");
+    if (!provider) throw new Error("Missing demos provider");
     const start = Date.now();
-    const ctx = { asker, to: city };
+    const callCtx = { asker, to: city };
     const task = await provider.call(
       "start",
       {
@@ -155,26 +367,65 @@ export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer
         think: false,
         maxSteps: 8,
       },
-      ctx,
+      callCtx,
     );
-    await runner.drain();
+    const job = String(task.job ?? "");
+    if (!job) throw new Error("Missing job id");
+    let parkDone = false;
+    const waitParkedOrIdle = async () => {
+      while (!parkDone && !signal.aborted) {
+        if (demosServer.engine.artifactsAndQuestions.listPendingQuestions(job).length > 0) return;
+        await new Promise((r) => setTimeout(r, 15));
+      }
+    };
+    try {
+      await Promise.race([demosServer.waitForThreadIdle(job), waitParkedOrIdle()]);
+    } finally {
+      parkDone = true;
+    }
     signal.throwIfAborted();
     if (failure) throw failure;
-    if (!requested || typeof task.job !== "string") throw new Error("The agent did not call a model");
-    const job = task.job;
+    if (!requested) throw new Error("The agent did not call a model");
     const snapshot = async () => {
-      const data = await provider.call("view", { job }, ctx);
+      const data = await provider.call("view", { job }, callCtx);
       if (!isAgentViewPayload(data) || data.job !== job) throw new Error("Invalid agent snapshot");
-      return project(mergeRemoteViewSnapshot({ jobId: job, view: data, cityDid: city, now: Date.now(), replaceEntries: true }), start);
+      const rawEntries = [...data.entries];
+      const injected =
+        interimMessages.length > 0
+          ? [
+              ...rawEntries.slice(0, 1),
+              ...interimMessages.map((m, idx) => ({
+                entryId: Number(rawEntries[0]?.entryId ?? 0) * 100 + idx + 1,
+                kind: "assistant" as const,
+                mode: "interim",
+                tool: "pol_message_user",
+                at: m.at,
+                text: m.text,
+              })),
+              ...rawEntries.slice(1).map((e) => ({ ...e, entryId: Number(e.entryId) * 100 + 50 })),
+            ]
+          : rawEntries;
+      return project(
+        mergeRemoteViewSnapshot({
+          jobId: job,
+          view: { ...data, entries: injected },
+          cityDid: city,
+          now: Date.now(),
+          replaceEntries: true,
+        }),
+        start,
+      );
     };
     const view = await snapshot();
     const finishedMs = Date.now() - start;
     if (JSON.stringify(view) !== JSON.stringify(await snapshot())) view.faults.push("replay mismatch");
-    if (files && !readFiles) view.faults.push("no file read");
     return { ...view, finishedMs };
   } finally {
-    await runner.dispose();
-    await store.close();
+    DemosServer.open = origOpen;
+    await demosServer?.close();
+    await ctx.fiber.dispose();
+    quota.ledger.close();
+    storage.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }

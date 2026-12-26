@@ -170,7 +170,7 @@ export function executionForJobState(state: string | undefined): ExecutionPhase 
   return "idle";
 }
 
-export function assertServicePreflight<K extends "svc.agent" | "svc.workflow">(
+export function assertServicePreflight<K extends "svc.demos" | "svc.workflow">(
   ctx: Pick<DemosCtx, K>,
   client: SharedServiceClient<K>,
   callName: string,
@@ -185,7 +185,9 @@ export function assertServicePreflight<K extends "svc.agent" | "svc.workflow">(
       service: shortService,
       call: callName,
       message:
-        !ctx[client.serviceKey] && shortService === "agent" ? "Cloud Agent service is not connected." : status.message || "You’re offline.",
+        !ctx[client.serviceKey] && (shortService === "demos" || shortService === "agent")
+          ? "Cloud Agent service is not connected."
+          : status.message || "You’re offline.",
       dispatched: false,
     });
   }
@@ -225,7 +227,7 @@ export function assertServicePreflight<K extends "svc.agent" | "svc.workflow">(
 }
 
 export async function probeAgentReceipt(
-  agent: NonNullable<DemosCtx["svc.agent"]>,
+  agent: NonNullable<DemosCtx["svc.demos"]>,
   requestId: string,
   options?: { readonly throwOnUnsupported?: boolean },
 ): Promise<
@@ -248,7 +250,7 @@ export async function probeAgentReceipt(
           kind: "not_found_service",
           word: "none",
           status: 404,
-          service: "agent",
+          service: "demos",
           call: "receipt",
           message: "Agent receipt lookup is unsupported.",
           dispatched: true,
@@ -279,7 +281,7 @@ export async function probeAgentReceipt(
 }
 
 export async function lookupAgentJobMutationReceipt(params: {
-  readonly agent: NonNullable<DemosCtx["svc.agent"]>;
+  readonly agent: NonNullable<DemosCtx["svc.demos"]>;
   readonly entry: OutboxEntry<DemosOutboxMeta>;
   readonly onView?: ((jobId: string, view: RemoteAgentViewPayload, replaceEntries: boolean) => Promise<void>) | undefined;
 }): Promise<OutboxReceiptLookupResult<ValueMap>> {

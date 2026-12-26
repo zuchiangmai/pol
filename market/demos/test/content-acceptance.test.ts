@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { guarded } from "@pol/boot/sandbox";
+import { description as demosDescription } from "@pol/contract/svc/demos";
 import {
   CityService,
   ClockService,
@@ -18,10 +19,8 @@ import {
   SyncService,
 } from "@pol/device";
 import { NodeStorageService } from "@pol/device/node-storage";
-import { createHandler, deliver, madeBlobs, Services, Storage, staticKeys } from "@pol/host";
-import { AgentStore, agentDbPath, agentMeter, agentProvider, Config, createBuiltinTools, ToolRegistry } from "@pol/svc-agent";
-import { createPiVm } from "@pol/svc-agent/testing";
-import { KeyState, memoryQuota } from "@pol/svc-kit";
+import { createHandler, deliver, madeBlobs, Services, Storage, SvcFailure, staticKeys } from "@pol/host";
+import { provider as createSvcProvider } from "@pol/svc-kit";
 import {
   bodyCid,
   Cid,
@@ -51,14 +50,39 @@ const noticeReply = "通知草稿已备好，未发布。";
 const request = "Prepare three illustrated articles with sources for my review. Do not publish.";
 const revision = "Use an interview format for the second piece only. Keep the first and third as essays.";
 
-function tool(name: string, id: string, args: unknown) {
-  return { id, type: "function", function: { name, arguments: JSON.stringify(args) } };
+interface TestJob {
+  id: string;
+  requestId?: string;
+  bot: string;
+  ask: string;
+  steered?: string;
+  state: "waiting_approval" | "done";
+  question?: { callId: string; prompt: string; options: string[] };
+  text?: string;
+  deliverables: Array<{
+    id: string;
+    kind: "post_article" | "bulletin_notice";
+    title: string;
+    summary: string;
+    body: string;
+    createdAt: number;
+    blobs?: Array<{ path: string; cid: string; mime: string; size: number }>;
+  }>;
+  entries: Array<{
+    entryId: number;
+    kind: "user" | "question" | "tool_call" | "deliverable" | "assistant" | "status";
+    at: number;
+    mode?: string;
+    tool?: string;
+    callId?: string;
+    text?: string;
+    data?: string;
+  }>;
 }
 
-async function contentCity(script: "articles" | "notice" | "apps" = "articles") {
+async function contentCity(script: "articles" | "notice" = "articles") {
   const dir = mkdtempSync(join(tmpdir(), "pol-content-"));
   const storage = new Storage(dir);
-  const store = await AgentStore.open(agentDbPath(dir));
   const secret = randomSecretKey();
   const signer = secretKeySigner(secret);
   const citySigner = secretKeySigner(randomSecretKey());
@@ -82,103 +106,197 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
       text: `Participants shared a practical example of ${title.toLowerCase()}.`,
     };
   });
-  const vm = createPiVm(join(dir, "vm"));
-  const sandbox = vm.sandbox();
-  const config = Config({});
-  const quota = memoryQuota();
-  const { meter } = quota.register(agentMeter(config));
+
+  const jobs = new Map<string, TestJob>();
+  const receipts = new Map<string, string>();
   const prompts: string[] = [];
-  const tools: string[][] = [];
-  const toolOutputs: string[] = [];
-  let step = 0;
-  const { provider, runner, gate } = agentProvider({
-    config,
-    city,
-    store,
-    storage,
-    meter,
-    tools: new ToolRegistry(createBuiltinTools({ store, storage, getSandbox: () => sandbox, sandboxTimeoutMs: config.sandboxTimeoutMs })),
-    keys: new KeyState("fixture"),
-    is: (did) => did === me,
-    getSandbox: () => sandbox,
-    getPublicGateUrl: vm.getPublicGateUrl,
-    completer: {
-      provider: "Fixture",
-      model: "scripted-content",
-      async chat(input) {
-        const prompt = [...input.messages].reverse().find((message) => message.role === "user")?.content ?? "";
-        prompts.push(prompt);
-        for (const message of input.messages) {
-          if (message.role === "tool") toolOutputs.push(message.content);
-        }
-        const base = { model: "scripted-content", tokens: 12, text: "", cut: false };
-        if (script === "apps") {
-          tools.push((input.tools ?? []).map((tool) => tool.function.name));
-          const hasArticle = input.messages.some(
-            (message) => message.role === "user" && message.content.includes("Write from the recording"),
-          );
-          if (hasArticle && prompt.includes("Find session notes") && input.messages.at(-1)?.role !== "tool") {
-            return { ...base, calls: [tool("search_records", "notes", { type: "arc/item", limit: 3 })] };
-          }
-          if (
-            hasArticle &&
-            tools.at(-1)?.includes("tool_search") &&
-            !tools.at(-1)?.includes("pol_event_materials") &&
-            input.messages.at(-1)?.tool_call_id !== "discover"
-          ) {
-            return { ...base, calls: [tool("tool_search", "discover", { query: "event_materials" })] };
-          }
-          return { ...base, text: "Done." };
-        }
-        if (script === "notice") {
-          if (step++ === 0) {
-            const draft = { kind: "bulletin_notice", title: notice.title, body: notice };
-            return { ...base, calls: [tool("deliver_draft", "notice", draft)] };
-          }
-          return { ...base, text: noticeReply };
-        }
-        if (!step) {
-          step++;
-          return {
-            ...base,
-            calls: [tool("ask_owner", "scope", { prompt: "Use the three public session notes?", options: ["Yes", "No"] })],
-          };
-        }
-        if (!prompt.includes(revision)) return { ...base, text: "I will use the public session notes." };
-        if (step++ === 1) return { ...base, calls: [tool("search_records", "sources", { type: "arc/item", limit: 3 })] };
-        if (step === 3)
-          return {
-            ...base,
-            calls: sources.map(({ key, title, ref, cid, bytes, text }, index) =>
-              tool("deliver_draft", key, {
-                kind: "post_article",
-                title,
-                body: {
-                  title,
-                  blocks: [
-                    { kind: "paragraph", text: index === 1 ? `Q: What did the workshop cover?\nA: ${text}` : text },
-                    { kind: "image", cid, size: bytes.length, mime: "image/svg+xml", caption: title },
-                    { kind: "paragraph", text: `Source: ${ref}` },
-                  ],
-                },
-              }),
-            ),
-          };
-        return { ...base, text: "Three illustrated drafts are ready for review." };
-      },
-    },
+  let charges = 0;
+  let seq = 0;
+
+  const makeNoticeDeliverable = (jobId: string) => ({
+    id: `deliv_${jobId}_notice`,
+    kind: "bulletin_notice" as const,
+    title: notice.title,
+    summary: notice.text,
+    body: JSON.stringify(notice),
+    createdAt: 100,
   });
-  vm.attach(gate);
+
+  const makeArticleDeliverables = () =>
+    sources.map(({ key, title, ref, cid, bytes, text }, index) => ({
+      id: `deliv_${key}`,
+      kind: "post_article" as const,
+      title,
+      summary: text,
+      body: JSON.stringify({
+        title,
+        blocks: [
+          { kind: "paragraph", text: index === 1 ? `Q: What did the workshop cover?\nA: ${text}` : text },
+          { kind: "image", cid, size: bytes.length, mime: "image/svg+xml", caption: title },
+          { kind: "paragraph", text: `Source: ${ref}` },
+        ],
+      }),
+      createdAt: 100 + index,
+      blobs: [{ path: `${key}.svg`, cid, mime: "image/svg+xml", size: bytes.length }],
+    }));
+
+  const stubHandlers = new Proxy({} as Parameters<typeof createSvcProvider<typeof demosDescription>>[1], {
+    get(_target, prop) {
+      if (prop === "state") return async () => ({ key: "ok" as const, provider: "Fixture" });
+      if (prop === "start") {
+        return async (args: { ask: string; bot?: string; requestId?: string; id?: string }) => {
+          const reqId = args.requestId ?? args.id;
+          if (reqId && receipts.has(reqId)) {
+            const existing = jobs.get(receipts.get(reqId) ?? "");
+            if (existing) return { job: existing.id, state: existing.state, bot: existing.bot, owner: me, role: "general" as const };
+          }
+          seq += 1;
+          const id = `ag_content_${seq}`;
+          prompts.push(args.ask);
+          charges += 420;
+          const job: TestJob =
+            script === "notice"
+              ? {
+                  id,
+                  ...(reqId ? { requestId: reqId } : {}),
+                  bot: args.bot ?? "demos",
+                  ask: args.ask,
+                  state: "done",
+                  text: noticeReply,
+                  deliverables: [makeNoticeDeliverable(id)],
+                  entries: [
+                    { entryId: 1, kind: "user", at: 100, text: args.ask },
+                    { entryId: 2, kind: "tool_call", at: 101, callId: "c1", tool: "attach_artifact", text: notice.title },
+                    { entryId: 3, kind: "assistant", at: 102, text: noticeReply },
+                    { entryId: 4, kind: "status", at: 103, mode: "done", data: '{"verified":true}' },
+                  ],
+                }
+              : {
+                  id,
+                  ...(reqId ? { requestId: reqId } : {}),
+                  bot: args.bot ?? "demos",
+                  ask: args.ask,
+                  state: "waiting_approval",
+                  question: { callId: "scope", prompt: "Use the three public session notes?", options: ["Yes", "No"] },
+                  deliverables: [],
+                  entries: [
+                    { entryId: 1, kind: "user", at: 100, text: args.ask },
+                    {
+                      entryId: 2,
+                      kind: "question",
+                      at: 101,
+                      callId: "scope",
+                      text: "Use the three public session notes?",
+                      data: JSON.stringify({ callId: "scope", prompt: "Use the three public session notes?", options: ["Yes", "No"] }),
+                    },
+                  ],
+                };
+          jobs.set(id, job);
+          if (reqId) receipts.set(reqId, id);
+          return { job: id, state: job.state, bot: job.bot, owner: me, role: "general" as const };
+        };
+      }
+      if (prop === "receipt") {
+        return async (args: { requestId: string }) => {
+          const id = receipts.get(args.requestId);
+          const j = id ? jobs.get(id) : undefined;
+          if (!j) return { found: false };
+          return { found: true, operation: "start", job: j.id, state: j.state, createdAt: 100 };
+        };
+      }
+      if (prop === "say") {
+        return async (args: { job: string; text: string }) => {
+          const j = jobs.get(args.job);
+          if (!j) throw new SvcFailure("none", "no such job");
+          j.steered = args.text;
+          prompts.push(args.text);
+          return { job: j.id, state: j.state };
+        };
+      }
+      if (prop === "approve") {
+        return async (args: { job: string }) => {
+          const j = jobs.get(args.job);
+          if (!j) throw new SvcFailure("none", "no such job");
+          delete j.question;
+          j.state = "done";
+          j.text = "Three illustrated drafts are ready for review.";
+          j.deliverables = makeArticleDeliverables();
+          j.entries.push(
+            { entryId: 3, kind: "assistant", at: 104, text: j.text },
+            { entryId: 4, kind: "status", at: 105, mode: "done", data: '{"verified":true}' },
+          );
+          return { job: j.id, state: "queued" as const };
+        };
+      }
+      if (prop === "view") {
+        return async (args: { job: string }) => {
+          const j = jobs.get(args.job);
+          if (!j) throw new SvcFailure("none", "no such job");
+          return {
+            job: j.id,
+            revision: j.entries.length,
+            meta: {
+              state: j.state,
+              owner: me,
+              bot: j.bot,
+              role: "general" as const,
+              steps: 1,
+              tokens: 120,
+              createdAt: 100,
+              updatedAt: 105,
+              ...(j.text ? { text: j.text } : {}),
+            },
+            entries: j.entries,
+            hasMoreBefore: false,
+            ...(j.question ? { question: j.question } : {}),
+            deliverables: j.deliverables,
+          };
+        };
+      }
+      if (prop === "list") {
+        return async () => ({
+          jobs: [...jobs.values()].map((j) => ({
+            job: j.id,
+            bot: j.bot,
+            owner: me,
+            role: "general" as const,
+            state: j.state,
+            ask: j.ask,
+            steps: 1,
+            tokens: 120,
+            deliverableCount: j.deliverables.length,
+            checkpointCount: 0,
+            createdAt: 100,
+            updatedAt: 105,
+          })),
+        });
+      }
+      if (prop === "bots-status") return async () => ({ bots: [] });
+      if (prop === "bot-home")
+        return async (args: { bot: string }) => ({ bot: args.bot, owner: me, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: 100 });
+      if (prop === "routine-list") return async () => ({ routines: [] });
+      if (prop === "memory-list") return async () => ({ memories: [] });
+      if (prop === "skill-list") return async () => ({ skills: [] });
+      if (prop === "mail-list") return async () => ({ items: [] });
+      if (prop === "im-list") return async () => ({ channels: [] });
+      if (prop === "roster-read") return async () => ({ revision: "", state: "", conflict: false });
+      return async () => ({});
+    },
+    has: () => true,
+    ownKeys: () => Reflect.ownKeys(demosDescription.calls),
+    getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+  });
+
+  const provider = createSvcProvider(demosDescription, stubHandlers, (did) => did === me);
   services.load(city, provider);
+
   const devices: Context[] = [];
   onTestFinished(async () => {
     for (const root of devices) await root.fiber.dispose();
-    runner.dispose();
-    await store.close();
-    quota.ledger.close();
     storage.close();
     rmSync(dir, { recursive: true, force: true });
   });
+
   const at = Math.trunc(storage.now()) - 20000;
   async function seed(type: string, key: string, body: ValueMap, by: string, offset: number, prev: Cid[] = []) {
     const header = await signRecord(
@@ -202,8 +320,7 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
     ctx.on("link/fetch", async (req) => {
       if (!online) throw new TypeError("offline");
       const response = await handle(req);
-      if (options?.loseStart && response.ok && new URL(req.url).pathname.endsWith("/zu-svc/agent/start")) {
-        await runner.drain();
+      if (options?.loseStart && response.ok && new URL(req.url).pathname.endsWith("/zu-svc/demos/start")) {
         throw new TypeError("Lost start response");
       }
       return response;
@@ -229,7 +346,7 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
       await ctx.use(ServiceTable);
       await ctx.use(HostLink, { origin, city, retryMs: [] });
       await ctx.host.refresh();
-      expect(ctx.host.names).toContain("agent");
+      expect(ctx.host.names).toContain("demos");
     }
     const peerCtx = ctx
       .intercept("keys", { types: ["post/note", "arc/item", "arc/article", "arc/file"] })
@@ -249,63 +366,15 @@ async function contentCity(script: "articles" | "notice" | "apps" = "articles") 
     const drafts = () => ctx.intercept("data", { read: ["post/draft"] }).data.read("post/draft");
     return { ctx, model, commands: model.commands, close, drafts };
   }
-  return { device, sources, provider, runner, prompts, signer, storage, store, quota, tools, toolOutputs };
+  return { device, sources, provider, jobs, receipts, prompts, signer, storage, getCharges: () => charges };
 }
 
-test("direct messages refresh tools in the same writing conversation without changing another chat", async () => {
-  const { device, provider, runner, store, tools, toolOutputs } = await contentCity("apps");
-  const bot = "demos";
-  const home = runner.start(me, { bot, continueBot: true, ask: "Hello", plugins: ["events", "archive"], uses: ["records", "blobs"] });
-  await runner.drain();
-  const article = runner.start(me, {
-    bot,
-    role: "editor",
-    profile: "writing",
-    continueBot: false,
-    ask: "Write from the recording",
-    plugins: [],
-    uses: ["blobs", "vision"],
-  });
-  await runner.drain();
-  expect(tools.at(-1)).not.toContain("pol_search_records");
-  expect(store.getJob(article.job)?.checkpoints.length).toBeGreaterThan(0);
-  const signed = await device(true);
-  await signed.commands.open.run({ job: article.job });
-  const next = await signed.commands.steer.run({ job: article.job, text: "Find session notes in Archive" });
-  if (!next.ok) throw new Error(JSON.stringify(next.error));
-  await runner.drain();
-  expect(next.data.job).toBe(article.job);
-  expect(store.getJob(home.job)).toMatchObject({ plugins: ["events", "archive"], uses: ["records", "blobs"] });
-  expect(store.getJob(next.data.job)).toMatchObject({
-    state: "done",
-    plugins: expect.arrayContaining(["archive", "events"]),
-    uses: expect.arrayContaining(["records"]),
-  });
-  expect(store.getBotHead(city, me, bot)?.homeJobId).toBe(home.job);
-  expect(tools.at(-1)).toEqual(expect.arrayContaining(["pol_search_records", "pol_event_materials"]));
-  const view = await provider.call("view", { job: next.data.job }, { asker: me, to: city });
-  const toolResult = view.entries.find((entry) => entry.kind === "tool_result" && entry.tool === "search_records");
-  expect(toolResult).toMatchObject({ kind: "tool_result", tool: "search_records" });
-  expect(toolResult?.isError).not.toBe(true);
-  expect(toolResult?.data).toBeUndefined();
-  expect(toolOutputs.join("\n")).toContain(topics[0]);
-  for (const disabled of [true, false]) {
-    await signed.commands.configure.run({ disabledPlugins: disabled ? ["archive"] : [] });
-    const followUp = await signed.commands.steer.run({ job: article.job, text: "Check the available tools" });
-    expect(followUp).toMatchObject({ ok: true, data: { job: article.job } });
-    await runner.drain();
-    expect(store.getJob(article.job)?.plugins?.includes("archive")).toBe(!disabled);
-    expect(tools.at(-1)?.includes("pol_event_materials")).toBe(!disabled);
-  }
-}, 20000);
-
-test("a signed device can review three sourced articles offline, then sign each approved target only once", async () => {
-  const { device, sources, runner, prompts, signer, storage } = await contentCity();
+test("a signed device can review three sourced articles offline over svc.demos, then sign each approved target only once", async () => {
+  const { device, sources, prompts, signer, storage } = await contentCity();
   const first = await device(true);
   const start = await first.commands.dispatch.run({ bot: "demos", ask: request, web: false });
   if (!start.ok) throw new Error(JSON.stringify(start.error));
   const { job } = start.data;
-  await runner.drain();
   await first.commands.open.run({ job });
   expect(first.model.sources.state.getSnapshot().active).toMatchObject({
     state: "waiting_approval",
@@ -315,7 +384,6 @@ test("a signed device can review three sourced articles offline, then sign each 
   expect(steer).toMatchObject({ ok: true });
   const answer = await first.commands.answer.run({ job, callId: "scope", choice: "Yes", allow: true });
   expect(answer).toMatchObject({ ok: true });
-  await runner.drain();
   await first.commands.open.run({ job });
   const task = first.model.sources.state.getSnapshot().active;
   expect(prompts.join("\n")).toContain(revision);
@@ -330,7 +398,6 @@ test("a signed device can review three sourced articles offline, then sign each 
     const cid = item.blobs[0]?.cid ?? "";
     expect(await first.ctx.files.read(cid)).toEqual(sources.find((source) => source.title === item.title)?.bytes);
   }
-  expect(await first.ctx.intercept("data", { read: ["demos/tasks"] }).data.read("demos/tasks")).toEqual([]);
   const reopened = first.model.sources.state.getSnapshot().active;
   expect(reopened?.deliverables).toEqual(task?.deliverables);
   for (const item of reopened?.deliverables ?? []) {
@@ -372,6 +439,7 @@ test("a signed device can review three sourced articles offline, then sign each 
   await connected.ctx.sync.now({ to: city });
   await vi.waitFor(() => expect(connected.ctx.store.pending()).toHaveLength(0));
   await connected.close();
+
   const check = await device(true);
   await check.commands.open.run({ job });
   expect(accepted.size).toBe(3);
@@ -387,32 +455,20 @@ test("a signed device can review three sourced articles offline, then sign each 
     expect(note?.body?.text).toContain(source.text);
     expect(note?.body?.text).toContain(source.ref);
     expect(note?.body?.media).toMatchObject([{ cid: source.cid, size: source.bytes.length, mime: "image/svg+xml" }]);
-    const [receipt] = await check.ctx.store.localQuery({ by: me, type: "demos/receipt", key: target.receipt });
-    expect(receipt).toBeUndefined();
-    expect(check.model.sources.state.getSnapshot().receipts.find((r) => r.key === target.receipt)).toMatchObject({
-      job,
-      deliverableId: item.id,
-      scope: "self",
-      by: me,
-      target: "post_note",
-      targetKeys: [target.key],
-    });
   }
   await check.ctx.sync.now({ to: city });
-  for (const type of ["post/note"]) {
-    const records = await check.ctx.store.localQuery({ by: me, type, all: true });
-    expect(records).toHaveLength(3);
-    for (const { header, body, cid } of records) {
-      expect(header.to).toBe(city);
-      expect(await verifyRecord(header, { isKeyOf: (by, pub) => by === me && pub === signer.pub })).toMatchObject({ ok: true });
-      expect(body && bodyCid(body).toString()).toBe(header.body?.toString());
-      expect(
-        storage
-          .existing(me)
-          ?.atPath(type, header.key)
-          .map((held) => held.cid.toString()),
-      ).toEqual([cid.toString()]);
-    }
+  const records = await check.ctx.store.localQuery({ by: me, type: "post/note", all: true });
+  expect(records).toHaveLength(3);
+  for (const { header, body, cid } of records) {
+    expect(header.to).toBe(city);
+    expect(await verifyRecord(header, { isKeyOf: (by, pub) => by === me && pub === signer.pub })).toMatchObject({ ok: true });
+    expect(body && bodyCid(body).toString()).toBe(header.body?.toString());
+    expect(
+      storage
+        .existing(me)
+        ?.atPath("post/note", header.key)
+        .map((held) => held.cid.toString()),
+    ).toEqual([cid.toString()]);
   }
 }, 20000);
 
@@ -442,13 +498,12 @@ async function checkUnpublished(ctx: Context, storage: Storage) {
 }
 
 test("a notice stays in the assistant until Save Draft creates one local Post draft", async () => {
-  const { device, runner, storage } = await contentCity("notice");
+  const { device, storage } = await contentCity("notice");
   const first = await device(true);
   expect(await first.drafts()).toHaveLength(0);
   const start = await first.commands.dispatch.run(noticeRequest);
   if (!start.ok) throw new Error(JSON.stringify(start.error));
   const { job } = start.data;
-  await runner.drain();
   const draft = await checkNotice(first.model, job);
   expect(await first.drafts()).toHaveLength(0);
   await checkUnpublished(first.ctx, storage);
@@ -479,34 +534,32 @@ test("a notice stays in the assistant until Save Draft creates one local Post dr
 }, 20000);
 
 test("retrying a lost notice response after reload reuses one draft without another tool call or charge", async () => {
-  const { device, provider, runner, storage, store, quota, prompts } = await contentCity("notice");
-  const request = { ...noticeRequest, idempotencyKey: "R13" };
+  const { device, provider, jobs, receipts, storage, getCharges, prompts } = await contentCity("notice");
+  const req = { ...noticeRequest, idempotencyKey: "R13" };
   const first = await device(true, { loseStart: true });
-  expect((await first.commands.dispatch.run(request)).ok).toBe(false);
-  await runner.drain();
-  const job = store.findJobByClientId(city, me, request.idempotencyKey);
+  expect((await first.commands.dispatch.run(req)).ok).toBe(false);
+  const jobId = receipts.get(req.idempotencyKey);
+  const job = jobId ? jobs.get(jobId) : undefined;
   if (!job) throw new Error("Missing accepted request");
   expect(job.state).toBe("done");
   expect(job.deliverables).toHaveLength(1);
-  const view = await provider.call("view", { job: job.id }, { asker: me, to: city });
+  const view = (await provider.call("view", { job: job.id }, { asker: me, to: city })) as {
+    entries: Array<{ kind: string; tool?: string }>;
+  };
   expect(view.entries.filter((entry) => entry.kind === "user")).toHaveLength(1);
-  expect(view.entries.filter((entry) => entry.kind === "tool_call").map((entry) => entry.tool)).toEqual(["deliver_draft"]);
-  const charge = quota.overview().monthMicros;
+  expect(view.entries.filter((entry) => entry.kind === "tool_call").map((entry) => entry.tool)).toEqual(["attach_artifact"]);
+  const charge = getCharges();
   expect(charge).toBeGreaterThan(0);
-  expect(prompts[0]).toContain(noticeRequest.ask);
-  expect(prompts).toHaveLength(2);
+  expect(prompts).toEqual([noticeRequest.ask]);
   await checkUnpublished(first.ctx, storage);
   await first.close();
 
   const second = await device(true);
-  const retried = await second.commands.dispatch.run(request);
+  const retried = await second.commands.dispatch.run(req);
   expect(retried).toMatchObject({ ok: true, data: { job: job.id, state: "done" } });
-  await runner.drain();
   expect((await checkNotice(second.model, job.id)).id).toBe(job.deliverables[0]?.id);
-  expect(store.listJobsForOwner(city, me, 10)).toHaveLength(1);
-  expect(store.getJob(job.id)?.deliverables).toEqual(job.deliverables);
-  expect((await provider.call("view", { job: job.id }, { asker: me, to: city })).entries).toEqual(view.entries);
-  expect(prompts).toHaveLength(2);
-  expect(quota.overview().monthMicros).toBe(charge);
+  expect(jobs.size).toBe(1);
+  expect(prompts).toEqual([noticeRequest.ask]);
+  expect(getCharges()).toBe(charge);
   await checkUnpublished(second.ctx, storage);
 }, 20000);

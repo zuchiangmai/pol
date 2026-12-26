@@ -390,7 +390,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       now: 1_700_000_000_000,
       commandBus: createPeerCommandBus(() => peer!),
       services: {
-        agent: adaptAgentView(async (method, args): Promise<ValueMap> => {
+        demos: adaptAgentView(async (method, args): Promise<ValueMap> => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "get") {
@@ -500,7 +500,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        agent: adaptAgentView(async (method, args): Promise<ValueMap> => {
+        demos: adaptAgentView(async (method, args): Promise<ValueMap> => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "approve") {
@@ -633,7 +633,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        agent: adaptAgentView(async (method, args): Promise<ValueMap> => {
+        demos: adaptAgentView(async (method, args): Promise<ValueMap> => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "get") {
@@ -810,7 +810,7 @@ describe("Scoped Approvals", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        agent: adaptAgentView(async (method, args): Promise<ValueMap> => {
+        demos: adaptAgentView(async (method, args): Promise<ValueMap> => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "approve") {
@@ -993,7 +993,7 @@ describe("Scoped Approvals", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        agent: adaptAgentView(async (method, args): Promise<ValueMap> => {
+        demos: adaptAgentView(async (method, args): Promise<ValueMap> => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "approve") {
@@ -1187,7 +1187,7 @@ describe("Scoped Approvals", () => {
       city: "did:zu:city",
       roles: ["coordinator"],
       now: 1_700_000_000_000,
-      services: { agent: adaptAgentView(async () => ({ key: "ok", jobs: [] })) },
+      services: { demos: adaptAgentView(async () => ({ key: "ok", jobs: [] })) },
     });
     try {
       await device.settle();
@@ -1269,7 +1269,7 @@ describe("Zero-Plaintext Secret Card", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        agent: adaptAgentView(async (method, args) => {
+        demos: adaptAgentView(async (method, args) => {
           if (method === "state") return { key: "ok" };
           if (method === "list") return { jobs: [] };
           if (method === "get") {

@@ -15,7 +15,7 @@ export const inject = {
     "svc.bsky",
     "svc.farcaster",
     "svc.ai",
-    "svc.agent",
+    "svc.demos",
     "domain.services",
     "domain.events",
   ],

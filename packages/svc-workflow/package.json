@@ -11,7 +11,7 @@
     "@pol/boot": "*",
     "@pol/contract": "*",
     "@pol/host": "*",
-    "@pol/svc-agent": "*",
+    "@pol/svc-city-mcp": "*",
     "@pol/svc-kit": "*",
     "@pol/svc-venue": "*",
     "@pol/zu": "*",

@@ -62,6 +62,11 @@ const TOMBSTONE_RULES: readonly TombstoneRule[] = [
     label: "retired 'REQUIRED.page' boot table",
     fix: "Reference REQUIRED.device (which unifies kernel and UI rows across device profiles) instead of the retired REQUIRED.page.",
   },
+  {
+    pattern: /@pol\/svc-agent\b|\bpackages\/svc-agent\b|@pol\/contract\/svc\/agent\b/,
+    label: "retired host package '@pol/svc-agent' or '@pol/contract/svc/agent'",
+    fix: "Reference '@pol/svc-demos' ('packages/svc-demos') and '@pol/contract/svc/demos' instead of the retired svc-agent package.",
+  },
 ];
 
 const REPO_PATH_PREFIX = /^(?:apps|packages|market|scripts|docs|vendor|\.agents)\//;

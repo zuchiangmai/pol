@@ -61,7 +61,7 @@
       "config": {
         "offer": {
           "ai": false,
-          "agent": true,
+          "demos": true,
           "stt": false,
           "art": false,
           "link": true,
@@ -114,14 +114,14 @@
     },
     {
       "op": "config",
-      "id": "agent",
+      "id": "demos",
       "config": {
         "exeBaseVm": "pol-agent-base-preview"
       }
     },
     {
       "op": "disabled",
-      "id": "agent",
+      "id": "demos",
       "disabled": false
     },
     {

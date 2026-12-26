@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { type ActionErrorCode, type ActionOutcome, type CommandMap, type CommandRunContext, defineCommands, s } from "@pol/app-kit";
-import type { description as agentDescription } from "@pol/contract/svc/agent";
+import type { description as agentDescription } from "@pol/contract/svc/demos";
 import type { streamAgentView } from "@pol/device/agent-watch";
 import { type Args, authorize, callService, fromHex, isValueMap, SvcError, secretKeySigner, type ValueMap } from "@pol/zu";
 import { ConfigSecurityError, ConfigValidationError, nonEmptyEnv, readCliConfig, resolveConfigDataDir } from "./config-store.ts";
@@ -191,7 +191,7 @@ async function invokeAgent(
       if (!last) throw new Error("No job snapshot received.");
       return last;
     }
-    return callService(host, "agent", call, input, {
+    return callService(host, "demos", call, input, {
       ...(opts.city !== undefined ? { to: opts.city } : {}),
       ...(auth !== undefined ? { authorization: auth } : {}),
       ...(opts.fetch !== undefined ? { fetch: opts.fetch } : {}),

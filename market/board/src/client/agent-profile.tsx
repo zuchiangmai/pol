@@ -1,4 +1,4 @@
-import { CITY_NOTE_LIMITS } from "@pol/contract/svc/agent";
+import { CITY_NOTE_LIMITS } from "@pol/contract/svc/demos";
 import type { BoardAgent } from "@pol/contract/svc/workflow";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CityMemory, CityPass, CitySkill } from "../commands.ts";
@@ -21,7 +21,7 @@ import {
 
 type SubTab = "overview" | "knowledge" | "capabilities";
 
-const STANDARD_SCOPES = ["ai/*", "stt/*", "art/*", "link/*", "agent/publish-archive", "agent/publish-notice"] as const;
+const STANDARD_SCOPES = ["ai/*", "stt/*", "art/*", "link/*", "demos/publish-archive", "demos/publish-notice"] as const;
 
 const EMPTY_SKILL: CitySkill = {
   slug: "",

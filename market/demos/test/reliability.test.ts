@@ -39,7 +39,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
@@ -257,7 +257,7 @@ describe("demos communication reliability and stream recovery", () => {
       city: CITY,
       roles: ["coordinator"],
       now: NOW,
-      services: { agent: adaptAgentView(agentService) },
+      services: { demos: adaptAgentView(agentService) },
     });
     seedCoordinator(device1);
 
@@ -282,7 +282,7 @@ describe("demos communication reliability and stream recovery", () => {
         city: CITY,
         roles: ["coordinator"],
         now: NOW + 3_000,
-        services: { agent: adaptAgentView(agentService) },
+        services: { demos: adaptAgentView(agentService) },
       });
       seedCoordinator(device2);
       for (const [compositeKey, value] of savedLocal) {
@@ -342,12 +342,12 @@ describe("demos communication reliability and stream recovery", () => {
     const customApp = {
       ...demosApp,
       apply(ctx: DemosCtx) {
-        const baseAgent = ctx["svc.agent"];
+        const baseAgent = ctx["svc.demos"];
         const wrappedCtx: DemosCtx = {
           ...ctx,
           ...(baseAgent
             ? {
-                "svc.agent": {
+                "svc.demos": {
                   ...baseAgent,
                   watch(...args) {
                     if (args[0] !== "view") throw new Error(`Unexpected watch call ${args[0]}`);
@@ -422,7 +422,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") return { bots: [] };
@@ -503,7 +503,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "list") return { jobs: [] };
           if (call === "bots-status") return { bots: [] };
@@ -775,7 +775,7 @@ describe("demos communication reliability and stream recovery", () => {
         city: CITY,
         roles: ["coordinator"],
         now: at,
-        services: { agent: adaptAgentView(agentService) },
+        services: { demos: adaptAgentView(agentService) },
       });
       seedCoordinator(dev);
       await dev.settle();
@@ -847,8 +847,8 @@ describe("demos communication reliability and stream recovery", () => {
       city: CITY,
       ownerEpoch: 1,
       credentialGeneration: 1,
-      services: ["agent"],
-      active: { agent: "city" },
+      services: ["demos"],
+      active: { demos: "city" },
       updatedAt: NOW,
     });
 
@@ -865,12 +865,12 @@ describe("demos communication reliability and stream recovery", () => {
       ...demosApp,
       apply(ctx: DemosCtx) {
         ctx.provide("domain.services", directory);
-        const baseAgent = ctx["svc.agent"];
+        const baseAgent = ctx["svc.demos"];
         const wrappedCtx: DemosCtx = {
           ...ctx,
           ...(baseAgent
             ? {
-                "svc.agent": {
+                "svc.demos": {
                   ...baseAgent,
                   watch(_call, _input, onUpdate, onEnd) {
                     const session = {
@@ -952,7 +952,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
@@ -1047,7 +1047,7 @@ describe("demos communication reliability and stream recovery", () => {
       directory.set({
         ...directory.getSnapshot(),
         phase: "ready",
-        active: { agent: "city" },
+        active: { demos: "city" },
         updatedAt: NOW + 20_000,
       });
 
@@ -1099,7 +1099,7 @@ describe("demos communication reliability and stream recovery", () => {
     const customApp = {
       ...demosApp,
       apply(ctx: DemosCtx) {
-        const baseAgent = ctx["svc.agent"];
+        const baseAgent = ctx["svc.demos"];
         const wrappedCtx: DemosCtx = {
           ...ctx,
           city: {
@@ -1118,7 +1118,7 @@ describe("demos communication reliability and stream recovery", () => {
           },
           ...(baseAgent
             ? {
-                "svc.agent": {
+                "svc.demos": {
                   ...baseAgent,
                   watch(_call, input, onUpdate, onEnd) {
                     if (String(input.job) === "job_pol_late") {
@@ -1142,7 +1142,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           const activeMe = cityCell.getSnapshot().me;
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
@@ -1378,12 +1378,12 @@ describe("demos communication reliability and stream recovery", () => {
     const customApp = {
       ...demosApp,
       apply(ctx: DemosCtx) {
-        const baseAgent = ctx["svc.agent"];
+        const baseAgent = ctx["svc.demos"];
         const wrappedCtx: DemosCtx = {
           ...ctx,
           ...(baseAgent
             ? {
-                "svc.agent": {
+                "svc.demos": {
                   ...baseAgent,
                   watch(...args) {
                     if (args[0] !== "view") throw new Error(`Unexpected watch call ${args[0]}`);
@@ -1421,7 +1421,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: adaptAgentView(async (call, input) => {
+        demos: adaptAgentView(async (call, input) => {
           if (call === "state") return { key: "ok", shortTexts: true };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {
@@ -1534,7 +1534,7 @@ describe("demos communication reliability and stream recovery", () => {
       roles: ["coordinator"],
       now: NOW,
       services: {
-        agent: adaptAgentView(async (call, input): Promise<ValueMap> => {
+        demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
           if (call === "state") return { key: "ok" };
           if (call === "bots-status") return { bots: [] };
           if (call === "bot-home") {

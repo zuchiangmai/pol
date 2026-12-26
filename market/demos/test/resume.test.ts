@@ -41,7 +41,7 @@ async function session(agent: FakeService, now = NOW, commandBus?: AppServices["
     roles: ["coordinator"],
     now,
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "state") return { key: "ok" };
         if (call === "list") return { jobs: [] };
         if (call === "bots-status") return { bots: [] };

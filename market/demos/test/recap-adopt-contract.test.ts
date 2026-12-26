@@ -49,7 +49,7 @@ test("standalone Recap pins arc/article fields, promoted slide FileMaterials, pr
     now: NOW,
     commandBus: createPeerCommandBus(() => peer!),
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "get" && remoteJob) return remoteJob;
         if (call === "list") return { jobs: [] };
         return {};
@@ -317,7 +317,7 @@ test("0209 and 0211 byline invariants suppress city/staff/agent from creator and
     now: NOW,
     commandBus: createPeerCommandBus(() => peer!),
     services: {
-      agent: adaptAgentView(async (call) => {
+      demos: adaptAgentView(async (call) => {
         if (call === "get") {
           return {
             job: "job-byline",
@@ -529,7 +529,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
     now: NOW,
     commandBus: createPeerCommandBus(() => peer!),
     services: {
-      agent: adaptAgentView(async (call, args) => {
+      demos: adaptAgentView(async (call, args) => {
         if (call === "get") {
           agentGetCalls++;
           if (args.job === "city-scope-assistant") {
@@ -768,7 +768,7 @@ test("adopt pins post_draft Recap/Article slots, room-photo caption stripping, a
       },
     }),
     services: {
-      agent: adaptAgentView(async (call, input) => {
+      demos: adaptAgentView(async (call, input) => {
         if (call === "get") {
           if (input.job === "job-routine-recap") {
             return {

@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { diffRevisions } from "@earendil-works/chord/delta";
 import { loadInCompartment, SandboxError } from "@pol/boot/sandbox";
-import { description as agent } from "@pol/contract/svc/agent";
 import { description as ai } from "@pol/contract/svc/ai";
+import { description as agent } from "@pol/contract/svc/demos";
 import { SWITCH_TYPE } from "@pol/contract/svc/switch";
 import { createHandler, type Provider, type Services, Storage, SvcFailure, SvcRegistry, staticKeys } from "@pol/host";
 import { type Description, encode, type Header, ROLE_TYPE, readAuthorization } from "@pol/zu";
@@ -472,8 +472,8 @@ test("one signed view streams cursor entries and live deltas to a compartment in
   const app = await run(
     "studio",
     bundle(
-      '["svc.agent"]',
-      `const stop = ctx["svc.agent"].watch("view", {job:"j", fromEntryId:3},
+      '["svc.demos"]',
+      `const stop = ctx["svc.demos"].watch("view", {job:"j", fromEntryId:3},
          async value => { await Promise.resolve(); out(value); },
          err => out(err ? err.word : "complete"));
        ctx.effect(() => stop);`,
@@ -504,7 +504,7 @@ test("loss of the call ward stops a live answer before the next frame", async ()
   );
   const seen: unknown[] = [];
   const done = new Promise((resolve) =>
-    device.get("svc.agent").watch(
+    device.get("svc.demos").watch(
       "view",
       { job: "j" },
       (snap: unknown) => {
@@ -532,7 +532,7 @@ test.each(["cancel", "unload", "reload"])("%s aborts an idle subscription and re
       released();
     }
   });
-  const stop = device.get("svc.agent").watch("view", { job: "j" }, next, end);
+  const stop = device.get("svc.demos").watch("view", { job: "j" }, next, end);
   await vi.waitFor(() => expect(next).toHaveBeenCalledOnce());
   if (mode === "cancel") stop();
   else if (mode === "reload") device.keys.load({ did: ALICE, signer: alice });
@@ -558,7 +558,7 @@ test("an answer for another job never reaches the app", async () => {
     yield sampleView("other", "running", { steps: 1, tokens: 2 });
   });
   const next = vi.fn();
-  const done = new Promise((end) => device.get("svc.agent").watch("view", { job: "j" }, next, end));
+  const done = new Promise((end) => device.get("svc.demos").watch("view", { job: "j" }, next, end));
   await expect(done).resolves.toMatchObject({ word: "bad" });
   expect(next).not.toHaveBeenCalled();
 });
@@ -616,7 +616,7 @@ test("streamServiceWatch and agentWatch stream non-get watchable calls using ret
 
   const frames: unknown[] = [];
   const done = new Promise<Error | undefined>((resolve) =>
-    device.get("svc.agent").watch(
+    device.get("svc.demos").watch(
       "view",
       { job: "j" },
       (snap: unknown) => {

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadInCompartment } from "@pol/boot/sandbox";
-import { description as agentDescription } from "@pol/contract/svc/agent";
+import { description as agentDescription } from "@pol/contract/svc/demos";
 import { createHandler, type Provider, type Services, Storage, SvcFailure, SvcRegistry } from "@pol/host";
 import type { Description } from "@pol/zu";
 import { Context } from "cordis";
@@ -308,19 +308,19 @@ describe("IdentitySession, LinkService wake-gap probe, and domain.services readi
       rmSync(dir, { recursive: true, force: true });
     });
 
-    await vi.waitFor(() => expect(device.host.names.sort()).toEqual(["agent", "pub"]));
+    await vi.waitFor(() => expect(device.host.names.sort()).toEqual(["demos", "pub"]));
     await device.services.settled();
 
     expect("set" in device.services.directorySource).toBe(false);
     expect(Object.isFrozen(device.services.directorySource)).toBe(true);
-    expect(device.services.readiness("agent")).toBe("ready");
+    expect(device.services.readiness("demos")).toBe("ready");
     expect(device.services.readiness("workflow")).toBe("not_found");
     expect(device.services.directory()).toMatchObject({
       phase: "ready",
       directoryMode: "authenticated",
       authState: "authenticated",
       did: ALICE,
-      active: { agent: "city", pub: "city" },
+      active: { demos: "city", pub: "city" },
     });
 
     const compartmentSnapshots: unknown[] = [];
@@ -346,28 +346,28 @@ describe("IdentitySession, LinkService wake-gap probe, and domain.services readi
       snap: { phase: "ready", directoryMode: "authenticated", authState: "authenticated" },
     });
 
-    const agentBridge = device.get("svc.agent") as SvcBridge;
+    const agentBridge = device.get("svc.demos") as SvcBridge;
     unloadAgent();
     const listBeforeMissingCall = listCalls;
     const err = await agentBridge.call("state", {}).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ServiceError);
     expect(err).toMatchObject({ word: "none", status: 404 });
 
-    await vi.waitFor(() => expect(device.get("svc.agent")).toBeUndefined());
+    await vi.waitFor(() => expect(device.get("svc.demos")).toBeUndefined());
     expect(listCalls).toBeGreaterThan(listBeforeMissingCall);
-    expect(device.services.readiness("agent")).toBe("not_found");
+    expect(device.services.readiness("demos")).toBe("not_found");
 
     services.load(CITY, makeAgentProvider());
     await device.host.refresh();
     await device.services.settled();
-    expect(device.services.readiness("agent")).toBe("ready");
-    await expect((device.get("svc.agent") as SvcBridge).call("state", {})).resolves.toEqual({
+    expect(device.services.readiness("demos")).toBe("ready");
+    await expect((device.get("svc.demos") as SvcBridge).call("state", {})).resolves.toEqual({
       key: "ok",
       provider: "Mock",
     });
 
     device.keys.unload();
-    await vi.waitFor(() => expect(device.get("svc.agent")).toBeUndefined());
+    await vi.waitFor(() => expect(device.get("svc.demos")).toBeUndefined());
     await device.services.settled();
     expect(device.services.directory()).toMatchObject({
       phase: "ready",
@@ -375,7 +375,7 @@ describe("IdentitySession, LinkService wake-gap probe, and domain.services readi
       authState: "anonymous",
       did: undefined,
     });
-    expect(device.services.readiness("agent", { requiresAuth: true })).toBe("auth_expired");
+    expect(device.services.readiness("demos", { requiresAuth: true })).toBe("auth_expired");
   });
 
   test("C2 & C4: fences late pre-rotation 401s by credentialGeneration and ignores pre-401 authorized responses by outcomeSeq", async () => {

@@ -10,10 +10,11 @@
     "./catalog": "./src/catalog.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-ai": "1.11.0",
     "@pol/app-kit": "*",
     "@pol/boot": "*",
     "@pol/contract": "*",
+    "@pol/public-net": "*",
     "@pol/zu": "*",
     "cordis": "*",
     "mediabunny": "1.65.2",

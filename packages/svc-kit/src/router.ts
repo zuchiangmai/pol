@@ -522,12 +522,13 @@ function readStoredField(
 }
 
 function readExeDiskToken(root: string): string | undefined {
-  try {
-    const val = readFileSync(join(root, "exe-agent.token"), "utf8").trim();
-    return val.length > 0 ? val : undefined;
-  } catch {
-    return undefined;
+  for (const name of ["exe-demos.token", "exe-agent.token"]) {
+    try {
+      const val = readFileSync(join(root, name), "utf8").trim();
+      if (val.length > 0) return val;
+    } catch {}
   }
+  return undefined;
 }
 
 function writeStoredField(
