@@ -318,7 +318,12 @@ export function StayBody({
         ? t("Updated {ago}", { ago: fmt.ago(stay.winTo) })
         : t("Offline, showing data up to {time}", { time: stampIn(stay.winTo, zone) });
   const attention = !!said && said.tone !== "ok";
-  const unsettled = !night && (pulls || (view.asking && view.unheard) || (greeting === "morning" && (working || view.asking)));
+  const [heard, setHeard] = useState(false);
+  const checking = working || view.asking;
+  useEffect(() => {
+    if (view.report && !checking) setHeard(true);
+  }, [view.report, checking]);
+  const unsettled = !night && (pulls || (view.asking && view.unheard) || (greeting === "morning" && !heard && checking));
   const hadNight = localDay(stay.from, tz) !== localDay(now, tz);
   const plan = planOf({ attention, greeting, morning: state, slept: view.report && !unsettled ? !!night : null, asks });
   const arriving = pulls || room.read === null;

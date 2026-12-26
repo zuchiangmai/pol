@@ -4,18 +4,26 @@ import { type ReactNode, useEffect, useState } from "react";
 const t = domain("health");
 
 const LONG_MS = 8_000;
+const waiting: symbol[] = [];
 
 export const Bar = ({ w = "100%", h = 14 }: { w?: string; h?: number }) => <i style={{ inlineSize: w, blockSize: h }} />;
 
 export function Placeholder({ title, children }: { title?: string; children: ReactNode }) {
+  const [lead, setLead] = useState(false);
   const [long, setLong] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setLong(true), LONG_MS);
-    return () => clearTimeout(timer);
+    const me = Symbol();
+    waiting.push(me);
+    setLead(waiting[0] === me);
+    const timer = setTimeout(() => setLong(waiting[0] === me), LONG_MS);
+    return () => {
+      clearTimeout(timer);
+      waiting.splice(waiting.indexOf(me), 1);
+    };
   }, []);
   return (
     <div className="h-bones">
-      <p role="status">
+      <p role={lead || long ? "status" : undefined}>
         <span className="visually-hidden">{title ?? t("Loading…")}</span>
         {long ? <span className="h-bones-long">{t("Taking a little longer than usual.")}</span> : null}
       </p>

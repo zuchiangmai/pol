@@ -83,6 +83,18 @@ test("the lab page opens on the newest result of every item, with the time befor
   expect(went.at(-1)).toBe("health/lab/history");
 });
 
+test("the time before is an earlier day, not a second source of the same test", async () => {
+  const { box } = await openApp("lab", async (d) => {
+    await save(d, day(1, 3), [{ metric: GLUCOSE, name: "Glucose", value: 97, unit: "mg/dL" }]);
+    await save(d, day(3, 20), [{ metric: GLUCOSE, name: "Glucose", value: 109, unit: "mg/dL" }]);
+    await save(d, day(3, 20) + 60_000, [{ metric: GLUCOSE, name: "Glucose", value: 110, unit: "mg/dL" }]);
+  });
+  await flush();
+  const was = items(box)[0]?.querySelector(".h-lab-was")?.textContent;
+  expect(was).toContain("97");
+  expect(was).not.toContain("109");
+});
+
 test("lab history lists test days, newest first, and a day shows only what was tested then", async () => {
   const { box, went, show } = await openApp("lab/history", seed);
   await flush();
@@ -157,6 +169,10 @@ test.each([
   ["Phosphate [Mass/volume] in Serum or Plasma", "mineral"],
   ["Hemoglobin [Mass/volume] in Blood", "blood"],
   ["Hemoglobin A1c/Hemoglobin.total in Blood", "sugar"],
+  ["Glucose-6-Phosphate dehydrogenase [Enzymatic activity/volume] in Red Blood Cells", "blood"],
+  ["Insulin-like growth factor-I [Mass/volume] in Serum or Plasma", "other"],
+  ["Parathyrin.intact [Mass/volume] in Serum or Plasma", "other"],
+  ["Parathyroid hormone", "other"],
   ["Something never seen", "other"],
 ])("%s belongs to %s", (name, panel) => {
   expect(panelOf(name)).toBe(panel);

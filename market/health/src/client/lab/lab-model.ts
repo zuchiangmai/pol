@@ -5,11 +5,11 @@ export type Panel = "blood" | "sugar" | "lipid" | "liver" | "kidney" | "thyroid"
 
 const PANELS: readonly [Panel, RegExp][] = [
   ["urine", /\burine\b/i],
-  ["sugar", /glucose|hemoglobin a1c|\binsulin\b|c peptide/i],
+  ["sugar", /glucose(?!-6)|hemoglobin a1c|\binsulin\b(?!-like)|c peptide/i],
   ["lipid", /cholesterol|triglyceride|lipoprotein/i],
   ["clot", /prothrombin|\bINR\b|fibrinogen|\baPTT\b|thromboplastin|fibrin d-dimer|coagulation|^(?:PT|D-dimer)\b/i],
   ["heart", /troponin|natriuretic|creatine kinase|c reactive protein|homocysteine|myoglobin/i],
-  ["thyroid", /thyro|triiodothyronine/i],
+  ["thyroid", /(?<!para)thyro|triiodothyronine/i],
   ["kidney", /creatinine|\burea\b|\burate\b|uric acid|glomerular|cystatin/i],
   [
     "blood",
@@ -54,6 +54,11 @@ export function panelsOf<T extends { name: string }>(tests: readonly T[]): { pan
 }
 
 const dayOf = (r: Pick<LatestRow, "start_ms" | "tz_min">): string => localDay(r.start_ms, r.tz_min);
+
+export const earlierOf = ({ results }: LabTest): LatestRow | undefined => {
+  const today = dayOf(results[0]);
+  return results.find((r) => dayOf(r) !== today);
+};
 
 export function daysOf(rows: readonly LatestRow[]): { day: string; rows: [LatestRow, ...LatestRow[]] }[] {
   const by = new Map<string, [LatestRow, ...LatestRow[]]>();

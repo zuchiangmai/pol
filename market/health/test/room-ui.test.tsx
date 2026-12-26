@@ -1794,6 +1794,17 @@ test("while the first download after check-in runs, the page says loading and ne
   expect(box.textContent).toContain("The first data since you checked in hasn’t arrived yet.");
 });
 
+test("once a morning is known to have no night yet, a later update keeps that note in place", async () => {
+  vi.setSystemTime(MORNING);
+  const { box, deps } = await morningStay({ nights: [] });
+  expect(greet(box)?.textContent).toContain("Last night’s report isn’t here yet.");
+  deps.room.pull = () => new Promise(() => {});
+  await click(box.querySelector(".h-stay-up"));
+  expect(box.querySelector(".h-stay-up")?.hasAttribute("data-busy")).toBe(true);
+  expect(greet(box)?.textContent).toContain("Last night’s report isn’t here yet.");
+  expect(box.querySelector(".h-bone-night")).toBeNull();
+});
+
 test("a stay not downloaded yet shows loading, not a first-night note or a failure", async () => {
   vi.setSystemTime(NOW);
   const { box } = await open("sleep-room/stay", (d) => {

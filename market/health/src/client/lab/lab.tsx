@@ -11,7 +11,7 @@ import { copier, Failed, RowButton, TopBar } from "../parts.tsx";
 import { sources, srcName } from "../source-name.ts";
 import { UploadLab } from "../upload.tsx";
 import { Value } from "../value.tsx";
-import { daysOf, type LabTest, type Panel, panelsOf, pointsOf, testsOf } from "./lab-model.ts";
+import { daysOf, earlierOf, type LabTest, type Panel, panelsOf, pointsOf, testsOf } from "./lab-model.ts";
 
 const t = domain("health");
 
@@ -105,7 +105,7 @@ function Summary({
   copy: (line: string) => void;
   go: (path: string) => void;
 }) {
-  const before = new Map(tests.map((x) => [x.code, x.results[1]]));
+  const before = new Map(tests.map((x) => [x.code, earlierOf(x)]));
   const days = daysOf(rows);
   return (
     <>
