@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { DeviceArt } from "../device-icon.tsx";
-import { DEVICES, type Kind } from "../registry.ts";
+import { DEVICES, type Kind } from "../registry.tsx";
 import { arcPath } from "./ink-ring.tsx";
 import { STAMP_RING } from "./ring.ts";
 

@@ -105,6 +105,7 @@ function rig(now = T0) {
   };
   let conn: { connectedAt?: number } | null = { connectedAt: now - 10_000 };
   let changed = 0;
+  let sent = 0;
   const db = freshDb();
   const profile = createProfile({ scratch: store(scratch), box, changed: () => void changed++, stamp: () => sync.stamp() });
   const sync = createSyncStore({
@@ -120,9 +121,10 @@ function rig(now = T0) {
     },
     nextAt: async (n) => nextAt(db, n).toString(),
     now: () => now,
+    changed: () => void sent++,
     random: (n) => new Uint8Array(n).fill(0xab),
   });
-  return { sync, profile, conn: () => conn, changed: () => changed, scratch };
+  return { sync, profile, conn: () => conn, changed: () => changed, sent: () => sent, scratch };
 }
 
 describe("what this device keeps for sync", () => {
@@ -131,6 +133,16 @@ describe("what this device keeps for sync", () => {
     const id = await r.sync.deviceId();
     expect(id).toBe("ab".repeat(16));
     expect(await r.sync.deviceId()).toBe(id);
+  });
+
+  it("tells the other devices about a WHOOP stop made here, and not about one that came from them", async () => {
+    const here = rig();
+    await here.sync.stopWhoop();
+    expect(here.sent()).toBe(1);
+    const there = rig();
+    await there.sync.apply(await here.sync.settings());
+    expect(there.conn()).toBeNull();
+    expect(there.sent()).toBe(0);
   });
 
   it("an edit here stamps the profile with this device; stopping WHOOP stamps later and disconnects", async () => {
@@ -210,6 +222,7 @@ describe("sync state shared by two tabs", () => {
         profile: { synced: async () => undefined, take: async () => {} },
         whoop: { connection: async () => null, disconnect: async () => {} },
         nextAt: async () => "1",
+        changed: () => {},
         now: () => T0,
         lock,
       });

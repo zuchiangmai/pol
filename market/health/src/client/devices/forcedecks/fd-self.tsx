@@ -6,7 +6,7 @@ import { BoneTicket, Placeholder } from "../../bones.tsx";
 import type { Deps } from "../../deps.ts";
 import { Failed, TopBar, Waiting } from "../../parts.tsx";
 import { holdScreen } from "../live.ts";
-import { DEVICES, deviceTitle } from "../registry.ts";
+import { DEVICES, deviceTitle } from "../registry.tsx";
 import { BirthFields, birthFrom, birthParts, failText, NO_BIRTH, NotSaved, SexField, Unreadable, useOnce } from "../station-parts.tsx";
 import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";

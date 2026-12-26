@@ -16,7 +16,7 @@ import type { Deps } from "./deps.ts";
 import { DynamoReport } from "./devices/dynamo/dynamo-report.tsx";
 import { type FdSession, sessionsOf } from "./devices/forcedecks/fd-model.ts";
 import { FdReport } from "./devices/forcedecks/fd-report.tsx";
-import { DEVICES, deviceTitle, KINDS, type Kind, kindOf } from "./devices/registry.ts";
+import { DEVICES, deviceTitle, KINDS, type Kind, kindOf } from "./devices/registry.tsx";
 import { SecaReport } from "./devices/seca/seca.tsx";
 import { SelfService } from "./devices/self.tsx";
 import { SelfDevice, scanDevice } from "./devices/self-device.tsx";

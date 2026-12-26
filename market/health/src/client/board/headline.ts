@@ -1,7 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { movementName } from "../devices/dynamo/dynamo-movements.ts";
 import { bestOf, figureOf, KEY } from "../devices/forcedecks/fd-model.ts";
-import type { Kind } from "../devices/registry.ts";
+import type { Kind } from "../devices/registry.tsx";
 import { C, numOf } from "../devices/seca/seca-model.ts";
 import { type Figure, fixed, handsOf, type Results } from "../devices/visit/outcome.ts";
 

@@ -1,7 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useId, useRef, useState } from "react";
-import { DEVICES, deviceTitle, type Kind } from "../devices/registry.ts";
+import { DEVICES, deviceTitle, type Kind } from "../devices/registry.tsx";
 import { Stamp } from "../devices/visit/stamp.tsx";
 import { useCalm } from "../still.ts";
 import type { Row } from "./check-ins.tsx";

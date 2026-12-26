@@ -1,19 +1,8 @@
 import type { CSSProperties } from "react";
-import dynamoPlus from "./dynamo-plus.webp";
-import forcedecks from "./forcedecks.webp";
-import kickrBike from "./kickr-bike.webp";
-import { DEVICES, type Kind } from "./registry.ts";
-import secaMbca from "./seca-mbca.webp";
-
-const PHOTOS = {
-  fd: { src: forcedecks, width: 720, height: 403 },
-  seca: { src: secaMbca, width: 344, height: 640 },
-  bike: { src: kickrBike, width: 720, height: 481 },
-  dynamo: { src: dynamoPlus, width: 720, height: 287 },
-} as const satisfies Record<Kind, { src: string; width: number; height: number }>;
+import { DEVICES, type Kind } from "./registry.tsx";
 
 export function DevicePhoto({ kind, mark }: { kind: Kind; mark?: "power" | undefined }) {
-  const p = PHOTOS[kind];
+  const p = DEVICES[kind].photo;
   const img = (
     <img
       src={p.src}

@@ -9,7 +9,7 @@ import { TopBar, Waiting } from "../../parts.tsx";
 import { ageOf } from "../../profile.ts";
 import { clockOf } from "../clock.ts";
 import { holdScreen, keepLive } from "../live.ts";
-import { DEVICES, deviceTitle } from "../registry.ts";
+import { DEVICES, deviceTitle } from "../registry.tsx";
 import { failText, NotSaved, Unreadable, useOnce } from "../station-parts.tsx";
 import { useChime } from "../visit/chime.ts";
 import { Finish } from "../visit/finish.tsx";

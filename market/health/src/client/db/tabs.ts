@@ -30,6 +30,7 @@ export type TabMsg =
   | { t: "starting"; tab: string; v?: string }
   | { t: "failed"; code: FailCode; detail?: string }
   | { t: "changed"; by: string }
+  | { t: "kept" }
   | { t: "claim"; tab: string; claimId: string; at: number; soft?: true }
   | { t: "unclaim"; claimId: string }
   | { t: "req"; tab: string; m: Wire }
@@ -37,7 +38,7 @@ export type TabMsg =
   | { t: "res"; id: number; ok: true; value: unknown }
   | { t: "res"; id: number; ok: false; code: string; detail?: string };
 
-const KINDS = new Set(["hello", "leader", "starting", "failed", "changed", "claim", "unclaim", "req", "got", "res"]);
+const KINDS = new Set(["hello", "leader", "starting", "failed", "changed", "kept", "claim", "unclaim", "req", "got", "res"]);
 const isTabMsg = (x: unknown): x is TabMsg => !!x && typeof x === "object" && KINDS.has(String((x as { t?: unknown }).t));
 
 const BUS = "health:db:bus";

@@ -8,7 +8,7 @@ import { Confirm, TopBar, Waiting } from "../../parts.tsx";
 import { birthLabel, ethnicityLabel, sexLabel } from "../../personal.tsx";
 import { isComplete, type Profile as Saved } from "../../profile.ts";
 import { holdScreen } from "../live.ts";
-import { DEVICES, deviceTitle } from "../registry.ts";
+import { DEVICES, deviceTitle } from "../registry.tsx";
 import { BirthFields, birthFrom, birthParts, Choice, failText, NO_BIRTH, NotSaved, SexField, useOnce } from "../station-parts.tsx";
 import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";

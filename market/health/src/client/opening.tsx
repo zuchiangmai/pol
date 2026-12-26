@@ -4,7 +4,7 @@ import { Button, ButtonLink } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { ChevronLeft } from "lucide-react";
 import { Component, type ComponentType, lazy, type ReactNode, Suspense, useMemo, useState } from "react";
-import { DEVICES, deviceTitle, type Kind, kindOf } from "./devices/registry.ts";
+import { DEVICES, deviceTitle, type Kind, kindOf } from "./devices/registry.tsx";
 import { ReportWait } from "./devices/report-wait.tsx";
 import { roomDeviceOf } from "./devices/self-flow.ts";
 import { envHere, isStandalone } from "./env.ts";

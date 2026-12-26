@@ -37,6 +37,7 @@ export function createSyncStore(d: {
   whoop: { connection(): Promise<{ connectedAt?: number } | null>; disconnect(): Promise<void> };
   nextAt(now: number): Promise<string>;
   now(): number;
+  changed(): void;
   random?: (n: number) => Uint8Array;
   lock?<T>(name: string, fn: () => Promise<T>): Promise<T>;
 }): SyncStore {
@@ -103,6 +104,7 @@ export function createSyncStore(d: {
         const s = await stamp();
         await d.whoop.disconnect();
         await put(d.scratch, "whoop-stop", { at: d.now(), ...s });
+        d.changed();
       }),
     apply: (incoming) =>
       serial(async () => {
