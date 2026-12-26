@@ -117,7 +117,7 @@ export function decode(d: OuraData, now?: number): ObsRow[] {
     const tz = d.tz ?? 0;
     const day = Math.floor((now + tz * 60_000) / DAY) * DAY - tz * 60_000;
     const put = (metric: string, value: unknown, unit: string) => {
-      if (num(value) && value > 0) out.push({ metric, start_ms: day, tz_min: tz, value, unit });
+      if (num(value) && value > 0) out.push({ metric, start_ms: day, tz_min: tz, value, unit, undated: true });
     };
     if (num(d.personal.height) && d.personal.height < 3) put("loinc:8302-2", d.personal.height, "m");
     put("loinc:29463-7", d.personal.weight, "kg");

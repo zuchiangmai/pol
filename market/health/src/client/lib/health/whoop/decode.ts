@@ -139,7 +139,7 @@ export function decode(d: WhoopData, now?: number): ObsRow[] {
     const tz = d.tz ?? 0;
     const day = Math.floor((now + tz * 60_000) / 86_400_000) * 86_400_000 - tz * 60_000;
     const put = (metric: string, value: unknown, unit?: string) => {
-      if (num(value)) out.push({ metric, start_ms: day, tz_min: tz, value, ...(unit ? { unit } : {}) });
+      if (num(value)) out.push({ metric, start_ms: day, tz_min: tz, value, ...(unit ? { unit } : {}), undated: true });
     };
     put("loinc:8302-2", d.body.height_meter, "m");
     put("loinc:29463-7", d.body.weight_kilogram, "kg");

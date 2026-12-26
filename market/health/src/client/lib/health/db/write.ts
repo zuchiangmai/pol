@@ -28,6 +28,7 @@ export interface ObsRow {
   value: number | string | null;
   unit?: string | undefined;
   detail?: Record<string, unknown> | null;
+  undated?: true;
 }
 
 export type RejectReason = "metric" | "unit" | "value" | "time";
@@ -42,7 +43,7 @@ export interface BeginOptions {
   review?: { candidates: unknown };
 }
 
-interface MetricRow {
+export interface MetricRow {
   id: number;
   code: string;
   unit: string;

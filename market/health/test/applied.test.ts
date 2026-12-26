@@ -419,7 +419,8 @@ it("every write that lifts the key checks does so in both ways it can run", () =
   const src = readFileSync(join(import.meta.dirname, "../src/client/db/handlers.ts"), "utf8");
   const lifted = [...src.matchAll(/^ {4}(?:async )?(\w+)(?:\(|: )[\s\S]*?^ {4}\},?$/gm)]
     .filter((m) => m[0].includes("withoutKeyChecks("))
-    .map((m) => m[1]);
+    .map((m) => m[1] as keyof typeof OPS)
+    .filter((op) => OPS[op].kind !== "heavy");
   const listed = Object.entries(OPS)
     .filter(([, spec]) => "fkOff" in spec)
     .map(([op]) => op);

@@ -1460,7 +1460,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     return decided.get(of) ?? (old?.of && old.of > of ? old : undefined);
   };
   const review = () => deps.shell.go("health/review");
-  const keepMatched = async (importId: number): Promise<{ saved: number; left: number }> => {
+  const keepMatched = async (importId: number): Promise<{ saved: number; left: number; id?: number }> => {
     const item = (await deps.db.rpc.reviews()).find((i) => i.importId === importId);
     const c = item?.candidates;
     if (!isOcr(c)) return { saved: 0, left: 0 };
@@ -1477,21 +1477,23 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         noOverwrite: true,
         keep: plan.keep,
       });
-      return { saved: res.written, left: plan.left };
+      return { saved: res.written, left: plan.left, id: res.importId };
     } catch {
       deps.shell.toast(t("Couldn't save the matched results right away; the whole report is waiting in review"), true);
       return { saved: 0, left: c.items.length };
     }
   };
-  const keepAll = async (ids: readonly number[]): Promise<{ saved: number; left: number }> => {
+  const keepAll = async (ids: readonly number[]): Promise<{ saved: number; left: number; id?: number }> => {
+    let id: number | undefined;
     let saved = 0;
     let left = 0;
-    for (const id of ids) {
-      const r = await keepMatched(id).catch(() => ({ saved: 0, left: 1 }));
+    for (const from of ids) {
+      const r: Awaited<ReturnType<typeof keepMatched>> = await keepMatched(from).catch(() => ({ saved: 0, left: 1 }));
+      id = r.id ?? id;
       saved += r.saved;
       left += r.left;
     }
-    return { saved, left };
+    return { saved, left, ...(id === undefined ? {} : { id }) };
   };
   const decide = async (b: Of<"report">, of: string, save: boolean) => {
     if (!sid || live) return;
@@ -1507,7 +1509,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         : await renamePending(flow, b.sha, b.got).catch((): { ids: number[]; failed?: AiFailCode } => ({ ids: [] }));
       const failed = r.ok ? r.unnamed : again?.failed;
       if (failed) deps.shell.toast(unnamedText(failed), true);
-      const { saved, left } = await keepAll(r.ok ? [r.importId] : (again?.ids ?? []));
+      const { saved, left, id } = await keepAll(r.ok ? [r.importId] : (again?.ids ?? []));
       const earlier =
         (r.ok && !saved && !left) || (!r.ok && !again?.ids.length && (await deps.db.rpc.blobKept({ sha: b.sha }).catch(() => false)));
       done = {
@@ -1515,7 +1517,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         sha: b.sha,
         of,
         saved: true,
-        ...(r.ok ? { items: r.items, matched: r.matched, importId: r.importId } : {}),
+        ...(r.ok ? { items: r.items, matched: r.matched, importId: id ?? r.importId } : {}),
         ...(saved ? { confirmed: saved } : {}),
         ...(saved && left ? { pending: left } : {}),
         ...(earlier ? { earlier: true as const } : {}),

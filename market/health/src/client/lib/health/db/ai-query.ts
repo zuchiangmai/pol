@@ -6,6 +6,7 @@ export interface ObsHit {
   name: string;
   unit: string;
   start_ms: number;
+  end_ms?: number | null;
   tz_min: number;
   value: number | string | null;
   corrected: boolean;
@@ -103,8 +104,8 @@ export function observations(db: Db, codes: readonly string[], from: number, to:
   if (!list.length) return [];
   return db
     .all<Omit<ObsHit, "corrected" | "cmp" | "ref" | "ref_unit" | "flag"> & { corrected: number; detail: string | null }>(
-      `SELECT code, name, unit, start_ms, tz_min, value, corrected, detail, connector, external_id, source, import FROM (
-         SELECT m.code, m.name, m.unit, o.start_ms, o.tz_min, o.value, o.corrected, o.detail, s.connector, s.external_id,
+      `SELECT code, name, unit, start_ms, end_ms, tz_min, value, corrected, detail, connector, external_id, source, import FROM (
+         SELECT m.code, m.name, m.unit, o.start_ms, CASE WHEN m.agg = 'interval' THEN o.end_ms END AS end_ms, o.tz_min, o.value, o.corrected, o.detail, s.connector, s.external_id,
                 s.name AS source, i.uid AS import, row_number() OVER (PARTITION BY m.code ORDER BY o.start_ms DESC) AS k
            FROM v_observation o JOIN metric m ON m.id = o.metric_id JOIN source s ON s.id = o.source_id JOIN import i ON i.id = o.import_id
           WHERE m.code IN (${list.map(() => "?").join(", ")}) AND o.start_ms >= ? AND o.start_ms < ? AND ${READABLE})
@@ -114,6 +115,7 @@ export function observations(db: Db, codes: readonly string[], from: number, to:
     .map(({ detail, ...r }) => ({
       ...r,
       start_ms: num(r.start_ms),
+      end_ms: r.end_ms == null ? null : num(r.end_ms),
       tz_min: num(r.tz_min),
       corrected: !!r.corrected,
       ...printed(detail, r.unit, !!r.corrected),

@@ -57,7 +57,7 @@ import {
 } from "../lib/health/db/library.ts";
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
 import { exportPlain, type MergeReport, mergeFrom, upgradeForMerge } from "../lib/health/db/merge.ts";
-import { dropMoved, LINKS, type LinkConnector } from "../lib/health/db/moved.ts";
+import { dropMoved, LINKS, type LinkConnector, newLinkRows } from "../lib/health/db/moved.ts";
 import {
   besideOthers,
   createMetrics,
@@ -782,8 +782,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       if (!a.rows.length) return { written: 0, rejected: {} };
       return withoutKeyChecks(db, () =>
         db.tx(() => {
+          const rows = newLinkRows(db, a.connector, a.userId, a.rows);
+          if (!rows.length) return { written: 0, rejected: {} };
           const { importId } = begin(db, { connector: a.connector, externalId: a.userId, name: kind.name }, kind.parser);
-          const r = write(db, importId, a.rows);
+          const r = write(db, importId, rows);
           const moved = dropMoved(db, scopesOfImport(db, importId));
           finish(db, importId, { now: now() });
           rebuildDaily(db, moved, { now: now() });
@@ -1177,7 +1179,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       try {
         await files.remove(path);
         await files.write(path, a.bytes);
-        return mergeFrom(db, path, { now: now(), check: packCheck(a.check) });
+        return withoutKeyChecks(db, () => mergeFrom(db, path, { now: now(), check: packCheck(a.check) }));
       } finally {
         await files.remove(path);
       }
@@ -1191,7 +1193,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       try {
         await files.remove(path);
         await files.write(path, a.bytes);
-        return mergeFrom(db, path, { now: now() });
+        return withoutKeyChecks(db, () => mergeFrom(db, path, { now: now() }));
       } finally {
         await files.remove(path);
       }
