@@ -647,6 +647,44 @@ test("a value entered by hand opens from all data, and is changed or deleted; an
   expect((await deps.db.rpc.latest()).map((r) => r.code)).toEqual(["loinc:8867-4"]);
 });
 
+test("a day's total made of several entries can't be edited as if it were one of them", async () => {
+  const { deps } = await openDeps();
+  const at = (h: number) => ({ ms: Date.UTC(2026, 10, 18, h), tz_min: 480 });
+  await deps.db.rpc.enterManual({ entries: [{ metric: "loinc:55423-8", value: 3000, unit: "{#}", at: at(2) }] });
+  const page = mount(<App deps={deps} sub="all" />);
+  await settle(5);
+  expect([...page.querySelectorAll(".h-open")].map((b) => b.textContent)).toEqual(["3,000步数"]);
+  await deps.db.rpc.enterManual({ entries: [{ metric: "loinc:55423-8", value: 2000, unit: "{#}", at: at(6) }] });
+  expect((await deps.db.rpc.latest())[0]).toMatchObject({ value: 5000, summed: true });
+  const again = mount(<App deps={deps} sub="all" />);
+  await settle(5);
+  expect(again.textContent).toContain("5,000步数");
+  expect(again.querySelector(".h-open")).toBeNull();
+});
+
+test("a report opened from all data goes back to all data, and from the dashboard back to the dashboard", async () => {
+  const { deps, went } = await openDeps();
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const show = async (sub: string) => {
+    act(() => root.render(<App deps={deps} sub={sub} />));
+    await settle(3);
+  };
+  const back = () => act(() => box.querySelector<HTMLButtonElement>(".h-top button")?.click());
+  await show("all");
+  await show("seca");
+  back();
+  expect(went.at(-1)).toBe("health/all");
+  await show("all");
+  back();
+  expect(went.at(-1)).toBe("health");
+  await show("");
+  await show("seca");
+  back();
+  expect(went.at(-1)).toBe("health");
+});
+
 test("隐私说明 says where the data lives and to back it up, and goes back to 更多", async () => {
   const { deps, went } = await openDeps();
   const page = mount(<App deps={deps} sub="privacy" />);

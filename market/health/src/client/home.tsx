@@ -2,10 +2,9 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { AppWindow, FlaskConical, Layers, LockKeyhole, PencilLine, QrCode, ScanLine, ScanText, SmartphoneNfc } from "lucide-react";
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from "react";
-import { groupsOf, useMasonry, when } from "./all-data.tsx";
 import { type Award, CheckIns } from "./board/check-ins.tsx";
 import { headlinesOf } from "./board/headline.ts";
-import { useToday } from "./board/sleep-today.ts";
+import { localToday, useToday } from "./board/sleep-today.ts";
 import { Today, tilesOf } from "./board/today.tsx";
 import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
@@ -13,7 +12,9 @@ import type { BikeRide } from "./devices/bike/bike-model.ts";
 import type { DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import type { FdSession } from "./devices/forcedecks/fd-model.ts";
 import { visitsOf } from "./devices/visit/book.ts";
-import type { DbShut, DbView } from "./model.ts";
+import { latestGroups } from "./latest-groups.ts";
+import { useMasonry } from "./masonry.ts";
+import { type DbShut, type DbView, when } from "./model.ts";
 import { Banner, Failed, RowButton, TopBar } from "./parts.tsx";
 import { useUpload } from "./upload.tsx";
 
@@ -122,15 +123,17 @@ function LabRow({
         onClick={() => go(`health/sources/ocr/${last.importId}`)}
       />
     );
-  if (rows.length)
+  if (rows.length) {
+    const newest = Math.max(...rows.map(when));
     return (
       <RowButton
         icon={<FlaskConical />}
         label={t("Lab Tests")}
-        value={said(Math.max(...rows.map(when)), rows.length)}
+        value={said(newest, rows.filter((r) => localToday(when(r)) === localToday(newest)).length)}
         onClick={() => go("health/all")}
       />
     );
+  }
   return (
     <>
       {input}
@@ -143,7 +146,7 @@ export function Home(p: HomeProps) {
   const { view } = p;
   const now = useToday();
   const results = { scans: p.scans ?? null, fd: p.fd ?? null, rides: p.rides ?? null, dynamo: p.dynamo ?? null };
-  const groups = groupsOf(p);
+  const groups = latestGroups(p);
   const labRows = groups.find((g) => g.category === "lab")?.rows ?? [];
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
   const empty = view === "ready" && !!p.rows && !groups.length && !p.scans?.length && !p.roomPast;

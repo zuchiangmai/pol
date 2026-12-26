@@ -1,8 +1,9 @@
 import { domain } from "@pol/locale/words";
+import type { Kind } from "../devices/device-names.ts";
+import { movementName } from "../devices/dynamo/dynamo-movements.ts";
 import { bestOf, figureOf, KEY } from "../devices/forcedecks/fd-model.ts";
 import { C, numOf } from "../devices/seca/seca-model.ts";
 import { type Figure, fixed, handsOf, type Results } from "../devices/visit/outcome.ts";
-import type { Kind } from "./check-ins.tsx";
 
 const t = domain("health");
 
@@ -28,12 +29,21 @@ function jump({ fd }: Results): Figure | null {
 }
 
 function grip({ dynamo }: Results): Figure | null {
-  const last = newest(dynamo, (x) => x.mode === "force" && x.best !== null) ?? newest(dynamo, (x) => x.mode !== null && x.best !== null);
+  const last =
+    newest(dynamo, (x) => x.movement === "grip" && x.mode === "force" && x.best !== null) ??
+    newest(dynamo, (x) => x.mode !== null && x.best !== null);
   if (!last || !dynamo) return null;
   const { left, right } = handsOf(dynamo, last);
   const top = [right, left, last].reduce((a, x) => ((x?.best ?? 0) > (a?.best ?? 0) ? x : a), undefined);
   if (!top || top.best === null) return null;
-  const label = top.side === "right" ? t("Right, best") : top.side === "left" ? t("Left, best") : t("Best");
+  const label =
+    last.movement !== "grip"
+      ? movementName(last.movement)
+      : top.side === "right"
+        ? t("Right, best")
+        : top.side === "left"
+          ? t("Left, best")
+          : t("Best");
   return { label, value: fixed(top.best, 0), unit: top.mode === "force" ? "N" : "°" };
 }
 

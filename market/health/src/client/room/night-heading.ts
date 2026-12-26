@@ -13,6 +13,9 @@ export interface Told {
   past: boolean;
 }
 
+export const mainNight = (nights: readonly RoomNight[]): RoomNight | undefined =>
+  nights.findLast((n) => n.kind === "night") ?? nights.at(-1);
+
 export function headingOf(n: RoomNight, { now, from, past }: Told): string {
   if (n.kind === "nap") return t("Nap");
   if (n.kind === "night") return !past && isRecent(n, now) ? t("Last night") : dayText(n.day);
@@ -20,12 +23,15 @@ export function headingOf(n: RoomNight, { now, from, past }: Told): string {
   return past ? t("This stay") : t("Since you checked in");
 }
 
-export function leadOf(n: RoomNight, told: Told & { morning: boolean }): string {
-  if (n.kind !== "night") return headingOf(n, told);
-  if (!n.sleep) return t("No sleep record for this night");
+export function leadOf(n: RoomNight, told: Told & { morning: boolean }): { text: string; dated: boolean } {
+  if (n.kind !== "night") return { text: headingOf(n, told), dated: false };
+  if (!n.sleep) return { text: t("No sleep record for this night"), dated: false };
   const asleep = n.sleep.asleepMs !== null;
   if (told.morning && !told.past && isRecent(n, told.now))
-    return asleep ? t("Good morning. Last night you slept") : t("Good morning. Last night you were in bed for");
+    return {
+      text: asleep ? t("Good morning. Last night you slept") : t("Good morning. Last night you were in bed for"),
+      dated: false,
+    };
   const day = dayText(n.day);
-  return asleep ? t("{day}, asleep for", { day }) : t("{day}, in bed for", { day });
+  return { text: asleep ? t("{day}, asleep for", { day }) : t("{day}, in bed for", { day }), dated: true };
 }

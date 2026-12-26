@@ -1,6 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { visitDay } from "../../board/check-ins.tsx";
 import { Stamp } from "../../board/stamp.tsx";
 import type { Deps } from "../../deps.ts";
 import { Waiting } from "../../parts.tsx";
@@ -66,16 +67,16 @@ const Figures = ({ outcome }: { outcome: Outcome }) => (
   </>
 );
 
-type Phase = "ink" | "stamp" | "stamped";
-
 function Stamping({ deps, outcome, again }: { deps: FinishDeps; outcome: Outcome; again: ReactNode }) {
   const book = useStampBook();
   const calm = useCalm();
   const now = deps.now();
   const { day, nth, done } = entryOf(book, outcome.kind, outcome.at, now);
   const known = book.stamped !== null;
-  const [phase, setPhase] = useState<Phase>(() => (done ? "stamped" : calm || !known ? "stamp" : "ink"));
+  const [inking, setInking] = useState(!done && !calm && known);
   const [fresh, setFresh] = useState(false);
+  const [said, setSaid] = useState("");
+  const phase = inking ? "ink" : done || fresh ? "stamped" : "stamp";
   const press = useRef<HTMLButtonElement>(null);
   const report = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
@@ -83,10 +84,10 @@ function Stamping({ deps, outcome, again }: { deps: FinishDeps; outcome: Outcome
 
   useEffect(() => void strike("short"), []);
   useEffect(() => {
-    if (phase !== "ink") return;
-    const timer = setTimeout(() => setPhase("stamp"), INK_MS);
+    if (!inking) return;
+    const timer = setTimeout(() => setInking(false), INK_MS);
     return () => clearTimeout(timer);
-  }, [phase]);
+  }, [inking]);
   useEffect(() => {
     if (!waiting) return;
     const release = deps.db.pin();
@@ -107,11 +108,11 @@ function Stamping({ deps, outcome, again }: { deps: FinishDeps; outcome: Outcome
     book.keep(outcome.kind, outcome.at);
     navigator.vibrate?.(30);
     setFresh(true);
-    setPhase("stamped");
   };
-  const said =
-    phase === "ink" ? "" : [t("Result saved"), ...outcome.figures.map((f) => `${f.label} ${f.value} ${f.unit}`.trim())].join(". ");
-  const today = day === entryOf(book, outcome.kind, now, now).day;
+  const result = [t("Result saved"), ...outcome.figures.map((f) => `${f.label} ${f.value} ${f.unit}`.trim())].join(". ");
+  const news = inking ? "" : fresh ? t("Stamp {n}", { n: nth }) : result;
+  useEffect(() => setSaid(news), [news]);
+  const today = day === visitDay(now, now);
   return (
     <div className="h-fin" data-phase={phase}>
       <p className="visually-hidden" role="status">
@@ -178,6 +179,7 @@ export function Finish({ deps, test, again }: { deps: FinishDeps; test: Test; ag
       <Button variant="secondary" onClick={() => deps.shell.go(`health/${test.kind}`)}>
         {t("See report")}
       </Button>
+      {again}
     </Waiting>
   );
 }

@@ -1,9 +1,10 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useId, useRef, useState } from "react";
+import type { Kind } from "../devices/device-names.ts";
 import { DEVICE_MODEL, deviceTitle } from "../devices/device-names.ts";
 import { useCalm } from "../still.ts";
-import type { Kind, Row } from "./check-ins.tsx";
+import type { Row } from "./check-ins.tsx";
 import { Stamp } from "./stamp.tsx";
 
 const t = domain("health");

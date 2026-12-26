@@ -12,22 +12,22 @@ import {
   PersonStanding,
   Shapes,
 } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { BodyScan, LastLab, LatestRow } from "./db/handlers.ts";
-import { type BikeRide, cardRow } from "./devices/bike/bike-model.ts";
+import type { BikeRide } from "./devices/bike/bike-model.ts";
 import { BikeReportRow } from "./devices/bike/bike-report.tsx";
 import type { DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import { DynamoHomeRow } from "./devices/dynamo/dynamo-report.tsx";
-import { type FdSession, withBestJump } from "./devices/forcedecks/fd-model.ts";
+import type { FdSession } from "./devices/forcedecks/fd-model.ts";
 import { FdReportRow } from "./devices/forcedecks/fd-report.tsx";
 import { SecaReportRow } from "./devices/seca/seca.tsx";
-import { withoutScans } from "./devices/seca/seca-model.ts";
-import { placeCards } from "./masonry.ts";
-import { type Category, type Group, groupLatest, shownOf, sourceKind } from "./model.ts";
+import { type Kept, latestGroups } from "./latest-groups.ts";
+import { useMasonry } from "./masonry.ts";
+import { type Category, type Group, shownOf, sourceKind, when } from "./model.ts";
 import { metricName, metricTerm } from "./names.ts";
 import { Failed, MetricName, RowButton, TopBar, Waiting } from "./parts.tsx";
-import { ROOM_CODES } from "./room/room-chart.tsx";
 import { SourceFold } from "./source-fold.tsx";
+import { isBed, sources, srcKey, srcName } from "./source-name.ts";
 import { useUpload } from "./upload.tsx";
 import { Value } from "./value.tsx";
 
@@ -66,43 +66,6 @@ const ICON: Record<Category, ReactNode> = {
 };
 
 const day = (ms: number) => fmt.date(ms, "short");
-export const when = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms">): number =>
-  r.agg === "interval" && r.end_ms !== null ? r.end_ms : r.start_ms;
-
-const srcKey = (r: LatestRow) => {
-  const kind = sourceKind(r);
-  return kind === "lab" || kind === "room"
-    ? `${kind}|${r.externalId}`
-    : kind === "staff"
-      ? `staff|${r.by ?? ""}`
-      : kind === "manual" || r.connector === "ocr"
-        ? r.connector
-        : `dev|${r.sourceName}`;
-};
-const sources = (rows: LatestRow[]): LatestRow[] => {
-  const newest = new Map<string, LatestRow>();
-  for (const r of rows) {
-    const k = srcKey(r);
-    const had = newest.get(k);
-    const corrected = r.corrected || !!had?.corrected;
-    newest.set(k, { ...(!had || when(r) > when(had) ? r : had), corrected });
-  }
-  return [...newest.values()];
-};
-
-const isBed = (r: { externalId?: string }): boolean => !!r.externalId?.includes("/bed");
-
-export function srcName(r: Pick<LatestRow, "connector" | "sourceName"> & { externalId?: string }): string {
-  const kind = sourceKind(r);
-  if (kind === "room" && isBed(r)) return "Eight Sleep";
-  if (r.connector === "survey") return t("Self-reported");
-  if (kind === "lab") return t("Testing room");
-  if (kind === "staff") return t("Manual entry");
-  if (kind === "manual") return t("Manual");
-  if (kind === "room") return t("Sleep Room");
-  return r.connector === "ocr" ? t("Lab report photo") : r.sourceName;
-}
-
 function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string }) {
   const kind = sourceKind(r);
   return (
@@ -149,52 +112,6 @@ function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string })
 }
 
 const SHOWN = 4;
-
-const SNAP = 48;
-
-export function useMasonry() {
-  const [box, setBox] = useState<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    if (!box || typeof ResizeObserver === "undefined") return;
-    const lay = () => {
-      const items = [...box.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
-      const style = getComputedStyle(box);
-      const cols = Number.parseInt(style.getPropertyValue("--h-cols"), 10) || 1;
-      for (const el of items) {
-        el.style.gridColumn = "";
-        el.style.gridRow = "";
-      }
-      if (cols < 2) {
-        delete box.dataset.masonry;
-        return;
-      }
-      box.dataset.masonry = "";
-      const gap = Number.parseFloat(style.columnGap) || 0;
-      const heights = items.map((el) => Math.max(1, el.offsetHeight));
-      const slots = placeCards(heights, cols, gap, SNAP);
-      items.forEach((el, i) => {
-        const slot = slots[i];
-        if (!slot) return;
-        el.style.gridColumn = String(slot.col + 1);
-        el.style.gridRow = `${slot.top + 1} / span ${heights[i]}`;
-      });
-    };
-    const sizes = new ResizeObserver(lay);
-    const watch = () => {
-      sizes.disconnect();
-      for (const el of box.children) sizes.observe(el);
-      lay();
-    };
-    const kids = new MutationObserver(watch);
-    kids.observe(box, { childList: true });
-    watch();
-    return () => {
-      kids.disconnect();
-      sizes.disconnect();
-    };
-  }, [box]);
-  return setBox;
-}
 
 function UploadLab({ upload }: { upload: (file: File) => void }) {
   const { input, pick } = useUpload(upload);
@@ -245,7 +162,7 @@ export function CategoryCard({
   const listed = folds && !all ? rest.slice(0, SHOWN) : rest;
   const srcs = sources(rows);
   const lab = category === "lab";
-  const opens = (r: LatestRow): (() => void) | undefined => (open && sourceKind(r) === "manual" ? () => open(r) : undefined);
+  const opens = (r: LatestRow): (() => void) | undefined => (open && !r.summed && sourceKind(r) === "manual" ? () => open(r) : undefined);
   const tap = (r: LatestRow, body: ReactNode): ReactNode => {
     const act = opens(r);
     return act ? (
@@ -347,26 +264,6 @@ export function CategoryCard({
   );
 }
 
-interface Kept {
-  rows: LatestRow[] | null;
-  scans?: BodyScan[] | null;
-  fd?: FdSession[] | null;
-  rides?: BikeRide[] | null;
-  dynamo?: DynamoTest[] | null;
-  lab: LastLab | null;
-}
-
-export function groupsOf({ rows, scans, fd, dynamo }: Omit<Kept, "lab">): Group[] {
-  if (!rows) return [];
-  const groups = groupLatest(
-    withBestJump(withoutScans(rows, scans ?? []), fd?.[0]).filter(
-      (r) => cardRow(r.code) && !ROOM_CODES.has(r.code) && !r.code.startsWith("x:dynamo/") && !r.code.startsWith("x:cvd_"),
-    ),
-    dynamo?.some((x) => x.mode !== null) ? ["force"] : [],
-  );
-  return scans?.length && !groups.some((g) => g.category === "body") ? [{ category: "body", rows: [] }, ...groups] : groups;
-}
-
 const withLab = (groups: Group[]): Group[] =>
   groups.some((g) => g.category === "lab")
     ? groups
@@ -382,6 +279,8 @@ export function AllData({
   go,
   ...p
 }: Kept & {
+  rides?: BikeRide[] | null;
+  lab: LastLab | null;
   ready: boolean;
   failed: boolean;
   retry(): void;
@@ -407,7 +306,7 @@ export function AllData({
         <>
           <div className="h-cards" ref={cards}>
             {heart}
-            {withLab(groupsOf(p)).map((g) => (
+            {withLab(latestGroups(p)).map((g) => (
               <CategoryCard
                 key={g.category}
                 category={g.category}

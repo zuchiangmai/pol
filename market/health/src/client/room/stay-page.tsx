@@ -17,7 +17,7 @@ import { markLeft } from "./door.tsx";
 import { Arrive, Greeting } from "./greeting.tsx";
 import { greetingOf, morningOf } from "./greeting-when.ts";
 import { Mattress, stateText } from "./mattress.tsx";
-import { headingOf } from "./night-heading.ts";
+import { headingOf, mainNight } from "./night-heading.ts";
 import { NightReport, type ReportView, SideAsk, useOnline, useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, stampIn, withUnit, zoneOf } from "./room-chart.tsx";
 import type { RoomStay } from "./room-flow.ts";
@@ -319,7 +319,7 @@ export function StayBody({
     wakeBells();
     setBreathing(true);
   };
-  const last = view.report?.nights.at(-1);
+  const last = mainNight(view.report?.nights ?? []);
   const report = <NightReport deps={deps} stay={stay} name={stay.name} view={view} now={now} morning={greeting === "morning"} />;
   const block = (b: Block): ReactNode => {
     switch (b) {

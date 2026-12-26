@@ -11,7 +11,7 @@ import { type AirNight, type Finding, isGood, type RoomNight, type Vital } from 
 import { metricName } from "../names.ts";
 import { Duration } from "../value.tsx";
 import { morningOf, paceOf } from "./greeting-when.ts";
-import type { Told } from "./night-heading.ts";
+import { mainNight, type Told } from "./night-heading.ts";
 import { NightRhythm } from "./night-rhythm.tsx";
 import { NightSky } from "./night-sky.tsx";
 import { type Mark, NightTimeline } from "./night-timeline.tsx";
@@ -366,7 +366,7 @@ function Vitals({ n }: { n: RoomNight }) {
   const young = n.vitals.some((v) => v.usual !== null && v.nights < SETTLED_AFTER);
   const plain = t("Measured from whoever slept in this bed. Not a diagnosis.");
   return (
-    <Fold icon={<HeartPulse />} title={t("Heart and breathing")} sub={vitalsNote(n)}>
+    <Fold icon={<HeartPulse />} title={t("Heart and breathing")} sub={vitalsNote(n)} note="Eight Sleep">
       <ul className="h-nr-m">
         {n.vitals.map((v) => (
           <VitalRow key={v.key} v={v} plain={n.brief} />
@@ -491,7 +491,7 @@ export function NightReport({
   const [picked, setPicked] = useState<string | null>(null);
   const id = useId();
   const nights = view.report?.nights ?? [];
-  const last = nights.at(-1);
+  const last = mainNight(nights);
   const n = nights.find((x) => x.day === picked) ?? last;
   if (!n || !view.report) return null;
   const pick = (day: string) => {

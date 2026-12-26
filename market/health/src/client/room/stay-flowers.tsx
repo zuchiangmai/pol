@@ -50,14 +50,14 @@ export function StayNights({ deps, stay, name, view, now }: { deps: Deps; stay: 
             lazy
             open={list.length === 1}
             title={n.kind === "nap" ? `${head} · ${dayText(n.day)}` : head}
-            sub={noteOf(n)}
+            sub={report.unsure ? null : noteOf(n)}
             note={
               n.sleep ? (
                 <b>
                   <Duration ms={n.sleep.asleepMs ?? n.sleep.bedMs} />
                   {n.sleep.asleepMs === null ? <small> {t("in bed")}</small> : null}
                 </b>
-              ) : n.kind === "night" ? (
+              ) : n.kind === "night" && !report.unsure ? (
                 t("No sleep record")
               ) : null
             }

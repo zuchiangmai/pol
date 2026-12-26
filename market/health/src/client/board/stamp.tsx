@@ -1,9 +1,9 @@
 import { useId } from "react";
 import { DeviceArt } from "../devices/device-icon.tsx";
+import type { Kind } from "../devices/device-names.ts";
 import { DEVICE_MODEL } from "../devices/device-names.ts";
 import { arcPath } from "../devices/visit/ink-ring.tsx";
 import { STAMP_RING } from "../devices/visit/ring.ts";
-import type { Kind } from "./check-ins.tsx";
 
 const inkDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 

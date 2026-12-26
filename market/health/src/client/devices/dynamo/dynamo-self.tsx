@@ -378,7 +378,7 @@ export function DynamoSelf({
                   ? doneText(mine.movement, mine.side)
                   : goText(mine.movement, mine.mode)}
           </p>
-          {turn === "ending" ? <EndingSoon end={() => void end()} /> : null}
+          {turn === "ending" && !pending && !err ? <EndingSoon end={() => void end()} /> : null}
           {movementPose(mine.movement) ? <p className="h-note">{movementPose(mine.movement)}</p> : null}
           {mine.mode === "rom" ? <p className="h-note">{t("The device screen doesn’t show angles. Watch this page.")}</p> : null}
           {take.bad > 0 ? (

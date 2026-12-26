@@ -3,7 +3,6 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useId, useState } from "react";
-import { srcName } from "../all-data.tsx";
 import type { ManualEntry } from "../lib/health/db/manual.ts";
 import { EGFR_UNIT, egfrOf, type ModelId } from "../lib/health/score/cvd/assess.ts";
 import { type Measure, MG_PER_MMOL } from "../lib/health/score/cvd/facts.ts";
@@ -11,6 +10,7 @@ import { guideOf } from "../lib/health/score/cvd/labs.ts";
 import { localInput, parseLocal, parseNumber } from "../manual-form.ts";
 import { unitLabel } from "../model.ts";
 import { UnitChoice, useSheetHost } from "../parts.tsx";
+import { srcName } from "../source-name.ts";
 import type { CvdView } from "./cvd-data.ts";
 import { inputLabel, readingsText } from "./cvd-words.ts";
 

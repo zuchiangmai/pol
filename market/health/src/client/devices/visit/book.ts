@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
-import { type Kind, type Stamped, type Visits, visitDay } from "../../board/check-ins.tsx";
+import { type Stamped, type Visits, visitDay } from "../../board/check-ins.tsx";
+import type { Kind } from "../device-names.ts";
 import { startOf } from "../forcedecks/fd-model.ts";
 import type { Results } from "./outcome.ts";
 

@@ -72,6 +72,9 @@ test("grip shows the stronger hand of the newest day, and strength before range 
   const pair = [side("l", AT - MIN, "left", 401), side("r", AT, "right", 429), side("old", AT - DAY, "left", 500)];
   expect(said({ dynamo: pair }).dynamo).toBe("Right, best 429 N");
   expect(said({ dynamo: [...pair, side("rom", AT + DAY, "left", 80, { mode: "rom" })] }).dynamo).toBe("Right, best 429 N");
+  const elbow = side("elbow", AT + DAY, "left", 120, { movement: "elbow_flexion" });
+  expect(said({ dynamo: [...pair, elbow] }).dynamo).toBe("Right, best 429 N");
+  expect(said({ dynamo: [elbow] }).dynamo).toBe("Elbow flexion 120 N");
   expect(said({ dynamo: [side("x", AT, "right", null)] }).dynamo).toBeNull();
 });
 

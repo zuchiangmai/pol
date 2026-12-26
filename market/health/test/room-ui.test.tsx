@@ -1683,3 +1683,45 @@ test("a check-out that fails says why, and only blames the connection when it wa
   expect(await say(async () => ({ ok: false, code: "none" }))).toBe("Can’t find this stay");
   expect(await say(broken)).toBe("Something went wrong. Try again.");
 });
+
+test("a nap after the night doesn't take the night's place on the stay page", async () => {
+  vi.setSystemTime(MORNING);
+  const night = roomNight();
+  const at = night.window.end + 10 * 60_000;
+  const nap = { ...clockNight("2026-12-08"), kind: "nap" as const, window: { start: at, end: at + 20 * 60_000, tz: 420 } };
+  const { box } = await morningStay({ nights: [night, nap] });
+  expect(lead(box)).toBe("Good morning. Last night you slept");
+});
+
+test("by the evening a night more than twelve hours old is named by its date", async () => {
+  vi.setSystemTime(BED_FROM + 8 * H + 12.5 * H);
+  const { box } = await morningStay({ nights: [roomNight()] });
+  expect(lead(box) ?? "").not.toContain("Last night");
+  expect(box.textContent).toContain("Dec 7");
+});
+
+test("a long past stay lists every night with its length, draws seven flowers at most, and names a night without sleep", async () => {
+  vi.setSystemTime(NOW);
+  const stay = PAST[0] as (typeof PAST)[number];
+  const days = ["2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"];
+  const nights = [...days.map((day) => roomNight({ day })), clockNight("2026-12-05")];
+  const page = (unsure: boolean) => (d: Deps) => {
+    fakeRoom(d, []);
+    fakePast(d);
+    rpcWith(d, {
+      roomStays: async () => [{ ...stay, from: stay.to - 7 * 86_400_000 }],
+      roomReport: async () => ({ nights, more: false, side: null, unsure }),
+    });
+  };
+  const at = `sleep-room/history/${stay.stay}`;
+  markLeft(stay.stay);
+  const { box } = await open(at, page(false));
+  expect(greet(box)?.querySelectorAll(".h-bouquet .h-fl")).toHaveLength(7);
+  expect(greet(box)?.querySelector(".h-bouquet small")?.textContent).toBe("and 1 more night");
+  const rows = folds(box.querySelector('[aria-label="Each night"]') ?? box).map((d) => d.querySelector("summary")?.textContent);
+  expect(rows).toHaveLength(8);
+  expect(rows[0]).toContain("No sleep record");
+  expect(rows[1]).toMatch(/\d hr/);
+  const two = await open(at, page(true));
+  expect(two.box.textContent).not.toContain("No sleep record");
+});

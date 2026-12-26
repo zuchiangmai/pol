@@ -1,10 +1,10 @@
 import { domain, fmt } from "@pol/locale/words";
-import type { Kind } from "../../board/check-ins.tsx";
 import { localToday } from "../../board/sleep-today.ts";
 import type { BodyScan } from "../../db/handlers.ts";
 import type { BikeRide } from "../bike/bike-model.ts";
 import { type Rider, rideVo2, vo2Text, whyText } from "../bike/bike-vo2.tsx";
 import { clockOf } from "../bike/clock.ts";
+import type { Kind } from "../device-names.ts";
 import { asymmetry, type DynamoMode, type DynamoTest } from "../dynamo/dynamo-model.ts";
 import { bestOf, type FdSession, figureOf, KEY } from "../forcedecks/fd-model.ts";
 import { C, numOf, type Segment, SSMM } from "../seca/seca-model.ts";
@@ -74,10 +74,10 @@ function jumped(sessions: readonly FdSession[], test: Test & { kind: "fd" }): Ou
   const count = trials.length;
   const base = { kind: "fd" as const, at: (trials[0] ?? newest).start_ms, arcs: jumpArcs(count), count };
   const code = KEY[newest.test];
-  const top = code ? figureOf(trials[bestOf(trials, newest.test)], code) : null;
+  const best = bestOf(trials, newest.test);
+  const top = code ? figureOf(trials[best], code) : null;
   if (!code || top === null)
     return { ...base, figures: [{ label: newest.test.toUpperCase(), value: fmt.number(count), unit: t("reps", { $ctx: "unit" }) }] };
-  const best = bestOf(trials, newest.test);
   const rest =
     count > LISTED
       ? [{ label: t("Jumps"), value: fmt.number(count), unit: "" }]

@@ -37,10 +37,10 @@ test("a report that isn't a night says what it covers", () => {
 });
 
 test("good morning is said only in the morning, and time in bed is never called sleep", () => {
-  expect(leadOf(slept(7 * H), { ...at, morning: true })).toBe("Good morning. Last night you slept");
-  expect(leadOf(slept(null), { ...at, morning: true })).toBe("Good morning. Last night you were in bed for");
-  expect(leadOf(slept(7 * H), { ...at, morning: false })).toBe("Mon, Dec 7, asleep for");
-  expect(leadOf(slept(null), { ...at, morning: false })).toBe("Mon, Dec 7, in bed for");
-  expect(leadOf(slept(7 * H), { ...at, now: END + 40 * H, morning: true })).toBe("Mon, Dec 7, asleep for");
-  expect(leadOf(night(), { ...at, morning: true })).toBe("No sleep record for this night");
+  expect(leadOf(slept(7 * H), { ...at, morning: true }).text).toBe("Good morning. Last night you slept");
+  expect(leadOf(slept(null), { ...at, morning: true }).text).toBe("Good morning. Last night you were in bed for");
+  expect(leadOf(slept(7 * H), { ...at, morning: false }).text).toBe("Mon, Dec 7, asleep for");
+  expect(leadOf(slept(null), { ...at, morning: false }).text).toBe("Mon, Dec 7, in bed for");
+  expect(leadOf(slept(7 * H), { ...at, now: END + 40 * H, morning: true }).text).toBe("Mon, Dec 7, asleep for");
+  expect(leadOf(night(), { ...at, morning: true }).text).toBe("No sleep record for this night");
 });

@@ -22,6 +22,6 @@ export function planOf({
       ? ["hello", "loading", "room"]
       : slept && !late && (greeting === "morning" || greeting === null)
         ? [...side, "night", "room"]
-        : ["hello", ...side, "room", "folded", ...(slept || late ? [] : (["first"] as const))];
+        : ["hello", ...side, "room", "folded", ...(slept || greeting === "morning" ? [] : (["first"] as const))];
   return [...(attention ? (["room", ...blocks.filter((b) => b !== "room")] as const) : blocks), "data"];
 }

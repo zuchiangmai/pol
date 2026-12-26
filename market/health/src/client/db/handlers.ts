@@ -160,6 +160,7 @@ export interface LatestRow {
   by?: string;
   cmp?: "<" | ">" | "<=" | ">=";
   raw?: { value: number | string; unit?: string };
+  summed?: true;
 }
 
 export interface BodyScan {
@@ -351,6 +352,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
             ...(by ? { by } : {}),
             ...(cmp && !r.corrected && !summed ? { cmp } : {}),
             ...(raw && !summed ? { raw } : {}),
+            ...(summed ? { summed: true as const } : {}),
           });
         }
         const own = out.findIndex((r) => r.code === "loinc:8867-4");

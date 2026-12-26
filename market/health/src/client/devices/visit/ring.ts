@@ -1,4 +1,4 @@
-import type { Kind } from "../../board/check-ins.tsx";
+import type { Kind } from "../device-names.ts";
 import { SEGMENTS, type Segment } from "../seca/seca-model.ts";
 
 export interface Arc {

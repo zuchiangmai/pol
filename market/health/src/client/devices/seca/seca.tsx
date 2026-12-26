@@ -10,6 +10,7 @@ import { deviceTitle } from "../device-names.ts";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
 import { entryOf, useStampBook } from "../visit/book.ts";
+import { dayWord } from "../visit/ticket.tsx";
 import {
   adultAt,
   arcPoint,
@@ -545,6 +546,9 @@ function Report({ ctx, history }: { ctx: Ctx; history: ReactNode }) {
           {visit?.done ? (
             <span className="h-smm-stamp">
               <Stamp kind="seca" day={visit.day} />
+              <span className="visually-hidden">
+                {t("Checked in", { $ctx: "body check-in" })} {dayWord(visit.day)}
+              </span>
             </span>
           ) : null}
         </Card>

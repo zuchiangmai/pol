@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import type { ReactNode } from "react";
-import type { Kind } from "../../board/check-ins.tsx";
+import type { Kind } from "../device-names.ts";
 import { CHECKPOINT } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
 import { entryOf, useStampBook } from "./book.ts";

@@ -9,9 +9,11 @@ export const DEVICE_MODEL = {
   dynamo: "VALD DynaMo Plus",
 } as const;
 
-export const CHECKPOINT: Record<keyof typeof DEVICE_MODEL, number> = { seca: 1, dynamo: 2, fd: 3, bike: 4 };
+export type Kind = keyof typeof DEVICE_MODEL;
 
-export function deviceTitle(kind: keyof typeof DEVICE_MODEL): string {
+export const CHECKPOINT: Record<Kind, number> = { seca: 1, dynamo: 2, fd: 3, bike: 4 };
+
+export function deviceTitle(kind: Kind): string {
   switch (kind) {
     case "seca":
       return t("Body Fat & Muscle");

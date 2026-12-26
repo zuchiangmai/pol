@@ -177,3 +177,6 @@ export function dbView(s: { state: string; code?: string }): DbView {
     return s.code === "busy" ? "busy" : s.code === "nostore" ? "nostore" : s.code === "damaged" ? "damaged" : "broken";
   return "opening";
 }
+
+export const when = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms">): number =>
+  r.agg === "interval" && r.end_ms !== null ? r.end_ms : r.start_ms;

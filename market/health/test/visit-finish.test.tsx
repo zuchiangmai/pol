@@ -107,6 +107,7 @@ test("the ring inks by itself, the figures show before the stamp, and one press 
   expect(kept).toEqual([["seca", NOW]]);
   expect(document.activeElement?.textContent).toBe("See report");
   expect(box.textContent).toContain("Stamp 2");
+  expect(status(box)).toBe("Stamp 2");
   expect(pins).toBe(0);
   expect(dueStamps(visitsOf({ scans: current.scans, fd: [], rides: [], dynamo: [] }), current.stamped ?? {}, NOW)).toEqual({});
 });
@@ -117,6 +118,14 @@ test("a second test the same day shows the stamped ticket at once", () => {
   expect(box.textContent).toContain("This visit is already stamped.");
   expect(box.querySelector("dl")?.textContent).toContain("30.0kg");
   expect(kept).toEqual([]);
+});
+
+test("stamps read late show the visit as stamped instead of offering it again", () => {
+  const box = open([scan(NOW)], null);
+  expect(press(box)).toBeNull();
+  act(() => set({ stamped: { seca: NOW } }));
+  expect(press(box)).toBeNull();
+  expect(box.textContent).toContain("This visit is already stamped.");
 });
 
 test("reduced motion skips the ink", () => {

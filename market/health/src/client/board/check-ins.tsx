@@ -4,7 +4,7 @@ import { Navigation } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { daysBetween } from "../count.ts";
 import { DeviceIcon } from "../devices/device-icon.tsx";
-import { DEVICE_MODEL, deviceTitle } from "../devices/device-names.ts";
+import { DEVICE_MODEL, deviceTitle, type Kind } from "../devices/device-names.ts";
 import type { Figure } from "../devices/visit/outcome.ts";
 import { localToday, useToday } from "./sleep-today.ts";
 import { Stamp } from "./stamp.tsx";
@@ -12,8 +12,6 @@ import { StampAward } from "./stamp-award.tsx";
 import { keepSeen, wasSeen } from "./stations-seen.ts";
 
 const t = domain("health");
-
-export type Kind = keyof typeof DEVICE_MODEL;
 
 const MAP_URL = "https://maps.app.goo.gl/uhbgd1BNYyjgz4Gr5?g_st=ic";
 const SOON = 2;

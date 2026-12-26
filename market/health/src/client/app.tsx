@@ -6,7 +6,7 @@ import { AllData, CategoryCard } from "./all-data.tsx";
 import { BikePage } from "./board/bike-page.tsx";
 import { Board, HeartCard, RiskRow } from "./board/board.tsx";
 import { CheckInGuide, guideOf } from "./board/check-in-guide.tsx";
-import { dueStamps, type Kind, type Stamped } from "./board/check-ins.tsx";
+import { dueStamps, type Stamped } from "./board/check-ins.tsx";
 import { CvdPage, hasBoardCard } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
@@ -15,6 +15,7 @@ import { Chat } from "./chat/chat.tsx";
 import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { BikeRide } from "./devices/bike/bike-model.ts";
+import type { Kind } from "./devices/device-names.ts";
 import { deviceTitle } from "./devices/device-names.ts";
 import type { DynamoMode, DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import { DynamoReport } from "./devices/dynamo/dynamo-report.tsx";
@@ -231,7 +232,10 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const pane = useRef<HTMLDivElement>(null);
   const spots = useRef(new Map<string, number>());
   const spot = useRef(sub);
-  const up = useCallback(() => shell.go(TAB_PATH[tab.current]), [shell]);
+  const fromAll = useRef(false);
+  if (sub === "all") fromAll.current = true;
+  else if (sub === "" || sub === "more" || sub.startsWith("chat")) fromAll.current = false;
+  const up = useCallback(() => shell.go(fromAll.current ? "health/all" : TAB_PATH[tab.current]), [shell]);
   const fromHistory = useRef(false);
   if (sub === "sleep-room/history") fromHistory.current = true;
   else if (!sub.startsWith("sleep-room/history/")) fromHistory.current = false;
@@ -395,7 +399,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           copy={copier(deps)}
           nameOf={nameOf}
           open={setEditing}
-          back={up}
+          back={home}
           go={go}
         />
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />

@@ -295,7 +295,7 @@
   .h-nt-all:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; }
 
   .h-nr { display: flex; flex-direction: column; gap: 12px; min-inline-size: 0; }
-  .h-sky { --h-sky-t: #d3dbf2; min-inline-size: 0; display: grid; gap: 18px; padding: 22px 20px 20px; border-radius: 22px; color: #ffffff; background: linear-gradient(178deg, #141d3b, #2a3a68); }
+  .h-sky { --h-sky-t: #d3dbf2; --h-sky-air: #ff9b7a; min-inline-size: 0; display: grid; gap: 18px; padding: 22px 20px 20px; border-radius: 22px; color: #ffffff; background: linear-gradient(178deg, #141d3b, #2a3a68); }
   .h-sky header { display: grid; gap: 4px; }
   .h-sky header p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--h-sky-t); text-wrap: pretty; }
   .h-sky h2 { margin: 0; font-size: 17px; line-height: 1.4; font-weight: 500; }
@@ -312,11 +312,11 @@
   .h-sky [data-stage="rem"] { --h-night: #c3cbf0; }
   .h-sky [data-stage="light"] { --h-night: #7fb8c4; }
   .h-sky [data-stage="deep"] { --h-night: #3fb3a5; }
-  .h-sky [data-stage="air"] { --h-night: #ff9b7a; }
+  .h-sky [data-stage="air"] { --h-night: var(--h-sky-air); }
   .h-sky-a { display: grid; gap: 5px; }
   .h-sky-a p { margin: 0; font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums; }
   .h-sky-a > div { position: relative; block-size: 6px; border-radius: 3px; background: rgb(255 255 255 / .14); }
-  .h-sky-a > div > span { position: absolute; inset-block: 0; min-inline-size: 4px; border-radius: 3px; background: #ff9b7a; }
+  .h-sky-a > div > span { position: absolute; inset-block: 0; min-inline-size: 4px; border-radius: 3px; background: var(--h-sky-air); }
   .h-sky-x { position: relative; block-size: 16px; font-size: 12px; line-height: 16px; color: var(--h-sky-t); font-variant-numeric: tabular-nums; }
   .h-sky-x > span { position: absolute; translate: -50% 0; white-space: nowrap; }
   .h-sky-x > [data-at="start"] { inset-inline-start: 0; translate: none; }
@@ -1238,6 +1238,7 @@
   .h-zone { position: relative; inline-size: min(100%, 300px); block-size: 6px; margin: 6px auto; border-radius: 3px; background: color-mix(in srgb, var(--h-ink) 12%, transparent); }
   .h-zone span { position: absolute; inset-block: 0; border-radius: 3px; background: color-mix(in srgb, var(--h-accent) 45%, transparent); }
   .h-zone i { position: absolute; inset-block-start: -5px; box-sizing: border-box; inline-size: 16px; block-size: 16px; margin-inline-start: -8px; border: 3px solid var(--h-card); border-radius: 50%; background: var(--h-accent); box-shadow: 0 1px 3px rgb(0 0 0 / .2); transition: inset-inline-start .4s ease-out; }
+  @media (prefers-reduced-motion: reduce) { .h-zone i { transition: none; } }
   .h-ride .h-ink-in { inset: 9%; background: none; box-shadow: none; place-content: stretch; }
   .h-ride .h-ink-in .h-fl { inline-size: 100%; }
   .h-bike-end { min-block-size: 56px; }
