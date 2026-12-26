@@ -1,10 +1,10 @@
 import { applyLanguages } from "@pol/locale/words";
 import { beforeAll, describe, expect, test } from "vitest";
-import type { BodyScan, FdTrial } from "../src/client/db/handlers.ts";
-import type { BikeRide } from "../src/client/devices/bike/bike-model.ts";
-import type { DynamoTest } from "../src/client/devices/dynamo/dynamo-model.ts";
 import { sessionsOf } from "../src/client/devices/forcedecks/fd-model.ts";
 import { outcomeOf } from "../src/client/devices/visit/outcome.ts";
+import type { BodyScan, FdTrial } from "../src/client/lib/health/db/lab-results.ts";
+import type { BikeRide } from "../src/client/lib/health/lab/bike.ts";
+import type { DynamoTest } from "../src/client/lib/health/lab/dynamo.ts";
 
 beforeAll(() => applyLanguages(["en"]));
 

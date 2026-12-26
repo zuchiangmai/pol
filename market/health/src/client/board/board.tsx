@@ -1,13 +1,13 @@
 import { domain } from "@pol/locale/words";
 import { HeartPulse } from "lucide-react";
 import type { ReactNode } from "react";
+import { localToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
 import { Failed, RowButton } from "../parts.tsx";
 import { riskText } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
 import { CvdBoardCard } from "./cvd-page.tsx";
 import { SleepCardView, useSleepBoard } from "./sleep-card.tsx";
-import { localToday } from "./sleep-today.ts";
 
 const t = domain("health");
 

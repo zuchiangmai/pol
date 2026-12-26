@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
-
 import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { LatestRow } from "../src/client/db/handlers.ts";
 import type { Deps } from "../src/client/deps.ts";
 import { panelOf, testsOf } from "../src/client/lab/lab-model.ts";
+import type { LatestRow } from "../src/client/lib/health/db/latest.ts";
 import { standardName } from "../src/client/names.ts";
 import { flush, openApp } from "./open-app.tsx";
 

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-
 import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -12,7 +11,7 @@ import type { Enter } from "../src/client/board/cvd-inputs.tsx";
 import { CvdBoardCard, CvdPage, CvdPageView } from "../src/client/board/cvd-page.tsx";
 import { type SurveyResult, SurveyView, shownQuestions } from "../src/client/board/cvd-survey.tsx";
 import type { SleepBoard } from "../src/client/board/sleep-card.tsx";
-import { localToday } from "../src/client/board/sleep-today.ts";
+import { localToday } from "../src/client/day.ts";
 import type { Deps } from "../src/client/deps.ts";
 import type { CvdRecord } from "../src/client/lib/health/db/cvd.ts";
 import type { Profile } from "../src/client/profile.ts";

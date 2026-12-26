@@ -2,6 +2,7 @@ import { domain, fmt } from "@pol/locale/words";
 import { ChevronRight, Moon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Bar, Placeholder } from "../bones.tsx";
+import { localToday, useToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
 import type { SleepPage, SleepSource } from "../lib/health/db/sleep-night.ts";
 import { addDays } from "../lib/health/score/sleep/clock.ts";
@@ -11,7 +12,6 @@ import { Duration } from "../value.tsx";
 import { type Pointer, SleepSpark } from "./sleep-chart.tsx";
 import { NIGHT_TRENDS } from "./sleep-page.tsx";
 import { SleepScore } from "./sleep-score.tsx";
-import { localToday, useToday } from "./sleep-today.ts";
 import { bandLabel, SleepSources } from "./sleep-words.tsx";
 
 const t = domain("health");

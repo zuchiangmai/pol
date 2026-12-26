@@ -1,5 +1,5 @@
 import { domain } from "@pol/locale/words";
-import type { DynamoMode } from "./dynamo-model.ts";
+import type { DynamoMode } from "../../lib/health/lab/dynamo.ts";
 
 const t = domain("health");
 

@@ -1,14 +1,13 @@
 // @vitest-environment happy-dom
-
 import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Deps } from "../src/client/deps.ts";
 import type { DynamoCheck, DynamoLive, DynamoSession } from "../src/client/devices/dynamo/dynamo-flow.ts";
-import type { DynamoTest } from "../src/client/devices/dynamo/dynamo-model.ts";
 import { DynamoSelf } from "../src/client/devices/dynamo/dynamo-self.tsx";
 import { StampBookProvider } from "../src/client/devices/visit/book.ts";
+import type { DynamoTest } from "../src/client/lib/health/lab/dynamo.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

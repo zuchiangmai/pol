@@ -2,12 +2,12 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Navigation } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { daysBetween } from "../count.ts";
+import { daysBetween, localToday, useToday } from "../day.ts";
 import { DeviceIcon } from "../devices/device-icon.tsx";
 import { DEVICE_MODEL, deviceTitle, type Kind } from "../devices/device-names.ts";
 import type { Figure } from "../devices/visit/outcome.ts";
-import { localToday, useToday } from "./sleep-today.ts";
-import { Stamp } from "./stamp.tsx";
+import { Stamp } from "../devices/visit/stamp.tsx";
+import { type Stamped, type Visits, visitDay } from "../devices/visit/visits.ts";
 import { StampAward } from "./stamp-award.tsx";
 import { keepSeen, wasSeen } from "./stations-seen.ts";
 
@@ -22,8 +22,6 @@ const STATIONS: { kind: Kind; period: number }[] = [
   { kind: "fd", period: 14 },
   { kind: "bike", period: 7 },
 ];
-
-export const visitDay = (at: number, now: number): string => localToday(Math.min(at, now));
 
 export function checkIn(days: readonly string[], period: number, today: string) {
   const visits = new Set(days).size;
@@ -40,8 +38,6 @@ function statusText({ last, left, since }: ReturnType<typeof checkIn>): string {
   return left ? t("{n, plural, one {Next in # day} other {Next in # days}}", { n: left }) : t("You can test again today");
 }
 
-export type Visits = Record<Kind, number[]>;
-
 const rowsOf = (visits: Visits, now: number) =>
   STATIONS.map((s) => {
     const days = visits[s.kind].map((ms) => visitDay(ms, now));
@@ -49,8 +45,6 @@ const rowsOf = (visits: Visits, now: number) =>
   });
 
 export type Row = ReturnType<typeof rowsOf>[number];
-
-export type Stamped = Partial<Record<Kind, number>>;
 
 export function dueStamps(visits: Visits, stamped: Stamped, now: number): Stamped {
   const due: Stamped = {};

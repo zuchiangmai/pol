@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Deps } from "../deps.ts";
-import type { BikeRide, BikeSeries } from "../devices/bike/bike-model.ts";
 import { BikeReport } from "../devices/bike/bike-report.tsx";
+import type { BikeRide, BikeSeries } from "../lib/health/lab/bike.ts";
 import { riderOf, useCvd } from "./cvd-data.ts";
 
 const RIDER_MS = 2_000;

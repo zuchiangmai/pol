@@ -10,7 +10,8 @@ import { metricName } from "../names.ts";
 import { Duration } from "../value.tsx";
 import { BedSleep, useBedNights } from "./bed-sleep.tsx";
 import { num, stampIn, summaryOf, unitOf } from "./room-chart.tsx";
-import { bucketsOf, quantize, type RoomSpan, type Side, sizeFor, Trend, useSeries } from "./room-self.tsx";
+import { bucketsOf, quantize, type RoomSpan, type Side, sizeFor, useSeries } from "./room-data.ts";
+import { Trend } from "./room-self.tsx";
 
 const t = domain("health");
 

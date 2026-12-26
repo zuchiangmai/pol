@@ -1,3 +1,4 @@
+import { REPS } from "../../lib/health/lab/dynamo.ts";
 import type { Kind } from "../device-names.ts";
 import { SEGMENTS, type Segment } from "../seca/seca-model.ts";
 
@@ -15,8 +16,6 @@ export const evenly = (fills: readonly number[], start = 0, share = 1): Arc[] =>
   }));
 
 export const PARTS: readonly Segment[] = ["torso", ...SEGMENTS.filter((s) => s !== "torso")];
-
-export const REPS = 3;
 const WARM_SHARE = 0.25;
 const MOST_JUMPS = 6;
 

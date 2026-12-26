@@ -3,14 +3,14 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, Placeholder } from "../../bones.tsx";
 import { Flower } from "../../flower/flower.tsx";
+import type { BikeRide, BikeSeries } from "../../lib/health/lab/bike.ts";
 import { Failed } from "../../parts.tsx";
 import { ChangeCard } from "../change-card.tsx";
+import { clockOf } from "../clock.ts";
 import { deviceTitle } from "../device-names.ts";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
-import type { BikeRide, BikeSeries } from "./bike-model.ts";
 import { type Rider, RideVo2, rideVo2, vo2Readings, vo2Text } from "./bike-vo2.tsx";
-import { clockOf } from "./clock.ts";
 
 const t = domain("health");
 

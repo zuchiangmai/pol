@@ -7,7 +7,7 @@ import { isGood, type RoomNight } from "../lib/health/score/room/report.ts";
 import { Duration } from "../value.tsx";
 import { headingOf } from "./night-heading.ts";
 import { NightView, type ReportView } from "./night-report.tsx";
-import type { RoomSpan } from "./room-self.tsx";
+import type { RoomSpan } from "./room-data.ts";
 import { dayText, findingText, zoneOfNight } from "./room-words.ts";
 
 const t = domain("health");

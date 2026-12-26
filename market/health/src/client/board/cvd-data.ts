@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
 import type { Rider } from "../devices/bike/bike-vo2.tsx";
 import type { CvdRecord } from "../lib/health/db/cvd.ts";
@@ -8,7 +9,6 @@ import { type LabRow, labRows, type Nudge, nudges, type Tile } from "../lib/heal
 import { type FitRide, recentVo2, type Vo2Recent } from "../lib/health/score/fitness/vo2max.ts";
 import { ageOf, type Profile } from "../profile.ts";
 import { bandTone } from "./cvd-words.ts";
-import { useToday } from "./sleep-today.ts";
 
 const PREVENT_RAISED = 7.5;
 const BP_QUIET = 90 * 86_400_000;

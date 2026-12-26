@@ -4,17 +4,18 @@ import { Armchair, ChevronsUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../../deps.ts";
 import { Fold } from "../../fold.tsx";
+import { type DynamoMode, type DynamoSide, REPS, repsOf } from "../../lib/health/lab/dynamo.ts";
 import { TopBar, Waiting } from "../../parts.tsx";
-import { clockOf } from "../bike/clock.ts";
-import { holdScreen, keepLive } from "../bike/room-live.ts";
+import { clockOf } from "../clock.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
+import { holdScreen, keepLive } from "../live.ts";
 import { Choice, failText, NotSaved, Unreadable, useOnce } from "../station-parts.tsx";
 import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";
 import { Finish } from "../visit/finish.tsx";
 import { InkRing } from "../visit/ink-ring.tsx";
 import { useLeave } from "../visit/leave.tsx";
-import { handArcs, REPS } from "../visit/ring.ts";
+import { handArcs } from "../visit/ring.ts";
 import { Need, Prepare } from "../visit/ticket.tsx";
 import {
   type DynamoCheck,
@@ -25,7 +26,7 @@ import {
   LOW_BATTERY,
   STILL_REMIND_MS,
 } from "./dynamo-flow.ts";
-import { asymmetry, type DynamoMode, type DynamoSide, dynamoPage, NO_REPS, repsOf, type Tally, tallyOf, turnOf } from "./dynamo-model.ts";
+import { asymmetry, dynamoPage, NO_REPS, type Tally, tallyOf, turnOf } from "./dynamo-model.ts";
 import { MOVEMENTS, movementName, movementPose } from "./dynamo-movements.ts";
 
 const t = domain("health");

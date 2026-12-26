@@ -1,5 +1,5 @@
 import { fmt } from "@pol/locale/words";
-import type { LatestRow } from "./db/handlers.ts";
+import type { LatestRow } from "./lib/health/db/latest.ts";
 import { LAB_CODES } from "./lib/health/metrics/lab.ts";
 
 export type Category = "body" | "cardio" | "sleep" | "activity" | "force" | "bike" | "lab" | "other";

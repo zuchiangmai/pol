@@ -1,8 +1,9 @@
-import type { BodyScan, LatestRow } from "./db/handlers.ts";
 import { cardRow } from "./devices/bike/bike-model.ts";
-import type { DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import { type FdSession, withBestJump } from "./devices/forcedecks/fd-model.ts";
 import { withoutScans } from "./devices/seca/seca-model.ts";
+import type { BodyScan } from "./lib/health/db/lab-results.ts";
+import type { LatestRow } from "./lib/health/db/latest.ts";
+import type { DynamoTest } from "./lib/health/lab/dynamo.ts";
 import { type Group, groupLatest } from "./model.ts";
 import { ROOM_CODES } from "./room/room-chart.tsx";
 

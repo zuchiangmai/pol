@@ -5,12 +5,12 @@ import { Check, ChevronDown, ChevronRight, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import type { MetricHit, ReviewItem } from "../db/handlers.ts";
 import type { Deps } from "../deps.ts";
-import type { OcrCandidates, OcrItem } from "../lib/health/db/ocr.ts";
-import { newMetricOf } from "../lib/health/db/ocr.ts";
+import { newMetricOf, type OcrCandidates, type OcrItem } from "../lib/health/db/ocr.ts";
 import { dimensionless } from "../lib/health/ocr/loinc.ts";
+import { MetricPicker, UnitChoice } from "../metric-picker.tsx";
 import { unitLabel } from "../model.ts";
 import { metricName } from "../names.ts";
-import { Confirm, MetricPicker, UnitChoice } from "../parts.tsx";
+import { Confirm } from "../parts.tsx";
 import { isNumeric } from "../review-form.ts";
 import {
   dayToMs,

@@ -2,9 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { FdTrial, LatestRow } from "../src/client/db/handlers.ts";
 import { createHandlers } from "../src/client/db/handlers.ts";
 import { bestOf, deltaOf, GAP_MS, readingsOf, sessionsOf, withBestJump } from "../src/client/devices/forcedecks/fd-model.ts";
+import type { FdTrial } from "../src/client/lib/health/db/lab-results.ts";
+import type { LatestRow } from "../src/client/lib/health/db/latest.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { freshDb } from "./sqlite.ts";
 

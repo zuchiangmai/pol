@@ -1,4 +1,4 @@
-import type { LiveOf } from "../lab-session-flow.ts";
+import type { LiveOf } from "./lab-session-flow.ts";
 
 export const QUIET_MS = 45_000;
 export const DOWN_MS = 10_000;

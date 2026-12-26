@@ -1,6 +1,6 @@
-import type { Deps } from "../deps.ts";
-import type { Kind } from "../devices/device-names.ts";
-import type { Stamped } from "./check-ins.tsx";
+import type { Deps } from "../../deps.ts";
+import type { Kind } from "../device-names.ts";
+import type { Stamped } from "./visits.ts";
 
 const KEYS: Record<Kind, string> = { seca: "stamp.seca", dynamo: "stamp.dynamo", fd: "stamp.fd", bike: "stamp.bike" };
 const KINDS: readonly Kind[] = ["seca", "dynamo", "fd", "bike"];

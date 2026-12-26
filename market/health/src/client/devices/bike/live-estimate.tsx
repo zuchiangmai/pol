@@ -2,9 +2,9 @@ import { domain } from "@pol/locale/words";
 import { type ReactNode, useState } from "react";
 import { Flower } from "../../flower/flower.tsx";
 import { useCalm } from "../../still.ts";
+import { clockOf } from "../clock.ts";
 import { InkRing } from "../visit/ink-ring.tsx";
 import { HeartNotes, type Rider, vo2Text, whyText } from "./bike-vo2.tsx";
-import { clockOf } from "./clock.ts";
 import { arcsOf, callOf, pulsing, type Scene, washed } from "./live-scene.ts";
 import { type LiveVo2, STEADY_S } from "./live-vo2.ts";
 

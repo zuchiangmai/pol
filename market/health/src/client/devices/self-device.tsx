@@ -3,13 +3,12 @@ import { useEffect, useState } from "react";
 import type { Deps } from "../deps.ts";
 import { packLink } from "../library/library-view.ts";
 import { Failed, Opening, TopBar } from "../parts.tsx";
-import { RoomSelf } from "../room/room-self.tsx";
+import { RoomSelf } from "../room/room-entry.tsx";
 import { BikeSelf } from "./bike/bike-self.tsx";
 import { DynamoSelf } from "./dynamo/dynamo-self.tsx";
 import { FdSelf } from "./forcedecks/fd-self.tsx";
-import type { DeviceKind } from "./forcedecks/fd-self-flow.ts";
 import { SecaSelf } from "./seca/seca-self.tsx";
-import { scanTarget } from "./self-flow.ts";
+import { type DeviceKind, scanTarget } from "./self-flow.ts";
 import { failText } from "./station-parts.tsx";
 
 const t = domain("health");

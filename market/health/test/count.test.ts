@@ -8,12 +8,12 @@ import {
   countOn,
   createCounter,
   dayOf,
-  daysBetween,
   emptyCount,
   planCount,
   platformOf,
   readCount,
 } from "../src/client/count.ts";
+import { daysBetween } from "../src/client/day.ts";
 import vectors from "./fixtures/count/vectors.json" with { type: "json" };
 
 const at = (date: string, hour = 12) => new Date(`${date}T${String(hour).padStart(2, "0")}:00:00`).getTime();

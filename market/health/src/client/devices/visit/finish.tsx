@@ -1,8 +1,6 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { visitDay } from "../../board/check-ins.tsx";
-import { Stamp } from "../../board/stamp.tsx";
 import type { Deps } from "../../deps.ts";
 import { Waiting } from "../../parts.tsx";
 import { strike } from "../../room/bells.ts";
@@ -13,7 +11,9 @@ import { entryOf, useStampBook } from "./book.ts";
 import { InkRing } from "./ink-ring.tsx";
 import { type Outcome, outcomeOf, type Test } from "./outcome.ts";
 import { PARTS } from "./ring.ts";
+import { Stamp } from "./stamp.tsx";
 import { dayWord, Ticket } from "./ticket.tsx";
+import { visitDay } from "./visits.ts";
 
 const t = domain("health");
 

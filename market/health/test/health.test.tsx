@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 import { type Cell, cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -14,8 +13,9 @@ import { createDbClient } from "../src/client/db/client.ts";
 import { createHandoff, type Handoff } from "../src/client/db/handoff.ts";
 import { createDeps, type Deps, type HealthShell } from "../src/client/deps.ts";
 import type { HealthProps, Live } from "../src/client/face.ts";
+import { SideNav } from "../src/client/nav.tsx";
 import { HealthPage } from "../src/client/page.tsx";
-import { LiveCtx, SideNav } from "../src/client/parts.tsx";
+import { LiveCtx } from "../src/client/parts.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { AppleState } from "../src/client/sources/apple-state.ts";
 import type { HealthModel } from "../src/model.ts";

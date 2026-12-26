@@ -8,7 +8,7 @@ import { addDays } from "../lib/health/score/sleep/clock.ts";
 import { metricName } from "../names.ts";
 import { Duration } from "../value.tsx";
 import { num } from "./room-chart.tsx";
-import type { RoomSpan } from "./room-self.tsx";
+import type { RoomSpan } from "./room-data.ts";
 
 const t = domain("health");
 

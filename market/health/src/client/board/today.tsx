@@ -1,12 +1,12 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Activity, Footprints, HeartPulse } from "lucide-react";
 import type { ReactNode } from "react";
-import type { LatestRow } from "../db/handlers.ts";
+import { localToday } from "../day.ts";
+import type { LatestRow } from "../lib/health/db/latest.ts";
 import { localDay } from "../lib/health/score/sleep/clock.ts";
 import { rowDay, shownOf } from "../model.ts";
 import { metricName } from "../names.ts";
 import { Value } from "../value.tsx";
-import { localToday } from "./sleep-today.ts";
 
 const t = domain("health");
 

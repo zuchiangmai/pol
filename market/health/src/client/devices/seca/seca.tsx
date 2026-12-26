@@ -1,15 +1,15 @@
 import { domain, fmt } from "@pol/locale/words";
 import { ChevronRight, CircleHelp } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import { Stamp } from "../../board/stamp.tsx";
-import type { BodyScan } from "../../db/handlers.ts";
 import { Fold } from "../../fold.tsx";
+import type { BodyScan } from "../../lib/health/db/lab-results.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
 import { deviceTitle } from "../device-names.ts";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
 import { entryOf, useStampBook } from "../visit/book.ts";
+import { Stamp } from "../visit/stamp.tsx";
 import { dayWord } from "../visit/ticket.tsx";
 import {
   adultAt,

@@ -2,7 +2,7 @@ import { applyLanguages } from "@pol/locale/words";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, expect, test } from "vitest";
 import { Today, tilesOf } from "../src/client/board/today.tsx";
-import type { LatestRow } from "../src/client/db/handlers.ts";
+import type { LatestRow } from "../src/client/lib/health/db/latest.ts";
 
 beforeAll(() => applyLanguages(["en"]));
 

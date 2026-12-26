@@ -1,11 +1,12 @@
 import { domain, fmt } from "@pol/locale/words";
-import { localToday } from "../../board/sleep-today.ts";
-import type { BodyScan } from "../../db/handlers.ts";
-import type { BikeRide } from "../bike/bike-model.ts";
+import { localToday } from "../../day.ts";
+import type { BodyScan } from "../../lib/health/db/lab-results.ts";
+import type { BikeRide } from "../../lib/health/lab/bike.ts";
+import type { DynamoMode, DynamoTest } from "../../lib/health/lab/dynamo.ts";
 import { type Rider, rideVo2, vo2Text, whyText } from "../bike/bike-vo2.tsx";
-import { clockOf } from "../bike/clock.ts";
+import { clockOf } from "../clock.ts";
 import type { Kind } from "../device-names.ts";
-import { asymmetry, type DynamoMode, type DynamoTest } from "../dynamo/dynamo-model.ts";
+import { asymmetry } from "../dynamo/dynamo-model.ts";
 import { bestOf, type FdSession, figureOf, KEY } from "../forcedecks/fd-model.ts";
 import { C, numOf, type Segment, SSMM } from "../seca/seca-model.ts";
 import { type Arc, evenly, handArcs, jumpArcs, PARTS, rideArcs } from "./ring.ts";

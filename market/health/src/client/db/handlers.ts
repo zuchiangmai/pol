@@ -1,5 +1,3 @@
-import { type BikeRide, type BikeSeries, normalizedPower } from "../devices/bike/bike-model.ts";
-import { type DynamoMode, type DynamoSide, type DynamoTest, repsOf, secondsOf } from "../devices/dynamo/dynamo-model.ts";
 import type { ExportCount, ExportRow } from "../export/export-csv.ts";
 import {
   findMetrics,
@@ -11,6 +9,7 @@ import {
   readReport,
   searchReports,
 } from "../lib/health/db/ai-query.ts";
+import type { AppleImportResult } from "../lib/health/db/apple-import.ts";
 import { batchesOf, eraseBatch, eraseConnector, previewBatch, sourceSummaries } from "../lib/health/db/batches.ts";
 import {
   addMessage,
@@ -28,6 +27,8 @@ import { rebuildDaily, scopesOfImport } from "../lib/health/db/daily.ts";
 import type { Db } from "../lib/health/db/engine.ts";
 import { erase, eraseReplaced, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
+import { type BodyScan, type FdTrial, sideOf } from "../lib/health/db/lab-results.ts";
+import { bare, HISTORY_MAX, type LatestRow, num, rowOf } from "../lib/health/db/latest.ts";
 import { type LibSub, listSubs, setSub } from "../lib/health/db/lib-sub.ts";
 import {
   addDoc,
@@ -106,6 +107,8 @@ import { exportJob, type Job, type PackCheck, packCheck } from "../lib/health/db
 import { begin, finish, HealthDbError, type ObsRow, parseMeta, write } from "../lib/health/db/write.ts";
 import { AppleFormatError, type AppleRow, createAppleParser } from "../lib/health/import/apple.ts";
 import { entryChunks, listEntries, mainXml, ZipError } from "../lib/health/import/zip.ts";
+import { type BikeRide, type BikeSeries, normalizedPower } from "../lib/health/lab/bike.ts";
+import { type DynamoMode, type DynamoTest, repsOf, secondsOf } from "../lib/health/lab/dynamo.ts";
 import { SIDE_PRIORITY } from "../lib/health/metrics/bed.ts";
 import { seedMetrics } from "../lib/health/metrics/catalog.ts";
 import { allowedUnits } from "../lib/health/metrics/units.ts";
@@ -131,52 +134,6 @@ export interface HandlerEnv {
   library?: Db;
   now?: () => number;
   progress?: (p: { op: string; done: number; total: number }) => void;
-}
-
-export interface AppleImportResult {
-  written: number;
-  added: number;
-  rejected: Partial<Record<string, number>>;
-  records: number;
-  skipped: number;
-  broken: number;
-  own: number;
-  sources: number;
-}
-
-export interface LatestRow {
-  code: string;
-  name: string;
-  unit: string;
-  agg: string;
-  start_ms: number;
-  end_ms: number | null;
-  tz_min: number;
-  value: number | string | null;
-  corrected: boolean;
-  connector: string;
-  externalId: string;
-  sourceName: string;
-  by?: string;
-  cmp?: "<" | ">" | "<=" | ">=";
-  raw?: { value: number | string; unit?: string };
-  summed?: true;
-}
-
-export interface BodyScan {
-  start_ms: number;
-  tz_min: number;
-  device: string;
-  values: Record<string, number | string | null>;
-}
-
-export interface FdTrial {
-  uid: string;
-  start_ms: number;
-  tz_min: number;
-  device: string;
-  test: string;
-  values: Record<string, number | string | null>;
 }
 
 export interface MetricHit {
@@ -223,66 +180,6 @@ export function openPrepared(db: Db, env: { now?: number } = {}): string[] {
   if (sleepStale(db)) db.tx(() => rebuildAllSleep(db));
   return recoverCrashed(db, env);
 }
-
-const num = (v: unknown): number => Number(v);
-
-function sideOf(detail: unknown): DynamoSide | null {
-  if (typeof detail !== "string") return null;
-  try {
-    const side = (JSON.parse(detail) as { s?: unknown }).s;
-    return side === "left" || side === "right" ? side : null;
-  } catch {
-    return null;
-  }
-}
-
-function comparatorOf(detail: unknown): "<" | ">" | "<=" | ">=" | undefined {
-  if (typeof detail !== "string") return undefined;
-  try {
-    const c = (JSON.parse(detail) as { comparator?: unknown }).comparator;
-    return c === "<" || c === ">" || c === "<=" || c === ">=" ? c : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function rawOf(detail: unknown): LatestRow["raw"] {
-  if (typeof detail !== "string") return undefined;
-  try {
-    const raw = (JSON.parse(detail) as { raw?: { value?: unknown; unit?: unknown } }).raw;
-    if (!raw || (typeof raw.value !== "number" && typeof raw.value !== "string")) return undefined;
-    return { value: raw.value, ...(typeof raw.unit === "string" ? { unit: raw.unit } : {}) };
-  } catch {
-    return undefined;
-  }
-}
-
-function rowOf(r: Record<string, any>): LatestRow {
-  const by = r.connector === "staff" ? (parseMeta(r.import_meta) as { by?: string }).by : undefined;
-  const cmp = r.corrected ? undefined : comparatorOf(r.detail);
-  const raw = r.connector === "manual" && !r.corrected ? rawOf(r.detail) : undefined;
-  return {
-    code: r.code,
-    name: r.name,
-    unit: r.unit,
-    agg: r.agg,
-    start_ms: num(r.start_ms),
-    end_ms: r.end_ms === null ? null : num(r.end_ms),
-    tz_min: num(r.tz_min),
-    value: r.value as LatestRow["value"],
-    corrected: !!r.corrected,
-    connector: r.connector,
-    externalId: r.external_id,
-    sourceName: r.source_name,
-    ...(by ? { by } : {}),
-    ...(cmp ? { cmp } : {}),
-    ...(raw ? { raw } : {}),
-  };
-}
-
-const bare = ({ cmp: _cmp, raw: _raw, ...r }: LatestRow): LatestRow => r;
-
-export const HISTORY_MAX = 200;
 
 const like = (q: string): string => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 

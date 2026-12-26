@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-
 import { cell } from "@pol/app-kit";
 import { applyLanguages, fmt } from "@pol/locale/words";
 import { hookOf } from "@pol/ui/testing";
@@ -20,9 +19,9 @@ import type { Night } from "../src/client/lib/health/score/sleep/night.ts";
 import { LiveCtx } from "../src/client/parts.tsx";
 import { markLeft } from "../src/client/room/door.tsx";
 import { comfortOf, RoomChart, zoneOf } from "../src/client/room/room-chart.tsx";
+import { useStayList } from "../src/client/room/room-data.ts";
 import type { RoomStay } from "../src/client/room/room-flow.ts";
 import { nightsOf, RoomHistory } from "../src/client/room/room-history.tsx";
-import { useStayList } from "../src/client/room/room-self.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { AppleState } from "../src/client/sources/apple-state.ts";
 import type { HealthModel } from "../src/model.ts";

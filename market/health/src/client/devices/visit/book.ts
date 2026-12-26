@@ -1,8 +1,8 @@
 import { createContext, useContext } from "react";
-import { type Stamped, type Visits, visitDay } from "../../board/check-ins.tsx";
 import type { Kind } from "../device-names.ts";
 import { startOf } from "../forcedecks/fd-model.ts";
 import type { Results } from "./outcome.ts";
+import { type Stamped, type Visits, visitDay } from "./visits.ts";
 
 interface StampBook {
   results: Results;

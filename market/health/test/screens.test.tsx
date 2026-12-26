@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Cell, cell } from "@pol/app-kit";
@@ -10,11 +9,11 @@ import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
 import { HealthApp } from "../src/client/app.tsx";
-import { readStamped } from "../src/client/board/stamped.ts";
 import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import { createDbClient } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
 import type { FdView } from "../src/client/devices/forcedecks/fd-self-flow.ts";
+import { readStamped } from "../src/client/devices/visit/stamped.ts";
 import type { HealthProps, Live, Wiring } from "../src/client/face.ts";
 import { HealthPage } from "../src/client/page.tsx";
 import { LiveCtx } from "../src/client/parts.tsx";

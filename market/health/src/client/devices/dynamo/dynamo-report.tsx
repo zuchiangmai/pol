@@ -2,6 +2,7 @@ import { domain } from "@pol/locale/words";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BoneCard, Placeholder } from "../../bones.tsx";
+import type { DynamoMode, DynamoSide, DynamoTest } from "../../lib/health/lab/dynamo.ts";
 import { localDay } from "../../lib/health/score/sleep/clock.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
@@ -9,7 +10,7 @@ import { deviceTitle } from "../device-names.ts";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { Choice } from "../station-parts.tsx";
 import { tested } from "../station-time.ts";
-import { compareOf, type DynamoMode, type DynamoSide, type DynamoTest, groupsOf } from "./dynamo-model.ts";
+import { compareOf, groupsOf } from "./dynamo-model.ts";
 import { movementName } from "./dynamo-movements.ts";
 import { sideText, withUnit } from "./dynamo-self.tsx";
 

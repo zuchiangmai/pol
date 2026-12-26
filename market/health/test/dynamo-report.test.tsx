@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
-
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { DynamoTest } from "../src/client/devices/dynamo/dynamo-model.ts";
 import { DynamoReport } from "../src/client/devices/dynamo/dynamo-report.tsx";
+import type { DynamoTest } from "../src/client/lib/health/lab/dynamo.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";

@@ -3,10 +3,11 @@ import { applyLanguages } from "@pol/locale/words";
 import { act, type ReactNode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { dueStamps, type Stamped } from "../src/client/board/check-ins.tsx";
-import type { BodyScan } from "../src/client/db/handlers.ts";
+import { dueStamps } from "../src/client/board/check-ins.tsx";
 import { StampBookProvider, visitsOf } from "../src/client/devices/visit/book.ts";
 import { Finish } from "../src/client/devices/visit/finish.tsx";
+import type { Stamped } from "../src/client/devices/visit/visits.ts";
+import type { BodyScan } from "../src/client/lib/health/db/lab-results.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

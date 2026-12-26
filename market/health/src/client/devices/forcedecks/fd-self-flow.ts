@@ -1,5 +1,5 @@
 import { type Failure, readReply } from "../../lib/health/proto/request.ts";
-import { DEVICE } from "../self-flow.ts";
+import { DEVICE, type DeviceKind } from "../self-flow.ts";
 import {
   type CaughtUp,
   FEED,
@@ -30,12 +30,6 @@ export interface FdProfile {
   birth: string;
   gender: "Male" | "Female";
 }
-
-export type DeviceKind =
-  | { ok: true; kind: "seca" | "lab" | "bike" | "dynamo"; name: string }
-  | { ok: true; kind: "room"; name: string; tz: string | null; sides: ("left" | "right")[] }
-  | { ok: true; kind: "forcedecks"; name: string; state: "available" | "in_use" | "unavailable" | null; since: number | null }
-  | { ok: false; code: "gone" | "network" | "server" | "slow" };
 
 export interface FdView {
   profile: { state: (typeof PROFILES)[number]; label: string; name: string | null; code: string | null };

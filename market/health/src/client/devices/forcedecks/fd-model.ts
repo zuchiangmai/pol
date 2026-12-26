@@ -1,4 +1,5 @@
-import type { FdTrial, LatestRow } from "../../db/handlers.ts";
+import type { FdTrial } from "../../lib/health/db/lab-results.ts";
+import type { LatestRow } from "../../lib/health/db/latest.ts";
 import type { Reading } from "../../lib/health/score/change.ts";
 
 export const GAP_MS = 15 * 60_000;

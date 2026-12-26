@@ -8,8 +8,9 @@ import { EGFR_UNIT, egfrOf, type ModelId } from "../lib/health/score/cvd/assess.
 import { type Measure, MG_PER_MMOL } from "../lib/health/score/cvd/facts.ts";
 import { guideOf } from "../lib/health/score/cvd/labs.ts";
 import { localInput, parseLocal, parseNumber } from "../manual-form.ts";
+import { UnitChoice } from "../metric-picker.tsx";
 import { recordedOn, unitLabel } from "../model.ts";
-import { UnitChoice, useSheetHost } from "../parts.tsx";
+import { useSheetHost } from "../parts.tsx";
 import { srcName } from "../source-name.ts";
 import type { CvdView } from "./cvd-data.ts";
 import { inputLabel, readingsText } from "./cvd-words.ts";

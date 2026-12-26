@@ -7,7 +7,7 @@ import type { NightWindow, RoomStage, StageSpan } from "../lib/health/score/room
 import { metricName } from "../names.ts";
 import { Failed } from "../parts.tsx";
 import { AIR_CODES, summaryOf, withUnit } from "./room-chart.tsx";
-import { bucketsOf, type Side, useSeries } from "./room-self.tsx";
+import { bucketsOf, type Side, useSeries } from "./room-data.ts";
 import { spanClock, stageName, vitalValue } from "./room-words.ts";
 
 const t = domain("health");

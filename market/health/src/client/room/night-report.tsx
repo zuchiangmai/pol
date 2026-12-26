@@ -16,7 +16,7 @@ import { NightRhythm } from "./night-rhythm.tsx";
 import { NightSky } from "./night-sky.tsx";
 import { type Mark, NightTimeline } from "./night-timeline.tsx";
 import { num, withUnit } from "./room-chart.tsx";
-import type { RoomSpan, Side } from "./room-self.tsx";
+import type { RoomSpan, Side } from "./room-data.ts";
 import { dayText, findingText, stageName, together, vitalName, vitalValue, zoneOfNight } from "./room-words.ts";
 
 const t = domain("health");

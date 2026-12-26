@@ -1,4 +1,4 @@
-import type { LatestRow } from "../db/handlers.ts";
+import type { LatestRow } from "../lib/health/db/latest.ts";
 import { localDay } from "../lib/health/score/sleep/clock.ts";
 
 export type Panel = "blood" | "sugar" | "lipid" | "liver" | "kidney" | "thyroid" | "mineral" | "heart" | "clot" | "urine" | "other";

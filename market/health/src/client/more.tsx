@@ -27,7 +27,7 @@ import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export
 import { LinkRecordsRow } from "./link/link-records.tsx";
 import { RowButton, TopBar, useSheetHost, Waiting } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
-import { RoomRow } from "./room/room-self.tsx";
+import { RoomRow } from "./room/room-entry.tsx";
 import { AppleRow } from "./sources/apple-import.tsx";
 import { CloudRow, ouraCloud, polarCloud, wahooCloud, whoopCloud, withingsCloud } from "./sources/cloud.tsx";
 import { SyncRow } from "./sync-page.tsx";

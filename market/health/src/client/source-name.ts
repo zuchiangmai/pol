@@ -1,5 +1,5 @@
 import { domain } from "@pol/locale/words";
-import type { LatestRow } from "./db/handlers.ts";
+import type { LatestRow } from "./lib/health/db/latest.ts";
 import { sourceKind, when } from "./model.ts";
 
 const t = domain("health");

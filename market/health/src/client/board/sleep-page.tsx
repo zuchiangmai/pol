@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Check, CircleAlert, CircleHelp, MessageCircle, Minu
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { BoneCard, Placeholder } from "../bones.tsx";
 import { sleepData } from "../chat/chat-sleep.ts";
+import { localToday, useToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
 import type { SleepPage as PageData, SleepSource } from "../lib/health/db/sleep-night.ts";
 import { goalFor } from "../lib/health/score/sleep/baseline.ts";
@@ -14,7 +15,6 @@ import { Failed, TopBar } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
 import { Duration } from "../value.tsx";
 import { SleepLine, SleepSpark, SleepTiming } from "./sleep-chart.tsx";
-import { localToday, useToday } from "./sleep-today.ts";
 import { bandLabel, SleepSources } from "./sleep-words.tsx";
 
 const t = domain("health");

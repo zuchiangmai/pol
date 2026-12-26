@@ -6,10 +6,11 @@ import { BoneCard, Placeholder } from "./bones.tsx";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { ResultCandidates } from "./lib/health/db/ingest.ts";
+import { MetricPicker, UnitChoice } from "./metric-picker.tsx";
 import { recordedOn, unitLabel } from "./model.ts";
 import { lineCode, metricName } from "./names.ts";
 import { OcrCard } from "./ocr/review-ocr.tsx";
-import { Confirm, Failed, MetricPicker, TopBar, UnitChoice, useLive } from "./parts.tsx";
+import { Confirm, Failed, TopBar, useLive } from "./parts.tsx";
 import { duplicateLines, initLines, isNumeric, isOcr, type LineState, lineName, reviewReady, reviewRows, unitOf } from "./review-form.ts";
 
 const t = domain("health");

@@ -2,6 +2,7 @@ import { domain, lang } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Bar, BoneCard, Placeholder } from "../bones.tsx";
+import { useToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
 import type { CvdRecord, SurveyAnswers } from "../lib/health/db/cvd.ts";
 import { modelFor, needs, type Question, WAIST_MAX_AGE } from "../lib/health/score/cvd/assess.ts";
@@ -10,7 +11,6 @@ import { COUNTRIES } from "../lib/health/score/cvd/regions.ts";
 import { Failed, TopBar } from "../parts.tsx";
 import { ageOf, type Profile } from "../profile.ts";
 import { countryName } from "./cvd-words.ts";
-import { useToday } from "./sleep-today.ts";
 
 const t = domain("health");
 
