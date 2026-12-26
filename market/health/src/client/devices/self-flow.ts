@@ -1,6 +1,7 @@
+import { int, oneOf, str } from "../lib/health/guards.ts";
 import { type Net, readReply } from "../lib/health/proto/request.ts";
 import type { KeyStore } from "../lib/health/store/keys.ts";
-import { int, oneOf, publicKey, str } from "./station-flow.ts";
+import { publicKey } from "./station-flow.ts";
 
 export const DEVICE = /^[a-z0-9-]{1,64}$/;
 

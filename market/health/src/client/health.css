@@ -115,7 +115,7 @@
   .h-sect { margin: 16px 4px -4px; font-size: 13px; font-weight: 500; letter-spacing: .02em; color: var(--h-muted); }
   .h-sect:first-of-type { margin-block-start: 4px; }
 
-  .h-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-block: 11px; border-block-end: 1px solid var(--h-line); }
+  .h-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 12px; padding-block: 11px; border-block-end: 1px solid var(--h-line); }
   .h-n { font-size: 15px; overflow-wrap: anywhere; }
   .h-m { font-size: 12px; color: var(--h-muted); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
   .h-v { font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
@@ -158,6 +158,7 @@
   .h-rowstatic { cursor: default; }
   .h-rowbtn-l small { display: block; font-size: 12px; line-height: 1.4; color: var(--h-muted2); }
   .h-rowbtn-v { min-inline-size: 0; color: var(--muted); font-variant-numeric: tabular-nums; text-align: end; }
+  @media (max-width: 240px) { .h-rowbtn { flex-wrap: wrap; } .h-rowbtn-v { flex-basis: 100%; text-align: start; } }
   .h-rowbtn > svg { inline-size: 18px; block-size: 18px; color: var(--muted); flex: none; }
   .h-unset { color: var(--muted); }
 

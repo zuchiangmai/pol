@@ -1,3 +1,4 @@
+import { int, isObj, str } from "../lib/health/guards.ts";
 import { hpkeOpen } from "../lib/health/proto/hpke.ts";
 import type { Failure, Net } from "../lib/health/proto/request.ts";
 import type { KeyStore } from "../lib/health/store/keys.ts";
@@ -7,11 +8,7 @@ const BACKOFF_MS = [3_000, 6_000, 12_000, 30_000] as const;
 export const KEEP_MS = 7 * 86_400_000;
 export const FEED = /^[A-Za-z0-9_-]{43}$/;
 
-export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-export const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
-export const int = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) ? v : null);
 export const reading = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-export const oneOf = <T extends string>(all: readonly T[], v: unknown): T | null => all.find((x) => x === v) ?? null;
 
 export interface StationDeps {
   scratch: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown> };

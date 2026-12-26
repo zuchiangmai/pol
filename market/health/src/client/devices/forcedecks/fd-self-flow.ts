@@ -1,20 +1,7 @@
+import { int, isObj, oneOf, str } from "../../lib/health/guards.ts";
 import { type Failure, readReply } from "../../lib/health/proto/request.ts";
 import { DEVICE, type DeviceKind, deviceKind } from "../self-flow.ts";
-import {
-  type CaughtUp,
-  FEED,
-  int,
-  isObj,
-  KEEP_MS,
-  keepAsking,
-  keptIn,
-  oneOf,
-  publicKey,
-  type StationDeps,
-  str,
-  takePage,
-  type Watching,
-} from "../station-flow.ts";
+import { type CaughtUp, FEED, KEEP_MS, keepAsking, keptIn, publicKey, type StationDeps, takePage, type Watching } from "../station-flow.ts";
 
 export const FD_INFO = new TextEncoder().encode("zu-health-fd-1");
 export const GRACE_MS = 5 * 60_000;

@@ -1,3 +1,4 @@
+import { int, isObj, oneOf, str } from "../../lib/health/guards.ts";
 import type { DynamoMode, DynamoSecond, DynamoSide } from "../../lib/health/lab/dynamo.ts";
 import type { Failure, Net } from "../../lib/health/proto/request.ts";
 import {
@@ -10,7 +11,7 @@ import {
   openLabLive,
   readLabSession,
 } from "../lab-session-flow.ts";
-import { int, isObj, oneOf, reading, type StationDeps, str } from "../station-flow.ts";
+import { reading, type StationDeps } from "../station-flow.ts";
 
 export const DYNAMO_INFO = new TextEncoder().encode("zu-health-dynamo-1");
 export const LOW_BATTERY = 20;
