@@ -10328,12 +10328,6 @@
     "src/apps/health/more.tsx"
    ]
   },
-  "1wntlzq3h4v": {
-   "s": "Choose Start Test, then step onto the device.",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
   "1ypzslwk7w3": {
    "s": "Registering, please wait…",
    "f": [
@@ -10415,12 +10409,6 @@
   },
   "193upk74uk7": {
    "s": "Waiting for the result… {n, number} min so far (up to 10 min)",
-   "f": [
-    "src/apps/health/seca-self.tsx"
-   ]
-  },
-  "0i8x0g9wqqa": {
-   "s": "Stop Waiting",
    "f": [
     "src/apps/health/seca-self.tsx"
    ]
