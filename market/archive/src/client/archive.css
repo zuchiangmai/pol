@@ -307,6 +307,18 @@ span.ar-sheet-meta { margin: 0; }
 .arc-mat-n { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
 .arc-mat .m { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 .arc-mat-chev { width: 15px; height: 15px; flex: none; margin-inline-start: -2px; color: var(--muted); }
+.arc-guest-inbox { overflow-wrap: anywhere; }
+.arc-guest-expiry { margin: 0 0 12px; color: var(--ui-muted); font-size: var(--ui-text-sm); }
+.arc-guest-item { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 10px; padding: 16px 0; border-block: 1px solid var(--ui-line); }
+.arc-guest-item + .arc-guest-item { border-top: 0; }
+.arc-guest-item > * { min-width: 0; max-width: 100%; }
+.arc-guest-item > p { margin: 0; white-space: pre-wrap; max-height: 34dvh; overflow: auto; }
+.arc-guest-item > img, .arc-guest-item > video { max-height: 42dvh; object-fit: contain; }
+.arc-guest-item > a { color: var(--ui-accent); }
+.arc-guest-item > div { display: flex; flex-wrap: wrap; gap: 8px; justify-self: end; }
+.arc-guest-item [role="alert"], .arc-guest-inbox > [role="alert"] { color: var(--ui-danger); }
+.arc-guest-inbox .ui-button { max-width: 100%; min-height: var(--ui-control-h, 44px); height: auto; white-space: normal; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .arc-mat:has(.arc-guest-review) { min-height: 44px; } }
 .arc-peek { display: inline-flex; flex: none; }
 .arc-peek-t { display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; border-radius: 7px; border: 2px solid var(--bg); background: var(--soft); color: var(--muted); }
 .arc-peek-t + .arc-peek-t { margin-inline-start: -9px; }
@@ -824,6 +836,7 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
 .aa-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 22px 20px; }
 .aa-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 22px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--ui-line); background: var(--ui-raised); }
 .aa-grow { flex: 1; }
+.aa-guest-note { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; color: var(--ui-muted); font-size: var(--ui-text-sm); }
 
 .aa-opt, .aa-tidy { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; font-weight: 600; color: var(--ui-ink); }
 .aa-opt label, .aa-tidy label { cursor: pointer; }

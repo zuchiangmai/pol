@@ -31,6 +31,7 @@ import {
   recordingBreaks,
   resolveRecordSlug,
   type Schema,
+  type ServiceBridge,
   s,
   shortCodeOfId,
   type TranscriptFile,
@@ -53,6 +54,7 @@ import {
 } from "./composition.ts";
 import { eventBlocks, hasArticle, materialKind } from "./event-materials.ts";
 import { pairedArticleBlockOf } from "./fold.ts";
+import { guestInboxCommands } from "./guest-inbox.ts";
 import type { ArcCard, ArcFlip, Archive, ArcMarkTo, ArcNewItem, ArcSharer, Block, Chan, TranscriptMode } from "./model.ts";
 import { PREVIEW_PAGES } from "./model.ts";
 import { formatTranscriptExport, orderedChannelBlocks, parseIntakeText, queryRecordingOptions, wallKindOf } from "./query.ts";
@@ -159,6 +161,7 @@ export interface PublishArticleResult {
 }
 
 interface ArchiveCommandOps {
+  guestInbox?(): ServiceBridge | undefined;
   publishArticle?(input: PublishArticleInput): Promise<PublishArticleResult>;
   saveRecap?(input: SaveRecapInput): Promise<ActionOutcome<SaveRecapResult>>;
   inspectDeliverable?(deliverable: ArchiveDeliverableInput): ActionOutcome<InspectArchiveDeliverableResult>;
@@ -1080,6 +1083,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
     );
 
   const defs = {
+    ...guestInboxCommands(() => ops.guestInbox?.()),
     channels: cmd({
       doc: "List archive channels, collections, and event shelves from local state.",
       effect: "read",

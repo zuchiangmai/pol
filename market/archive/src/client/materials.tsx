@@ -2,6 +2,7 @@ import { isManuscript } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import type { EntryProps, MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import type { EventSlotOwner } from "@pol-market/events";
 import { ArrowRight, BookOpen, ChevronRight, Folder, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
@@ -9,6 +10,8 @@ import { inferredEditionLang, preferredEdition } from "../article-languages.ts";
 import { eventBlocks, eventRecaps, materialKind } from "../event-materials.ts";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
+import type { GuestActions } from "./guest-actions.ts";
+import { GuestInbox } from "./guest-inbox.tsx";
 import { KindIcon, kindsName, nameOf } from "./home.tsx";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { endonym } from "./lib/flip.ts";
@@ -25,6 +28,7 @@ import { tidyOptions } from "./tidy.tsx";
 import "./archive.css";
 
 export interface MaterialsFace {
+  readonly guest?: GuestActions;
   readonly hooks: {
     readonly archive: Source<Archive>;
     readonly pref: Source<ArchivePref>;
@@ -207,13 +211,17 @@ function UploadButton({
   w,
   c,
   agent,
+  from,
+  guest,
 }: {
   readonly p: UploadProps;
   readonly w: Archive;
   readonly c: Chan;
   readonly agent?: boolean;
+  readonly from?: string;
+  readonly guest?: GuestActions;
 }): ReactNode {
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(!!from);
   const [notice, setNotice] = useState<string>();
   useEffect(() => {
     if (!notice) return;
@@ -221,6 +229,10 @@ function UploadButton({
     return () => clearTimeout(timer);
   }, [notice]);
   const { t } = p;
+  const close = () => {
+    setAdding(false);
+    if (from) p.go(from, { replace: true });
+  };
   return (
     <>
       <button
@@ -240,7 +252,33 @@ function UploadButton({
           {notice}
         </span>
       )}
-      {adding ? <Adding p={p} w={w} c={c} close={() => setAdding(false)} notify={agent ? setNotice : p.toast} /> : null}
+      {adding &&
+        (guest ? (
+          <AddSheet
+            locked
+            dest={c.id}
+            api={{
+              guest: true,
+              dests: () => [{ id: c.id, kind: "event", title: c.title, files: true, open: true }],
+              have: () => [],
+              card: async () => null,
+              addItem: (_, item) => guest.submit(c.ref, item),
+              me: "",
+              people: () => [],
+              preview: p.preview,
+              unpreview: p.unpreview,
+            }}
+            onClose={close}
+            onAdded={(n) => {
+              close();
+              p.toast(t("Sent {n}. They’ll be public once the host approves them.", { n }));
+            }}
+            onSee={close}
+            t={t}
+          />
+        ) : (
+          <Adding p={p} w={w} c={c} close={close} notify={agent ? setNotice : p.toast} />
+        ))}
     </>
   );
 }
@@ -376,30 +414,58 @@ export function ArchiveEventUpload(p: EntryProps<"demos.materials", MaterialsFac
 function Entry({ p, here, wide }: { readonly p: MaterialsProps; readonly here: Here; readonly wide: boolean }): ReactNode {
   const { useFile, t } = p;
   const { w, c, items, waiting, uploads } = here;
-  if (!c || (!items.length && !waiting && !uploads)) return null;
+  const direct = p.surface === "public" && p.upload;
+  if (direct && (!w.read || (!c && w.syncing))) return <SectionSkeleton variant="rows" label={t("Loading…")} />;
+  const inbox =
+    p.guestUpload && w.read && !w.closed && c?.kind === "event" && c.ref === p.sub && c.ev?.review === "ok" && c.ev.state !== "cancelled"
+      ? p.guest
+      : undefined;
+  const guest = p.surface === "public" && !uploads ? inbox : undefined;
+  if (direct && !uploads && !guest)
+    return (
+      <a href={p.from} data-replace="">
+        {t("Uploads aren’t available for this event.")}
+      </a>
+    );
+  if (!c || (!items.length && !waiting && !uploads && !inbox)) return null;
+  const review = inbox && w.me && c.ev && ((c.ev.hosts ?? [c.ev.host]).includes(w.me) || w.cities.get(c.city)?.coordinators.has(w.me));
   const kinds = kindsLine(items, t);
   const publicWorks = p.surface === "public" && p.phase === "after" && items.some((b) => b.kind === "recap");
   return (
-    <div className={wide ? "arc-mat wide" : publicWorks ? "arc-mat arc-mat-published" : "arc-mat"}>
-      {items.length || waiting ? (
-        <a className="arc-mat-see" href={eventMatsHref(w, c)} title={kinds}>
-          {publicWorks ? <Folder aria-hidden="true" /> : <Peek items={items} useFile={useFile} />}
-          <span className="arc-mat-t">
-            <span className="arc-mat-n">
-              {publicWorks ? t("All Materials") : t("Material")}
-              <span className="m">{publicWorks ? kinds : t("{n, plural, one {# item} other {# items}}", { n: items.length })}</span>
-              {waiting ? <span className="m">{t("{n} awaiting approval", { n: waiting })}</span> : null}
+    <>
+      <div className={wide ? "arc-mat wide" : publicWorks ? "arc-mat arc-mat-published" : "arc-mat"}>
+        {items.length || waiting ? (
+          <a className="arc-mat-see" href={eventMatsHref(w, c)} title={kinds}>
+            {publicWorks ? <Folder aria-hidden="true" /> : <Peek items={items} useFile={useFile} />}
+            <span className="arc-mat-t">
+              <span className="arc-mat-n">
+                {publicWorks ? t("All Materials") : t("Material")}
+                <span className="m">{publicWorks ? kinds : t("{n, plural, one {# item} other {# items}}", { n: items.length })}</span>
+                {waiting ? <span className="m">{t("{n} awaiting approval", { n: waiting })}</span> : null}
+              </span>
+              {wide && kinds ? <span className="arc-mat-k">{kinds}</span> : null}
             </span>
-            {wide && kinds ? <span className="arc-mat-k">{kinds}</span> : null}
-          </span>
-          {wide ? <span className="arc-mat-go">{t("Open in Archive")}</span> : null}
-          <ChevronRight className="arc-mat-chev" aria-hidden />
-        </a>
-      ) : wide ? (
-        <span className="arc-mat-none">{t("Nothing shared yet")}</span>
+            {wide ? <span className="arc-mat-go">{t("Open in Archive")}</span> : null}
+            <ChevronRight className="arc-mat-chev" aria-hidden />
+          </a>
+        ) : wide ? (
+          <span className="arc-mat-none">{t("Nothing shared yet")}</span>
+        ) : null}
+        {uploads || guest ? (
+          <UploadButton
+            key={`${w.me}:${c.id}:${!!direct}:${uploads}`}
+            p={p}
+            w={w}
+            c={c}
+            {...(direct ? { from: p.from } : {})}
+            {...(guest ? { guest } : {})}
+          />
+        ) : null}
+      </div>
+      {inbox && review ? (
+        <GuestInbox key={`${w.me}:${c.id}`} api={inbox} event={c.ref} title={c.title} firstPage={p.firstPage} t={t} />
       ) : null}
-      {uploads ? <UploadButton key={`${w.me}:${c.id}`} p={p} w={w} c={c} /> : null}
-    </div>
+    </>
   );
 }
 

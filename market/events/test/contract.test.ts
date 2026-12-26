@@ -46,6 +46,8 @@ describe("L1 frozen contracts", () => {
       readonly surface: EventSurface;
       readonly role: EventRole;
       readonly from: InternalRoute;
+      readonly guestUpload?: true;
+      readonly upload?: true;
     }>();
     const owner: EventSlotOwner = { event: key, sub: key.event, phase: "day", surface: "live", role: "host", from: "/events" };
     // @ts-expect-error from must be an internal route

@@ -157,24 +157,24 @@ test("twenty real loader cycles leave one agent and no idle paid requests, inclu
   const baseline = vi.getTimerCount();
   await toggle(app, "ai", true);
   await toggle(app, "demos", true);
-  expect(names()).toEqual([]);
+  expect(names()).toEqual(["eventinbox"]);
   for (let cycle = 0; cycle < 20; cycle++) {
     await toggle(app, "quota", true);
-    expect(names()).toEqual(["ai", "demos", "quota"]);
+    expect(names()).toEqual(["ai", "demos", "eventinbox", "quota"]);
     expect(keys()).toEqual(["ai.tokens", "demos.tokens", "garden.records"]);
     expect(app.ctx.get("demos")).toBeDefined();
     await toggle(app, "ai", false);
-    expect(names()).toEqual(["demos", "quota"]);
+    expect(names()).toEqual(["demos", "eventinbox", "quota"]);
     await vi.advanceTimersByTimeAsync(180_000);
     await toggle(app, "ai", true);
     if (cycle % 2 === 0) {
       await vi.advanceTimersByTimeAsync(65_000);
       await toggle(app, "demos", false);
-      expect(names()).toEqual(["ai", "quota"]);
+      expect(names()).toEqual(["ai", "eventinbox", "quota"]);
       expect(keys()).toEqual(["ai.tokens", "garden.records"]);
     }
     await toggle(app, "quota", false);
-    expect(names()).toEqual([]);
+    expect(names()).toEqual(["eventinbox"]);
     expect(closed).toHaveBeenCalledTimes(cycle + 1);
     expect(app.ctx.get("demos")).toBeUndefined();
     await vi.advanceTimersByTimeAsync(65_000);

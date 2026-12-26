@@ -1,6 +1,7 @@
 import { hostsEvent, isStandIn } from "@pol/app-kit";
 import { type InternalRoute, withFrom } from "@pol/contract/routes";
 import { shortName } from "@pol/ui";
+import { ButtonLink } from "@pol/ui-kit/button";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Link2 } from "lucide-react";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
@@ -8,7 +9,7 @@ import type { Ev, PublicEventView } from "../model.ts";
 import { slotOwnerOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
 import { CAL, Raw } from "./icons.tsx";
-import { coverOf, evSlug, handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
+import { coverOf, evSlug, handleOf, isAccountHost, type Kit, materialOwner, type T } from "./kit.ts";
 import { ics, phase, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
 import {
@@ -45,7 +46,10 @@ export function PublicPage(props: PageProps): ReactNode {
   const speakers = speakersOf(e);
   const speaking = new Set(speakers.flatMap((p) => p.did ?? []));
   const hosts = facesOf(e, k.city).filter((face) => !("who" in face && speaking.has(face.who)));
-  const strip = (): ReactNode => k.renderSlot("events.strip", slotOwner);
+  const strip = (): ReactNode =>
+    k.renderSlot("events.strip", materialOwner(slotOwner, props.materials), {
+      fallback: props.materials === "available" ? <ButtonLink href={`${slotOwner.from}/upload`}>{t("Upload Materials")}</ButtonLink> : null,
+    });
   const hosting = hostsEvent(view.role);
   const showPastFeedbackBar = props.role === "host" && m === "after" && !e.archived && k.closed === undefined;
   const copyFeedbackLink = run(async () => {
@@ -129,7 +133,9 @@ export function PublicPage(props: PageProps): ReactNode {
         }}
         strip={strip}
       />
-      {hosting && (view.phase === "day" || view.phase === "after") && k.closed === undefined ? <Strip slot={strip} /> : null}
+      {(at === "before" && props.materials) || (hosting && (at === "day" || at === "after") && k.closed === undefined) ? (
+        <Strip slot={strip} />
+      ) : null}
       {e.about?.trim() ? (
         <>
           <h4 className="ev-sec">

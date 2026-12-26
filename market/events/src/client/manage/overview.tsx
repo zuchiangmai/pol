@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { Ev } from "../../model.ts";
 import { attendanceCounts, eventKeyOf } from "../../select.ts";
 import type { PageProps } from "../event.tsx";
-import { errorText, evSlug, type Kit } from "../kit.ts";
+import { errorText, evSlug, type Kit, materialOwner } from "../kit.ts";
 import { tally } from "../lib/ev.ts";
 import { Count, REVIEW, rejected, reviewOf } from "../parts.tsx";
 import { exportGuests } from "./csv.ts";
@@ -69,7 +69,7 @@ function Before(props: PageProps): ReactNode {
           )}
         </div>
       </Panel>
-      {live ? <div className="ev-strip">{k.renderSlot("events.strip", owner)}</div> : null}
+      {live ? <div className="ev-strip">{k.renderSlot("events.strip", materialOwner(owner, props.materials))}</div> : null}
       <Panel>
         <Row icon={<Users aria-hidden />} title={t("Hosts and collaborators")} sub={hostsLine(k, e)} href={`${home}/settings`} />
         <Row
@@ -130,7 +130,7 @@ function After(props: PageProps): ReactNode {
           </div>
         ))}
       </dl>
-      {k.renderSlot("events.recap", owner)}
+      {k.renderSlot("events.recap", materialOwner(owner, props.materials))}
       <PostHint k={k} e={e} owner={owner} />
       <Panel title={t("Follow-up", { $ctx: "Post-event manage page card: export the list, copy to run the next one" })}>
         <Row icon={<Download aria-hidden />} title={t("Export Guest List")} sub={t("CSV, made on this device")} onClick={run(dump)} />

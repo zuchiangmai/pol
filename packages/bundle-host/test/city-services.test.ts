@@ -88,14 +88,20 @@ afterEach(async () => {
   delete process.env.POL_TEST_ART_KEY;
 });
 
-test("the rows are off in pol-host: a city turns a service on in its patch", async () => {
+test("the event inbox and quota are on by default and only guest submission allows anonymous calls", async () => {
   const city = await start([]);
   expect(
     host?.ctx
       .get("svc")
       ?.services.of(city)
-      .map((p) => p.description.name),
-  ).toEqual(["quota"]);
+      .map((p) => p.description.name)
+      .sort(),
+  ).toEqual(["eventinbox", "quota"]);
+  const { svcs } = await listServices(origin);
+  expect(Object.keys(svcs)).toEqual(["eventinbox"]);
+  const calls = host?.ctx.get("svc")?.services.get(city, "eventinbox")?.description.calls ?? {};
+  expect(Object.keys(calls).filter((name) => calls[name]?.anon)).toEqual(["submit"]);
+  await expect(callService(origin, "eventinbox", "list", { event: "unknown" })).rejects.toMatchObject({ status: 403 });
 });
 
 test("a statement signed as a DID the directory does not know is refused with 401, as one that does not pass", async () => {
@@ -119,8 +125,8 @@ test("ai with a key, open to anyone: listed and called through zu-svc; its state
       ?.services.of(city)
       .map((p) => p.description.name)
       .sort(),
-  ).toEqual(["ai", "quota"]);
-  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["ai"]);
+  ).toEqual(["ai", "eventinbox", "quota"]);
+  expect(Object.keys((await listServices(origin)).svcs).sort()).toEqual(["ai", "eventinbox"]);
   await expect(callService(origin, "ai", "state", {})).rejects.toMatchObject({ err: "deny", status: 403 });
 });
 
@@ -129,7 +135,7 @@ test("ai without a key: not listed for anyone but coordinators", async () => {
     { op: "disabled", id: "ai", disabled: false },
     { op: "config", id: "ai", config: { keyEnv: "POL_TEST_AI_KEY", probeMs: 0 } },
   ]);
-  expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
+  expect(Object.keys((await listServices(origin)).svcs).sort()).toEqual(["eventinbox"]);
   await expect(callService(origin, "ai", "chat", { messages: [] })).rejects.toMatchObject({ status: 401 });
 });
 
@@ -185,7 +191,7 @@ test("art through the loader: a round drawn by a stand-in for OpenRouter, each p
       { op: "disabled", id: "art", disabled: false },
       { op: "config", id: "art", config: { keyEnv: "POL_TEST_ART_KEY", who: "anyone", base } },
     ]);
-    expect(Object.keys((await listServices(origin)).svcs)).toEqual(["art"]);
+    expect(Object.keys((await listServices(origin)).svcs).sort()).toEqual(["art", "eventinbox"]);
     await vi.waitFor(() => expect(asked).toContain("GET /api/v1/key"));
     const { job } = await callService(origin, "art", "start", { prompt: "a lighthouse", n: 2 });
     let got: Record<string, unknown> = {};
@@ -212,7 +218,7 @@ test("stt reads blobs from the host's own store: one it does not hold is gone", 
     { op: "disabled", id: "stt", disabled: false },
     { op: "config", id: "stt", config: { keyEnv: "POL_TEST_STT_KEY", who: "anyone", probeMs: 0 } },
   ]);
-  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["stt"]);
+  expect(Object.keys((await listServices(origin)).svcs).sort()).toEqual(["eventinbox", "stt"]);
   const ref = Cid.of(RAW, new TextEncoder().encode("not held"));
   await expect(callService(origin, "stt", "start", { ref })).rejects.toMatchObject({ err: "gone", status: 400 });
   delete process.env.POL_TEST_STT_KEY;
@@ -223,7 +229,7 @@ test("link and geo need no key: listed for whom their rows allow", async () => {
     { op: "disabled", id: "link", disabled: false },
     { op: "disabled", id: "geo", disabled: false },
   ]);
-  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["geo"]);
+  expect(Object.keys((await listServices(origin)).svcs).sort()).toEqual(["eventinbox", "geo"]);
   await expect(callService(origin, "geo", "find", { q: "x" })).rejects.toMatchObject({ err: "bad", status: 400 });
 });
 
@@ -231,7 +237,7 @@ test("shot: on without a browser it fails at load and says what to set; with one
   await start([{ op: "disabled", id: "shot", disabled: false }]);
   const failures = await audit((host as unknown as App).loader, []);
   expect(failures.map((f) => [f.id, f.reason])).toEqual([["shot", expect.stringMatching(/set browser to the path/)]]);
-  expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
+  expect(Object.keys((await listServices(origin)).svcs).sort()).toEqual(["eventinbox"]);
   await host?.dispose();
   host = undefined;
   rmSync(dir, { recursive: true, force: true });
@@ -245,20 +251,20 @@ test("shot: on without a browser it fails at load and says what to set; with one
     { op: "disabled", id: "shot", disabled: false },
   ]);
   expect(await audit((host as unknown as App).loader, [])).toEqual([]);
-  expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
+  expect(Object.keys((await listServices(origin)).svcs).sort()).toEqual(["eventinbox"]);
   expect(
     (host as unknown as App).ctx
       .get("svc")
       ?.services.of(city)
       .map((p) => p.description.name)
       .sort(),
-  ).toEqual(["quota", "shot"]);
+  ).toEqual(["eventinbox", "quota", "shot"]);
   await expect(callService(origin, "shot", "start", { url: "http://10.0.0.1/" })).rejects.toMatchObject({ status: 401 });
 });
 
 test("sola: residents and coordinators see it; with auto on, the intake runs as the city and stops with the host", async () => {
   await start([{ op: "disabled", id: "sola", disabled: false }]);
-  expect(Object.keys((await listServices(origin)).svcs)).toEqual([]);
+  expect(Object.keys((await listServices(origin)).svcs).sort()).toEqual(["eventinbox"]);
   await expect(callService(origin, "sola", "state", {})).rejects.toMatchObject({ status: 401 });
   await host?.dispose();
   host = undefined;
@@ -285,8 +291,8 @@ test("echo: off until turned on; when enabled, exposes public read state and sna
       ?.services.of(city)
       .map((p) => p.description.name)
       .sort(),
-  ).toEqual(["echo", "quota"]);
-  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["echo"]);
+  ).toEqual(["echo", "eventinbox", "quota"]);
+  expect(Object.keys((await listServices(origin)).svcs).sort()).toEqual(["echo", "eventinbox"]);
   const st = await callService(origin, "echo", "state", {});
   expect(st).toBeDefined();
   const snap = (await callService(origin, "echo", "snapshot", {})) as { snapshot?: string };
@@ -298,7 +304,7 @@ test("echo: off until turned on; when enabled, exposes public read state and sna
 
 test("live: issues blind POPRF pass to resident and relays unauthenticated anonymous say and like as city records", async () => {
   const city = await start([{ op: "disabled", id: "live", disabled: false }]);
-  expect(Object.keys((await listServices(origin)).svcs)).toEqual(["live"]);
+  expect(Object.keys((await listServices(origin)).svcs).sort()).toEqual(["eventinbox", "live"]);
 
   const didSvc = (host as unknown as App).ctx.get("did");
   const recordsSvc = (host as unknown as App).ctx.get("records");

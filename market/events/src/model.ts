@@ -50,6 +50,8 @@ export interface EventSlotOwner {
   readonly surface: EventSurface;
   readonly role: EventRole;
   readonly from: InternalRoute;
+  readonly guestUpload?: true;
+  readonly upload?: true;
 }
 
 /**

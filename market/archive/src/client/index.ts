@@ -17,6 +17,7 @@ import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
 import { type ArcFlip, type ArcNewItem, type ArcSharer, type ArcTape, type ArcTapePart, PREVIEW_PAGES } from "../model.ts";
 import { ArchiveCard, type ArchiveCardFace, ArchiveRecapsCard, ArchiveRecordingsCard, topicOptions } from "./card.tsx";
+import { guestActions } from "./guest-actions.ts";
 import { openDeck, recentPresentation } from "./lib/deck.ts";
 import { buildAlignPayload, draftFlips, parseAlignResult } from "./lib/flip.ts";
 import { bytesOf, shrink } from "./lib/image.ts";
@@ -899,6 +900,7 @@ export function apply(ctx: Context): void {
   );
 
   const block: MaterialsFace = {
+    guest: guestActions(cmds),
     hooks: { archive, pref: model.sources.pref, names },
     setPref: face.setPref,
     add: face.add,

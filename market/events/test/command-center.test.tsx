@@ -206,18 +206,18 @@ describe("the manage page follows the event's phase", () => {
     let s = slots();
     await open(`${READING}/manage`, [before()], { renderSlot: s.renderSlot });
     expect(ownerOf(s.seen, "events.next")).toEqual({ ...base, phase: "before", surface: "prepare" });
-    expect(ownerOf(s.seen, "events.strip")).toEqual({ ...base, phase: "before", surface: "prepare" });
+    expect(ownerOf(s.seen, "events.strip")).toEqual({ ...base, guestUpload: true, phase: "before", surface: "prepare" });
 
     s = slots();
     const live = await open(`${READING}/manage`, [day()], { renderSlot: s.renderSlot });
-    expect(ownerOf(s.seen, "events.strip")).toEqual({ ...base, phase: "day", surface: "live" });
+    expect(ownerOf(s.seen, "events.strip")).toEqual({ ...base, guestUpload: true, phase: "day", surface: "live" });
     await press(button(live.box, "更多工具"));
     expect(ownerOf(s.seen, "events.toolbox")).toEqual({ ...base, phase: "day", surface: "live" });
 
     s = slots();
     await open(`${READING}/manage`, [after()], { renderSlot: s.renderSlot });
     expect(ownerOf(s.seen, "events.next")).toEqual({ ...base, phase: "after", surface: "recap" });
-    expect(ownerOf(s.seen, "events.recap")).toEqual({ ...base, phase: "after", surface: "recap" });
+    expect(ownerOf(s.seen, "events.recap")).toEqual({ ...base, guestUpload: true, phase: "after", surface: "recap" });
 
     s = slots();
     const prep = await open(`${READING}/manage`, [before()], { renderSlot: s.renderSlot });
