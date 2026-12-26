@@ -173,6 +173,7 @@ test("a scanned device or room never shows another name while it opens", async (
     [{ kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] }, "E1 East"],
     [{ kind: "seca", name: "SECA mBCA Pro" }, "体脂与肌肉"],
   ] as const) {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     let answer = () => {};
     const page = await openApp("s/any-01", (d) => {
       const asked = new Promise<void>((ok) => {
@@ -189,7 +190,33 @@ test("a scanned device or room never shows another name while it opens", async (
     await act(async () => answer());
     await flush(1_000);
     expect(title()).toBe(name);
+    expect(document.activeElement?.textContent).toBe(name);
   }
+});
+
+test("the visit number waits for the results instead of starting at 1", async () => {
+  let answer = () => {};
+  const page = await openApp("s/seca-mbca-01", (d) => {
+    person(d);
+    d.fd.kind = async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" });
+    d.seca.idp = async () => "1234567890";
+    d.seca.pending = async () => null;
+    d.seca.shouldWarn = async () => ({ warn: false, queue: 0 });
+    const { rpc } = d.db;
+    const asked = new Promise<void>((ok) => {
+      answer = ok;
+    });
+    const bodyScans: typeof rpc.bodyScans = async (...args) => {
+      await asked;
+      return rpc.bodyScans(...args);
+    };
+    d.db.rpc = new Proxy(rpc, { get: (on, k) => (k === "bodyScans" ? bodyScans : Reflect.get(on, k)) });
+  });
+  expect(page.box.querySelector(".h-tk-h h2")).toBeTruthy();
+  expect(page.box.querySelector(".h-tk-h")?.textContent).not.toContain("到访");
+  await act(async () => answer());
+  await flush(1_000);
+  expect(page.box.querySelector(".h-tk-h")?.textContent).toContain("第 1 次到访");
 });
 
 test("ForceDecks: a page reloaded during the test opens its result, even while the test is still running", async () => {

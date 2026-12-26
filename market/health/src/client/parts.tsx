@@ -17,7 +17,7 @@ import {
   MessageCircle,
   PersonStanding,
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import { deviceTitle } from "./devices/device-names.ts";
@@ -40,6 +40,11 @@ export function Confirm(props: Omit<AlertDialogProps, "container">) {
   return <AlertDialog {...props} container={useSheetHost()} />;
 }
 
+const takeFocus = (at: HTMLHeadingElement | null) => {
+  if (at && (!at.ownerDocument.activeElement || at.ownerDocument.activeElement === at.ownerDocument.body))
+    at.focus({ preventScroll: true });
+};
+
 export function TopBar({
   title,
   sub,
@@ -57,12 +62,6 @@ export function TopBar({
 }) {
   const live = useContext(LiveCtx);
   const switched = back === "desk" && !!live?.switcher;
-  const head = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    const at = head.current;
-    if (at && (!at.ownerDocument.activeElement || at.ownerDocument.activeElement === at.ownerDocument.body))
-      at.focus({ preventScroll: true });
-  }, []);
   return (
     <header className="h-top" data-switch={switched ? "" : undefined}>
       {back === "desk" ? (
@@ -80,12 +79,12 @@ export function TopBar({
       ) : null}
       <div className="h-top-t">
         {wide ? (
-          <h1 ref={head} tabIndex={-1} className={switched ? "visually-hidden" : undefined} data-wide="">
+          <h1 ref={takeFocus} tabIndex={-1} className={switched ? "visually-hidden" : undefined} data-wide="">
             <span className="h-top-n">{title}</span>
             <span className="h-top-w">{wide}</span>
           </h1>
         ) : (
-          <h1 ref={head} tabIndex={-1} className={switched ? "visually-hidden" : undefined}>
+          <h1 key={title === null ? "wait" : "name"} ref={takeFocus} tabIndex={-1} className={switched ? "visually-hidden" : undefined}>
             {title ?? (
               <span className="h-top-wait">
                 <span className="visually-hidden">{t("Opening…")}</span>

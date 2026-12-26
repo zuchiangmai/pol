@@ -530,7 +530,7 @@
   .h-room-join .h-scene { min-block-size: 156px; }
   .h-room-join .h-scene-t b { font-size: 30px; }
   .h-senses { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; font-size: 12px; line-height: 1.35; text-align: center; color: var(--h-muted2); }
-  .h-senses + .h-note { text-align: center; }
+  .h-senses + .h-note, .h-big + .h-note { text-align: center; }
   .h-senses .h-air-i { grid-area: auto; }
   .h-senses li { display: grid; justify-items: center; align-content: start; gap: 6px; overflow-wrap: anywhere; }
   .h-room-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 28px 22px 24px; border-radius: 24px; background: linear-gradient(170deg, color-mix(in srgb, #8fa6cf 30%, var(--h-card)), var(--h-card) 70%); box-shadow: var(--h-card-shadow); }
