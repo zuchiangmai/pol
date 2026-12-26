@@ -8,7 +8,7 @@ import { type DynamoMode, type DynamoSide, REPS, repsOf } from "../../lib/health
 import { TopBar, Waiting } from "../../parts.tsx";
 import { clockOf } from "../clock.ts";
 import { holdScreen, keepLive } from "../live.ts";
-import { DEVICES, deviceTitle } from "../registry.ts";
+import { DEVICES, deviceTitle } from "../registry.tsx";
 import { Choice, failText, NotSaved, Unreadable, useOnce } from "../station-parts.tsx";
 import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";

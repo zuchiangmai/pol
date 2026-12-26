@@ -4,7 +4,7 @@ import { Navigation } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { daysBetween, localToday, useToday } from "../day.ts";
 import { DeviceIcon } from "../devices/device-icon.tsx";
-import { DEVICES, deviceTitle, KINDS, type Kind } from "../devices/registry.ts";
+import { DEVICES, deviceTitle, KINDS, type Kind } from "../devices/registry.tsx";
 import type { Figure } from "../devices/visit/outcome.ts";
 import { Stamp } from "../devices/visit/stamp.tsx";
 import { type Stamped, type Visits, visitDay } from "../devices/visit/visits.ts";

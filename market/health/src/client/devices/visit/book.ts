@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 import { startOf } from "../forcedecks/fd-model.ts";
-import type { Kind } from "../registry.ts";
+import type { Kind } from "../registry.tsx";
 import type { Results } from "./outcome.ts";
 import { type Stamped, type Visits, visitDay } from "./visits.ts";
 

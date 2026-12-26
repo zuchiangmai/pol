@@ -7,7 +7,7 @@ import type { BikeRide, BikeSeries } from "../../lib/health/lab/bike.ts";
 import { Failed } from "../../parts.tsx";
 import { ChangeCard } from "../change-card.tsx";
 import { clockOf } from "../clock.ts";
-import { deviceTitle } from "../registry.ts";
+import { deviceTitle } from "../registry.tsx";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
 import { type Rider, RideVo2, rideVo2, vo2Readings, vo2Text } from "./bike-vo2.tsx";

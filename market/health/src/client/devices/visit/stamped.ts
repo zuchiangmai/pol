@@ -1,5 +1,5 @@
 import type { Deps } from "../../deps.ts";
-import { KINDS, type Kind } from "../registry.ts";
+import { KINDS, type Kind } from "../registry.tsx";
 import type { Stamped } from "./visits.ts";
 
 const keyOf = (kind: Kind): string => `stamp.${kind}`;

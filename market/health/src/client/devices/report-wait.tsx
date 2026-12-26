@@ -2,12 +2,9 @@ import { domain } from "@pol/locale/words";
 import { useEffect, useState } from "react";
 import { Bar } from "../bones.tsx";
 import { Bones } from "../loading/dots.tsx";
-import type { Shape } from "../loading/shapes.ts";
-import { deviceTitle, type Kind } from "./registry.ts";
+import { DEVICES, deviceTitle, type Kind } from "./registry.tsx";
 
 const t = domain("health");
-
-const FIGURE: Readonly<Record<Kind, Shape>> = { seca: "body", fd: "jump", bike: "wheel", dynamo: "grip" };
 
 const SAME_WAIT_MS = 500;
 const LONG_MS = 8_000;
@@ -89,7 +86,7 @@ export function ReportWait({ kind, silent = false }: { kind: Kind; silent?: bool
         <span className="visually-hidden">{t("Opening {name}", { name: deviceTitle(kind) })}</span>
         {long ? <span className="h-rw-long">{t("Taking a little longer than usual.")}</span> : null}
       </p>
-      <Bones shape={FIGURE[kind]}>
+      <Bones shape={DEVICES[kind].shape}>
         <div className="h-card">
           <Bar w="34%" />
           <Bar w="56%" h={20} />

@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Check, History } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { TopBar } from "../parts.tsx";
-import { DEVICES, deviceTitle, type Kind } from "./registry.ts";
+import { DEVICES, deviceTitle, type Kind } from "./registry.tsx";
 import { ReportWait } from "./report-wait.tsx";
 import { tested } from "./station-time.ts";
 

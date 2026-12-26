@@ -1,7 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import type { ReactNode } from "react";
 import { DevicePhoto } from "../device-photo.tsx";
-import { DEVICES, type Kind } from "../registry.ts";
+import { DEVICES, type Kind } from "../registry.tsx";
 import { entryOf, useStampBook } from "./book.ts";
 
 const t = domain("health");

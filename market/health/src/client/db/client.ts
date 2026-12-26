@@ -45,6 +45,7 @@ export interface DbClient {
   onProgress(fn: (p: { op: string; done: number; total: number }) => void): () => void;
   onChanged(fn: () => void): () => void;
   onWritten(fn: () => void): () => void;
+  keptOutside(): void;
   shared(): boolean;
   leading(): boolean;
   stuck(): "waiting" | "silent" | null;
@@ -272,9 +273,13 @@ export function createDbClient(deps: DbDeps): DbClient {
     }, CHANGED_MS);
   };
 
+  const written = () => {
+    for (const fn of [...writtenSubs]) fn();
+  };
+
   const changedBy = (op: string, by: string) => {
     if (!writes(op)) return;
-    if (op !== "syncMerge") for (const fn of [...writtenSubs]) fn();
+    if (op !== "syncMerge") written();
     if (!tabs) return;
     bus?.post({ t: "changed", by });
     if (by !== tabs.id) changedHere();
@@ -446,6 +451,8 @@ export function createDbClient(deps: DbDeps): DbClient {
       case "changed":
         if (msg.by !== me) changedHere();
         return;
+      case "kept":
+        return written();
       case "claim":
         if (msg.tab === me) return;
         claims.set(msg.claimId, { tab: msg.tab, at: msg.at, seen: tabs.now(), ...(msg.soft ? { soft: true } : {}) });
@@ -832,6 +839,10 @@ export function createDbClient(deps: DbDeps): DbClient {
     onWritten(fn) {
       writtenSubs.add(fn);
       return () => void writtenSubs.delete(fn);
+    },
+    keptOutside() {
+      written();
+      bus?.post({ t: "kept" });
     },
     shared: () => tabs !== null,
     leading: () => (tabs ? role === "leader" && serving : status.state === "ready"),

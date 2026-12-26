@@ -239,7 +239,7 @@ export function createDeps(
       await seca.forget();
       await fd.forget();
     },
-    kept: () => lan.changed(),
+    kept: () => db.keptOutside(),
     stamp: () => sync.stamp(),
   });
   const sync: SyncStore = createSyncStore({
@@ -250,6 +250,7 @@ export function createDeps(
     whoop: whoop.link,
     nextAt: async (now) => (await db.rpc.nextAt({ now })).at,
     now: () => Date.now(),
+    changed: () => db.keptOutside(),
     lock,
   });
   const lan = createLan({

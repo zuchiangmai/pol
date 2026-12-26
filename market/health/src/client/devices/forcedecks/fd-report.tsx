@@ -7,7 +7,7 @@ import { digits, unitLabel } from "../../model.ts";
 import { metricName } from "../../names.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
-import { deviceTitle } from "../registry.ts";
+import { deviceTitle } from "../registry.tsx";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
 import { deltaOf, type FdSession, figureOf, KEY, readingsOf, startOf, zoneOf } from "./fd-model.ts";

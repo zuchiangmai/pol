@@ -69,6 +69,22 @@ describe("two tabs open at once", () => {
     expect(b.db.leading()).toBe(true);
   });
 
+  it("tells the tab that holds the database about what another tab kept outside it", async () => {
+    const w = world();
+    const a = w.tab();
+    const b = w.tab();
+    await ready(a.db.open());
+    await ready(b.db.open());
+    const wrote = vi.fn();
+    a.db.onWritten(wrote);
+    b.db.keptOutside();
+    await tick(50);
+    expect(wrote).toHaveBeenCalledTimes(1);
+    a.db.keptOutside();
+    await tick(50);
+    expect(wrote).toHaveBeenCalledTimes(2);
+  });
+
   it("tells the tab that holds the database about writes from any tab, and not about reads", async () => {
     const w = world();
     const a = w.tab();

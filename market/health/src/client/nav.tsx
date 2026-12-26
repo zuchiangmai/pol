@@ -1,20 +1,9 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
-import {
-  ArrowUpFromLine,
-  BedDouble,
-  Bike,
-  Ellipsis,
-  Gauge,
-  History,
-  Layers,
-  LayoutDashboard,
-  MessageCircle,
-  PersonStanding,
-} from "lucide-react";
+import { BedDouble, Ellipsis, History, Layers, LayoutDashboard, MessageCircle } from "lucide-react";
 import { type ReactNode, useContext } from "react";
-import { deviceTitle, type Kind } from "./devices/registry.ts";
+import { DEVICES, deviceTitle, type Kind } from "./devices/registry.tsx";
 import { LiveCtx } from "./parts.tsx";
 
 const t = domain("health");
@@ -48,8 +37,6 @@ interface NavRoom {
   room: string;
   name: string;
 }
-
-const ICON: Record<Kind, ReactNode> = { seca: <PersonStanding />, dynamo: <Gauge />, fd: <ArrowUpFromLine />, bike: <Bike /> };
 
 export function SideNav({
   here,
@@ -108,7 +95,7 @@ export function SideNav({
       {reports.length ? (
         <>
           <p className="h-side-g">{t("Reports")}</p>
-          {reports.map((kind) => item(kind, `health/${kind}`, ICON[kind], deviceTitle(kind)))}
+          {reports.map((kind) => item(kind, `health/${kind}`, DEVICES[kind].icon, deviceTitle(kind)))}
         </>
       ) : null}
       <span className="h-side-sp" />
