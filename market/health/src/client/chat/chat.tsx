@@ -1,4 +1,4 @@
-import { domain, fmt, lang } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import {
   ArrowDown,
@@ -21,42 +21,29 @@ import {
   SquarePen,
   X,
 } from "lucide-react";
-import {
-  type ChangeEvent,
-  type DragEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ChangeEvent, type DragEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AiSteps } from "../ai/ai-steps.tsx";
 import { failLabel } from "../ai/ai-trust.tsx";
 import type { Deps } from "../deps.ts";
 import type { AiFailCode } from "../lib/ai/protocol.ts";
-import { type Node, render } from "../lib/ai/render.ts";
+import { render } from "../lib/ai/render.ts";
 import { msg } from "../lib/ai/wait.ts";
 import { keptOnly } from "../lib/health/db/chat.ts";
 import { uuidv7 } from "../lib/health/uuidv7.ts";
 import { ChatLibraryAsk } from "../library/library-page.tsx";
 import { withdrawnLookup } from "../library/pack-flow.ts";
 import { DotMark } from "../loading/dots.tsx";
-import { readReport, renamePending, saveReport } from "../ocr/ocr-flow.ts";
-import { failText, unnamedText } from "../ocr/ocr-import.tsx";
-import { autoSave } from "../ocr/ocr-review-form.ts";
 import { Confirm, copier, Failed, TopBar, useLive } from "../parts.tsx";
-import { isOcr } from "../review-form.ts";
-import { heardOf } from "../room/room-flow.ts";
 import { askedText, find, type Msg, type Of, parse, quiet, textOf } from "./chat-blocks.ts";
 import { Decide, RecordsCard, ReportCard, SavedCard, Settled } from "./chat-cards.tsx";
 import { Answer, type CiteRead } from "./chat-cite.tsx";
+import { explain, turnDeps } from "./chat-explain.ts";
 import { type Block, historyOf, type Live, runTurn } from "./chat-flow.ts";
 import { hintAt } from "./chat-hint.ts";
-import { reportData } from "./chat-report.ts";
+import { saveCard } from "./chat-save.ts";
 import { SessionList } from "./chat-sessions.tsx";
 import { gateOf, usePaced, useStreamed } from "./chat-stream.ts";
+import { useScrollPin } from "./use-scroll-pin.ts";
 
 const t = domain("health");
 
@@ -309,7 +296,6 @@ function useHint(on: boolean): string {
 }
 
 const offeredNext = new Set<string>();
-const NEAR = 24;
 
 export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: boolean; changed?: () => void }) {
   const route = sub.startsWith("chat/") ? sub.slice(5) : "";
@@ -335,7 +321,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const started = ours?.started ?? 0;
   const [draft, setDraft] = useState("");
   const [touched, setTouched] = useState(false);
-  const [pinned, setPinned] = useState(true);
   const [dragging, setDragging] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const fileIn = useRef<HTMLInputElement>(null);
@@ -350,15 +335,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     if (listing) setDecidedHere(new Set());
   }, [listing]);
   const alive = useRef(true);
-  const page = useRef<HTMLElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const form = useRef<HTMLFormElement>(null);
   const mine = useRef<string | null>(null);
   const asked = useRef(0);
   const latest = useRef(route);
   const loading = useRef<string | null>(null);
-  const follow = useRef(true);
-  const end = useRef<HTMLDivElement>(null);
   const shown = msgs.filter((m) => !quiet(m));
   const askedAt = (k: number): string => {
     const m = shown[k];
@@ -367,32 +347,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const said = live ? t("Answering…") : arrived ? t("The answer is ready.") : "";
   const empty = !opening && !lost && !shown.length && !live;
   const composing = !!ready && !lost && !(opening && !shown.length && !live);
+  const { page, list, form, end, pinned, pin, toEnd, away } = useScrollPin(!listing && composing);
   const hinting = empty && !touched && !draft;
   const hint = useHint(hinting);
-  const scroller = useCallback((): Element | null => page.current?.closest(".h-shell") ?? document.scrollingElement, []);
-  const toEnd = useCallback(
-    (smooth = false) => {
-      const el = scroller();
-      if (!el) return;
-      if (smooth)
-        el.scrollTo?.({
-          top: el.scrollHeight,
-          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-        });
-      else el.scrollTop = el.scrollHeight;
-    },
-    [scroller],
-  );
-  const pin = useCallback((on: boolean) => {
-    follow.current = on;
-    setPinned(on);
-  }, []);
-  const away = (up: boolean) => {
-    const shell = scroller();
-    if (!follow.current || !up || !shell) return;
-    if (shell.scrollHeight - shell.scrollTop - shell.clientHeight > NEAR + 1) pin(false);
-  };
-
   useEffect(() => {
     if (!db) return;
     void deps.ai.usable().then(
@@ -447,30 +404,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       );
     });
   }, [deps, db, route, listing, pin, reads]);
-  useEffect(() => {
-    const mark = end.current;
-    const shell = scroller();
-    if (!mark || listing || !composing) return;
-    const seen =
-      typeof IntersectionObserver === "undefined"
-        ? null
-        : new IntersectionObserver(
-            ([e]) => {
-              if (e?.isIntersecting) {
-                if (!follow.current) pin(true);
-              } else if (follow.current) pin(false);
-            },
-            { root: shell === document.scrollingElement ? null : shell, rootMargin: `0px 0px ${NEAR}px 0px` },
-          );
-    seen?.observe(mark);
-    const grew = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => follow.current && toEnd());
-    for (const el of [list.current, page.current, shell]) if (el) grew?.observe(el);
-    if (form.current) grew?.observe(form.current, { box: "border-box" });
-    return () => {
-      seen?.disconnect();
-      grew?.disconnect();
-    };
-  }, [listing, composing, scroller, toEnd, pin]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -546,13 +479,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     else if (here(session)) setMsgs((m) => (m.some((x) => x.uid === answer.uid) ? m : [...m, answer]));
     return kept;
   };
-  const turnDeps = () => ({
-    ai: deps.ai,
-    db: deps.db.rpc,
-    heard: async () => heardOf(await deps.room.stays()),
-    now: deps.now,
-    lang: lang(),
-  });
   const answered = async (session: string, ctl: AbortController, turn: () => Promise<Block[]>) => {
     const crashed = (e: unknown): Block[] => [
       { type: "error", code: "crash", detail: msg(e).slice(0, 2000) },
@@ -565,7 +491,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     if (!ctl) return;
     await answered(session, ctl, () =>
       runTurn(
-        turnDeps(),
+        turnDeps(deps),
         historyOf(before),
         q,
         (l) => deps.chat.live(ctl, l),
@@ -648,53 +574,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     if (!at) return;
     const ctl = deps.chat.start(at.session);
     if (!ctl) return;
-    await answered(at.session, ctl, () => explain(file, at.before, ctl));
-  };
-  const explain = async (file: File, asked: Msg[], ctl: AbortController): Promise<Block[]> => {
-    const usable = !!(await deps.ai.usable().catch(() => null));
-    const r = await readReport(
-      {
-        db: deps.db,
-        now: deps.now,
-        ai: usable ? deps.ai : null,
-        signal: ctl.signal,
-        cancelled: () => ctl.signal.aborted,
-        onStep: (s) => deps.chat.step(ctl, s),
-      },
-      file,
-    );
-    if (!r.ok) {
-      const why = r.code === "empty" ? t("No test results were found in this file.") : failText(r.code, r.ai) || t("Stopped");
-      return [{ type: "notice", text: why, failed: true }];
-    }
-    const scan = r.input.pages.some((p) => "img" in p);
-    const card: Block = { type: "report", name: file.name, sha: r.input.sha, scan, got: r.got };
-    const before: Block[] = r.seen
-      ? [{ type: "notice", text: t("You uploaded this report before. It is read again; saving it will not record anything twice.") }]
-      : [];
-    deps.chat.again(ctl, [card, ...before]);
-    const blocks = await runTurn(
-      turnDeps(),
-      historyOf(asked),
-      reportData(file.name, r.got, scan),
-      (l) => deps.chat.live(ctl, { ...l, blocks: [card, ...before, ...l.blocks] }),
-      ctl.signal,
-      (s) => deps.chat.step(ctl, s),
-      { kind: "report", scan, got: r.got },
-    );
-    const cut: Block[] =
-      r.input.total > r.input.pages.length
-        ? [
-            {
-              type: "notice",
-              text: t("This file has {total} pages; only the first {n} were read. Upload the rest separately.", {
-                total: r.input.total,
-                n: r.input.pages.length,
-              }),
-            },
-          ]
-        : [];
-    return [card, ...before, ...cut, ...blocks];
+    await answered(at.session, ctl, () => explain(deps, file, at.before, ctl));
   };
   const takes = (e: DragEvent) => composing && e.dataTransfer.types.includes("Files");
   const over = (e: DragEvent) => {
@@ -760,70 +640,17 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     return decided.get(of) ?? (old?.of && old.of > of ? old : undefined);
   };
   const review = () => deps.shell.go("health/review");
-  const keepMatched = async (importId: number): Promise<{ saved: number; left: number; id?: number }> => {
-    const item = (await deps.db.rpc.reviews()).find((i) => i.importId === importId);
-    const c = item?.candidates;
-    if (!isOcr(c)) return { saved: 0, left: 0 };
-    const codes = [...new Set(c.items.flatMap((x) => (x.code ? [x.code] : [])))];
-    const known = new Map((codes.length ? await deps.db.rpc.metricsByCode({ codes }) : []).map((m) => [m.code, m]));
-    const plan = autoSave(c, known);
-    if (!plan) return { saved: 0, left: c.items.length };
-    try {
-      const res = await deps.db.rpc.confirmReview({
-        importId,
-        rows: plan.rows,
-        text: c.text,
-        strict: true,
-        noOverwrite: true,
-        keep: plan.keep,
-      });
-      return { saved: res.written, left: plan.left, id: res.importId };
-    } catch {
-      deps.shell.toast(t("Couldn't save the matched results right away; the whole report is waiting in review"), true);
-      return { saved: 0, left: c.items.length };
-    }
-  };
-  const keepAll = async (ids: readonly number[]): Promise<{ saved: number; left: number; id?: number }> => {
-    let id: number | undefined;
-    let saved = 0;
-    let left = 0;
-    for (const from of ids) {
-      const r: Awaited<ReturnType<typeof keepMatched>> = await keepMatched(from).catch(() => ({ saved: 0, left: 1 }));
-      id = r.id ?? id;
-      saved += r.saved;
-      left += r.left;
-    }
-    return { saved, left, ...(id === undefined ? {} : { id }) };
-  };
   const decide = async (b: Of<"report">, of: string, save: boolean) => {
     if (!sid || live) return;
     markDecided(of);
-    let done: Block = { type: "report_done", sha: b.sha, of, saved: false };
+    let done: Of<"report_done"> = { type: "report_done", sha: b.sha, of, saved: false };
     if (save) {
       const from = latest.current;
-      const flow = { db: deps.db, now: deps.now, ai: deps.ai };
-      const r = await saveReport(flow, { sha: b.sha, scan: b.scan }, b.got);
-      if (!r.ok && r.code !== "dup") return deps.shell.toast(failText(r.code, r.ai), true);
-      const again = r.ok
-        ? null
-        : await renamePending(flow, b.sha, b.got).catch((): { ids: number[]; failed?: AiFailCode } => ({ ids: [] }));
-      const failed = r.ok ? r.unnamed : again?.failed;
-      if (failed) deps.shell.toast(unnamedText(failed), true);
-      const { saved, left, id } = await keepAll(r.ok ? [r.importId] : (again?.ids ?? []));
-      const earlier =
-        (r.ok && !saved && !left) || (!r.ok && !again?.ids.length && (await deps.db.rpc.blobKept({ sha: b.sha }).catch(() => false)));
-      done = {
-        type: "report_done",
-        sha: b.sha,
-        of,
-        saved: true,
-        ...(r.ok ? { items: r.items, matched: r.matched, importId: id ?? r.importId } : {}),
-        ...(saved ? { confirmed: saved } : {}),
-        ...(saved && left ? { pending: left } : {}),
-        ...(earlier ? { earlier: true as const } : {}),
-      };
+      const kept = await saveCard(deps, b, of);
+      if (!kept) return;
+      done = kept;
       changed?.();
-      if (!saved && !earlier && alive.current && latest.current === from) review();
+      if (!done.confirmed && !done.earlier && alive.current && latest.current === from) review();
     }
     if (await reply(sid, [done]))
       setMsgs((list) =>

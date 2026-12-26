@@ -292,7 +292,19 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     },
 
     exportRows(a: { from: number; to?: number }): ExportRow[] {
-      const rows = db.all<Record<string, any>>(
+      const rows = db.all<{
+        code: string;
+        name: string;
+        unit: string;
+        agg: string;
+        start_ms: number;
+        end_ms: number | null;
+        tz_min: number;
+        value: number | string | null;
+        corrected: number;
+        connector: string;
+        detail: string | null;
+      }>(
         `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.tz_min, o.value, o.corrected, s.connector, o.detail
            FROM v_observation o
            JOIN metric m ON m.id = o.metric_id

@@ -46,7 +46,31 @@ function rawOf(detail: unknown): LatestRow["raw"] {
   }
 }
 
-function rowOf(r: Record<string, any>): LatestRow {
+interface ObsWithSource {
+  code: string;
+  name: string;
+  unit: string;
+  agg: string;
+  start_ms: number;
+  end_ms: number | null;
+  tz_min: number;
+  value: number | string | null;
+  corrected: number;
+  connector: string;
+  external_id: string;
+  source_name: string;
+  import_meta: string | null;
+  detail: string | null;
+}
+
+interface DayTotal {
+  sum: number;
+  connector: string;
+  external_id: string;
+  source_name: string;
+}
+
+function rowOf(r: ObsWithSource): LatestRow {
   const by = r.connector === "staff" ? (parseMeta(r.import_meta) as { by?: string }).by : undefined;
   const cmp = r.corrected ? undefined : comparatorOf(r.detail);
   const raw = r.connector === "manual" && !r.corrected ? rawOf(r.detail) : undefined;
@@ -58,7 +82,7 @@ function rowOf(r: Record<string, any>): LatestRow {
     start_ms: num(r.start_ms),
     end_ms: r.end_ms === null ? null : num(r.end_ms),
     tz_min: num(r.tz_min),
-    value: r.value as LatestRow["value"],
+    value: r.value,
     corrected: !!r.corrected,
     connector: r.connector,
     externalId: r.external_id,
@@ -98,11 +122,11 @@ export function latestRows(db: Db): LatestRow[] {
     for (const id of db.all<{ id: number }>("SELECT id FROM metric").map((r) => num(r.id))) {
       const ms = top.all<{ ms: number | null }>([id])[0]?.ms;
       if (ms === null || ms === undefined) continue;
-      const r = pick.all<Record<string, any>>([id, ms])[0];
+      const r = pick.all<ObsWithSource>([id, ms])[0];
       if (!r) continue;
       const day =
         r.agg === "cumulative" && r.connector !== "lab"
-          ? total.all<Record<string, any>>([id, localDay(num(r.start_ms), num(r.tz_min))])[0]
+          ? total.all<DayTotal>([id, localDay(num(r.start_ms), num(r.tz_min))])[0]
           : undefined;
       const summed = day && num(day.sum) !== r.value ? day : null;
       out.push(
@@ -143,6 +167,7 @@ export function latestRows(db: Db): LatestRow[] {
   }
   return out;
 }
+
 export function historyRows(db: Db, a: { codes: string[] }): LatestRow[] {
   const read = db.prepare(
     `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.tz_min, o.value, o.corrected,
@@ -157,7 +182,7 @@ export function historyRows(db: Db, a: { codes: string[] }): LatestRow[] {
   try {
     return a.codes.flatMap((code) => {
       const out: LatestRow[] = [];
-      for (const r of read.all<Record<string, any>>([code])) {
+      for (const r of read.all<ObsWithSource>([code])) {
         if (out.at(-1)?.start_ms === num(r.start_ms)) continue;
         if (out.length === HISTORY_MAX) break;
         out.push(rowOf(r));
