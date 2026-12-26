@@ -108,7 +108,7 @@ const WEIGHT = "loinc:29463-7";
 
 function bike(d: Deps, o: { open?: boolean; check?: () => Promise<unknown> } = {}) {
   const started: string[] = [];
-  d.fd.kind = async () => ({ ok: true, kind: "bike", name: "KICKR" }) as Awaited<ReturnType<Deps["fd"]["kind"]>>;
+  d.deviceKind = async () => ({ ok: true, kind: "bike", name: "KICKR" }) as Awaited<ReturnType<Deps["deviceKind"]>>;
   d.bikeLive = (_, on) => {
     on.state({ state: "available", detail: "idle", since: null, open: 0 });
     on.sample({ at: NOW, power: 0, cadence: 0, speed: 0, distance: 0, hr: 70 });
@@ -555,7 +555,7 @@ test("an old ride of one's own doesn't hide that someone else is riding", async 
 
 const FD = "forcedecks-01";
 function plates(d: Deps, results: Awaited<ReturnType<Deps["fd"]["check"]>>[], registered: unknown[] = []) {
-  d.fd.kind = async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 });
+  d.deviceKind = async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 });
   d.fd.saved = async () => ({ ext: "e", feed: "f", label: "K7Q2" });
   d.fd.follow = (_, w) => {
     const r = results.length > 1 ? results.shift() : results[0];

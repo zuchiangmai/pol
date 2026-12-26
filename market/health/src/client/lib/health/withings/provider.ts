@@ -1,9 +1,9 @@
 import type { Get, Provider } from "../cloud/link.ts";
 import { localDay } from "../score/sleep/clock.ts";
+import { DAY_MS } from "../time.ts";
 import { decode, MEAS_TYPES } from "./decode.ts";
 
 const MAX_PAGES = 40;
-const DAY = 86_400_000;
 const SLEEP_FIELDS =
   "total_sleep_time,lightsleepduration,remsleepduration,deepsleepduration,sleep_efficiency,sleep_latency,wakeupduration,wakeupcount,hr_average,hr_min,rr_average,apnea_hypopnea_index,sleep_score";
 const ACTIVITY_FIELDS = "steps,distance,elevation,calories,totalcalories";
@@ -90,8 +90,8 @@ export const WITHINGS: Provider = {
       "measuregrps",
     );
     const sleeps: Record<string, unknown>[] = [];
-    for (let at = from; localDay(at, tz) <= localDay(now, tz); at += 7 * DAY) {
-      const to = Math.min(at + 6 * DAY, now);
+    for (let at = from; localDay(at, tz) <= localDay(now, tz); at += 7 * DAY_MS) {
+      const to = Math.min(at + 6 * DAY_MS, now);
       const p = await pages(
         get,
         "v2/sleep",

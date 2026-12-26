@@ -14,7 +14,7 @@ import {
   PersonStanding,
 } from "lucide-react";
 import { type ReactNode, useContext } from "react";
-import { deviceTitle } from "./devices/device-names.ts";
+import { deviceTitle, type Kind } from "./devices/registry.ts";
 import { LiveCtx } from "./parts.tsx";
 
 const t = domain("health");
@@ -42,12 +42,14 @@ export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) 
   );
 }
 
-type Here = At | "all" | "room" | "seca" | "fd" | "bike" | "dynamo" | null;
+type Here = At | "all" | "room" | Kind | null;
 
 interface NavRoom {
   room: string;
   name: string;
 }
+
+const ICON: Record<Kind, ReactNode> = { seca: <PersonStanding />, dynamo: <Gauge />, fd: <ArrowUpFromLine />, bike: <Bike /> };
 
 export function SideNav({
   here,
@@ -55,14 +57,14 @@ export function SideNav({
   room = null,
   roomPast = false,
   roomKnown = true,
-  reports = { seca: false, fd: false, bike: false, dynamo: false },
+  reports = [],
 }: {
   here: Here;
   go: (path: string) => void;
   room?: NavRoom | null;
   roomPast?: boolean;
   roomKnown?: boolean;
-  reports?: { seca: boolean; fd: boolean; bike: boolean; dynamo?: boolean };
+  reports?: readonly Kind[];
 }) {
   const live = useContext(LiveCtx);
   const item = (id: Here, path: string, icon: ReactNode, label: string, note?: string) => (
@@ -103,13 +105,10 @@ export function SideNav({
           : roomPast
             ? item("room", "health/sleep-room/history", <History />, t("Stay History"))
             : item("room", "health/sleep-room", <BedDouble />, t("About the Sleep Room"))}
-      {reports.seca || reports.fd || reports.bike || reports.dynamo ? (
+      {reports.length ? (
         <>
           <p className="h-side-g">{t("Reports")}</p>
-          {reports.seca ? item("seca", "health/seca", <PersonStanding />, deviceTitle("seca")) : null}
-          {reports.fd ? item("fd", "health/fd", <ArrowUpFromLine />, deviceTitle("fd")) : null}
-          {reports.bike ? item("bike", "health/bike", <Bike />, deviceTitle("bike")) : null}
-          {reports.dynamo ? item("dynamo", "health/dynamo", <Gauge />, deviceTitle("dynamo")) : null}
+          {reports.map((kind) => item(kind, `health/${kind}`, ICON[kind], deviceTitle(kind)))}
         </>
       ) : null}
       <span className="h-side-sp" />

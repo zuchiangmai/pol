@@ -6,22 +6,11 @@ import { Bar, BoneAir, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import type { RoomReading } from "../lib/health/db/room.ts";
 import type { AirLevel } from "../lib/health/score/room/bands.ts";
+import { DAY_MS, HOUR_MS } from "../lib/health/time.ts";
 import { metricName } from "../names.ts";
 import { Failed } from "../parts.tsx";
 import { AIR_CODES, comfortOf, gaugeOf, num, RoomChart, showsNights, stampIn, summaryOf, unitOf, withUnit } from "./room-chart.tsx";
-import {
-  bucketsOf,
-  DAY_MS,
-  HOUR_MS,
-  quantize,
-  ROOM_PULL_MS,
-  type RoomSpan,
-  type RoomView,
-  type Side,
-  sizeFor,
-  useSeries,
-  zoneFor,
-} from "./room-data.ts";
+import { bucketsOf, quantize, ROOM_PULL_MS, type RoomSpan, type RoomView, type Side, sizeFor, useSeries, zoneFor } from "./room-data.ts";
 import type { RoomStay } from "./room-flow.ts";
 
 const t = domain("health");

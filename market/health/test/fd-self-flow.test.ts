@@ -1,9 +1,11 @@
 import { x25519 } from "@noble/curves/ed25519.js";
 import { describe, expect, it, vi } from "vitest";
 import { createFdSelf, FD_INFO, type FetchResult, GRACE_MS } from "../src/client/devices/forcedecks/fd-self-flow.ts";
+import { deviceKind } from "../src/client/devices/self-flow.ts";
 import { KEEP_MS } from "../src/client/devices/station-flow.ts";
 import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
-import type { Failure } from "../src/client/lib/health/proto/request.ts";
+import type { Failure, Net } from "../src/client/lib/health/proto/request.ts";
+import { net } from "../src/client/lib/net.ts";
 
 const SK = x25519.utils.randomSecretKey();
 const PK = Buffer.from(x25519.getPublicKey(SK)).toString("base64url");
@@ -43,6 +45,17 @@ function rig(profile: { birth?: string; gender?: "Male" | "Female" } = { birth: 
   let ingestFails = false;
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const net: Pick<Net, "fetch" | "base"> = {
+    base: "https://api.example",
+    fetch: async (url) => {
+      const path = String(url).replace("https://api.example", "");
+      gets.push({ path });
+      const q = answers.get(path.replace(/\?.*$/, ""));
+      if (!q?.length) throw new TypeError("offline");
+      const a = (q.length > 1 ? q.shift() : q[0]) as Response | (() => Response);
+      return typeof a === "function" ? a() : a.clone();
+    },
+  };
   const fd = createFdSelf({
     scratch: { get: async (k) => scratch.get(k), set: async (k, v) => void (v === undefined ? scratch.delete(k) : scratch.set(k, v)) },
     keys: {
@@ -54,17 +67,7 @@ function rig(profile: { birth?: string; gender?: "Male" | "Female" } = { birth: 
         return (replies.shift() ?? { ok: false, code: "network" }) as { ok: true; body: T } | Failure;
       },
     },
-    net: {
-      base: "https://api.example",
-      fetch: async (url) => {
-        const path = String(url).replace("https://api.example", "");
-        gets.push({ path });
-        const q = answers.get(path.replace(/\?.*$/, ""));
-        if (!q?.length) throw new TypeError("offline");
-        const a = (q.length > 1 ? q.shift() : q[0]) as Response | (() => Response);
-        return typeof a === "function" ? a() : a.clone();
-      },
-    },
+    net,
     ingest: async (doc) => {
       if (ingestFails) throw new Error("db");
       const seen = ingested.some((d) => d.id === doc.id);
@@ -80,6 +83,7 @@ function rig(profile: { birth?: string; gender?: "Male" | "Female" } = { birth: 
     json({ profile: { state: "ready", label: "K7Q2", name: "20261124200002 K7Q2" }, lease: null, items: [], more: false, ...over });
   return {
     fd,
+    kind: (device: string) => deviceKind(net, device),
     scratch,
     posts,
     replies,
@@ -103,12 +107,12 @@ describe("what the device is", () => {
     r.answer("/h/1/dev/seca-mbca-01", r.json({ kind: "seca", name: "seca mBCA Pro" }));
     r.answer("/h/1/dev/room-1", r.json({ kind: "lab", name: "Room" }));
     r.answer("/h/1/dev/nope", r.json({ err: "gone" }, 410));
-    expect(await r.fd.kind(DEV)).toEqual({ ok: true, kind: "forcedecks", name: "ForceDecks", state: "in_use", since: T0 });
-    expect(await r.fd.kind("seca-mbca-01")).toEqual({ ok: true, kind: "seca", name: "seca mBCA Pro" });
-    expect(await r.fd.kind("room-1")).toEqual({ ok: true, kind: "lab", name: "Room" });
-    expect(await r.fd.kind("nope")).toEqual({ ok: false, code: "gone" });
-    expect(await r.fd.kind("Not A Device")).toEqual({ ok: false, code: "gone" });
-    expect(await r.fd.kind("offline-1")).toEqual({ ok: false, code: "network" });
+    expect(await r.kind(DEV)).toEqual({ ok: true, kind: "forcedecks", name: "ForceDecks", state: "in_use", since: T0 });
+    expect(await r.kind("seca-mbca-01")).toEqual({ ok: true, kind: "seca", name: "seca mBCA Pro" });
+    expect(await r.kind("room-1")).toEqual({ ok: true, kind: "lab", name: "Room" });
+    expect(await r.kind("nope")).toEqual({ ok: false, code: "gone" });
+    expect(await r.kind("Not A Device")).toEqual({ ok: false, code: "gone" });
+    expect(await r.kind("offline-1")).toEqual({ ok: false, code: "network" });
   });
 });
 

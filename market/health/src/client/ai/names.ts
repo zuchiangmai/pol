@@ -1,13 +1,13 @@
-import { metricTerm, codesNamed as shownAs } from "../../names.ts";
-import { CATALOG } from "../health/metrics/catalog.data.ts";
-import { COMMON_CODES, LAB_METRICS } from "../health/metrics/lab.ts";
-import { codesNamed } from "../health/ocr/codes.ts";
-import { codesIn, type Index, indexOf, type Lexicon } from "../health/ocr/loinc.ts";
+import { CATALOG } from "../lib/health/metrics/catalog.data.ts";
+import { COMMON_CODES, LAB_METRICS } from "../lib/health/metrics/lab.ts";
+import { codesNamed } from "../lib/health/ocr/codes.ts";
+import { codesIn, type Index, indexOf, type Lexicon } from "../lib/health/ocr/loinc.ts";
+import { metricTerm, codesNamed as shownAs } from "../names.ts";
 
 export type NameLookup = (words: readonly string[]) => Promise<string[]>;
 
 export function createNameLookup(
-  load: () => Promise<{ default: Parameters<typeof indexOf>[0] }> = () => import("../health/ocr/loinc.json"),
+  load: () => Promise<{ default: Parameters<typeof indexOf>[0] }> = () => import("../lib/health/ocr/loinc.json"),
 ): NameLookup {
   let index: Promise<Index> | null = null;
   return async (words) => {
@@ -40,7 +40,7 @@ const NOISE = /\b(?:total|totl|calc|calculation|alpha|ratio)\b|^l-/i;
 
 export function createTermLookup(
   names: NameLookup,
-  load: () => Promise<{ default: Lexicon }> = () => import("../health/ocr/loinc.json"),
+  load: () => Promise<{ default: Lexicon }> = () => import("../lib/health/ocr/loinc.json"),
 ): TermLookup {
   let lex: Promise<Lexicon | null> | null = null;
   return async (words) => {

@@ -6,7 +6,7 @@ import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { airLevel } from "../src/client/lib/health/score/room/bands.ts";
 import { clockNights, type DailyValue, findingsOf, vitalsOf } from "../src/client/lib/health/score/room/report.ts";
 import { addDays } from "../src/client/lib/health/score/sleep/clock.ts";
-import { offsetIn } from "../src/client/lib/health/withings/decode.ts";
+import { offsetIn } from "../src/client/lib/health/time.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
 
 const MIN = 60_000;

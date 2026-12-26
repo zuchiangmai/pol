@@ -207,7 +207,7 @@ test("scanning a room's code shows what the room records and checks in, then sho
   const stays: RoomStay[] = [];
   let calls: string[] = [];
   const { box } = await open("s/e1-east", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
     calls = fakeRoom(d, stays);
   });
   expect([...box.querySelectorAll(".h-unfold .h-need b")].map((b) => b.textContent)).toEqual([
@@ -230,7 +230,7 @@ test("right after check-in the arrival card shows its flowers once, then both go
   vi.setSystemTime(NOW);
   const stays: RoomStay[] = [];
   const setup = (d: Deps) => {
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
     fakeRoom(d, stays);
   };
   const { box } = await open("s/e1-east", setup);
@@ -259,7 +259,7 @@ test("right after check-in the room's current air readings are on the page, with
   vi.setSystemTime(NOW + 20_000);
   const stays: RoomStay[] = [];
   const { box } = await open("s/e1-east", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
     fakeRoom(d, stays);
     const rpc = d.db.rpc;
     const latest = async () => stays.map((s) => ({ side: null, code: "x:room_temperature", value: 22.5, at: s.from }));
@@ -276,7 +276,7 @@ test("a stay whose data couldn't be fetched says so instead of blaming the senso
   vi.setSystemTime(NOW);
   let calls: string[] = [];
   const { box } = await open("s/e1-east", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
     calls = fakeRoom(d, [stayOf({ from: NOW - 1000, pulled: null, winTo: null })]);
     d.room.missed = () => true;
   });
@@ -290,7 +290,7 @@ test("a stay whose data couldn't be fetched says so instead of blaming the senso
 test("a room someone else is checked in to says so, without saying who or until when", async () => {
   vi.setSystemTime(NOW);
   const { box } = await open("s/e1-east", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
     fakeRoom(d, []);
     d.room.checkIn = async () => ({ ok: false, code: "busy", status: 409 });
   });
@@ -304,7 +304,7 @@ test("checking in elsewhere says the current stay ends", async () => {
   vi.setSystemTime(NOW);
   const stays = [stayOf({ room: "e2-west", name: "E2 West" })];
   const { box } = await open("s/e1-east", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
     fakeRoom(d, stays);
   });
   expect(box.textContent).toContain("You’re checked in to E2 West. Checking in to E1 East ends that stay.");
@@ -440,7 +440,7 @@ test("a stay staff moved to another room is told once, saying the wrong room's d
 test("a stay that ended shows on the room's own page too, above checking in again", async () => {
   vi.setSystemTime(NOW);
   const { box } = await open("s/e1-east", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
     fakeRoom(d, [stayOf({ to: NOW - 60_000, reason: "left" })]);
   });
   expect(box.querySelector(".h-banner")?.textContent).toContain("You left E1 East");
@@ -500,7 +500,7 @@ test("the stay page draws the picked sensor's trend over the last day or the who
   const asked: { from: number; to: number; size: number }[] = [];
   const stay = stayOf({ from: NOW - 3 * 86_400_000 });
   const { box } = await open("s/e1-east", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
     fakeRoom(d, [stay]);
     const rpc = d.db.rpc;
     const series = async (a: { from: number; to: number; size: number }) => {
@@ -545,7 +545,7 @@ test("a room with one mattress shows its bed temperature once, with no sides to 
   expect(home.box.textContent).not.toContain("each side of the bed");
 
   const page = await open("s/e1-east", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
     single(d);
   });
   await unfold(page.box, "Room data");
@@ -560,7 +560,7 @@ const withReadings =
   (readings: { side: null; code: string; value: number | null; at: number }[], series: unknown[] = [], hours = 10, nights: Night[] = []) =>
   (d: Deps) => {
     fakeRoom(d, [stayOf({ sides: [], from: NOW - hours * 3_600_000 })]);
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
     const rpc = d.db.rpc;
     const latest = async () => readings;
     const drawn = async () => series;
@@ -949,7 +949,7 @@ test("a past stay with no room data still has its card, without averages", async
 test("while checked in, the stay page leads to earlier stays", async () => {
   vi.setSystemTime(NOW);
   const { box, went } = await open("s/e1-east", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
     fakeRoom(d, [stayOf()]);
     fakePast(d);
   });
@@ -1357,7 +1357,7 @@ test("the stay page opens from what this device has, without asking the server w
   vi.setSystemTime(NOW);
   const { box } = await open("s/e1-east", (d) => {
     withReport({ nights: [roomNight()] })(d);
-    d.fd.kind = () => new Promise(() => {});
+    d.deviceKind = () => new Promise(() => {});
   });
   expect(box.querySelector(".h-nr")).toBeTruthy();
 });
@@ -1770,7 +1770,7 @@ test("while the first download after check-in runs, the page says loading and ne
   const stays: RoomStay[] = [];
   let arrive = () => {};
   const { box } = await open("s/e1-east", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    d.deviceKind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
     fakeRoom(d, stays);
     d.room.checkIn = async (room) => {
       const s = stayOf({ room, from: Date.now(), pulled: null, winTo: null });

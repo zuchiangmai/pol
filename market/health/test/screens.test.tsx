@@ -184,7 +184,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "fd-open": () => app("s/forcedecks-01", fdAs({ state: "open", since: 0, code: null })),
   "fd-lab": () =>
     app("s/room-1", async (deps) => {
-      deps.fd = { ...deps.fd, kind: async () => ({ ok: true, kind: "lab", name: "Room" }) };
+      deps.deviceKind = async () => ({ ok: true, kind: "lab", name: "Room" });
     }),
   home: () => app(""),
   "home-data": () =>
@@ -199,9 +199,9 @@ function fdAs(lease: FdView["lease"] | null) {
   return async (deps: Deps) => {
     deps.now = () => Date.UTC(2026, 10, 24, 4);
     const view: FdView = { profile: { state: "ready", label: "K7Q2", name: "20261124200002 K7Q2", code: null }, lease };
+    deps.deviceKind = async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 });
     deps.fd = {
       ...deps.fd,
-      kind: async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 }),
       saved: async () => (lease ? { ext: "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", feed: "F".repeat(43), label: "K7Q2" } : null),
       follow: (_, o) => {
         o.onResult({ ok: true, view, taken: 0, ids: [], bad: 0, unsaved: false });
@@ -287,7 +287,7 @@ test("the report the self-service page opens shows the measurement it has just t
     },
     pdfFor: async () => null,
   } as Deps["seca"];
-  deps.fd = { ...deps.fd, kind: async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" }) };
+  deps.deviceKind = async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" });
   const db = cell(deps.db.status());
   deps.db.subscribe(() => db.set(deps.db.status()));
   const live = {

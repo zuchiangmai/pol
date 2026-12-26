@@ -1,16 +1,15 @@
 import type { Deps } from "../../deps.ts";
-import type { Kind } from "../device-names.ts";
+import { KINDS, type Kind } from "../registry.ts";
 import type { Stamped } from "./visits.ts";
 
-const KEYS: Record<Kind, string> = { seca: "stamp.seca", dynamo: "stamp.dynamo", fd: "stamp.fd", bike: "stamp.bike" };
-const KINDS: readonly Kind[] = ["seca", "dynamo", "fd", "bike"];
+const keyOf = (kind: Kind): string => `stamp.${kind}`;
 
 export async function readStamped(deps: Pick<Deps, "db">): Promise<Stamped | null> {
   try {
-    const got = await deps.db.rpc.getSettings({ keys: Object.values(KEYS) });
+    const got = await deps.db.rpc.getSettings({ keys: KINDS.map(keyOf) });
     const out: Stamped = {};
     for (const kind of KINDS) {
-      const at = got[KEYS[kind]];
+      const at = got[keyOf(kind)];
       if (typeof at === "number") out[kind] = at;
     }
     return out;
@@ -20,7 +19,7 @@ export async function readStamped(deps: Pick<Deps, "db">): Promise<Stamped | nul
 }
 
 export function keepStamped(deps: Pick<Deps, "db">, given: Stamped): void {
-  const values = Object.fromEntries(KINDS.flatMap((kind) => (given[kind] === undefined ? [] : [[KEYS[kind], given[kind]]])));
+  const values = Object.fromEntries(KINDS.flatMap((kind) => (given[kind] === undefined ? [] : [[keyOf(kind), given[kind]]])));
   void deps.db.rpc.setSettings({ values }).catch(() => undefined);
 }
 

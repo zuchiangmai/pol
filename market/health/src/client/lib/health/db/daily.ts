@@ -1,4 +1,5 @@
 import { localDay } from "../score/sleep/clock.ts";
+import { DAY_MS, HOUR_MS } from "../time.ts";
 import type { Db } from "./engine.ts";
 import { rebuildSleepScopes } from "./sleep-night.ts";
 
@@ -10,9 +11,7 @@ export interface Scope {
 }
 
 const MIN = 60_000;
-const HOUR = 3_600_000;
-const DAY = 86_400_000;
-const TZ_PAD = 14 * HOUR;
+const TZ_PAD = 14 * HOUR_MS;
 
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const dayStart = (day: string): number => Date.parse(`${day}T00:00:00Z`);
@@ -51,10 +50,10 @@ export function rebuildDaily(db: Db, scopes: readonly Scope[], opts: { now?: num
 }
 
 function rebuildWindow(db: Db, s: Scope): void {
-  const lo = isoDay(s.from - TZ_PAD - DAY);
-  const hi = isoDay(s.to + TZ_PAD + DAY);
+  const lo = isoDay(s.from - TZ_PAD - DAY_MS);
+  const hi = isoDay(s.to + TZ_PAD + DAY_MS);
   const a = dayStart(lo) - TZ_PAD;
-  const b = dayStart(hi) + DAY + TZ_PAD;
+  const b = dayStart(hi) + DAY_MS + TZ_PAD;
   db.exec("DELETE FROM daily WHERE metric_id = ? AND source_id = ? AND day BETWEEN ? AND ?", [s.metricId, s.sourceId, lo, hi]);
   db.exec(
     `INSERT INTO daily (metric_id, day, source_id, n, sum, min, max, seconds)
@@ -108,7 +107,7 @@ function rebuildLevel(db: Db, s: Scope, now: number): void {
     )[0];
     return r ? Number(r.start_ms) : null;
   };
-  const lo = isoDay((before(s.from) ?? s.from) - TZ_PAD - DAY);
+  const lo = isoDay((before(s.from) ?? s.from) - TZ_PAD - DAY_MS);
   const base = before(dayStart(lo) - TZ_PAD + 1) ?? Number.MIN_SAFE_INTEGER;
   db.exec("DELETE FROM daily WHERE metric_id = ? AND source_id = ? AND day >= ?", [s.metricId, s.sourceId, lo]);
   const rows = db.all<{ start_ms: number; tz_min: number; value: number | null }>(
@@ -125,7 +124,7 @@ function rebuildLevel(db: Db, s: Scope, now: number): void {
     const v = Number(r.value);
     let cur = t0;
     while (cur < t1) {
-      const next = (Math.floor((cur + tz * MIN) / DAY) + 1) * DAY - tz * MIN;
+      const next = (Math.floor((cur + tz * MIN) / DAY_MS) + 1) * DAY_MS - tz * MIN;
       const end = Math.min(t1, next);
       const day = localDay(cur, tz);
       if (day < lo) {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
+import { DAY_MS, HOUR_MS } from "../lib/health/time.ts";
 import { useLive } from "../parts.tsx";
 import { zoneOf } from "./room-chart.tsx";
 import type { RoomStay } from "./room-flow.ts";
@@ -8,8 +9,6 @@ import type { RoomStay } from "./room-flow.ts";
 export type Side = "left" | "right";
 
 export const ROOM_PULL_MS = 15 * 60_000;
-export const DAY_MS = 86_400_000;
-export const HOUR_MS = 3_600_000;
 
 export const open = (s: RoomStay, now: number): boolean => s.to === null && s.until > now;
 const lastStay = (all: readonly RoomStay[]): RoomStay | null =>

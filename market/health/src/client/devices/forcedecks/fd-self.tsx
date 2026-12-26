@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BoneTicket, Placeholder } from "../../bones.tsx";
 import type { Deps } from "../../deps.ts";
 import { Failed, TopBar, Waiting } from "../../parts.tsx";
-import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { holdScreen } from "../live.ts";
+import { DEVICES, deviceTitle } from "../registry.ts";
 import { BirthFields, birthFrom, birthParts, failText, NO_BIRTH, NotSaved, SexField, Unreadable, useOnce } from "../station-parts.tsx";
 import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";
@@ -188,7 +188,7 @@ export function FdSelf({
 
   const begin = useCallback(async () => {
     chime();
-    const k = await deps.fd.kind(device);
+    const k = await deps.deviceKind(device);
     if (!alive.current) return;
     if (!k.ok) return setSt({ s: "ready", err: k.code === "network" ? "network" : "server" });
     if (k.kind === "forcedecks" && k.state === "in_use") return setSt({ s: "busy" });
@@ -225,8 +225,8 @@ export function FdSelf({
 
   return (
     <div className="h-page h-self">
-      <TopBar title={deviceTitle("fd")} sub={DEVICE_MODEL.fd} back="page" onBack={leave.back} />
-      {name === DEVICE_MODEL.fd ? null : <p className="h-dev">{name}</p>}
+      <TopBar title={deviceTitle("fd")} sub={DEVICES.fd.model} back="page" onBack={leave.back} />
+      {name === DEVICES.fd.model ? null : <p className="h-dev">{name}</p>}
       {ended ? (
         <Finish
           deps={deps}

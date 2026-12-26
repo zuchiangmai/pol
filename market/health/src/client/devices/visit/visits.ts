@@ -1,5 +1,5 @@
 import { localToday } from "../../day.ts";
-import type { Kind } from "../device-names.ts";
+import type { Kind } from "../registry.ts";
 
 export const visitDay = (at: number, now: number): string => localToday(Math.min(at, now));
 

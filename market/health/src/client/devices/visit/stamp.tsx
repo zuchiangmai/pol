@@ -1,7 +1,6 @@
 import { useId } from "react";
 import { DeviceArt } from "../device-icon.tsx";
-import type { Kind } from "../device-names.ts";
-import { DEVICE_MODEL } from "../device-names.ts";
+import { DEVICES, type Kind } from "../registry.ts";
 import { arcPath } from "./ink-ring.tsx";
 import { STAMP_RING } from "./ring.ts";
 
@@ -48,7 +47,7 @@ export function Stamp({ kind, day }: { kind: Kind; day: string }) {
           </text>
           <text fontSize="17" letterSpacing="1.6">
             <textPath href={`#${id}e`} startOffset="50%" textAnchor="middle">
-              {DEVICE_MODEL[kind]}
+              {DEVICES[kind].model}
             </textPath>
           </text>
           <g transform="translate(154 106) scale(1.92)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">

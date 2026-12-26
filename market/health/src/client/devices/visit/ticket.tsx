@@ -1,15 +1,14 @@
 import { domain, fmt } from "@pol/locale/words";
 import type { ReactNode } from "react";
-import type { Kind } from "../device-names.ts";
-import { CHECKPOINT } from "../device-names.ts";
 import { DevicePhoto } from "../device-photo.tsx";
+import { DEVICES, type Kind } from "../registry.ts";
 import { entryOf, useStampBook } from "./book.ts";
 
 const t = domain("health");
 
 const Plate = ({ kind }: { kind: Kind }) => (
-  <span className="h-plate" role="img" aria-label={t("Checkpoint {n, number}", { n: CHECKPOINT[kind] })}>
-    {CHECKPOINT[kind]}
+  <span className="h-plate" role="img" aria-label={t("Checkpoint {n, number}", { n: DEVICES[kind].checkpoint })}>
+    {DEVICES[kind].checkpoint}
   </span>
 );
 
@@ -60,16 +59,12 @@ export function Need({ icon, title, note }: { icon: ReactNode; title: ReactNode;
   );
 }
 
-const PHOTO: Record<Kind, Parameters<typeof DevicePhoto>[0]["kind"]> = { seca: "seca", dynamo: "dynamo", fd: "forcedecks", bike: "bike" };
-
-const LIST = { seca: "scans", dynamo: "dynamo", fd: "fd", bike: "rides" } as const;
-
 export function Prepare({ kind, now, needs, mark }: { kind: Kind; now: number; needs: ReactNode; mark?: "power" | undefined }) {
   const book = useStampBook();
   const { day, nth } = entryOf(book, kind, now, now);
   return (
-    <Ticket kind={kind} nth={book.results[LIST[kind]] ? nth : null} day={day} foot={<ul className="h-needs">{needs}</ul>}>
-      <DevicePhoto kind={PHOTO[kind]} mark={mark} />
+    <Ticket kind={kind} nth={book.results[DEVICES[kind].results] ? nth : null} day={day} foot={<ul className="h-needs">{needs}</ul>}>
+      <DevicePhoto kind={kind} mark={mark} />
     </Ticket>
   );
 }

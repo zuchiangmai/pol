@@ -4,7 +4,7 @@ import { Navigation } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { daysBetween, localToday, useToday } from "../day.ts";
 import { DeviceIcon } from "../devices/device-icon.tsx";
-import { DEVICE_MODEL, deviceTitle, type Kind } from "../devices/device-names.ts";
+import { DEVICES, deviceTitle, KINDS, type Kind } from "../devices/registry.ts";
 import type { Figure } from "../devices/visit/outcome.ts";
 import { Stamp } from "../devices/visit/stamp.tsx";
 import { type Stamped, type Visits, visitDay } from "../devices/visit/visits.ts";
@@ -15,13 +15,6 @@ const t = domain("health");
 
 const MAP_URL = "https://maps.app.goo.gl/uhbgd1BNYyjgz4Gr5?g_st=ic";
 const SOON = 2;
-
-const STATIONS: { kind: Kind; period: number }[] = [
-  { kind: "seca", period: 28 },
-  { kind: "dynamo", period: 28 },
-  { kind: "fd", period: 14 },
-  { kind: "bike", period: 7 },
-];
 
 export function checkIn(days: readonly string[], period: number, today: string) {
   const visits = new Set(days).size;
@@ -39,9 +32,9 @@ function statusText({ last, left, since }: ReturnType<typeof checkIn>): string {
 }
 
 const rowsOf = (visits: Visits, now: number) =>
-  STATIONS.map((s) => {
-    const days = visits[s.kind].map((ms) => visitDay(ms, now));
-    return { ...s, ...checkIn(days, s.period, localToday(now)), newest: Math.max(0, ...visits[s.kind]) };
+  KINDS.map((kind) => {
+    const days = visits[kind].map((ms) => visitDay(ms, now));
+    return { kind, ...checkIn(days, DEVICES[kind].everyDays, localToday(now)), newest: Math.max(0, ...visits[kind]) };
   });
 
 export type Row = ReturnType<typeof rowsOf>[number];
@@ -165,7 +158,7 @@ export function CheckIns({
                 <DeviceIcon kind={r.kind} />
                 <span className="h-ci-n">
                   <b>{deviceTitle(r.kind)}</b>
-                  {head ? null : <small>{DEVICE_MODEL[r.kind]}</small>}
+                  {head ? null : <small>{DEVICES[r.kind].model}</small>}
                 </span>
                 {head ? (
                   <span className="h-ci-h">

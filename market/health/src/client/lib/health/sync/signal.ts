@@ -1,11 +1,11 @@
 import { base32 } from "@pol/health-kit/account";
 import { b64url, unb64url } from "../../sig.ts";
+import { DAY_MS } from "../time.ts";
 
 const SALT = new TextEncoder().encode("health-amk-v1");
 const MAX_AGE_MS = 120_000;
 const SEEN_MS = 600_000;
 const MAX_CT = 8 * 1024;
-const DAY_MS = 86_400_000;
 const enc = new TextEncoder();
 
 export function utcDay(ms: number): string {

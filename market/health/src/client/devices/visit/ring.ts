@@ -1,5 +1,5 @@
 import { REPS } from "../../lib/health/lab/dynamo.ts";
-import type { Kind } from "../device-names.ts";
+import type { Kind } from "../registry.ts";
 import { SEGMENTS, type Segment } from "../seca/seca-model.ts";
 
 export interface Arc {

@@ -16,8 +16,8 @@ import { Mattress } from "./mattress.tsx";
 import { AskAssistant, StaySummary, useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, summaryOf, withUnit, zoneOf } from "./room-chart.tsx";
 import { type RoomSpan, sizeFor } from "./room-data.ts";
+import { AirRows, Beds, Now, Trend } from "./room-parts.tsx";
 import { HistoryButton, RoomCardFrame, RoomScene } from "./room-scene.tsx";
-import { AirRows, Beds, Now, Trend } from "./room-self.tsx";
 import { dayText } from "./room-words.ts";
 import { StayNights } from "./stay-flowers.tsx";
 

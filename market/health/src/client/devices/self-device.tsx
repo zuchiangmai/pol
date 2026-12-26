@@ -39,7 +39,7 @@ export function SelfDevice({ deps, device, back, changed }: { deps: Deps; device
   useEffect(() => {
     let live = true;
     setKind(null);
-    void deps.fd.kind(device).then((k) => live && setKind(k));
+    void deps.deviceKind(device).then((k) => live && setKind(k));
     return () => {
       live = false;
     };

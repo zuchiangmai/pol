@@ -1,4 +1,6 @@
+import { ms, num } from "../cloud/parse.ts";
 import type { ObsRow } from "../db/write.ts";
+import { tzMin } from "../time.ts";
 
 type Rec = Record<string, any>;
 interface WhoopData {
@@ -10,22 +12,6 @@ interface WhoopData {
   tz?: number;
 }
 
-export function tzMin(s: unknown): number | null {
-  if (s === "Z") return 0;
-  const m = typeof s === "string" ? /^([+-])(\d{2}):(\d{2})$/.exec(s) : null;
-  if (!m) return null;
-  const h = Number(m[2]);
-  const min = Number(m[3]);
-  if (h > 14 || min >= 60 || h * 60 + min > 840) return null;
-  return (m[1] === "-" ? -1 : 1) * (h * 60 + min);
-}
-
-const ms = (s: unknown): number | null => {
-  if (typeof s !== "string") return null;
-  const t = Date.parse(s);
-  return Number.isFinite(t) ? t : null;
-};
-const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const scored = (r: Rec): boolean => r?.score_state === "SCORED" && !!r.score && typeof r.score === "object";
 
 export function decode(d: WhoopData, now?: number): ObsRow[] {

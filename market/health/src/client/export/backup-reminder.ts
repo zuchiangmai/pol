@@ -1,10 +1,10 @@
 import type { SourceSummary } from "../lib/health/db/batches.ts";
+import { DAY_MS } from "../lib/health/time.ts";
 
-const DAY = 86_400_000;
 const REMIND_AFTER_DAYS = 5;
 const REMIND_AFTER_RECORDS = 3;
 const REMIND_ANYWAY_DAYS = 30;
-export const ASK_GAP_MS = 7 * DAY;
+export const ASK_GAP_MS = 7 * DAY_MS;
 
 const KEY = "backup-reminder";
 
@@ -53,9 +53,9 @@ export function dueOf(note: BackupNote, tally: Tally, now: number): Due | null {
   const newer = note.at !== null && tally.last !== null && (note.newest === null || tally.last > note.newest);
   const added = Math.max(counted, newer ? 1 : 0);
   const age = now - since;
-  if (added === 0 || age <= REMIND_AFTER_DAYS * DAY) return null;
-  if (added <= REMIND_AFTER_RECORDS && age <= REMIND_ANYWAY_DAYS * DAY) return null;
-  return { days: Math.floor(age / DAY), added, never: note.at === null };
+  if (added === 0 || age <= REMIND_AFTER_DAYS * DAY_MS) return null;
+  if (added <= REMIND_AFTER_RECORDS && age <= REMIND_ANYWAY_DAYS * DAY_MS) return null;
+  return { days: Math.floor(age / DAY_MS), added, never: note.at === null };
 }
 
 interface NoteStore {

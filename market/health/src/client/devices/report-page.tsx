@@ -3,8 +3,8 @@ import { Button } from "@pol/ui-kit/button";
 import { Check, History } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { TopBar } from "../parts.tsx";
-import { DEVICE_MODEL, deviceTitle } from "./device-names.ts";
-import { type ReportKind, ReportWait } from "./report-wait.tsx";
+import { DEVICES, deviceTitle, type Kind } from "./registry.ts";
+import { ReportWait } from "./report-wait.tsx";
 import { tested } from "./station-time.ts";
 
 const t = domain("health");
@@ -35,7 +35,7 @@ export function ReportPage({
   back,
   children,
 }: {
-  kind: ReportKind;
+  kind: Kind;
   past: readonly PastReport[] | null;
   shown: number;
   pick: (n: number) => void;
@@ -49,7 +49,7 @@ export function ReportPage({
 }) {
   const [open, setOpen] = useState(false);
   const cur = past?.[shown];
-  const model = DEVICE_MODEL[kind];
+  const model = DEVICES[kind].model;
   return (
     <div className={`h-page h-seca h-rp ${className}`}>
       <TopBar

@@ -13,12 +13,12 @@ import {
   type Span,
 } from "../score/sleep/night.ts";
 import { type Summary, summarize } from "../score/sleep/summary.ts";
+import { DAY_MS } from "../time.ts";
 import { type BedResult, type BedSide, bedOwner, bedResults, bedSideOf, bedSources } from "./bed-night.ts";
 import type { Db } from "./engine.ts";
 import { getSettings, type SettingValue } from "./setting.ts";
 
 const SLEEP_VERSION = 4;
-const DAY_MS = 86_400_000;
 const PAD_MS = 2 * DAY_MS;
 const TZ_PAD_MS = 14 * 3_600_000;
 

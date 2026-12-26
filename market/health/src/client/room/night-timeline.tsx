@@ -4,6 +4,7 @@ import { Bar, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import type { RoomBucket } from "../lib/health/db/room.ts";
 import type { NightWindow, RoomStage, StageSpan } from "../lib/health/score/room/report.ts";
+import { HOUR_MS } from "../lib/health/time.ts";
 import { metricName } from "../names.ts";
 import { Failed } from "../parts.tsx";
 import { AIR_CODES, summaryOf, withUnit } from "./room-chart.tsx";
@@ -13,7 +14,6 @@ import { spanClock, stageName, vitalValue } from "./room-words.ts";
 const t = domain("health");
 
 const SIZE_MS = 5 * 60_000;
-const HOUR_MS = 3_600_000;
 const STEPS_MS = [10, 20, 30, 60, 120, 180, 240, 360, 480].map((min) => min * 60_000);
 const HEART = "loinc:8867-4";
 const BED = "x:bed_temperature";

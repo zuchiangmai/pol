@@ -8,8 +8,8 @@ import type { FitRide, RideFitness } from "../../lib/health/score/fitness/vo2max
 import { TopBar, Waiting } from "../../parts.tsx";
 import { ageOf } from "../../profile.ts";
 import { clockOf } from "../clock.ts";
-import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { holdScreen, keepLive } from "../live.ts";
+import { DEVICES, deviceTitle } from "../registry.ts";
 import { failText, NotSaved, Unreadable, useOnce } from "../station-parts.tsx";
 import { useChime } from "../visit/chime.ts";
 import { Finish } from "../visit/finish.tsx";
@@ -306,8 +306,8 @@ export function BikeSelf({
 
   return (
     <div className="h-page h-self h-bike">
-      <TopBar title={deviceTitle("bike")} sub={DEVICE_MODEL.bike} back="page" onBack={leave.back} />
-      {name === DEVICE_MODEL.bike ? null : <p className="h-dev">{name}</p>}
+      <TopBar title={deviceTitle("bike")} sub={DEVICES.bike.model} back="page" onBack={leave.back} />
+      {name === DEVICES.bike.model ? null : <p className="h-dev">{name}</p>}
       {saved ? (
         <>
           {page.reason && page.reason !== "user" ? <p className="h-note">{reasonText(page.reason)}</p> : null}

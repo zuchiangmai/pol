@@ -8,15 +8,15 @@ import {
   MG_PER_MMOL,
   TG_MG_PER_MMOL,
 } from "../score/cvd/facts.ts";
+import { DAY_MS } from "../time.ts";
 import type { Db } from "./engine.ts";
 import { getSettings, type SettingValue, setSetting } from "./setting.ts";
 import { begin, finish, HealthDbError, write } from "./write.ts";
 
-const DAY = 86_400_000;
 const MINUTE = 60_000;
-const YEAR = 365.25 * DAY;
+const YEAR = 365.25 * DAY_MS;
 const ANSWER_MAX_AGE = YEAR;
-const PREGNANCY_MAX_AGE = 300 * DAY;
+const PREGNANCY_MAX_AGE = 300 * DAY_MS;
 const LAB_WINDOW = 5 * YEAR;
 
 const SURVEY_SOURCE = { connector: "survey", externalId: "cvd", name: "survey", priority: 0 } as const;
@@ -126,9 +126,9 @@ function recent(db: Db, codes: readonly (readonly [string, number])[], since: nu
 
 function lipidPair(db: Db, now: number): { tc: Measure; hdl: Measure } | null {
   const since = now - LAB_WINDOW;
-  const hdls = recent(db, LABS.hdl, since, now + DAY);
-  for (const tc of recent(db, LABS.tc, since, now + DAY)) {
-    const hdl = hdls.find((h) => Math.abs(h.at - tc.at) <= DAY);
+  const hdls = recent(db, LABS.hdl, since, now + DAY_MS);
+  for (const tc of recent(db, LABS.tc, since, now + DAY_MS)) {
+    const hdl = hdls.find((h) => Math.abs(h.at - tc.at) <= DAY_MS);
     if (hdl) return { tc, hdl };
   }
   return null;
@@ -139,7 +139,7 @@ function latest(db: Db, codes: readonly (readonly [string, number])[], now: numb
   for (const [code, factor] of codes) {
     const r = db.all<Row>(
       `${ROWS} AND o.start_ms <= ? AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms DESC, s.priority LIMIT 1`,
-      [code, now + DAY],
+      [code, now + DAY_MS],
     )[0];
     if (!r || (best && best.at >= Number(r.start_ms))) continue;
     best = {
@@ -185,11 +185,11 @@ function once(rows: Row[]): Row[] {
 function bpWindow(db: Db, now: number): BpWindow | null {
   const last = db.all<Row>(`${ROWS} AND typeof(o.value) IN ('integer', 'real') AND o.start_ms <= ? ORDER BY o.start_ms DESC LIMIT 1`, [
     "loinc:8480-6",
-    now + DAY,
+    now + DAY_MS,
   ])[0];
   if (!last) return null;
   const to = Number(last.start_ms);
-  const from = to - 7 * DAY;
+  const from = to - 7 * DAY_MS;
   const rows = once(
     db.all<Row>(
       `${ROWS} AND o.start_ms > ? AND o.start_ms <= ? AND typeof(o.value) IN ('integer', 'real') ORDER BY o.start_ms, s.priority`,
@@ -202,7 +202,7 @@ function bpWindow(db: Db, now: number): BpWindow | null {
       ["loinc:8462-4", from, to],
     ),
   );
-  const days = new Set(rows.map((r) => Math.floor((Number(r.start_ms) + Number(r.tz_min) * 60_000) / DAY))).size;
+  const days = new Set(rows.map((r) => Math.floor((Number(r.start_ms) + Number(r.tz_min) * 60_000) / DAY_MS))).size;
   const sources = [...new Set(rows.map((r) => r.source))];
   return {
     value: rows.reduce((s, r) => s + Number(r.value), 0) / rows.length,
@@ -263,7 +263,7 @@ export function cvdRecord(db: Db, now: number): CvdRecord {
     if (m) labs[k] = m;
   }
   const num = (v: SettingValue) => (typeof v === "number" ? v : null);
-  const month = now - 30 * DAY;
+  const month = now - 30 * DAY_MS;
   const said = answers(db, now);
   return {
     panel: s["board.panel.cvd"] === "on",

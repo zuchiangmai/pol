@@ -19,7 +19,7 @@ test("the seca mBCA Pro page opened again during a measurement goes back to wait
   const answers = ["waiting", "waiting", "ready"];
   let asked = 0;
   const { box, went } = await openApp("s/seca-mbca-01", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "seca", name: "seca mBCA Pro" });
+    d.deviceKind = async () => ({ ok: true, kind: "seca", name: "seca mBCA Pro" });
     d.seca.idp = async () => "1234567890";
     d.seca.pending = async () => Date.now() - 60_000;
     d.seca.poll = async () => {
@@ -76,7 +76,7 @@ test("a seca mBCA Pro measurement in progress is asked about from the dashboard 
 
 test("the power bike's test page shows the bike, as the seca mBCA Pro and VALD ForceDecks pages show theirs", async () => {
   const { box } = await openApp("s/kickr-01", (d) => {
-    d.fd.kind = async () => ({ ok: true, kind: "bike", name: "KICKR BIKE SHIFT" });
+    d.deviceKind = async () => ({ ok: true, kind: "bike", name: "KICKR BIKE SHIFT" });
     vi.stubGlobal(
       "EventSource",
       class {

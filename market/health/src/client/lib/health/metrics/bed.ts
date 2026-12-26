@@ -1,3 +1,4 @@
+import { HOUR_MS } from "../time.ts";
 export const BED_LIVE = [
   "x:bed_occupied",
   "x:bed_sleep_stage",
@@ -35,15 +36,14 @@ const SLOW: ReadonlySet<string> = new Set([
 
 const AIR: ReadonlySet<string> = new Set(["x:room_temperature", "x:room_humidity", "x:room_co2", "x:room_pm25"]);
 
-const HOUR = 3_600_000;
 export const isNightly = (code: string): boolean => NIGHT.has(code);
 
-const SETTLED_MS = HOUR;
+const SETTLED_MS = HOUR_MS;
 const CLOCK_SLACK_MS = 2 * 60_000;
-const FIRST_NIGHT_MS = 3 * HOUR;
+const FIRST_NIGHT_MS = 3 * HOUR_MS;
 
 export const holdOf = (code: string): number =>
-  SLOW.has(code) ? 16 * HOUR : AIR.has(code) ? 6.5 * HOUR : code === "loinc:8867-4" ? HOUR / 2 : 2 * HOUR;
+  SLOW.has(code) ? 16 * HOUR_MS : AIR.has(code) ? 6.5 * HOUR_MS : code === "loinc:8867-4" ? HOUR_MS / 2 : 2 * HOUR_MS;
 
 export const showsInBed = (code: string, value: unknown, at: number, checkedIn: number): boolean =>
   code === "x:bed_occupied" && value === 1

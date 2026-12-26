@@ -1,6 +1,7 @@
 import { holdOf, SIDE_PRIORITY } from "../metrics/bed.ts";
 import { NIGHT_MS } from "../score/room/report.ts";
 import type { Night } from "../score/sleep/night.ts";
+import { DAY_MS } from "../time.ts";
 import type { Db } from "./engine.ts";
 
 export type BedSide = "left" | "right";
@@ -27,7 +28,6 @@ const BIN_MS = 5 * 60_000;
 const AFTER_MS = 3 * 3_600_000;
 const WITHIN_MS = 12 * 3_600_000;
 const ENOUGH_BINS = 12;
-const DAY_MS = 86_400_000;
 const TZ_PAD_MS = 14 * 3_600_000;
 
 const roomOf = (externalId: string): string => externalId.split("/")[0] ?? externalId;

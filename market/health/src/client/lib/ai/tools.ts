@@ -1,3 +1,4 @@
+import { createNameLookup, createTermLookup, type NameLookup, type TermLookup } from "../../ai/names.ts";
 import type { ObsHit, ReportHit, ReportLines } from "../health/db/ai-query.ts";
 import type { LibKind, LibRead } from "../health/db/library.ts";
 import type { RoomSeries } from "../health/db/room.ts";
@@ -5,9 +6,9 @@ import { isNightly } from "../health/metrics/bed.ts";
 import { CATALOG } from "../health/metrics/catalog.data.ts";
 import { unitFits } from "../health/ocr/unit.ts";
 import { cleanLine, cleanText, type LibFound, type LibSource, type Role } from "../health/packs.ts";
+import { HOUR_MS } from "../health/time.ts";
 import type { ToolSpec } from "./call.ts";
 import type { Extracted } from "./extract.ts";
-import { createNameLookup, createTermLookup, type NameLookup, type TermLookup } from "./names.ts";
 
 const FUTURE_SLACK_MS = 5 * 60_000;
 const MAX_PROPOSED = 20;
@@ -243,7 +244,6 @@ export const TOOLS: ToolSpec[] = [
 ];
 
 const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const NOON_MS = 12 * HOUR_MS;
 const MAX_ROOM_LINES = 400;

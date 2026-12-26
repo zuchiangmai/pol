@@ -5,7 +5,7 @@ import { Fold } from "../../fold.tsx";
 import type { BodyScan } from "../../lib/health/db/lab-results.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
-import { deviceTitle } from "../device-names.ts";
+import { deviceTitle } from "../registry.ts";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
 import { entryOf, useStampBook } from "../visit/book.ts";

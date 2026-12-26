@@ -3,16 +3,11 @@ import { useEffect, useState } from "react";
 import { Bar } from "../bones.tsx";
 import { Bones } from "../loading/dots.tsx";
 import type { Shape } from "../loading/shapes.ts";
-import { type DEVICE_MODEL, deviceTitle } from "./device-names.ts";
+import { deviceTitle, type Kind } from "./registry.ts";
 
 const t = domain("health");
 
-export type ReportKind = keyof typeof DEVICE_MODEL;
-
-const KINDS: Readonly<Record<string, ReportKind>> = { seca: "seca", fd: "fd", bike: "bike", dynamo: "dynamo" };
-export const reportOf = (sub: string): ReportKind | null => (Object.hasOwn(KINDS, sub) ? (KINDS[sub] as ReportKind) : null);
-
-const FIGURE: Readonly<Record<ReportKind, Shape>> = { seca: "body", fd: "jump", bike: "wheel", dynamo: "grip" };
+const FIGURE: Readonly<Record<Kind, Shape>> = { seca: "body", fd: "jump", bike: "wheel", dynamo: "grip" };
 
 const SAME_WAIT_MS = 500;
 const LONG_MS = 8_000;
@@ -26,7 +21,7 @@ function joinWait(): number {
   return wait.began;
 }
 
-function First({ kind }: { kind: ReportKind }) {
+function First({ kind }: { kind: Kind }) {
   if (kind === "dynamo")
     return (
       <div className="h-card">
@@ -76,7 +71,7 @@ function First({ kind }: { kind: ReportKind }) {
   );
 }
 
-export function ReportWait({ kind, silent = false }: { kind: ReportKind; silent?: boolean }) {
+export function ReportWait({ kind, silent = false }: { kind: Kind; silent?: boolean }) {
   const [began] = useState(joinWait);
   const [age] = useState(() => Date.now() - began);
   const [long, setLong] = useState(age >= LONG_MS);

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createNameLookup } from "../src/client/lib/ai/names.ts";
+import { createNameLookup } from "../src/client/ai/names.ts";
 
 it("a lexicon that failed to load is loaded again on the next lookup", async () => {
   let tries = 0;

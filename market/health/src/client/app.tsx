@@ -13,11 +13,10 @@ import { SleepDetail } from "./board/sleep-page.tsx";
 import { Chat } from "./chat/chat.tsx";
 import type { Counts } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
-import { deviceTitle, type Kind } from "./devices/device-names.ts";
 import { DynamoReport } from "./devices/dynamo/dynamo-report.tsx";
 import { type FdSession, sessionsOf } from "./devices/forcedecks/fd-model.ts";
 import { FdReport } from "./devices/forcedecks/fd-report.tsx";
-import { reportOf } from "./devices/report-wait.tsx";
+import { DEVICES, deviceTitle, KINDS, type Kind, kindOf } from "./devices/registry.ts";
 import { SecaReport } from "./devices/seca/seca.tsx";
 import { SelfService } from "./devices/self.tsx";
 import { SelfDevice, scanDevice } from "./devices/self-device.tsx";
@@ -55,8 +54,9 @@ import { References } from "./references.tsx";
 import { Review } from "./review.tsx";
 import { isLeaving } from "./room/door.tsx";
 import { liveStayOf, useRoom, useStayList } from "./room/room-data.ts";
-import { RoomCard, RoomIntro, RoomNotices } from "./room/room-entry.tsx";
+import { RoomCard, RoomNotices } from "./room/room-entry.tsx";
 import { PastStayPage, RoomHistory, RoomPastCard } from "./room/room-history.tsx";
+import { RoomIntro } from "./room/room-intro.tsx";
 import { StayPage } from "./room/stay-page.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
 import { AppleRow } from "./sources/apple-import.tsx";
@@ -322,7 +322,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
 
   const shown = deps.receiving && ready ? progressOf(inbox) : null;
   const held = ready || view === "opening";
-  const report = reportOf(sub);
+  const report = kindOf(sub);
   let page: React.ReactNode;
   let at: Tab | null = null;
   const needsDb = NEEDS_DB.test(sub) || report !== null || onCloudPage || device !== null || secaDevice !== null;
@@ -524,22 +524,18 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     );
   } else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} />;
   else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} stamp={version} />;
-  else if (
-    ready &&
-    readFailed &&
-    ((sub === "seca" && !scans) || (sub === "fd" && !fd) || (sub === "bike" && !rides) || (sub === "dynamo" && !dyn))
-  )
+  else if (ready && readFailed && report && !book.results[DEVICES[report].results])
     page = (
       <div className="h-page">
-        <TopBar title={report ? deviceTitle(report) : t("PhysiMind")} back="page" onBack={up} />
+        <TopBar title={deviceTitle(report)} back="page" onBack={up} />
         <Failed title={t("Can’t read the data.")} retry={refresh} />
       </div>
     );
-  else if (sub === "seca") page = <SecaReport scans={held ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
-  else if (sub === "fd") page = <FdReport sessions={held ? fd : null} back={up} />;
-  else if (sub === "bike")
+  else if (report === "seca") page = <SecaReport scans={held ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
+  else if (report === "fd") page = <FdReport sessions={held ? fd : null} back={up} />;
+  else if (report === "bike")
     page = <BikePage deps={deps} rides={held ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={up} />;
-  else if (sub === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={up} />;
+  else if (report === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={up} />;
   else if (sub === "more") {
     at = "more";
     page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} flash={flash} onFlashed={unflash} />;
@@ -610,14 +606,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         <TakeCtx.Provider value={{ state: takeState, take }}>
           <div className="h-shell" ref={pane} onScroll={(e) => spots.current.set(spot.current, e.currentTarget.scrollTop)}>
             <SideNav
-              here={
-                at ??
-                (sub === "all" || sub === "seca" || sub === "fd" || sub === "bike" || sub === "dynamo"
-                  ? sub
-                  : inRoom || sub === "sleep-room" || sub.startsWith("sleep-room/")
-                    ? "room"
-                    : null)
-              }
+              here={at ?? report ?? (sub === "all" ? sub : inRoom || sub === "sleep-room" || sub.startsWith("sleep-room/") ? "room" : null)}
               go={(path) => {
                 fromAll.current = false;
                 go(path);
@@ -625,12 +614,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
               room={navRoom}
               roomPast={!!pastStays?.length}
               roomKnown={room.loaded && (pastStays !== null || stayList.failed || (!ready && view !== "opening"))}
-              reports={{
-                seca: ready && !!scans?.length,
-                fd: ready && !!fd?.length,
-                bike: ready && !!rides?.length,
-                dynamo: ready && !!dyn?.length,
-              }}
+              reports={ready ? KINDS.filter((kind) => book.results[DEVICES[kind].results]?.length) : []}
             />
             <StampBookProvider value={book}>
               <div className="h-body">{page}</div>

@@ -7,8 +7,8 @@ import type { Deps } from "../../deps.ts";
 import { Confirm, TopBar, Waiting } from "../../parts.tsx";
 import { birthLabel, ethnicityLabel, sexLabel } from "../../personal.tsx";
 import { isComplete, type Profile as Saved } from "../../profile.ts";
-import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { holdScreen } from "../live.ts";
+import { DEVICES, deviceTitle } from "../registry.ts";
 import { BirthFields, birthFrom, birthParts, Choice, failText, NO_BIRTH, NotSaved, SexField, useOnce } from "../station-parts.tsx";
 import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";
@@ -219,7 +219,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
 
   return (
     <div className="h-page h-self">
-      <TopBar title={deviceTitle("seca")} sub={DEVICE_MODEL.seca} back="page" onBack={leave.back} />
+      <TopBar title={deviceTitle("seca")} sub={DEVICES.seca.model} back="page" onBack={leave.back} />
       {st.s === "finished" ? <Finish deps={deps} test={{ kind: "seca", device: st.device, at: st.at }} /> : null}
       {st.s === "loading" ? (
         <Placeholder title={t("Opening…")}>

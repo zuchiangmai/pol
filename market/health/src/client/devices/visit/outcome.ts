@@ -5,9 +5,9 @@ import type { BikeRide } from "../../lib/health/lab/bike.ts";
 import type { DynamoMode, DynamoTest } from "../../lib/health/lab/dynamo.ts";
 import { type Rider, rideVo2, vo2Text, whyText } from "../bike/bike-vo2.tsx";
 import { clockOf } from "../clock.ts";
-import type { Kind } from "../device-names.ts";
 import { asymmetry } from "../dynamo/dynamo-model.ts";
 import { bestOf, type FdSession, figureOf, KEY } from "../forcedecks/fd-model.ts";
+import type { Kind } from "../registry.ts";
 import { C, numOf, type Segment, SSMM } from "../seca/seca-model.ts";
 import { type Arc, evenly, handArcs, jumpArcs, PARTS, rideArcs } from "./ring.ts";
 

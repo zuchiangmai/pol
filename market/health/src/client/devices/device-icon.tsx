@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import type { DEVICE_MODEL } from "./device-names.ts";
+import type { Kind } from "./registry.ts";
 
-const ART: Record<keyof typeof DEVICE_MODEL, ReactNode> = {
+const ART: Record<Kind, ReactNode> = {
   seca: (
     <>
       <rect x="8" y="38" width="32" height="5" rx="2" />
@@ -33,9 +33,9 @@ const ART: Record<keyof typeof DEVICE_MODEL, ReactNode> = {
   ),
 };
 
-export const DeviceArt = ({ kind }: { kind: keyof typeof DEVICE_MODEL }) => ART[kind];
+export const DeviceArt = ({ kind }: { kind: Kind }) => ART[kind];
 
-export const DeviceIcon = ({ kind }: { kind: keyof typeof DEVICE_MODEL }) => (
+export const DeviceIcon = ({ kind }: { kind: Kind }) => (
   <svg className="h-dev-i" viewBox="0 0 48 48" aria-hidden="true">
     {ART[kind]}
   </svg>

@@ -15,6 +15,7 @@ import { type BikeSelf, createBikeSelf, type LiveHandlers, openLive } from "./de
 import { createDynamoSelf, type DynamoLive, type DynamoSelf, openDynamoLive } from "./devices/dynamo/dynamo-flow.ts";
 import { createFdSelf, type FdSelf } from "./devices/forcedecks/fd-self-flow.ts";
 import { createSecaSelf, type SecaSelf } from "./devices/seca/seca-self-flow.ts";
+import { type DeviceKind, deviceKind } from "./devices/self-flow.ts";
 import { isStandalone, privacyControl } from "./env.ts";
 import { type BackupNotes, backupNotes } from "./export/backup-reminder.ts";
 import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts";
@@ -93,6 +94,7 @@ export interface Deps {
   draft: { put(draft: Draft): void; take(): Draft | null };
   chatOpen: { session: string | null };
   seca: SecaSelf;
+  deviceKind(device: string): Promise<DeviceKind>;
   fd: FdSelf;
   bike: BikeSelf;
   dynamo: DynamoSelf;
@@ -401,6 +403,7 @@ export function createDeps(
     },
     lock,
     seca,
+    deviceKind: (device) => deviceKind(backend, device),
     fd,
     bike,
     dynamo,

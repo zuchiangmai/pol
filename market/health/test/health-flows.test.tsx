@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-
 import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,6 +6,8 @@ import { expect, test, vi } from "vitest";
 import { createDbClient } from "../src/client/db/client.ts";
 import { createHandoff } from "../src/client/db/handoff.ts";
 import type { Deps } from "../src/client/deps.ts";
+import { deviceKind } from "../src/client/devices/self-flow.ts";
+import type { Net } from "../src/client/lib/health/proto/request.ts";
 import { App, ME, mount, openDeps, quietBackend, roots, settle, setupHealthTestEnv, standInApi, wired } from "./health-harness.tsx";
 import { loopback } from "./loopback.ts";
 
@@ -32,6 +33,24 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
     const ingested: string[] = [];
     let shut = false;
+    const net: Pick<Net, "fetch" | "base"> = {
+      base: "https://api.example",
+      fetch: async (url) => {
+        const path = String(url).replace("https://api.example", "");
+        if (path === `/h/1/dev/${DEV}`) return json({ kind: "forcedecks", name: "ForceDecks", state: devState, since: 0 });
+        if (path.startsWith(`/h/1/fd/${FEED}`)) {
+          const after = Number(new URL(String(url)).searchParams.get("after"));
+          return json({
+            profile: { state: "ready", label: "K7Q2", name: "20261124200002 K7Q2" },
+            lease,
+            items: items.filter((i) => i.seq > after),
+            more: false,
+          });
+        }
+        throw new TypeError("offline");
+      },
+    };
+    deps.deviceKind = (device) => deviceKind(net, device);
     deps.fd = createFdSelf({
       scratch: (() => {
         const m = new Map<string, unknown>();
@@ -49,23 +68,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
           return { ok: true, body: { state: "opening" } as T };
         },
       },
-      net: {
-        base: "https://api.example",
-        fetch: async (url) => {
-          const path = String(url).replace("https://api.example", "");
-          if (path === `/h/1/dev/${DEV}`) return json({ kind: "forcedecks", name: "ForceDecks", state: devState, since: 0 });
-          if (path.startsWith(`/h/1/fd/${FEED}`)) {
-            const after = Number(new URL(String(url)).searchParams.get("after"));
-            return json({
-              profile: { state: "ready", label: "K7Q2", name: "20261124200002 K7Q2" },
-              lease,
-              items: items.filter((i) => i.seq > after),
-              more: false,
-            });
-          }
-          throw new TypeError("offline");
-        },
-      },
+      net,
       ingest: async (doc) => {
         if (shut) throw new Error("closed");
         ingested.push(String(doc.id));
@@ -166,12 +169,9 @@ test("pol: held in another tab, the self-service pages (seca mBCA Pro, ForceDeck
     hold: () => () => {},
   });
   let asked = 0;
-  deps.fd = {
-    ...deps.fd,
-    kind: async () => {
-      asked++;
-      return { ok: true, kind: "bike", name: "KICKR BIKE SHIFT" };
-    },
+  deps.deviceKind = async () => {
+    asked++;
+    return { ok: true, kind: "bike", name: "KICKR BIKE SHIFT" };
   };
   for (const sub of ["s/seca-mbca-01", "s/forcedecks-01", "s/kickr-01", "d/kickr-01"]) {
     const page = mount(<App deps={deps} sub={sub} />);
@@ -185,8 +185,8 @@ test("pol: held in another tab, the self-service pages (seca mBCA Pro, ForceDeck
 
 test("pol: the self-service address says what it can't do: not a self-service device, not found, can't reach the server", async () => {
   const { deps } = await openDeps();
-  const say = async (k: Awaited<ReturnType<Deps["fd"]["kind"]>>) => {
-    deps.fd = { ...deps.fd, kind: async () => k };
+  const say = async (k: Awaited<ReturnType<Deps["deviceKind"]>>) => {
+    deps.deviceKind = async () => k;
     const page = mount(<App deps={deps} sub="s/room-1" />);
     await settle(5);
     return page.textContent ?? "";

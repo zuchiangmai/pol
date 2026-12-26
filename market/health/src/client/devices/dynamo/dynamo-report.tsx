@@ -6,7 +6,7 @@ import type { DynamoMode, DynamoSide, DynamoTest } from "../../lib/health/lab/dy
 import { localDay } from "../../lib/health/score/sleep/clock.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
-import { deviceTitle } from "../device-names.ts";
+import { deviceTitle } from "../registry.ts";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { Choice } from "../station-parts.tsx";
 import { tested } from "../station-time.ts";

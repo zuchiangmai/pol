@@ -1,7 +1,7 @@
 import { b64url } from "../../sig.ts";
 import type { ObsRow } from "../db/write.ts";
+import { DAY_MS } from "../time.ts";
 
-const DAY = 86_400_000;
 const EVERY_MS = 3_600_000;
 const SKEW_MS = 60_000;
 const TIMEOUT_MS = 30_000;
@@ -223,7 +223,9 @@ export function createLink(p: Provider, d: LinkDeps): Link {
     };
     try {
       if (!s.access || (s.expires !== undefined && s.expires - now < SKEW_MS)) await refresh();
-      const from = s.lastSync ? Math.max(now - p.gapDays * DAY, Math.min(now, s.lastSync) - p.againDays * DAY) : now - p.firstDays * DAY;
+      const from = s.lastSync
+        ? Math.max(now - p.gapDays * DAY_MS, Math.min(now, s.lastSync) - p.againDays * DAY_MS)
+        : now - p.firstDays * DAY_MS;
       const rows = await p.pull(authed, { from, now, tz: d.tz() }, maybe);
       if (!(await still())) return { ok: false, code: "none" };
       const r = await d.importRows(userId, rows);

@@ -400,14 +400,7 @@ test("the wide screen's side panel keeps to the pages, offers the Sleep Room to 
   expect(none.textContent).not.toContain(h("Local Network Sync"));
   expect(none.textContent).not.toContain(h("Identity code"));
   expect(labels(none)).toEqual([h("Dashboard"), h("Assistant"), h("All Data"), h("About the Sleep Room"), h("More")]);
-  const both = mount(
-    <SideNav
-      here="fd"
-      go={(p) => went.push(p)}
-      room={{ room: "e1-west", name: "E1 West" }}
-      reports={{ seca: true, fd: true, bike: false }}
-    />,
-  );
+  const both = mount(<SideNav here="fd" go={(p) => went.push(p)} room={{ room: "e1-west", name: "E1 West" }} reports={["seca", "fd"]} />);
   expect(labels(both)).toEqual([
     h("Dashboard"),
     h("Assistant"),

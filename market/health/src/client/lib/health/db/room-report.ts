@@ -16,7 +16,7 @@ import {
 } from "../score/room/report.ts";
 import { addDays, localDay } from "../score/sleep/clock.ts";
 import type { Night } from "../score/sleep/night.ts";
-import { offsetIn } from "../withings/decode.ts";
+import { offsetIn } from "../time.ts";
 import type { BedSide } from "./bed-night.ts";
 import type { Db } from "./engine.ts";
 import { roomFirst, roomSeries } from "./room.ts";

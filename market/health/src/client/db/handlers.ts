@@ -9,7 +9,7 @@ import {
   readReport,
   searchReports,
 } from "../lib/health/db/ai-query.ts";
-import type { AppleImportResult } from "../lib/health/db/apple-import.ts";
+import { type AppleImportResult, importApple } from "../lib/health/db/apple-import.ts";
 import { batchesOf, eraseBatch, eraseConnector, previewBatch, sourceSummaries } from "../lib/health/db/batches.ts";
 import {
   addMessage,
@@ -27,8 +27,17 @@ import { rebuildDaily, scopesOfImport } from "../lib/health/db/daily.ts";
 import type { Db } from "../lib/health/db/engine.ts";
 import { erase, eraseReplaced, recoverCrashed, withoutKeyChecks } from "../lib/health/db/erase.ts";
 import { type IngestOutcome, ingestResult, type ResultCandidates } from "../lib/health/db/ingest.ts";
-import { type BodyScan, type FdTrial, sideOf } from "../lib/health/db/lab-results.ts";
-import { bare, HISTORY_MAX, type LatestRow, num, rowOf } from "../lib/health/db/latest.ts";
+import {
+  type BodyScan,
+  bikeRides,
+  bikeSeries,
+  bodyScans,
+  dynamoSeries,
+  dynamoTests,
+  type FdTrial,
+  fdTrials,
+} from "../lib/health/db/lab-results.ts";
+import { historyRows, type LatestRow, latestRows, num } from "../lib/health/db/latest.ts";
 import { type LibSub, listSubs, setSub } from "../lib/health/db/lib-sub.ts";
 import {
   addDoc,
@@ -74,7 +83,7 @@ import {
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
 import { confirmReview, lookupAlias, type PrintedName } from "../lib/health/db/review.ts";
-import { fitBase, fitRides, rideFitness } from "../lib/health/db/ride-fitness.ts";
+import { fitBase, fitRides } from "../lib/health/db/ride-fitness.ts";
 import {
   eraseRoomStay,
   importRoom,
@@ -89,7 +98,6 @@ import { type RoomReport, type RoomReportArgs, roomReport } from "../lib/health/
 import { getSettings, type SettingValue, setSetting } from "../lib/health/db/setting.ts";
 import {
   type BedNights,
-  latestBedHeart,
   nightVitals,
   readNights,
   rebuildAllSleep,
@@ -105,17 +113,13 @@ import type { Cursor } from "../lib/health/db/subset.ts";
 import { type Inventory, inventory, nextAt } from "../lib/health/db/sync.ts";
 import { exportJob, type Job, type PackCheck, packCheck } from "../lib/health/db/sync-pack.ts";
 import { begin, finish, HealthDbError, type ObsRow, parseMeta, write } from "../lib/health/db/write.ts";
-import { AppleFormatError, type AppleRow, createAppleParser } from "../lib/health/import/apple.ts";
-import { entryChunks, listEntries, mainXml, ZipError } from "../lib/health/import/zip.ts";
-import { type BikeRide, type BikeSeries, normalizedPower } from "../lib/health/lab/bike.ts";
-import { type DynamoMode, type DynamoTest, repsOf, secondsOf } from "../lib/health/lab/dynamo.ts";
-import { SIDE_PRIORITY } from "../lib/health/metrics/bed.ts";
+import type { BikeRide, BikeSeries } from "../lib/health/lab/bike.ts";
+import type { DynamoMode, DynamoTest } from "../lib/health/lab/dynamo.ts";
 import { seedMetrics } from "../lib/health/metrics/catalog.ts";
 import { allowedUnits } from "../lib/health/metrics/units.ts";
 import { sameUnit } from "../lib/health/ocr/unit.ts";
 import { type LibFound, type Manifest, parseCatalog, parseManifest, sourceOf } from "../lib/health/packs.ts";
 import type { FitRide, RideFitness } from "../lib/health/score/fitness/vo2max.ts";
-import { localDay } from "../lib/health/score/sleep/clock.ts";
 import type { Night } from "../lib/health/score/sleep/night.ts";
 import type { Summary } from "../lib/health/score/sleep/summary.ts";
 
@@ -186,184 +190,22 @@ const like = (q: string): string => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
 export function createHandlers(db: Db, env: HandlerEnv = {}) {
   const now = () => env.now?.() ?? Date.now();
   const manifests = new Map<string, Manifest | null>();
-  const seriesOf = (r: { source_id: number; start_ms: number; end_ms: number }, code: string): [number, number][] =>
-    db
-      .all<{ t: number; v: unknown }>(
-        `SELECT o.start_ms AS t, o.value AS v FROM v_observation o JOIN metric m ON m.id = o.metric_id
-          WHERE m.code = ? AND o.source_id = ? AND o.start_ms >= ? AND o.start_ms < ? ORDER BY o.start_ms`,
-        [code, r.source_id, r.start_ms, r.end_ms],
-      )
-      .filter((x) => x.v !== null)
-      .map((x) => [num(x.t), num(x.v)]);
 
   return {
     latest(): LatestRow[] {
-      const out: LatestRow[] = [];
-      const shown = `(m.agg <> 'level' OR o.value IS NOT NULL OR o.detail IS NOT NULL) AND NOT (s.connector = 'room' AND instr(s.external_id, '/') > 0 AND s.priority >= ${SIDE_PRIORITY})`;
-      const top = db.prepare(
-        `SELECT o.start_ms AS ms FROM v_observation o JOIN source s ON s.id = o.source_id JOIN metric m ON m.id = o.metric_id WHERE o.metric_id = ? AND ${shown} ORDER BY o.start_ms DESC LIMIT 1`,
-      );
-      const pick = db.prepare(
-        `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.tz_min, o.value, o.corrected,
-                s.connector, s.external_id, s.name AS source_name, i.meta AS import_meta, o.detail
-           FROM v_observation o
-           JOIN metric m ON m.id = o.metric_id
-           JOIN source s ON s.id = o.source_id
-           JOIN import i ON i.id = o.import_id
-          WHERE o.metric_id = ? AND o.start_ms = ? AND ${shown}
-          ORDER BY s.priority, o.source_id LIMIT 1`,
-      );
-      const total = db.prepare(
-        `SELECT d.sum, s.connector, s.external_id, s.name AS source_name
-           FROM v_daily d JOIN source s ON s.id = d.source_id
-          WHERE d.metric_id = ? AND d.day = ? AND d.sum IS NOT NULL`,
-      );
-      try {
-        for (const id of db.all<{ id: number }>("SELECT id FROM metric").map((r) => num(r.id))) {
-          const ms = top.all<{ ms: number | null }>([id])[0]?.ms;
-          if (ms === null || ms === undefined) continue;
-          const r = pick.all<Record<string, any>>([id, ms])[0];
-          if (!r) continue;
-          const day =
-            r.agg === "cumulative" && r.connector !== "lab"
-              ? total.all<Record<string, any>>([id, localDay(num(r.start_ms), num(r.tz_min))])[0]
-              : undefined;
-          const summed = day && num(day.sum) !== r.value ? day : null;
-          out.push(
-            summed
-              ? {
-                  ...bare(rowOf(r)),
-                  value: num(summed.sum),
-                  corrected: false,
-                  connector: summed.connector,
-                  externalId: summed.external_id,
-                  sourceName: summed.source_name,
-                  summed: true as const,
-                }
-              : rowOf(r),
-          );
-        }
-        const own = out.findIndex((r) => r.code === "loinc:8867-4");
-        const bed = latestBedHeart(db, own < 0 ? null : num(out[own]?.start_ms));
-        if (bed)
-          out.splice(own < 0 ? out.length : own, own < 0 ? 0 : 1, {
-            code: "loinc:8867-4",
-            name: bed.name,
-            unit: bed.unit,
-            agg: bed.agg,
-            start_ms: bed.start_ms,
-            end_ms: null,
-            tz_min: bed.tz_min,
-            value: bed.value,
-            corrected: false,
-            connector: "room",
-            externalId: bed.external_id,
-            sourceName: bed.source_name,
-          });
-      } finally {
-        top.finalize();
-        pick.finalize();
-        total.finalize();
-      }
-      return out;
+      return latestRows(db);
     },
 
     history(a: { codes: string[] }): LatestRow[] {
-      const read = db.prepare(
-        `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.tz_min, o.value, o.corrected,
-                s.connector, s.external_id, s.name AS source_name, i.meta AS import_meta, o.detail
-           FROM v_observation o
-           JOIN metric m ON m.id = o.metric_id
-           JOIN source s ON s.id = o.source_id
-           JOIN import i ON i.id = o.import_id
-          WHERE o.metric_id = (SELECT id FROM metric WHERE code = ?) AND o.value IS NOT NULL
-          ORDER BY o.start_ms DESC, s.priority, o.source_id`,
-      );
-      try {
-        return a.codes.flatMap((code) => {
-          const out: LatestRow[] = [];
-          for (const r of read.all<Record<string, any>>([code])) {
-            if (out.at(-1)?.start_ms === num(r.start_ms)) continue;
-            if (out.length === HISTORY_MAX) break;
-            out.push(rowOf(r));
-          }
-          return out;
-        });
-      } finally {
-        read.finalize();
-      }
+      return historyRows(db, a);
     },
 
     bodyScans(): BodyScan[] {
-      const rows = db.all<{
-        source_id: number;
-        start_ms: number;
-        tz_min: number;
-        device: string;
-        code: string;
-        value: number | string | null;
-      }>(
-        `WITH k AS (
-           SELECT DISTINCT o2.source_id, o2.start_ms
-             FROM metric m2 CROSS JOIN v_observation o2 ON o2.metric_id = m2.id
-            WHERE m2.code LIKE 'x:seca/%')
-         SELECT o.source_id, o.start_ms, o.tz_min, s.external_id AS device, m.code, o.value
-           FROM k
-          CROSS JOIN metric m
-          CROSS JOIN v_observation o ON o.metric_id = m.id AND o.start_ms = k.start_ms AND o.source_id = k.source_id
-           JOIN source s ON s.id = o.source_id
-          WHERE s.connector = 'lab'
-          ORDER BY o.start_ms DESC, o.source_id`,
-      );
-      const out: BodyScan[] = [];
-      const at = new Map<string, BodyScan>();
-      for (const r of rows) {
-        const key = `${r.source_id}|${r.start_ms}`;
-        let scan = at.get(key);
-        if (!scan) {
-          scan = { start_ms: num(r.start_ms), tz_min: num(r.tz_min), device: r.device, values: {} };
-          at.set(key, scan);
-          out.push(scan);
-        }
-        const v: unknown = r.value;
-        scan.values[r.code] = typeof v === "bigint" ? Number(v) : (v as number | string | null);
-      }
-      return out;
+      return bodyScans(db);
     },
 
     fdTrials(): FdTrial[] {
-      const rows = db.all<{
-        uid: string;
-        source_id: number;
-        start_ms: number;
-        tz_min: number;
-        device: string;
-        code: string;
-        value: number | string | null;
-      }>(
-        `SELECT i.uid, o.source_id, o.start_ms, o.tz_min, s.external_id AS device, m.code, o.value
-           FROM metric m
-          CROSS JOIN v_observation o ON o.metric_id = m.id
-           JOIN source s ON s.id = o.source_id
-           JOIN import i ON i.id = o.import_id
-          WHERE s.connector = 'lab' AND m.code LIKE 'x:fd/%'
-          ORDER BY o.start_ms DESC, o.source_id`,
-      );
-      const out: FdTrial[] = [];
-      const at = new Map<string, FdTrial>();
-      for (const r of rows) {
-        const test = r.code.split("/")[1] ?? "";
-        const key = `${r.source_id}|${r.start_ms}|${test}`;
-        let tr = at.get(key);
-        if (!tr) {
-          tr = { uid: r.uid, start_ms: num(r.start_ms), tz_min: num(r.tz_min), device: r.device, test, values: {} };
-          at.set(key, tr);
-          out.push(tr);
-        }
-        const v: unknown = r.value;
-        tr.values[r.code] = typeof v === "bigint" ? Number(v) : (v as number | string | null);
-      }
-      return out;
+      return fdTrials(db);
     },
 
     fitRides(a: { now: number }): FitRide[] {
@@ -375,100 +217,19 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     },
 
     bikeRides(): BikeRide[] {
-      const rides = db.all<{ uid: string; source_id: number; device: string; start_ms: number; end_ms: number; tz_min: number }>(
-        `SELECT i.uid, o.source_id, s.external_id AS device, o.start_ms, o.end_ms, o.tz_min
-           FROM v_observation o
-           JOIN metric m ON m.id = o.metric_id
-           JOIN source s ON s.id = o.source_id
-           JOIN import i ON i.id = o.import_id
-          WHERE s.connector = 'lab' AND m.code = 'x:bike/session' AND o.end_ms IS NOT NULL
-          ORDER BY o.start_ms DESC, o.source_id`,
-      );
-      return rides.map((r) => {
-        const ride = { source_id: num(r.source_id), start_ms: num(r.start_ms), end_ms: num(r.end_ms) };
-        const values: Record<string, number | null> = {};
-        for (const v of db.all<{ code: string; value: unknown }>(
-          `SELECT m.code, o.value FROM metric m CROSS JOIN v_observation o ON o.metric_id = m.id
-            WHERE o.source_id = ? AND o.start_ms = ? AND m.code LIKE 'x:bike/%' AND m.code NOT LIKE '%\\_1s' ESCAPE '\\'`,
-          [ride.source_id, ride.start_ms],
-        ))
-          values[v.code] = v.value === null ? null : num(v.value);
-        const power = seriesOf(ride, "x:bike/power_1s").map(([, v]) => v);
-        return {
-          ...ride,
-          uid: r.uid,
-          device: r.device,
-          tz_min: num(r.tz_min),
-          values,
-          np: normalizedPower(power),
-          fitness: rideFitness(db, ride),
-        };
-      });
+      return bikeRides(db);
     },
 
     dynamoTests(): DynamoTest[] {
-      const tests = db.all<{
-        uid: string;
-        source_id: number;
-        device: string;
-        start_ms: number;
-        end_ms: number;
-        tz_min: number;
-        detail: unknown;
-      }>(
-        `SELECT i.uid, o.source_id, s.external_id AS device, o.start_ms, o.end_ms, o.tz_min, o.detail
-           FROM v_observation o
-           JOIN metric m ON m.id = o.metric_id
-           JOIN source s ON s.id = o.source_id
-           JOIN import i ON i.id = o.import_id
-          WHERE s.connector = 'lab' AND m.code = 'x:dynamo/session' AND o.end_ms IS NOT NULL
-          ORDER BY o.start_ms DESC, o.source_id`,
-      );
-      return tests.map((r) => {
-        const test = { source_id: num(r.source_id), start_ms: num(r.start_ms), end_ms: num(r.end_ms) };
-        const one = new Map<string, unknown>();
-        for (const v of db.all<{ code: string; value: unknown }>(
-          `SELECT m.code, o.value FROM metric m CROSS JOIN v_observation o ON o.metric_id = m.id
-            WHERE o.source_id = ? AND o.start_ms = ? AND m.code IN ('x:dynamo/movement', 'x:dynamo/force_max', 'x:dynamo/rom_max', 'x:dynamo/bad_s')`,
-          [test.source_id, test.start_ms],
-        ))
-          one.set(v.code, v.value);
-        const mode: DynamoMode | null = one.has("x:dynamo/force_max") ? "force" : one.has("x:dynamo/rom_max") ? "rom" : null;
-        const best = mode ? one.get(`x:dynamo/${mode}_max`) : null;
-        const movement = one.get("x:dynamo/movement");
-        const points = mode ? seriesOf(test, `x:dynamo/${mode}_5hz`) : [];
-        return {
-          ...test,
-          uid: r.uid,
-          device: r.device,
-          tz_min: num(r.tz_min),
-          side: sideOf(r.detail),
-          movement: typeof movement === "string" ? movement : null,
-          mode,
-          best: best === null || best === undefined ? null : num(best),
-          bad_s: one.has("x:dynamo/bad_s") ? num(one.get("x:dynamo/bad_s")) : 0,
-          reps: mode ? repsOf(mode, secondsOf(test.start_ms, points)).reps.length : 0,
-        };
-      });
+      return dynamoTests(db);
     },
 
     dynamoSeries(a: { source_id: number; start_ms: number; end_ms: number; mode: DynamoMode }): [number, number][] {
-      return seriesOf(a, `x:dynamo/${a.mode}_5hz`);
+      return dynamoSeries(db, a);
     },
 
     bikeSeries(a: { source_id: number; start_ms: number }): BikeSeries | null {
-      const end = db.all<{ end_ms: number }>(
-        `SELECT o.end_ms FROM v_observation o JOIN metric m ON m.id = o.metric_id
-          WHERE m.code = 'x:bike/session' AND o.source_id = ? AND o.start_ms = ? AND o.end_ms IS NOT NULL`,
-        [a.source_id, a.start_ms],
-      )[0];
-      if (!end) return null;
-      const ride = { source_id: a.source_id, start_ms: a.start_ms, end_ms: num(end.end_ms) };
-      return {
-        power: seriesOf(ride, "x:bike/power_1s"),
-        cadence: seriesOf(ride, "x:bike/cadence_1s"),
-        hr: seriesOf(ride, "x:bike/hr_1s"),
-      };
+      return bikeSeries(db, a);
     },
 
     searchMetrics(a: { q: string; manual?: boolean | undefined; limit?: number }): MetricHit[] {
@@ -571,69 +332,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     },
 
     async importApple(a: { file: Blob }): Promise<AppleImportResult> {
-      const read = async (pos: number, len: number) => new Uint8Array(await a.file.slice(pos, pos + len).arrayBuffer());
-      let entries: Awaited<ReturnType<typeof listEntries>>;
-      try {
-        entries = await listEntries(read, a.file.size);
-      } catch (e) {
-        if (e instanceof ZipError) {
-          const [p, k, three, four] = await read(0, 4);
-          const zip = p === 0x50 && k === 0x4b && three === 3 && four === 4;
-          throw new HealthDbError(zip ? "damaged" : "not_apple");
-        }
-        throw new HealthDbError("import_failed", e instanceof Error ? e.message : String(e));
-      }
-      const main = mainXml(entries);
-      if (!main) throw new HealthDbError("not_apple");
-      const imports = new Map<string, number>();
-      const result: AppleImportResult = { written: 0, added: 0, rejected: {}, records: 0, skipped: 0, broken: 0, own: 0, sources: 0 };
-      const rows = () => Number((db.all<{ n: number }>("SELECT count(*) AS n FROM observation")[0] as { n: number }).n);
-      const before = rows();
-      const put = (rows: AppleRow[]) => {
-        const by = new Map<string, ObsRow[]>();
-        for (const { source, ...row } of rows) {
-          const list = by.get(source);
-          if (list) list.push(row);
-          else by.set(source, [row]);
-        }
-        for (const [source, list] of by) {
-          let id = imports.get(source);
-          if (id === undefined) {
-            id = begin(db, { connector: "apple_health", externalId: source, name: source }, "apple-export-1").importId;
-            imports.set(source, id);
-          }
-          const w = write(db, id, list);
-          result.written += w.written;
-          for (const [k, n] of Object.entries(w.rejected)) result.rejected[k] = (result.rejected[k] ?? 0) + (n ?? 0);
-        }
-      };
-      const parser = createAppleParser({ onRows: put });
-      const dec = new TextDecoder();
-      try {
-        await db.txAsync(async () => {
-          for await (const chunk of entryChunks(read, main, 64 * 1024, (done) => env.progress?.({ op: "apple", done, total: main.csize })))
-            parser.push(dec.decode(chunk, { stream: true }));
-          parser.push(dec.decode());
-          parser.end();
-          if (!parser.stats().records) throw new HealthDbError("not_apple");
-          for (const id of imports.values()) finish(db, id, { now: now() });
-        });
-        result.added = rows() - before;
-      } catch (e) {
-        if (e instanceof HealthDbError) throw e;
-        if (e instanceof AppleFormatError) throw new HealthDbError("not_apple");
-        throw new HealthDbError(
-          e instanceof ZipError ? (e.code === "not_zip" ? "not_apple" : "damaged") : "import_failed",
-          e instanceof Error ? e.message : String(e),
-        );
-      }
-      const st = parser.stats();
-      result.records = st.records;
-      result.skipped = Object.values(st.skippedTypes).reduce((x, y) => x + y, 0);
-      result.broken = st.broken;
-      result.own = st.own;
-      result.sources = imports.size;
-      return result;
+      return importApple(db, a, { now: now(), progress: (done, total) => env.progress?.({ op: "apple", done, total }) });
     },
 
     importRoom(a: RoomImport) {

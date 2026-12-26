@@ -7,8 +7,8 @@ import { Fold } from "../../fold.tsx";
 import { type DynamoMode, type DynamoSide, REPS, repsOf } from "../../lib/health/lab/dynamo.ts";
 import { TopBar, Waiting } from "../../parts.tsx";
 import { clockOf } from "../clock.ts";
-import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { holdScreen, keepLive } from "../live.ts";
+import { DEVICES, deviceTitle } from "../registry.ts";
 import { Choice, failText, NotSaved, Unreadable, useOnce } from "../station-parts.tsx";
 import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";
@@ -326,8 +326,8 @@ export function DynamoSelf({
 
   return (
     <div className="h-page h-self h-dyn">
-      <TopBar title={deviceTitle("dynamo")} sub={DEVICE_MODEL.dynamo} back="page" onBack={leave.back} />
-      {name === DEVICE_MODEL.dynamo ? null : <p className="h-dev">{name}</p>}
+      <TopBar title={deviceTitle("dynamo")} sub={DEVICES.dynamo.model} back="page" onBack={leave.back} />
+      {name === DEVICES.dynamo.model ? null : <p className="h-dev">{name}</p>}
       {finished && shown ? (
         <>
           {endNote ? <p className="h-note">{endNote}</p> : null}

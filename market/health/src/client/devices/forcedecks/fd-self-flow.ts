@@ -1,5 +1,5 @@
 import { type Failure, readReply } from "../../lib/health/proto/request.ts";
-import { DEVICE, type DeviceKind } from "../self-flow.ts";
+import { DEVICE, type DeviceKind, deviceKind } from "../self-flow.ts";
 import {
   type CaughtUp,
   FEED,
@@ -67,7 +67,6 @@ interface DeviceFollowOptions extends Watching {
 }
 
 export interface FdSelf {
-  kind(device: string): Promise<DeviceKind>;
   saved(device: string): Promise<{ ext: string; feed: string; label: string } | null>;
   register(device: string, p: FdProfile): Promise<{ ok: true; label: string; state: "creating" | "ready" } | Failure>;
   start(device: string): Promise<{ ok: true } | Failure | { ok: false; code: "noprofile" }>;
@@ -118,34 +117,6 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
   const ended = new Map<string, number>();
 
   const self: FdSelf = {
-    async kind(device) {
-      if (!DEVICE.test(device)) return { ok: false, code: "gone" };
-      let r: Awaited<ReturnType<typeof readReply<Record<string, unknown>>>>;
-      try {
-        r = await readReply<Record<string, unknown>>(await d.net.fetch(`${d.net.base}/h/1/dev/${device}`));
-      } catch {
-        return { ok: false, code: "network" };
-      }
-      if (!r.ok) return { ok: false, code: r.code === "gone" || r.code === "bad" ? "gone" : r.code === "slow" ? "slow" : "server" };
-      const name = str(r.body.name) ?? device;
-      const kind = r.body.kind;
-      if (kind === "seca" || kind === "lab" || kind === "bike" || kind === "dynamo") return { ok: true, kind, name };
-      if (kind === "room") {
-        const raw = r.body.sides;
-        const sides = Array.isArray(raw) ? (["left", "right"] as const).filter((s) => raw.includes(s)) : [];
-        return { ok: true, kind, name, tz: str(r.body.tz), sides };
-      }
-      if (kind === "forcedecks")
-        return {
-          ok: true,
-          kind,
-          name,
-          state: oneOf(["available", "in_use", "unavailable"] as const, r.body.state),
-          since: int(r.body.since),
-        };
-      return { ok: false, code: "server" };
-    },
-
     async saved(device) {
       const k = await read();
       const e = k.devices[device];
@@ -272,7 +243,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
 
     followDevice(device, o) {
       return keepAsking(
-        () => self.kind(device).catch((): DeviceKind => ({ ok: false, code: "network" })),
+        () => deviceKind(d.net, device).catch((): DeviceKind => ({ ok: false, code: "network" })),
         (k) => {
           if (!k.ok || k.kind !== "forcedecks") return "later";
           o.onState(k.state);

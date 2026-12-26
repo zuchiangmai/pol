@@ -1,5 +1,6 @@
+import { ms, num, offsetOf, rec, secs } from "../cloud/parse.ts";
 import type { ObsRow } from "../db/write.ts";
-import { tzMin } from "../whoop/decode.ts";
+import { DAY_MS } from "../time.ts";
 
 type Rec = Record<string, unknown>;
 interface PolarData {
@@ -10,19 +11,6 @@ interface PolarData {
   tz?: number;
 }
 
-const DAY = 86_400_000;
-const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const rec = (v: unknown): Rec => (v && typeof v === "object" ? (v as Rec) : {});
-const secs = (v: unknown): number | undefined => (num(v) ? v * 1000 : undefined);
-const ms = (s: unknown): number | null => {
-  if (typeof s !== "string") return null;
-  const t = Date.parse(s);
-  return Number.isFinite(t) ? t : null;
-};
-const offsetOf = (s: unknown): number | null => {
-  const m = typeof s === "string" ? /(Z|[+-]\d{2}:\d{2})$/.exec(s) : null;
-  return m ? tzMin(m[1]) : null;
-};
 const naive = (s: unknown): number | null =>
   typeof s === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s) ? ms(`${s}Z`) : null;
 
@@ -72,7 +60,7 @@ export function decode(d: PolarData, now?: number): ObsRow[] {
     if (!day) continue;
     const tz = d.tz ?? 0;
     const start = Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3])) - tz * 60_000;
-    const end = now !== undefined ? Math.min(start + DAY, Math.max(start, now)) : start + DAY;
+    const end = now !== undefined ? Math.min(start + DAY_MS, Math.max(start, now)) : start + DAY_MS;
     const detail = { polar: `${day[1]}-${day[2]}-${day[3]}` };
     const put = (metric: string, value: unknown, unit?: string) => {
       if (num(value))

@@ -2,8 +2,7 @@ import { domain } from "@pol/locale/words";
 import { lens } from "@pol/qr";
 import { useCallback, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
-import type { Kind } from "../devices/device-names.ts";
-import { CHECKPOINT, deviceTitle } from "../devices/device-names.ts";
+import { DEVICES, deviceTitle, type Kind, kindOf } from "../devices/registry.ts";
 import { openCode } from "../devices/self-device.tsx";
 import { TopBar } from "../parts.tsx";
 import bike from "./guide-bike.svg";
@@ -16,8 +15,7 @@ const t = domain("health");
 const ART: Record<Kind, string> = { seca, dynamo, fd, bike };
 
 export function guideOf(sub: string): Kind | null {
-  const kind = /^check-in\/(seca|dynamo|fd|bike)$/.exec(sub)?.[1];
-  return (kind as Kind | undefined) ?? null;
+  return sub.startsWith("check-in/") ? kindOf(sub.slice("check-in/".length)) : null;
 }
 
 export function CheckInGuide({
@@ -31,7 +29,7 @@ export function CheckInGuide({
 }) {
   const [err, setErr] = useState("");
   const done = useRef(false);
-  const n = CHECKPOINT[kind];
+  const n = DEVICES[kind].checkpoint;
   const cam = useCallback(
     (box: HTMLDivElement | null) =>
       box

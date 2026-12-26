@@ -1,7 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useId, useRef, useState } from "react";
-import { DEVICE_MODEL, deviceTitle, type Kind } from "../devices/device-names.ts";
+import { DEVICES, deviceTitle, type Kind } from "../devices/registry.ts";
 import { Stamp } from "../devices/visit/stamp.tsx";
 import { useCalm } from "../still.ts";
 import type { Row } from "./check-ins.tsx";
@@ -114,7 +114,7 @@ export function StampAward({
                 {t("Checked in", { $ctx: "body check-in" })} {fmt.dateTime(new Date(`${r.last}T12:00`), { month: "short", day: "numeric" })}
               </span>
               <b>{deviceTitle(r.kind)}</b>
-              <small>{DEVICE_MODEL[r.kind]}</small>
+              <small>{DEVICES[r.kind].model}</small>
               <span className="h-aw-n">{t("Stamp {n}", { n: r.visits })}</span>
             </li>
           ))}

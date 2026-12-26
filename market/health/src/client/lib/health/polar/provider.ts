@@ -1,8 +1,8 @@
 import type { Provider } from "../cloud/link.ts";
 import { localDay } from "../score/sleep/clock.ts";
+import { DAY_MS } from "../time.ts";
 import { decode } from "./decode.ts";
 
-const DAY = 86_400_000;
 const WINDOW_DAYS = 27;
 
 const listOf = (j: Record<string, unknown> | null, key: string): Record<string, unknown>[] => {
@@ -64,7 +64,7 @@ export const POLAR: Provider = {
     return status === 429 ? "slow" : "server";
   },
   async pull(get, { from, now, tz }, maybe) {
-    const start = Math.max(from, now - WINDOW_DAYS * DAY);
+    const start = Math.max(from, now - WINDOW_DAYS * DAY_MS);
     const q = new URLSearchParams();
     q.set("from", localDay(start, tz));
     q.set("to", localDay(now, tz));

@@ -1,5 +1,6 @@
+import { type Net, readReply } from "../lib/health/proto/request.ts";
 import type { KeyStore } from "../lib/health/store/keys.ts";
-import { publicKey } from "./station-flow.ts";
+import { int, oneOf, publicKey, str } from "./station-flow.ts";
 
 export const DEVICE = /^[a-z0-9-]{1,64}$/;
 
@@ -55,3 +56,31 @@ export type DeviceKind =
   | { ok: true; kind: "room"; name: string; tz: string | null; sides: ("left" | "right")[] }
   | { ok: true; kind: "forcedecks"; name: string; state: "available" | "in_use" | "unavailable" | null; since: number | null }
   | { ok: false; code: "gone" | "network" | "server" | "slow" };
+
+export async function deviceKind(net: Pick<Net, "fetch" | "base">, device: string): Promise<DeviceKind> {
+  if (!DEVICE.test(device)) return { ok: false, code: "gone" };
+  let r: Awaited<ReturnType<typeof readReply<Record<string, unknown>>>>;
+  try {
+    r = await readReply<Record<string, unknown>>(await net.fetch(`${net.base}/h/1/dev/${device}`));
+  } catch {
+    return { ok: false, code: "network" };
+  }
+  if (!r.ok) return { ok: false, code: r.code === "gone" || r.code === "bad" ? "gone" : r.code === "slow" ? "slow" : "server" };
+  const name = str(r.body.name) ?? device;
+  const kind = r.body.kind;
+  if (kind === "seca" || kind === "lab" || kind === "bike" || kind === "dynamo") return { ok: true, kind, name };
+  if (kind === "room") {
+    const raw = r.body.sides;
+    const sides = Array.isArray(raw) ? (["left", "right"] as const).filter((s) => raw.includes(s)) : [];
+    return { ok: true, kind, name, tz: str(r.body.tz), sides };
+  }
+  if (kind === "forcedecks")
+    return {
+      ok: true,
+      kind,
+      name,
+      state: oneOf(["available", "in_use", "unavailable"] as const, r.body.state),
+      since: int(r.body.since),
+    };
+  return { ok: false, code: "server" };
+}

@@ -6,16 +6,16 @@ import type { Deps } from "../deps.ts";
 import type { RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import type { BedNights } from "../lib/health/db/sleep-night.ts";
 import { BED_LIVE, BED_NIGHT } from "../lib/health/metrics/bed.ts";
+import { DAY_MS } from "../lib/health/time.ts";
 import { metricName } from "../names.ts";
 import { Duration } from "../value.tsx";
 import { BedSleep, useBedNights } from "./bed-sleep.tsx";
 import { num, stampIn, summaryOf, unitOf } from "./room-chart.tsx";
 import { bucketsOf, quantize, type RoomSpan, type Side, sizeFor, useSeries } from "./room-data.ts";
-import { Trend } from "./room-self.tsx";
+import { Trend } from "./room-parts.tsx";
 
 const t = domain("health");
 
-const DAY_MS = 86_400_000;
 const SAME_NIGHT_MS = DAY_MS / 2;
 const CHARTED: ReadonlySet<string> = new Set(["loinc:8867-4", "x:bed_target_temperature", "x:bed_level", "x:bed_level_temperature"]);
 const STATES: ReadonlySet<string> = new Set(["x:bed_occupied", "x:bed_sleep_stage", "x:bed_mode"]);

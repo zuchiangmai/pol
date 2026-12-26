@@ -73,7 +73,7 @@ test("SECA: one tap starts, the scan opens by itself, and the stamp is given onc
   let ready: number | null = null;
   const page = await openApp("s/seca-mbca-01", async (d) => {
     person(d);
-    d.fd.kind = async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" });
+    d.deviceKind = async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" });
     d.seca.idp = async () => "1234567890";
     d.seca.pending = async () => null;
     d.seca.shouldWarn = async () => ({ warn: false, queue: 0 });
@@ -97,7 +97,7 @@ test("SECA: a second window that lost the result to the first still shows the sc
   let gone = false;
   const page = await openApp("s/seca-mbca-01", async (d) => {
     person(d);
-    d.fd.kind = async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" });
+    d.deviceKind = async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" });
     d.seca.idp = async () => "1234567890";
     d.seca.pending = async () => null;
     d.seca.shouldWarn = async () => ({ warn: false, queue: 0 });
@@ -130,7 +130,7 @@ function decks(d: Deps, from: Lease | null = null) {
       bad: 0,
       unsaved: false,
     } as FetchResult);
-  d.fd.kind = async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 });
+  d.deviceKind = async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 });
   d.fd.saved = async () => ({ ext: "e", feed: "f", label: "K7Q2" }) as Awaited<ReturnType<Deps["fd"]["saved"]>>;
   d.fd.followDevice = () => () => {};
   d.fd.follow = (_, o) => {
@@ -200,7 +200,7 @@ test("a scanned device or room never shows another name while it opens", async (
       const asked = new Promise<void>((ok) => {
         answer = ok;
       });
-      d.fd.kind = async () => {
+      d.deviceKind = async () => {
         await asked;
         return { ok: true, ...kind } as never;
       };
@@ -219,7 +219,7 @@ test("the visit number waits for the results instead of starting at 1", async ()
   let answer = () => {};
   const page = await openApp("s/seca-mbca-01", (d) => {
     person(d);
-    d.fd.kind = async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" });
+    d.deviceKind = async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" });
     d.seca.idp = async () => "1234567890";
     d.seca.pending = async () => null;
     d.seca.shouldWarn = async () => ({ warn: false, queue: 0 });
@@ -269,7 +269,7 @@ test("DynaMo: a finished session is found by its id and stamped", async () => {
   let on: ((r: never) => void) | undefined;
   const page = await openApp("s/dynamo-01", async (d) => {
     person(d);
-    d.fd.kind = async () => ({ ok: true, kind: "dynamo", name: "VALD DynaMo Plus", state: "available", since: 0 });
+    d.deviceKind = async () => ({ ok: true, kind: "dynamo", name: "VALD DynaMo Plus", state: "available", since: 0 });
     d.dynamoLive = (_, o) => {
       o.state({ state: "available", detail: "idle", since: null, open: 0 } as never);
       return () => {};
@@ -305,7 +305,7 @@ test("the bike: a finished ride is found by its session id and stamped", async (
     person(d);
     const at = { ms: Date.now() - 86_400_000, tz_min: 0 };
     await d.db.rpc.enterManual({ entries: [{ metric: "loinc:29463-7", value: 62, unit: "kg", at }] });
-    d.fd.kind = async () => ({ ok: true, kind: "bike", name: "KICKR BIKE SHIFT", state: "available", since: 0 });
+    d.deviceKind = async () => ({ ok: true, kind: "bike", name: "KICKR BIKE SHIFT", state: "available", since: 0 });
     d.bikeLive = (_, o) => {
       o.state({ state: "available", detail: "idle", since: null, open: 0 } as never);
       o.sample({ at: Date.now(), power: 0, cadence: 0, speed: 0, distance: 0, hr: 89 } as never);
