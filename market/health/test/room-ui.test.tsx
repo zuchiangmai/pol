@@ -1163,7 +1163,7 @@ test("the stay page says how the room is now and how the night went", async () =
   expect(night?.textContent).toContain("Usually 55 bpm");
   expect(night?.textContent).toContain("8 bpm higher");
   expect(night?.textContent).toContain("Compared after 3 more nights");
-  expect(night?.textContent).toContain("Not a diagnosis");
+  expect(night?.textContent).toContain("Measured from whoever slept in this bed");
 });
 
 test("the timeline reads out one moment across every row, by keyboard and for screen readers", async () => {

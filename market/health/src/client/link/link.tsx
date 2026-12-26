@@ -223,7 +223,7 @@ export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
       t("On the new device, open PhysiMind → More → Connect Another Device → Show Connection Code. You can also paste the code."),
       (code) => {
         const link = deps.link.read(code);
-        if (!link) return t("This isn’t a PhysiMind connection code.");
+        if (!link) return t("Code not recognized. Use a PhysiMind connection code.");
         setSt({ s: "confirm", link });
         return true;
       },

@@ -255,7 +255,7 @@ test("pol: when the tab holding the database doesn't answer, the page says so pl
     await new Promise((r) => setTimeout(r, 60));
   });
   expect(home.querySelector("[role=alert]")?.textContent).toBe("另一个标签页没有回应");
-  expect(home.textContent).toContain("这里每隔几秒会自动再试");
+  expect(home.textContent).toContain("这里每隔几秒会自动重试");
   expect([...home.querySelectorAll("button")].some((b) => b.textContent === "在这里使用")).toBe(true);
 });
 
@@ -344,7 +344,7 @@ test("while a backup exports, the sheet shows a wait panel with the time so far 
   await settle(2);
   const wait = sheet().querySelector('[role="status"]');
   expect(wait?.textContent).toContain("正在导出备份…");
-  expect(wait?.textContent).toContain("不要刷新");
+  expect(wait?.textContent).toContain("刷新会中断导出");
   expect(wait?.textContent).toContain("已用 0 秒");
   expect(sheet().querySelector('input[type="password"]')).toBeNull();
   expect(button(sheet(), "导出")).toBeUndefined();
@@ -385,7 +385,7 @@ test("Privacy and Statistics in More shows the anonymous count on by default; it
   expect(went).toContain("health/stats");
   const page = mount(<App deps={deps} sub="stats" />);
   await settle(5);
-  expect(page.textContent).toContain("每天发送一次不含任何身份信息的计数");
+  expect(page.textContent).toContain("每天发送一次匿名计数");
   expect(page.textContent).toContain("还没有发送过任何内容。");
   const sw = page.querySelector('[role="switch"]') as HTMLButtonElement;
   expect(sw.getAttribute("aria-checked")).toBe("true");
@@ -417,7 +417,7 @@ test("a device with records and no backup for days asks to back up; Back Up Now 
   await settle(5);
   const ask = () => document.querySelector('[role="alertdialog"]') as HTMLElement | null;
   const button = (at: Element, text: string) => [...at.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement;
-  expect(ask()?.textContent).toContain("你还没有进行过备份，目前已有 4 次记录。数据会因为浏览器清空缓存而丢失，建议现在备份。");
+  expect(ask()?.textContent).toContain("4 次记录还没有备份。清空浏览器缓存会丢失数据，建议现在备份。");
   expect(ask()?.textContent).not.toContain("天");
   act(() => button(ask() as HTMLElement, "去备份").click());
   await settle(2);
@@ -479,7 +479,7 @@ test("the reminder asks at most once every 7 days, whether you answer Later or B
   mount(<App deps={deps} sub="" />);
   await settle(5);
   const ask = document.querySelector('[role="alertdialog"]') as HTMLElement;
-  expect(ask.textContent).toContain("你还没有进行过备份");
+  expect(ask.textContent).toContain("次记录还没有备份");
   act(() => ([...ask.querySelectorAll("button")].find((b) => b.textContent === "稍后") as HTMLButtonElement).click());
   await settle(2);
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
@@ -494,7 +494,7 @@ test("the reminder asks at most once every 7 days, whether you answer Later or B
   mount(<App deps={deps} sub="" />);
   await settle(5);
   const again = document.querySelector('[role="alertdialog"]') as HTMLElement;
-  expect(again.textContent).toContain("目前已有 4 次记录");
+  expect(again.textContent).toContain("4 次记录还没有备份");
   act(() => ([...again.querySelectorAll("button")].find((b) => b.textContent === "去备份") as HTMLButtonElement).click());
   await settle(2);
   expect((await deps.backups.read()).later).toBe(now);
@@ -517,6 +517,6 @@ test("after an earlier backup the reminder says how many days ago it was and how
   mount(<App deps={deps} sub="" />);
   await settle(5);
   expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
-    "你已经 6 天没有备份了，期间新增了 4 次记录。数据仅存储于当前浏览器中，建议现在备份。",
+    "已 6 天没有备份，期间新增 4 次记录。数据只存在这个浏览器里，建议现在备份。",
   );
 });

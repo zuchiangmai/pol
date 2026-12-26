@@ -18,7 +18,7 @@ const failText = (code: LibraryFail): string =>
         ? t("No text was found in this file.")
         : code === "save"
           ? t("Couldn't save it on this device.")
-          : t("This file isn't UTF-8 text, so it can't be read.");
+          : t("Can’t read this file. Choose a UTF-8 text file.");
 
 export function MineSection({
   rpc,

@@ -8181,12 +8181,6 @@
     "src/apps/health/view.tsx"
    ]
   },
-  "1lwjzvkd6w3": {
-   "s": "This isn’t an Apple Health export.",
-   "f": [
-    "src/apps/health/apple-import.tsx"
-   ]
-  },
   "1m0oeupiool": {
    "s": "Couldn’t import. Try again.",
    "f": [

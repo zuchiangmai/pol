@@ -122,7 +122,7 @@ test("shows the latest night's score as a ring with its parts, and explains how 
   expect(about?.hidden).toBe(true);
   await act(async () => why?.click());
   expect(about?.hidden).toBe(false);
-  expect(about?.textContent).toContain("It’s Good at 80 points or more");
+  expect(about?.textContent).toContain("80 or more is Good");
 });
 
 const scored = (total: number, more: Partial<SleepBoard> = {}): SleepBoard => ({

@@ -430,7 +430,7 @@ function VatCard({ ctx }: { ctx: Ctx }) {
       : t("Visceral fat needs your waist. Next time, enter it on the seca screen in the cm field with the waist icon.");
   const about = [
     t(
-      "Visceral fat is the fat stored deep inside the belly, around the organs, rather than under the skin. seca works it out in litres from the measurement together with your waist. Lower is better.",
+      "Visceral fat sits deep in the belly, around the organs. seca works it out in litres from the measurement and your waist. Lower is better.",
     ),
     ...(v !== null && b ? [t("The bar shows seca’s ranges for you: normal, increased and high.")] : []),
   ];
@@ -590,7 +590,7 @@ function Report({ ctx, history }: { ctx: Ctx; history: ReactNode }) {
           abbr="BCC"
           about={[
             t(
-              "The body composition chart looks at weight and muscle together instead of weight alone. seca rates each on its own scale and sums the two up as a body type, because the same weight can belong to very different bodies.",
+              "The same weight can belong to very different bodies. This chart looks at weight and muscle together: seca rates each and sums them up as a body type.",
             ),
           ]}
         >
@@ -776,9 +776,7 @@ export function SecaReport({
       ) : null}
       {cur ? (
         <p className="h-note">
-          {t(
-            "Bars use seca’s ranges where available, and WHO cut-offs for adult BMI. For other ratings, see the report from the testing room. This isn’t a medical assessment.",
-          )}
+          {t("Bars use seca’s ranges, and WHO cut-offs for adult BMI. For other ratings, see the report from the testing room.")}
         </p>
       ) : null}
     </ReportPage>

@@ -373,7 +373,7 @@ function SleepCard({ n, past }: { n: RoomNight; past: boolean }) {
 
 function Vitals({ n }: { n: RoomNight }) {
   const young = n.vitals.some((v) => v.usual !== null && v.nights < SETTLED_AFTER);
-  const plain = t("Measured from whoever slept in this bed. Not a diagnosis.");
+  const plain = t("Measured from whoever slept in this bed.");
   return (
     <Fold icon={<HeartPulse />} title={t("Heart and breathing")} sub={vitalsNote(n)} note="Eight Sleep">
       <ul className="h-nr-m">

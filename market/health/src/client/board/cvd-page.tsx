@@ -220,7 +220,7 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
               "Answer a few questions to start tracking. Guidelines differ by country, so the answers choose the model that fits where you live.",
             )}
           </p>
-          <p className="h-note">{t("The result is an estimate for people with similar results, not a diagnosis.")}</p>
+          <p className="h-note">{t("The result is an estimate from people with similar results.")}</p>
           <Reminders view={view} />
           <Button variant="primary" onClick={() => go("health/cvd/survey")}>
             {t("Start")}
@@ -281,9 +281,7 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
           </ul>
         ) : null}
         <p className="h-note">
-          {t(
-            "This is an estimate for people with similar results, not a diagnosis. Guidelines suggest discussing your heart health with a doctor.",
-          )}
+          {t("An estimate from people with similar results. Guidelines suggest discussing your heart health with a doctor.")}
         </p>
       </Section>
 
@@ -535,7 +533,7 @@ export function CvdBoardCard({ view, go }: { view: CvdView; go: (path: string) =
       {risk ? (
         <div className="h-cvd-risk">
           <RiskNumber risk={risk} />
-          <p className="h-cvd-sub">{t("10-year estimate, not a diagnosis")}</p>
+          <p className="h-cvd-sub">{t("10-year risk estimate")}</p>
           {facts.age !== null ? <Scale model={risk.model} age={facts.age} pct={risk.pct} /> : null}
         </div>
       ) : null}

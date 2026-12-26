@@ -217,9 +217,7 @@ function Panel({
               </Tile>
             ))}
           </ul>
-          <p className="h-note">
-            {t("Eight Sleep works these out from the whole night. They belong to whoever slept in the bed, and aren’t a diagnosis.")}
-          </p>
+          <p className="h-note">{t("Worked out by Eight Sleep from the whole night, for whoever slept in the bed.")}</p>
         </>
       ) : null}
       {bed ? <BedSleep bed={bed} /> : null}

@@ -148,7 +148,6 @@ export function findingText(f: Finding, zone: string): Said {
             "Common reasons are alcohol, a late meal, caffeine, hard exercise, stress, travel, the first nights in a new place, the menstrual cycle, a warm bed or feeling unwell.",
           ),
           lasting ? t("If you don’t feel well, talk to a doctor.") : "",
-          t("This isn’t a diagnosis."),
         ]
           .filter(Boolean)
           .reduce(together),

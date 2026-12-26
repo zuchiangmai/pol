@@ -71,7 +71,7 @@ export function RiskRow({ view, go }: { view: CvdView; go: (path: string) => voi
     <RowButton
       icon={<HeartPulse />}
       label={t("Cardiovascular risk")}
-      note={view.result.kind === "risk" ? t("10-year estimate, not a diagnosis") : undefined}
+      note={view.result.kind === "risk" ? t("10-year risk estimate") : undefined}
       value={riskText(view)}
       onClick={() => go("health/cvd")}
     />

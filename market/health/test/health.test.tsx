@@ -126,7 +126,7 @@ test("in an app's built-in browser the gate asks the person to open it in a brow
   const page = mount(<HealthPage {...props} />);
   await settle();
   expect(page.textContent).toContain("请在浏览器中打开");
-  expect(page.textContent).toContain("健康数据只保存在打开它的浏览器里，在这里打开会另存一份");
+  expect(page.textContent).toContain("健康数据只保存在各个浏览器里，在这里打开会另存一份");
   expect(page.textContent).toContain("复制链接");
   expect(asked).toEqual([]);
   expect(kept.size).toBe(0);
@@ -516,7 +516,7 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
 
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);
-  expect(id.textContent).toContain("在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码");
+  expect(id.textContent).toContain("在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫描。两部手机会使用同一个身份码");
 
   const link = [...(more.querySelector('[aria-labelledby="h-more-link"]')?.querySelectorAll(".h-rowbtn-l") ?? [])].map(
     (r) => r.textContent,
@@ -716,7 +716,7 @@ test("a database that fails its check is not opened: the page says so, offers no
   const home = mount(<App deps={deps} sub="" />);
   await settle(5);
   expect(home.textContent).toContain("本机数据库可能已损坏");
-  expect(home.textContent).toContain("数据也没有改动");
+  expect(home.textContent).toContain("数据没有改动");
   expect(home.textContent).not.toContain("重试");
   expect(log.filter((m) => !(m && typeof m === "object" && "init" in m))).toEqual([]);
   const more = mount(<App deps={deps} sub="more" />);

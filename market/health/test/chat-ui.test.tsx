@@ -611,7 +611,7 @@ test("a dated report whose every result matches an indicator is saved straight i
   const card = box.querySelector(".h-saved");
   expect(card?.textContent).toContain("已存进你的记录");
   expect(card?.textContent).toContain("看板化验最近上传的化验单");
-  expect(card?.textContent).toContain("已保存 2 项到你的记录");
+  expect(card?.textContent).toContain("已保存全部 2 项");
   expect([...(card?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["查看这份报告"]);
   await act(async () => button(box, "查看这份报告")?.click());
   expect(went.at(-1)).toMatch(/^health\/sources\/ocr\/\d+$/);
@@ -693,7 +693,7 @@ test("saving a file already kept from another card says so, without opening an e
   await tick(10);
   expect(went).not.toContain("health/review");
   expect([...box.querySelectorAll(".h-saved")].map((x) => x.textContent)).toEqual([
-    expect.stringContaining("已保存 1 项到你的记录"),
+    expect.stringContaining("已保存全部 1 项"),
     expect.stringContaining("之前已经存进你的记录了"),
   ]);
 });

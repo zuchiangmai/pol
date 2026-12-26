@@ -14,7 +14,7 @@ type State = AppleState;
 const failText = (code: string): string => {
   switch (code) {
     case "not_apple":
-      return t("This isn’t an Apple Health export.");
+      return t("Choose a file exported from Apple Health.");
     case "damaged":
       return t("This file is incomplete or damaged. Export it from the Health app again.");
     case "db":

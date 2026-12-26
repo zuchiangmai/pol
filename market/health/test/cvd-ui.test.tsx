@@ -189,10 +189,10 @@ describe("health assessments", () => {
 });
 
 describe("dashboard card", () => {
-  it("is one line on the dashboard: the estimate is never shown without saying it isn't a diagnosis", async () => {
+  it("is one line on the dashboard: the number is always labelled as an estimate", async () => {
     const go = vi.fn();
     const host = await draw(<RiskRow view={viewOf(record(), PROFILE, NOW)} go={go} />);
-    expect(host.textContent).toMatch(/Cardiovascular risk10-year estimate, not a diagnosis\d+\.\d%/);
+    expect(host.textContent).toMatch(/Cardiovascular risk10-year risk estimate\d+\.\d%/);
     host.querySelector("button")?.click();
     expect(go).toHaveBeenCalledWith("health/cvd");
     const known = record();
@@ -208,7 +208,7 @@ describe("dashboard card", () => {
     expect(host.querySelector(".h-cvd-ticks")?.textContent).toBe("Low to moderate <5%High ≥5%Very high ≥10%");
     const text = host.textContent ?? "";
     expect(text).toContain("SCORE2");
-    expect(text).toContain("10-year estimate, not a diagnosis");
+    expect(text).toContain("10-year risk estimate");
     expect(text).toContain("Systolic blood pressure140 mmHg");
     expect(text).toContain("lipoprotein(a) result is in the range guidelines treat as raised");
     expect(text).toContain("3 of 8 heart-related lab tests on file");
