@@ -24,6 +24,7 @@ export const bundle = {
     { op: "insert", row: { id: "sola", name: "@pol/svc-sola", config: {}, disabled: true } },
     { op: "insert", row: { id: "social", name: "@pol/svc-social", config: {}, disabled: true } },
     { op: "insert", row: { id: "echo", name: "@pol/svc-echo", config: {}, disabled: true } },
+    { op: "insert", row: { id: "eventinbox", name: "@pol/svc-event-inbox", config: {} } },
     { op: "insert", row: { id: "zutalk", name: "@pol/svc-zutalk", config: {}, disabled: true } },
     { op: "insert", row: { id: "venue", name: "@pol/svc-venue", config: {}, disabled: true } },
     { op: "insert", row: { id: "workflow", name: "@pol/svc-workflow", config: {}, disabled: true } },
