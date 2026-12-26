@@ -1,6 +1,7 @@
 import {
   applySettings,
   nextStamp,
+  type ProfileSetting,
   readSyncState,
   type Settings,
   type SettingsApplied,
@@ -27,6 +28,7 @@ export interface SyncStore {
   stamp(): Promise<Stamp>;
   stopWhoop(): Promise<void>;
   apply(incoming: Settings): Promise<SettingsApplied>;
+  restore(profile: ProfileSetting): Promise<void>;
 }
 
 export function createSyncStore(d: {
@@ -86,6 +88,15 @@ export function createSyncStore(d: {
     const at = nextStamp(BigInt(await d.nextAt(d.now())), await settings());
     return { set_at: at.toString(), set_by: await deviceId() };
   };
+  const apply = (incoming: Settings): Promise<SettingsApplied> =>
+    serial(async () => {
+      const here = { ...(await settings()), whoop: await d.whoop.connection() };
+      const { next, applied } = applySettings(here, incoming, d.now());
+      if (applied.profile && next.profile) await d.profile.take(next.profile);
+      if (applied.whoop_stopped && next.whoop_stopped) await put(d.scratch, "whoop-stop", next.whoop_stopped);
+      if (applied.whoop_disconnected) await d.whoop.disconnect();
+      return applied;
+    });
 
   return {
     deviceId,
@@ -106,14 +117,9 @@ export function createSyncStore(d: {
         await put(d.scratch, "whoop-stop", { at: d.now(), ...s });
         d.changed();
       }),
-    apply: (incoming) =>
-      serial(async () => {
-        const here = { ...(await settings()), whoop: await d.whoop.connection() };
-        const { next, applied } = applySettings(here, incoming, d.now());
-        if (applied.profile && next.profile) await d.profile.take(next.profile);
-        if (applied.whoop_stopped && next.whoop_stopped) await put(d.scratch, "whoop-stop", next.whoop_stopped);
-        if (applied.whoop_disconnected) await d.whoop.disconnect();
-        return applied;
-      }),
+    apply,
+    restore: async (profile) => {
+      if ((await apply({ profile })).profile) d.changed();
+    },
   };
 }

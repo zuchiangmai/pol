@@ -145,6 +145,16 @@ describe("what this device keeps for sync", () => {
     expect(there.sent()).toBe(0);
   });
 
+  it("tells the other devices about a profile restored from a backup, but not one older than the profile here", async () => {
+    const r = rig();
+    await r.sync.restore({ birth: "1980-01", set_at: at(T0), set_by: A });
+    expect(await r.profile.get()).toMatchObject({ birth: "1980-01" });
+    expect(r.sent()).toBe(1);
+    await r.sync.restore({ birth: "1970-01", set_at: at(T0 - 1_000), set_by: A });
+    expect(await r.profile.get()).toMatchObject({ birth: "1980-01" });
+    expect(r.sent()).toBe(1);
+  });
+
   it("an edit here stamps the profile with this device; stopping WHOOP stamps later and disconnects", async () => {
     const r = rig();
     await r.profile.set({ birth: "1980-01" });

@@ -175,7 +175,7 @@ function BackupRow({
     setSince(null);
     setBusy(false);
     if (!r.ok) return setMsg({ bad: true, text: backupFail(r.code) });
-    if (r.profile) await deps.sync.apply({ profile: r.profile }).catch(() => undefined);
+    if (r.profile) await deps.sync.restore(r.profile).catch(() => undefined);
     if (before?.records === 0)
       void Promise.all([deps.backups.read(), deps.db.rpc.sources()])
         .then(([note, list]) => (note.at === null ? deps.backups.backedUp(deps.now(), tallyOf(list)) : undefined))
