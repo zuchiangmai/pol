@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Assessments, sleepTile, Tiles } from "../src/client/board/assessments.tsx";
+import { RiskRow } from "../src/client/board/board.tsx";
 import { cvdTile, RiskLine, type TileModel } from "../src/client/board/cvd-card.tsx";
 import { riderOf, viewOf } from "../src/client/board/cvd-data.ts";
 import type { Enter } from "../src/client/board/cvd-inputs.tsx";
@@ -188,6 +189,17 @@ describe("health assessments", () => {
 });
 
 describe("dashboard card", () => {
+  it("is one line on the dashboard: the estimate is never shown without saying it isn't a diagnosis", async () => {
+    const go = vi.fn();
+    const host = await draw(<RiskRow view={viewOf(record(), PROFILE, NOW)} go={go} />);
+    expect(host.textContent).toMatch(/Cardiovascular risk10-year estimate, not a diagnosis\d+\.\d%/);
+    host.querySelector("button")?.click();
+    expect(go).toHaveBeenCalledWith("health/cvd");
+    const known = record();
+    known.answers = { ...known.answers, known: "yes" };
+    expect((await draw(<RiskRow view={viewOf(known, PROFILE, NOW)} go={go} />)).textContent).toBe("Cardiovascular riskHigher risk");
+  });
+
   it("shows the estimate, its level on the guideline scale, the inputs and the reminder", async () => {
     const go = vi.fn();
     const host = await draw(<CvdBoardCard view={viewOf(record(), PROFILE, NOW)} go={go} />);

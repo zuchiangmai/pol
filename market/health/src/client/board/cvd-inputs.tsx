@@ -3,7 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useId, useState } from "react";
-import { srcName } from "../home.tsx";
+import { srcName } from "../all-data.tsx";
 import type { ManualEntry } from "../lib/health/db/manual.ts";
 import { EGFR_UNIT, egfrOf, type ModelId } from "../lib/health/score/cvd/assess.ts";
 import { type Measure, MG_PER_MMOL } from "../lib/health/score/cvd/facts.ts";

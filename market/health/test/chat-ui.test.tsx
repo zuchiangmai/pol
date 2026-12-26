@@ -752,9 +752,7 @@ test("home's lab card links the newest saved report even when its test day is ol
   const { box, went, draw } = await open("", seed);
   await draw("");
   await tick();
-  const row = [...box.querySelectorAll<HTMLButtonElement>(".h-cat[data-cat='lab'] .h-report")].find((b) =>
-    b.textContent?.includes("最近上传的化验单"),
-  );
+  const row = [...box.querySelectorAll<HTMLButtonElement>(".h-cards .h-rowbtn")].find((b) => b.textContent?.includes("化验"));
   expect(row?.textContent).toContain("1 项");
   await act(async () => row?.click());
   expect(went.at(-1)).toBe(`health/sources/ocr/${id}`);

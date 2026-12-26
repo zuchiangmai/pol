@@ -63,6 +63,29 @@ function spoken(card?: Element) {
   return copy?.textContent;
 }
 
+it("shows a station's latest result with its unit, also once its stamp has run out", async () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ["Date"] });
+  const at = (n: number) => new Date(2026, 11, 24 - n, 9).getTime();
+  const fig = (label: string, value: string, unit: string) => ({ label, value, unit });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () =>
+    createRoot(host).render(
+      <CheckIns
+        go={vi.fn()}
+        visits={{ seca: [at(6)], dynamo: [at(90)], fd: [], bike: [] }}
+        heads={{ seca: fig("Skeletal muscle mass", "30.0", "kg"), dynamo: fig("Right, best", "429", "N"), fd: null, bike: null }}
+      />,
+    ),
+  );
+  expect([...host.querySelectorAll("button")].map(spoken)).toEqual([
+    "Body Fat & Muscle30.0 kgSkeletal muscle massChecked in Dec 18Next in 22 days",
+    "Grip Strength429 NRight, best90 days since your last visit",
+    "Jump & PowerVALD ForceDecksNo check-ins yet",
+    "VO2 MaxKICKR BIKE SHIFTNo check-ins yet",
+  ]);
+});
+
 it("titles each station by what it tests and opens it", async () => {
   vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ["Date"] });
   const at = (n: number) => new Date(2026, 11, 24 - n, 9).getTime();
@@ -181,7 +204,7 @@ it.each(["sleepSummary", "cvdRecord"])("says when %s can't be read, offers anoth
       }}
     </Board>,
   );
-  expect(keys).toBe("sleep,cvd,unread");
+  expect(keys).toBe("sleep,unread");
   expect(host.textContent).toContain("Can’t read the data.");
   host.querySelector("button")?.click();
   expect(reload).toHaveBeenCalled();

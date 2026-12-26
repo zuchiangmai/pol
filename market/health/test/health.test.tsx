@@ -162,8 +162,10 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
 
   const home = mount(<App deps={deps} sub="" />);
   await settle(5);
-  expect(home.textContent).toContain("体重");
-  expect(home.textContent).toContain("111 kg体重数据来源：手动");
+  expect(home.querySelector(".h-cards")?.textContent).toContain("全部数据");
+  const all = mount(<App deps={deps} sub="all" />);
+  await settle(5);
+  expect(all.textContent).toContain("111 kg体重数据来源：手动");
 
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);
@@ -349,7 +351,7 @@ test("an Apple import finished from the getting-started card shows its result: t
   await vi.waitFor(
     async () => {
       await settle(1);
-      expect(home.querySelector(".h-cat")).not.toBeNull();
+      expect(home.querySelector(".h-cards")?.textContent).toContain("全部数据");
       expect(sheet()?.textContent).toContain("导入完成：新增 1 条数据");
     },
     { timeout: 10_000 },
@@ -397,7 +399,7 @@ test("the wide screen's side panel keeps to the pages, offers the Sleep Room to 
   expect(none.textContent).not.toContain(h("Reports"));
   expect(none.textContent).not.toContain(h("Local Network Sync"));
   expect(none.textContent).not.toContain(h("Identity code"));
-  expect(labels(none)).toEqual([h("Dashboard"), h("Assistant"), h("About the Sleep Room"), h("More")]);
+  expect(labels(none)).toEqual([h("Dashboard"), h("Assistant"), h("All Data"), h("About the Sleep Room"), h("More")]);
   const both = mount(
     <SideNav
       here="fd"
@@ -406,11 +408,19 @@ test("the wide screen's side panel keeps to the pages, offers the Sleep Room to 
       reports={{ seca: true, fd: true, bike: false }}
     />,
   );
-  expect(labels(both)).toEqual([h("Dashboard"), h("Assistant"), "E1 West", h("Body Fat & Muscle"), h("Jump & Power"), h("More")]);
+  expect(labels(both)).toEqual([
+    h("Dashboard"),
+    h("Assistant"),
+    h("All Data"),
+    "E1 West",
+    h("Body Fat & Muscle"),
+    h("Jump & Power"),
+    h("More"),
+  ]);
   expect(both.querySelector(".h-side-n")?.textContent).toBe(`, ${h("Checked in")}`);
   expect(both.querySelector('[aria-current="page"] .h-side-l')?.textContent).toBe(h("Jump & Power"));
   for (const b of both.querySelectorAll<HTMLButtonElement>(".h-side-i")) act(() => b.click());
-  expect(went).toEqual(["health", "health/chat", "health/sleep-room/stay", "health/seca", "health/fd", "health/more"]);
+  expect(went).toEqual(["health", "health/chat", "health/all", "health/sleep-room/stay", "health/seca", "health/fd", "health/more"]);
   const before = [...went];
   const left = mount(<SideNav here="room" go={(p) => went.push(p)} roomPast />);
   expect(left.querySelector(".h-side-n")).toBeNull();
@@ -422,7 +432,7 @@ test("the wide screen's side panel keeps to the pages, offers the Sleep Room to 
   expect(loading.textContent).not.toContain(h("About the Sleep Room"));
 });
 
-test("a DynaMo test reaches the dashboard as a report card that opens its report, without its raw rows", async () => {
+test("a DynaMo test shows its best on the dashboard, and all data has a card that opens its report, without its raw rows", async () => {
   const { deps, went } = await openDeps();
   const dyn = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "ingest", "dynamo-result.json"), "utf8")) as {
     device: string;
@@ -433,7 +443,10 @@ test("a DynaMo test reaches the dashboard as a report card that opens its report
   await deps.db.rpc.ingest({
     doc: { v: 1, id: "dyn-1", uid: "did:zu:test-person", src: `lab:${dyn.device}`, at: dyn.at, tz: dyn.tz, obs: dyn.obs },
   });
-  const home = mount(<App deps={deps} sub="" />);
+  const board = mount(<App deps={deps} sub="" />);
+  await settle(8);
+  expect(board.querySelector(".h-ci-h")?.textContent).toMatch(/\d+/);
+  const home = mount(<App deps={deps} sub="all" />);
   await settle(8);
   const card = [...home.querySelectorAll<HTMLButtonElement>(".h-report")].find(
     (b) => b.querySelector("b")?.textContent === domain("health")("Shoulder flexion"),
@@ -588,7 +601,7 @@ test("局域网同步 shows each device as it stands, asks before a first sync, 
   expect(page.textContent).not.toContain("Mac 版 Health");
 });
 
-test("a value entered by hand opens from the board, and is changed or deleted; another source's value does not open", async () => {
+test("a value entered by hand opens from all data, and is changed or deleted; another source's value does not open", async () => {
   const { deps } = await openDeps();
   await deps.db.rpc.enterManual({
     entries: [{ metric: "loinc:29463-7", value: 111, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
@@ -598,7 +611,7 @@ test("a value entered by hand opens from the board, and is changed or deleted; a
     userId: "w-1",
     rows: [{ metric: "loinc:8867-4", start_ms: Date.UTC(2026, 10, 18, 3), tz_min: 480, value: 61 }],
   });
-  const home = mount(<App deps={deps} sub="" />);
+  const home = mount(<App deps={deps} sub="all" />);
   await settle(5);
   const opens = () => [...home.querySelectorAll(".h-open")];
   expect(opens().map((b) => b.textContent)).toEqual(["111 kg体重"]);

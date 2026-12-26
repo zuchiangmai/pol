@@ -29,7 +29,7 @@ export type Test =
   | { kind: "dynamo"; device: string; uid: string; movement: string; mode: DynamoMode; at: number }
   | { kind: "bike"; uid: string; rider: Rider | null };
 
-interface Figure {
+export interface Figure {
   label: string;
   value: string;
   unit: string;
@@ -45,7 +45,7 @@ export interface Outcome {
   note?: string;
 }
 
-const fixed = (v: number, digits: number): string => fmt.number(v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+export const fixed = (v: number, digits: number): string => fmt.number(v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 function scanned(scans: readonly BodyScan[], test: Test & { kind: "seca" }): Outcome | null {
   const s = scans.find((x) => x.start_ms === test.at && x.device === test.device);
@@ -88,17 +88,30 @@ function jumped(sessions: readonly FdSession[], test: Test & { kind: "fd" }): Ou
   return { ...base, figures: [{ label: t("Best jump"), value: fixed(top, 1), unit: "cm" }, ...rest] };
 }
 
+export function handsOf(tests: readonly DynamoTest[], main: DynamoTest) {
+  const day = localToday(main.start_ms);
+  const alike = tests
+    .filter(
+      (x) =>
+        x.device === main.device &&
+        x.mode === main.mode &&
+        x.movement === main.movement &&
+        x.best !== null &&
+        x.start_ms <= main.start_ms &&
+        localToday(x.start_ms) === day,
+    )
+    .sort((a, b) => b.start_ms - a.start_ms);
+  const of = (side: "left" | "right") => (main.side === side ? main : alike.find((x) => x.side === side));
+  return { left: of("left"), right: of("right") };
+}
+
 function gripped(tests: readonly DynamoTest[], test: Test & { kind: "dynamo" }): Outcome | null {
   const alike = tests
     .filter((x) => x.device === test.device && x.mode === test.mode && x.movement === test.movement && x.best !== null)
     .sort((a, b) => b.start_ms - a.start_ms);
   const main = alike.find((x) => x.uid === test.uid) ?? alike.find((x) => Math.abs(test.at - x.start_ms) <= VISIT_MS);
   if (!main) return null;
-  const day = localToday(main.start_ms);
-  const of = (side: "left" | "right") =>
-    main.side === side ? main : alike.find((x) => x.side === side && localToday(x.start_ms) === day && x.start_ms <= main.start_ms);
-  const left = of("left");
-  const right = of("right");
+  const { left, right } = handsOf(tests, main);
   const unit = test.mode === "force" ? "N" : "°";
   const best = (label: string, x: DynamoTest | undefined): Figure[] => (x?.best == null ? [] : [{ label, value: fixed(x.best, 0), unit }]);
   const apart = asymmetry(left?.best ?? null, right?.best ?? null);

@@ -12,6 +12,7 @@ import {
   Ellipsis,
   Gauge,
   History,
+  Layers,
   LayoutDashboard,
   MessageCircle,
   PersonStanding,
@@ -98,6 +99,7 @@ export function TopBar({
 export function RowButton({
   icon,
   label,
+  note,
   value,
   tone,
   open,
@@ -105,6 +107,7 @@ export function RowButton({
 }: {
   icon?: ReactNode;
   label: string;
+  note?: string | undefined;
   value?: ReactNode;
   tone?: "ok" | "warn" | undefined;
   open?: boolean;
@@ -117,7 +120,10 @@ export function RowButton({
           {icon}
         </span>
       ) : null}
-      <span className="h-rowbtn-l">{label}</span>
+      <span className="h-rowbtn-l">
+        {label}
+        {note ? <small>{note}</small> : null}
+      </span>
       {value ? (
         <span className="h-rowbtn-v" data-tone={tone}>
           {value}
@@ -198,7 +204,7 @@ export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) 
   );
 }
 
-type Here = At | "room" | "seca" | "fd" | "bike" | "dynamo" | null;
+type Here = At | "all" | "room" | "seca" | "fd" | "bike" | "dynamo" | null;
 
 interface NavRoom {
   room: string;
@@ -250,6 +256,7 @@ export function SideNav({
         )}
       </div>
       {top.map((n) => item(n.id, n.path, n.icon, navLabel(n.id)))}
+      {item("all", "health/all", <Layers />, t("All Data"))}
       {roomKnown ? <p className="h-side-g">{t("Sleep Room")}</p> : null}
       {!roomKnown
         ? null

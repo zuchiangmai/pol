@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { daysBetween } from "../count.ts";
 import { DeviceIcon } from "../devices/device-icon.tsx";
 import { DEVICE_MODEL, deviceTitle } from "../devices/device-names.ts";
+import type { Figure } from "../devices/visit/outcome.ts";
 import { localToday, useToday } from "./sleep-today.ts";
 import { Stamp } from "./stamp.tsx";
 import { StampAward } from "./stamp-award.tsx";
@@ -72,7 +73,17 @@ export interface Award {
 
 const canAward = (): boolean => typeof IntersectionObserver !== "undefined" && "showModal" in HTMLDialogElement.prototype;
 
-export function CheckIns({ visits, go, award }: { visits: Visits; go(path: string): void; award?: Award | undefined }) {
+export function CheckIns({
+  visits,
+  heads,
+  go,
+  award,
+}: {
+  visits: Visits;
+  heads?: Record<Kind, Figure | null>;
+  go(path: string): void;
+  award?: Award | undefined;
+}) {
   const now = useToday();
   const [seen, setSeen] = useState(wasSeen);
   const list = useRef<HTMLUListElement>(null);
@@ -150,6 +161,7 @@ export function CheckIns({ visits, go, award }: { visits: Visits; go(path: strin
       <ul className="h-ci-l" ref={list}>
         {rows.map((r) => {
           const date = r.last ? fmt.dateTime(new Date(`${r.last}T12:00`), { month: "short", day: "numeric" }) : "";
+          const head = heads?.[r.kind];
           return (
             <li key={r.kind}>
               <button
@@ -161,8 +173,17 @@ export function CheckIns({ visits, go, award }: { visits: Visits; go(path: strin
                 <DeviceIcon kind={r.kind} />
                 <span className="h-ci-n">
                   <b>{deviceTitle(r.kind)}</b>
-                  <small>{DEVICE_MODEL[r.kind]}</small>
+                  {head ? null : <small>{DEVICE_MODEL[r.kind]}</small>}
                 </span>
+                {head ? (
+                  <span className="h-ci-h">
+                    <b>
+                      {head.value}
+                      <small> {head.unit}</small>
+                    </b>
+                    <span>{head.label}</span>
+                  </span>
+                ) : null}
                 {r.state === "done" ? (
                   <span className="visually-hidden">
                     {t("Checked in", { $ctx: "body check-in" })} {date}

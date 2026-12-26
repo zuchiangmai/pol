@@ -2,11 +2,12 @@ import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
+import { AllData, CategoryCard } from "./all-data.tsx";
 import { BikePage } from "./board/bike-page.tsx";
-import { Board } from "./board/board.tsx";
+import { Board, HeartCard, RiskRow } from "./board/board.tsx";
 import { CheckInGuide, guideOf } from "./board/check-in-guide.tsx";
 import { dueStamps, type Kind, type Stamped } from "./board/check-ins.tsx";
-import { CvdPage } from "./board/cvd-page.tsx";
+import { CvdPage, hasBoardCard } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
 import { keepStamped, latestOf, readStamped } from "./board/stamped.ts";
@@ -29,7 +30,7 @@ import { StampBookProvider, visitsOf } from "./devices/visit/book.ts";
 import { BackupAsk } from "./export/backup-ask.tsx";
 import { Share } from "./export/share.tsx";
 import type { Live } from "./face.ts";
-import { CategoryCard, DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
+import { DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { LibraryPage } from "./library/library-page.tsx";
 import { packOfHash } from "./library/library-view.ts";
@@ -61,7 +62,7 @@ const t = domain("health");
 type Tab = "home" | "chat" | "more";
 const CLOUD_PULL_MS = 15 * 60_000;
 const NEEDS_DB =
-  /^(?:ai|ai\/library|chat|chat\/.*|cvd|cvd\/survey|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync)$/;
+  /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync)$/;
 const TAB_PATH: Record<Tab, string> = { home: "health", chat: "health/chat", more: "health/more" };
 
 export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; live: Live; take: () => void }) {
@@ -221,6 +222,10 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   }, []);
 
   const go = useCallback((path: string) => shell.go(path), [shell]);
+  const upload = (file: File) => {
+    deps.report.put(file);
+    go("health/chat/new");
+  };
   const home = useCallback(() => shell.go("health"), [shell]);
   const tab = useRef<Tab>("home");
   const pane = useRef<HTMLDivElement>(null);
@@ -372,7 +377,31 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>
     );
-  } else if (sub === "cvd") page = <CvdPage deps={deps} back={up} go={go} stamp={version} on={ready} changed={refresh} />;
+  } else if (sub === "all")
+    page = (
+      <>
+        <AllData
+          rows={rows}
+          scans={scans}
+          fd={fd}
+          rides={rides}
+          dynamo={dyn}
+          lab={counts?.lab ?? null}
+          ready={ready}
+          failed={readFailed}
+          retry={refresh}
+          heart={<HeartCard deps={deps} go={go} stamp={version} on={ready} />}
+          upload={upload}
+          copy={copier(deps)}
+          nameOf={nameOf}
+          open={setEditing}
+          back={up}
+          go={go}
+        />
+        <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
+      </>
+    );
+  else if (sub === "cvd") page = <CvdPage deps={deps} back={up} go={go} stamp={version} on={ready} changed={refresh} />;
   else if (sub === "cvd/survey")
     page = (
       <CvdSurvey
@@ -488,7 +517,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     page = (
       <>
         <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh}>
-          {(board) => (
+          {(board, heart) => (
             <Home
               view={view}
               rows={rows}
@@ -511,19 +540,15 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
               onReload={refresh}
               go={go}
               scan={() => scanDevice(deps)}
-              upload={(file) => {
-                deps.report.put(file);
-                go("health/chat/new");
-              }}
-              copy={copier(deps)}
-              nameOf={nameOf}
-              open={setEditing}
+              upload={upload}
               apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
               keepStart={appleSheet}
               room={<RoomNotices deps={deps} room={room} />}
               roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
               roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
               board={board}
+              risk={heart && hasBoardCard(heart) ? <RiskRow view={heart} go={go} /> : null}
+              vo2={heart?.bikeVo2?.value ?? null}
               award={{
                 due,
                 hold: asking || !!scanAsk || !!shown || appleSheet || !!editing,
@@ -534,7 +559,6 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             />
           )}
         </Board>
-        <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>
     );
   }
@@ -558,7 +582,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             <SideNav
               here={
                 at ??
-                (sub === "seca" || sub === "fd" || sub === "bike" || sub === "dynamo"
+                (sub === "all" || sub === "seca" || sub === "fd" || sub === "bike" || sub === "dynamo"
                   ? sub
                   : inRoom || sub === "sleep-room" || sub.startsWith("sleep-room/")
                     ? "room"

@@ -1,161 +1,25 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import {
-  AppWindow,
-  ArrowUpFromLine,
-  Bike,
-  ChevronDown,
-  ChevronRight,
-  FlaskConical,
-  Footprints,
-  HeartPulse,
-  LockKeyhole,
-  Moon,
-  PencilLine,
-  PersonStanding,
-  QrCode,
-  ScanLine,
-  ScanText,
-  Shapes,
-  SmartphoneNfc,
-} from "lucide-react";
-import { createContext, Fragment, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type Award, CheckIns, type Visits } from "./board/check-ins.tsx";
+import { AppWindow, FlaskConical, Layers, LockKeyhole, PencilLine, QrCode, ScanLine, ScanText, SmartphoneNfc } from "lucide-react";
+import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from "react";
+import { groupsOf, useMasonry, when } from "./all-data.tsx";
+import { type Award, CheckIns } from "./board/check-ins.tsx";
+import { headlinesOf } from "./board/headline.ts";
+import { useToday } from "./board/sleep-today.ts";
+import { Today, tilesOf } from "./board/today.tsx";
 import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
-import { type BikeRide, cardRow } from "./devices/bike/bike-model.ts";
-import { BikeReportRow } from "./devices/bike/bike-report.tsx";
+import type { BikeRide } from "./devices/bike/bike-model.ts";
 import type { DynamoTest } from "./devices/dynamo/dynamo-model.ts";
-import { DynamoHomeRow } from "./devices/dynamo/dynamo-report.tsx";
-import { type FdSession, withBestJump } from "./devices/forcedecks/fd-model.ts";
-import { FdReportRow } from "./devices/forcedecks/fd-report.tsx";
-import { SecaReportRow } from "./devices/seca/seca.tsx";
-import { withoutScans } from "./devices/seca/seca-model.ts";
+import type { FdSession } from "./devices/forcedecks/fd-model.ts";
 import { visitsOf } from "./devices/visit/book.ts";
-import { placeCards } from "./masonry.ts";
-import { type Category, type DbShut, type DbView, groupLatest, shownOf, sourceKind } from "./model.ts";
-import { metricName, metricTerm } from "./names.ts";
-import { Banner, Failed, MetricName, RowButton, TopBar } from "./parts.tsx";
-import { ROOM_CODES } from "./room/room-chart.tsx";
-import { SourceFold } from "./source-fold.tsx";
-import { Value } from "./value.tsx";
+import type { DbShut, DbView } from "./model.ts";
+import { Banner, Failed, RowButton, TopBar } from "./parts.tsx";
+import { useUpload } from "./upload.tsx";
 
 const t = domain("health");
 
-const label = (c: Category): string => {
-  switch (c) {
-    case "body":
-      return t("Body Composition", { $ctx: "health category" });
-    case "cardio":
-      return t("Heart and Circulation");
-    case "sleep":
-      return t("Sleep");
-    case "activity":
-      return t("Activity");
-    case "force":
-      return t("Strength and Jumps");
-    case "bike":
-      return t("Power Bike");
-    case "lab":
-      return t("Lab Tests");
-    default:
-      return t("Other");
-  }
-};
-
-const ICON: Record<Category, ReactNode> = {
-  body: <PersonStanding />,
-  cardio: <HeartPulse />,
-  sleep: <Moon />,
-  activity: <Footprints />,
-  force: <ArrowUpFromLine />,
-  bike: <Bike />,
-  lab: <FlaskConical />,
-  other: <Shapes />,
-};
-
 const day = (ms: number) => fmt.date(ms, "short");
-const when = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms">): number =>
-  r.agg === "interval" && r.end_ms !== null ? r.end_ms : r.start_ms;
-
-const srcKey = (r: LatestRow) => {
-  const kind = sourceKind(r);
-  return kind === "lab" || kind === "room"
-    ? `${kind}|${r.externalId}`
-    : kind === "staff"
-      ? `staff|${r.by ?? ""}`
-      : kind === "manual" || r.connector === "ocr"
-        ? r.connector
-        : `dev|${r.sourceName}`;
-};
-const sources = (rows: LatestRow[]): LatestRow[] => {
-  const newest = new Map<string, LatestRow>();
-  for (const r of rows) {
-    const k = srcKey(r);
-    const had = newest.get(k);
-    const corrected = r.corrected || !!had?.corrected;
-    newest.set(k, { ...(!had || when(r) > when(had) ? r : had), corrected });
-  }
-  return [...newest.values()];
-};
-
-const isBed = (r: { externalId?: string }): boolean => !!r.externalId?.includes("/bed");
-
-export function srcName(r: Pick<LatestRow, "connector" | "sourceName"> & { externalId?: string }): string {
-  const kind = sourceKind(r);
-  if (kind === "room" && isBed(r)) return "Eight Sleep";
-  if (r.connector === "survey") return t("Self-reported");
-  if (kind === "lab") return t("Testing room");
-  if (kind === "staff") return t("Manual entry");
-  if (kind === "manual") return t("Manual");
-  if (kind === "room") return t("Sleep Room");
-  return r.connector === "ocr" ? t("Lab report photo") : r.sourceName;
-}
-
-function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string }) {
-  const kind = sourceKind(r);
-  return (
-    <div className="h-m">
-      {kind === "lab" ? (
-        <>
-          <span className="h-tag" data-kind="lab">
-            {t("Testing room")}
-          </span>
-          {r.externalId} · {day(when(r))}
-        </>
-      ) : kind === "staff" ? (
-        <>
-          <span className="h-tag" data-kind="staff">
-            {t("Manual entry")}
-          </span>
-          {r.by ? `${t("Entered by {name}", { name: nameOf(r.by) })} · ` : ""}
-          {day(when(r))}
-        </>
-      ) : kind === "manual" ? (
-        <>
-          <span className="h-tag">{t("Manual")}</span>
-          {day(when(r))}
-        </>
-      ) : kind === "room" ? (
-        <>
-          <span className="h-tag">{isBed(r) ? "Eight Sleep" : t("Sleep Room")}</span>
-          {r.sourceName || r.externalId} · {day(when(r))}
-        </>
-      ) : r.connector === "ocr" ? (
-        <>
-          <span className="h-tag">{t("Lab report photo")}</span>
-          {day(when(r))}
-        </>
-      ) : (
-        <>
-          <span className="h-tag">{r.sourceName}</span>
-          {day(when(r))}
-        </>
-      )}
-      {r.corrected ? <span className="h-tag">{t("Corrected")}</span> : null}
-    </div>
-  );
-}
 
 interface HomeProps {
   view: DbView;
@@ -180,14 +44,13 @@ interface HomeProps {
   go(path: string): void;
   scan?(): void;
   upload?(file: File): void;
-  copy?(line: string): void;
-  nameOf(id: string): string;
-  open?(r: LatestRow): void;
   apple?: ReactNode;
   keepStart?: boolean;
   room?: ReactNode;
   roomPast?: ReactNode;
   board?: { key: string; node: ReactNode; full?: boolean }[] | undefined;
+  risk?: ReactNode;
+  vo2?: number | null;
   roomLive?: ReactNode;
   award?: Award | undefined;
 }
@@ -237,39 +100,58 @@ function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNod
   );
 }
 
+function LabRow({
+  last,
+  rows,
+  upload,
+  go,
+}: {
+  last: LastLab | null;
+  rows: readonly LatestRow[];
+  upload: ((file: File) => void) | undefined;
+  go(path: string): void;
+}) {
+  const { input, pick } = useUpload(upload);
+  const said = (day: number, n: number) => t("{date} · {n, plural, one {# result} other {# results}}", { date: fmt.date(day, "short"), n });
+  if (last)
+    return (
+      <RowButton
+        icon={<FlaskConical />}
+        label={t("Lab Tests")}
+        value={said(last.day, last.metrics)}
+        onClick={() => go(`health/sources/ocr/${last.importId}`)}
+      />
+    );
+  if (rows.length)
+    return (
+      <RowButton
+        icon={<FlaskConical />}
+        label={t("Lab Tests")}
+        value={said(Math.max(...rows.map(when)), rows.length)}
+        onClick={() => go("health/all")}
+      />
+    );
+  return (
+    <>
+      {input}
+      <RowButton icon={<FlaskConical />} label={t("Upload a lab report")} onClick={pick} />
+    </>
+  );
+}
+
 export function Home(p: HomeProps) {
   const { view } = p;
-  const scans = p.scans ?? [];
-  const latestFd = p.fd?.[0];
-  const latestRide = p.rides?.[0];
-  const latestDyn = p.dynamo?.find((x) => x.mode !== null);
-  const grouped = p.rows
-    ? groupLatest(
-        withBestJump(withoutScans(p.rows, scans), latestFd).filter(
-          (r) => cardRow(r.code) && !ROOM_CODES.has(r.code) && !r.code.startsWith("x:dynamo/") && !r.code.startsWith("x:cvd_"),
-        ),
-        latestDyn ? ["force"] : [],
-      )
-    : [];
-  const lab = view === "ready" && p.rows ? (p.counts?.lab ?? null) : null;
-  const withBody =
-    view === "ready" && p.rows && scans[0] && !grouped.some((g) => g.category === "body")
-      ? [{ category: "body" as Category, rows: [] as LatestRow[] }, ...grouped]
-      : grouped;
-  const labCard = !!lab || (view === "ready" && !!p.rows && !!p.upload && withBody.length > 0);
-  const groups =
-    labCard && !withBody.some((g) => g.category === "lab")
-      ? [
-          ...withBody.filter((g) => g.category !== "other"),
-          { category: "lab" as Category, rows: [] as LatestRow[] },
-          ...withBody.filter((g) => g.category === "other"),
-        ]
-      : withBody;
+  const now = useToday();
+  const results = { scans: p.scans ?? null, fd: p.fd ?? null, rides: p.rides ?? null, dynamo: p.dynamo ?? null };
+  const groups = groupsOf(p);
+  const labRows = groups.find((g) => g.category === "lab")?.rows ?? [];
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
-  const empty = view === "ready" && !!p.rows && !groups.length && !scans.length && !p.roomPast;
+  const empty = view === "ready" && !!p.rows && !groups.length && !p.scans?.length && !p.roomPast;
   const cards = useMasonry();
   const sleepFirst = !!p.board?.some((c) => c.key === "sleep" && c.node && (c.full || groups.some((g) => g.category === "sleep")));
   const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
+  const tiles = p.rows ? tilesOf(p.rows) : [];
+  const listed = groups.length > 0 || !!p.risk;
   return (
     <div className="h-page h-dash">
       <TopBar
@@ -360,262 +242,32 @@ export function Home(p: HomeProps) {
       ) : null}
 
       {view === "ready" && p.rows ? (
-        <CheckIns
-          go={p.go}
-          visits={visitsOf({ scans: p.scans ?? null, fd: p.fd ?? null, rides: p.rides ?? null, dynamo: p.dynamo ?? null })}
-          award={p.award}
-        />
+        <CheckIns go={p.go} visits={visitsOf(results)} heads={headlinesOf(results, p.vo2 ?? null)} award={p.award} />
       ) : null}
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
       {view === "ready" &&
       p.rows &&
-      (groups.length || p.roomPast || p.roomLive || sleepFirst || p.board?.some((c) => c.key !== "sleep" && c.node)) ? (
+      (listed || tiles.length || p.roomPast || p.roomLive || sleepFirst || p.board?.some((c) => c.key !== "sleep" && c.node)) ? (
         <div className="h-cards" ref={cards}>
           {p.roomLive}
           {p.roomPast}
           {p.board?.map((c) => (c.key === "sleep" && !sleepFirst ? null : <Fragment key={c.key}>{c.node}</Fragment>))}
-          {groups.map((g) =>
-            g.category === "sleep" && sleepFirst ? null : (
-              <CategoryCard
-                key={g.category}
-                category={g.category}
-                rows={g.rows}
-                report={g.category === "body" ? scans[0] : undefined}
-                fd={g.category === "force" ? latestFd : undefined}
-                ride={g.category === "bike" ? latestRide : undefined}
-                dynamo={g.category === "force" ? latestDyn : undefined}
-                lab={g.category === "lab" ? (lab ?? undefined) : undefined}
-                upload={g.category === "lab" ? p.upload : undefined}
-                copy={p.copy}
-                go={p.go}
-                nameOf={p.nameOf}
-                open={p.open}
-              />
-            ),
-          )}
+          {tiles.length ? <Today tiles={tiles} now={now} /> : null}
+          {listed ? (
+            <ul className="h-rows">
+              {p.risk ? <li>{p.risk}</li> : null}
+              <li>
+                <LabRow last={p.counts?.lab ?? null} rows={labRows} upload={p.upload} go={p.go} />
+              </li>
+              <li>
+                <RowButton icon={<Layers />} label={t("All Data")} onClick={() => p.go("health/all")} />
+              </li>
+            </ul>
+          ) : null}
         </div>
       ) : null}
     </div>
-  );
-}
-
-const SHOWN = 4;
-
-const SNAP = 48;
-
-function useMasonry() {
-  const [box, setBox] = useState<HTMLDivElement | null>(null);
-  useLayoutEffect(() => {
-    if (!box || typeof ResizeObserver === "undefined") return;
-    const lay = () => {
-      const items = [...box.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
-      const style = getComputedStyle(box);
-      const cols = Number.parseInt(style.getPropertyValue("--h-cols"), 10) || 1;
-      for (const el of items) {
-        el.style.gridColumn = "";
-        el.style.gridRow = "";
-      }
-      if (cols < 2) {
-        delete box.dataset.masonry;
-        return;
-      }
-      box.dataset.masonry = "";
-      const gap = Number.parseFloat(style.columnGap) || 0;
-      const heights = items.map((el) => Math.max(1, el.offsetHeight));
-      const slots = placeCards(heights, cols, gap, SNAP);
-      items.forEach((el, i) => {
-        const slot = slots[i];
-        if (!slot) return;
-        el.style.gridColumn = String(slot.col + 1);
-        el.style.gridRow = `${slot.top + 1} / span ${heights[i]}`;
-      });
-    };
-    const sizes = new ResizeObserver(lay);
-    const watch = () => {
-      sizes.disconnect();
-      for (const el of box.children) sizes.observe(el);
-      lay();
-    };
-    const kids = new MutationObserver(watch);
-    kids.observe(box, { childList: true });
-    watch();
-    return () => {
-      kids.disconnect();
-      sizes.disconnect();
-    };
-  }, [box]);
-  return setBox;
-}
-
-function useUpload(upload: ((file: File) => void) | undefined): { input: ReactNode; pick(): void } {
-  const box = useRef<HTMLInputElement>(null);
-  return {
-    pick: () => box.current?.click(),
-    input: (
-      <input
-        ref={box}
-        type="file"
-        accept="image/*,application/pdf"
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = "";
-          if (file) upload?.(file);
-        }}
-      />
-    ),
-  };
-}
-
-function UploadLab({ upload }: { upload: (file: File) => void }) {
-  const { input, pick } = useUpload(upload);
-  return (
-    <>
-      {input}
-      <button type="button" className="h-up" onClick={pick}>
-        <ArrowUpFromLine aria-hidden="true" />
-        <span className="h-up-w">{t("Upload a lab report")}</span>
-        <span className="h-up-n">{t("Take a photo or upload a lab report")}</span>
-      </button>
-    </>
-  );
-}
-
-export function CategoryCard({
-  category,
-  rows,
-  report,
-  fd,
-  ride,
-  dynamo,
-  lab: upload,
-  upload: pick,
-  copy,
-  go,
-  nameOf,
-  open,
-}: {
-  category: Category;
-  rows: LatestRow[];
-  report: BodyScan | undefined;
-  fd?: FdSession | undefined;
-  ride?: BikeRide | undefined;
-  dynamo?: DynamoTest | undefined;
-  lab?: LastLab | undefined;
-  upload?: ((file: File) => void) | undefined;
-  copy?: ((line: string) => void) | undefined;
-  go: (path: string) => void;
-  nameOf: (id: string) => string;
-  open?: ((r: LatestRow) => void) | undefined;
-}) {
-  const [all, setAll] = useState(false);
-  const newest = rows.length ? day(Math.max(...rows.map(when))) : report ? day(report.start_ms) : upload ? day(upload.day) : "";
-  const top = rows.slice(0, 3);
-  const rest = rows.slice(3);
-  const folds = rest.length > SHOWN + 1;
-  const listed = folds && !all ? rest.slice(0, SHOWN) : rest;
-  const srcs = sources(rows);
-  const lab = category === "lab";
-  const opens = (r: LatestRow): (() => void) | undefined => (open && sourceKind(r) === "manual" ? () => open(r) : undefined);
-  const tap = (r: LatestRow, body: ReactNode): ReactNode => {
-    const act = opens(r);
-    return act ? (
-      <button type="button" className="h-open" onClick={act}>
-        {body}
-      </button>
-    ) : (
-      body
-    );
-  };
-  return (
-    <section className="h-cat" data-cat={category} aria-label={label(category)}>
-      <header className="h-cat-h">
-        <span className="h-ico" aria-hidden="true">
-          {ICON[category]}
-        </span>
-        <h2>{label(category)}</h2>
-        <span className="h-cat-d">{newest}</span>
-        {pick ? <UploadLab upload={pick} /> : null}
-      </header>
-      {pick && !top.length && !upload ? (
-        <p className="h-cat-none">{t("No lab results yet. Upload a lab report and every result is read for you.")}</p>
-      ) : null}
-      {top.length ? (
-        <ul className="h-vals">
-          {top.map((r) => (
-            <li key={r.code} className="h-val">
-              {tap(
-                r,
-                <>
-                  <b>
-                    <Value s={shownOf(r)} lab={lab} />
-                  </b>
-                  <span className="h-val-n">
-                    {category === "lab" ? (
-                      <MetricName term={metricTerm(r.code, r.name)} copy={opens(r) ? undefined : copy} />
-                    ) : (
-                      metricName(r.code, r.name)
-                    )}
-                  </span>
-                  {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
-                </>,
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {report ? <SecaReportRow scan={report} go={go} /> : null}
-      {fd ? <FdReportRow session={fd} go={go} /> : null}
-      {ride ? <BikeReportRow ride={ride} go={go} /> : null}
-      {dynamo ? <DynamoHomeRow test={dynamo} go={go} /> : null}
-      {upload ? (
-        <button type="button" className="h-report" onClick={() => go(`health/sources/ocr/${upload.importId}`)}>
-          <span className="h-report-t">
-            <b>{t("Latest lab report uploaded")}</b>
-            <small>{t("Tested {date} · {n, number} results", { date: day(upload.day), n: upload.metrics })}</small>
-          </span>
-          <ChevronRight aria-hidden="true" className="h-report-go" />
-        </button>
-      ) : null}
-      {listed.length ? (
-        <ul className="h-rest">
-          {listed.map((r) => (
-            <li key={r.code} className={opens(r) ? "h-row h-row-open" : "h-row"}>
-              {tap(
-                r,
-                <>
-                  <span className="h-n">
-                    {category === "lab" ? (
-                      <MetricName term={metricTerm(r.code, r.name)} copy={opens(r) ? undefined : copy} />
-                    ) : (
-                      metricName(r.code, r.name)
-                    )}
-                    {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
-                  </span>
-                  <span className="h-v">
-                    <Value s={shownOf(r)} lab={lab} />
-                  </span>
-                </>,
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {folds ? (
-        <button type="button" className="h-fold" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? t("Show Less") : t("Show {n, number} More", { n: rest.length - SHOWN })}
-          <ChevronDown aria-hidden="true" />
-        </button>
-      ) : null}
-      {rows.length ? (
-        <SourceFold names={srcs.map(srcName)}>
-          {srcs.map((r) => (
-            <Source key={srcKey(r)} r={r} nameOf={nameOf} />
-          ))}
-        </SourceFold>
-      ) : null}
-    </section>
   );
 }
 

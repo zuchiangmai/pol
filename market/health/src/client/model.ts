@@ -72,7 +72,7 @@ export function categoryOf(m: { code: string; name: string; unit: string }): Cat
   return "other";
 }
 
-interface Group {
+export interface Group {
   category: Category;
   rows: LatestRow[];
 }
