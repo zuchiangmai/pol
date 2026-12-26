@@ -4,7 +4,7 @@ import "@pol/ui-kit/button.css";
 import "@pol/ui-theme/tokens.css";
 import type { BatchGuestsOutcome, Ev, EventGuestAt, EventGuestOwner, EventSlotOwner, EventSurface, EventsSnap } from "../../model.ts";
 import { eventPhase, eventRole, slotOwnerOf } from "../../select.ts";
-import { errorText, evSlug, type Kit, type T } from "../kit.ts";
+import { acceptsGuestUploads, errorText, evSlug, type Kit, type T } from "../kit.ts";
 import { LISTED, REVIEW, reviewOf, tone } from "../parts.tsx";
 
 export function Panel({
@@ -132,7 +132,10 @@ export const manageHome = (k: Pick<Kit, "world" | "codes">, e: Pick<Ev, "id" | "
 export function useManageOwner(k: Kit, e: Ev, surface: EventSurface): EventSlotOwner {
   const role = eventRole(e, k.me, k.city);
   const phase = eventPhase(e, k.now);
-  return useMemo(() => slotOwnerOf(e, surface, role, phase, manageHome(k, e)), [k, e, surface, role, phase]);
+  return useMemo(() => {
+    const owner = slotOwnerOf(e, surface, role, phase, manageHome(k, e));
+    return acceptsGuestUploads(k, e) ? { ...owner, guestUpload: true as const } : owner;
+  }, [k, e, surface, role, phase]);
 }
 
 interface GuestMarkProps {

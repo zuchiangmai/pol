@@ -6,7 +6,7 @@ import { SHORT_ID, shortlist, twins } from "../guests.ts";
 import { type CoverChoice, CREW_MAX, type Ev, GUESTS_MAX, MODS_MAX } from "../model.ts";
 import { eventKeyOf, venueQrOf } from "../select.ts";
 import { COPY, OUT } from "./icons.tsx";
-import { cityOf, coverOf, type Dump, errorText, evSlug, handleOf, type Kit, residents } from "./kit.ts";
+import { acceptsGuestUploads, cityOf, coverOf, type Dump, errorText, evSlug, handleOf, type Kit, residents } from "./kit.ts";
 import { hueOf, MOTIF_NAMES, MOTIFS, mapLinks, matchNames, motifOf, pickable, TINT_NAMES, TINTS } from "./lib/ev.ts";
 import { snapOfKit } from "./manage/ui.tsx";
 import { Mark } from "./parts.tsx";
@@ -33,7 +33,7 @@ export function Sheets({ k, spec, close }: { readonly k: Kit; readonly spec: She
   const p = { k, close };
   switch (spec.kind) {
     case "invite":
-      return <Invite {...p} e={spec.e} />;
+      return <Invite {...p} e={k.world.get(spec.e.id) ?? spec.e} />;
     case "checkin-qr":
       return <CheckinQrSheet {...p} e={spec.e} />;
     case "scan":
@@ -78,32 +78,72 @@ function Paper({
 }
 
 function Invite({ k, close, e }: Props & { readonly e: Ev }): ReactNode {
+  return (
+    <Paper k={k} close={close} title={e.title || k.t("Invite")}>
+      <EventShare k={k} e={e} close={close} />
+    </Paper>
+  );
+}
+
+export function EventShare({
+  k,
+  e,
+  close,
+  children,
+}: {
+  readonly k: Kit;
+  readonly e: Ev;
+  readonly close?: () => void;
+  readonly children?: ReactNode;
+}): ReactNode {
   const { t } = k;
-  const url = k.a.publicUrl(`/events/${evSlug(k, e)}`);
+  const [destination, setDestination] = useState<"event" | "upload">("event");
+  const canUpload = k.world.has(e.id) && acceptsGuestUploads(k, e);
+  const upload = canUpload && destination === "upload";
+  const url = k.a.publicUrl(`/events/${evSlug(k, e)}${upload ? "/upload" : ""}`);
   const copy = async (): Promise<void> => {
     if (await k.a.copyText(url)) k.toast(t("Copied"));
     else k.toast(t("Couldn’t copy."), true);
   };
   return (
-    <Paper k={k} close={close} title={e.title || t("Invite")}>
-      <div className="ev-qr-box big">
+    <>
+      {canUpload ? (
+        <fieldset className="ev-seg ev-qr-options" aria-label={t("Share")}>
+          <button type="button" className={upload ? "" : "on"} aria-pressed={!upload} onClick={() => setDestination("event")}>
+            {t("Public Page")}
+          </button>
+          <button type="button" className={upload ? "on" : ""} aria-pressed={upload} onClick={() => setDestination("upload")}>
+            {t("Upload Materials")}
+          </button>
+        </fieldset>
+      ) : null}
+      <div className={close ? "ev-qr-box big" : "ev-qr-box"}>
         <Qr value={url} className="ev-qr" />
       </div>
-      <p className="ev-sheet-meta center">{t("Residents: use Scan in the app. You don’t need to sign in again.")}</p>
+      <p className="ev-sheet-meta center" aria-live="polite">
+        {upload
+          ? t("Scan to upload without signing in. The host reviews submissions before sharing them.")
+          : close
+            ? t("Residents: use Scan in the app. You don’t need to sign in again.")
+            : t("Poster QR code: residents open it with Scan in the app.")}
+      </p>
       <div className="ev-sheet-acts center">
         <button type="button" className="ev-sbtn primary" onClick={copy}>
-          {t("Copy Link")}
+          {upload ? t("Copy Upload Link") : t("Copy Link")}
         </button>
         {k.a.canShare() ? (
           <button type="button" className="ev-sbtn" onClick={() => void k.a.share(e.title, url)}>
             {t("Share")}
           </button>
         ) : null}
-        <button type="button" className="ev-slink" onClick={close}>
-          {t("Close")}
-        </button>
+        {close ? (
+          <button type="button" className="ev-slink" onClick={close}>
+            {t("Close")}
+          </button>
+        ) : null}
       </div>
-    </Paper>
+      {upload ? null : children}
+    </>
   );
 }
 

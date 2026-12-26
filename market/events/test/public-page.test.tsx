@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CAPABILITIES_OFF, type CapabilityId, type EventCapabilityMap } from "@pol/app-kit";
 import { isSafeInternalRoute } from "@pol/contract/routes";
+import { hookOf } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import type * as CheckinModule from "../src/client/checkin.tsx";
@@ -248,7 +249,7 @@ describe("the action card evolves with the phase", () => {
     join?.click();
     await settle();
     expect(asked).toContainEqual(["join", ID]);
-    expect(pub(box).querySelector(".ev-strip")).toBeNull();
+    expect(pub(box).querySelectorAll(".ev-strip")).toHaveLength(1);
   });
 
   test("before: one going sees their tag, 添加到日历 and 取消报名, and no ticket yet", async () => {
@@ -285,6 +286,7 @@ describe("the action card evolves with the phase", () => {
       surface: "public",
       role: "attendee",
       from: `/events/k1`,
+      guestUpload: true,
     } satisfies EventSlotOwner);
   });
 
@@ -476,6 +478,73 @@ describe("the role banner", () => {
   });
 });
 
+describe("event material links", () => {
+  test.each(["before", "day", "after"] as const)("a signed-out visitor lands on this event’s upload sheet %s", async (when) => {
+    const { box, slots, asked, at } = await open(ev(when), "", {}, "k1/upload");
+    expect(pub(box).querySelectorAll(".ev-strip")).toHaveLength(1);
+    const owner = () => slots.findLast(([name]) => name === "events.strip")?.[1];
+    expect(owner()).toEqual({
+      event: { city: CITY, event: ID },
+      sub: ID,
+      role: "visitor",
+      surface: "public",
+      phase: when,
+      from: "/events/k1",
+      guestUpload: true,
+      upload: true,
+    } satisfies EventSlotOwner);
+    expect(asked).toEqual([]);
+    await at("k1");
+    expect(owner()).toMatchObject({ guestUpload: true });
+    expect(owner()).not.toHaveProperty("upload");
+  });
+
+  test("the public page links to upload even before companion apps have loaded", async () => {
+    const { box } = await open(ev("before"), "", {
+      renderSlot: (name, _owner, options) => (name === "events.strip" ? options?.fallback : null),
+    });
+    expect(pub(box).querySelector(".ev-strip a")?.getAttribute("href")).toBe("/events/k1/upload");
+  });
+
+  test.each([
+    ["before", "events.strip", "prepare"],
+    ["day", "events.strip", "live"],
+    ["after", "events.recap", "recap"],
+  ] as const)("the default management tab supports guest review %s the event", async (when, slot, surface) => {
+    const { slots } = await open(ev(when), HOST, {}, "k1/manage");
+    expect(slots.findLast(([name]) => name === slot)?.[1]).toMatchObject({ surface, sub: ID, guestUpload: true });
+  });
+
+  test("a host can also use the upload link before the event", async () => {
+    const { slots } = await open(ev("before"), HOST, {}, "k1/upload");
+    expect(slots.findLast(([key]) => key === "events.strip")?.[1]).toMatchObject({ role: "host", upload: true, guestUpload: true });
+  });
+
+  test("an unavailable upload link gives a reason without requesting a sheet", async () => {
+    const closed = hookOf({ did: CITY, name: "City", loaded: true, resident: false, roles: [], closed: NOW });
+    for (const [e, settings] of [
+      [ev("cancelled"), {}],
+      [ev("before", { scope: "polis" }), {}],
+      [ev("day", { scope: "link" }), {}],
+      [ev("after", { archived: true }), {}],
+      [ev("day", { review: "wait" }), {}],
+      [ev("day", { review: "no" }), {}],
+      [ev("day", { removed: true }), {}],
+      [ev("day", { kind: "season" }), {}],
+      [ev("day", { pending: true }), {}],
+      [ev("day"), { useCity: closed }],
+      [ev("day"), { apps: [] }],
+    ] as const) {
+      const { box, slots } = await open(e, "", settings, "k1/upload");
+      expect(box.querySelector(".ev-page > [role=status]")?.textContent).toBeTruthy();
+      for (const [, owner] of slots.filter(([key]) => key === "events.strip")) {
+        expect(owner).not.toHaveProperty("upload");
+        expect(owner).not.toHaveProperty("guestUpload");
+      }
+    }
+  });
+});
+
 describe("visitors", () => {
   test("with no identity they read everything public, and the one sign-up action is signing in, which brings them back", async () => {
     for (const e of [ev("before", { approve: false }), ev("before"), ev("day", { approve: false })]) {
@@ -542,8 +611,10 @@ describe("what never reaches the page", () => {
 
   test("the owner handed to the strip and banner carries no person but the role", async () => {
     const { slots } = await open(ev("day", { capabilities: on("live") }), HOST);
-    for (const [, owner] of slots.filter(([name]) => name === "events.strip" || name === "events.banner")) {
-      expect(Object.keys(owner as object).sort()).toEqual(["event", "from", "phase", "role", "sub", "surface"]);
+    for (const [name, owner] of slots.filter(([name]) => name === "events.strip" || name === "events.banner")) {
+      const fields = ["event", "from", "phase", "role", "sub", "surface"];
+      if (name === "events.strip") fields.push("guestUpload");
+      expect(Object.keys(owner as object).sort()).toEqual(fields.sort());
     }
   });
 

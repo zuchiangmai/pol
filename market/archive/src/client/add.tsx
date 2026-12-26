@@ -59,6 +59,7 @@ export interface ExistingSlideOption {
   readonly title: string;
 }
 export type AddApi = {
+  readonly guest?: true;
   readonly dests: (keep: string) => readonly Dest[];
   readonly have: (chanId: string) => readonly string[];
   readonly card: (url: string) => Promise<Card | null>;
@@ -137,6 +138,7 @@ const fileLine = (f?: File): string => {
 };
 
 export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAdded, onSee, initial, tidy, t }: AddSheetProps): ReactNode {
+  const guest = api.guest;
   const [dest, setDest] = useState(preset);
   const [warn, setWarn] = useState(false);
   const [raw, setRaw] = useState<IntakeItem[]>(() => initial ?? []);
@@ -153,7 +155,11 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const earlier = useRef(0);
   const [pasteKind, setPasteKind] = useState<ArchiveTextKind>();
   const seq = useRef(0);
-  const newId = useCallback(() => `t${seq.current++}`, []);
+  const newId = useCallback(
+    () =>
+      guest ? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("") : `t${seq.current++}`,
+    [guest],
+  );
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const destBox = useRef<HTMLButtonElement>(null);
@@ -511,10 +517,14 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
     </div>
   ) : (
     <div className="aa-foot">
-      <span className="aa-opt" title={t("Only you and coordinators can see this.")}>
-        <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} />
-        <label htmlFor="aa-priv">{t("Private")}</label>
-      </span>
+      {guest ? (
+        <span className="aa-guest-note">{t("No sign-in needed. Items become public after host approval.")}</span>
+      ) : (
+        <span className="aa-opt" title={t("Only you and coordinators can see this.")}>
+          <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} />
+          <label htmlFor="aa-priv">{t("Private")}</label>
+        </span>
+      )}
       {offerTidy && tidy ? (
         <TidyFooter
           on={tidyOn}
@@ -526,10 +536,10 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
           t={t}
         />
       ) : null}
-      <span className="aa-grow" />
+      {!guest && <span className="aa-grow" />}
       {empty && !count ? null : (
         <Button variant="primary" className="aa-go" disabled={!count || overLimit} onClick={() => start()}>
-          {t("{n, plural, one {Add # Item} other {Add # Items}}", { n: count })}
+          {guest ? t("Submit") : t("{n, plural, one {Add # Item} other {Add # Items}}", { n: count })}
         </Button>
       )}
     </div>
@@ -578,17 +588,19 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
             ) : null}
           </div>
         )}
-        <div className="aa-who" hidden={done}>
-          <CreatorEditor value={credits ?? {}} onChange={setCredits} people={people} disabled={!!run} />
-        </div>
+        {!guest && (
+          <div className="aa-who" hidden={done}>
+            <CreatorEditor value={credits ?? {}} onChange={setCredits} people={people} disabled={!!run} />
+          </div>
+        )}
 
         {done && run ? (
           <div className="aa-done">
             {run.added ? (
               <div className="aa-done-n" role="status">
-                {t("{n, plural, one {Added # item} other {Added # items}}", {
-                  n: run.added,
-                })}
+                {guest
+                  ? t("Sent {n}. They’ll be public once the host approves them.", { n: run.added })
+                  : t("{n, plural, one {Added # item} other {Added # items}}", { n: run.added })}
               </div>
             ) : null}
             {target ? <p className="aa-done-to">{target.title}</p> : null}
@@ -615,7 +627,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
                   {t("Try Again")}
                 </Button>
               ) : null}
-              {run.added ? (
+              {run.added && !guest ? (
                 <Button variant={run.failed.length ? "secondary" : "primary"} onClick={() => close("view")}>
                   {t("View", {
                     $ctx: "Button: go to the event or collection just added to",

@@ -25,6 +25,7 @@ import type {
   SetCapabilityInput,
   SubmitEventFormOptions,
 } from "../model.ts";
+import { hasApp } from "./jit.ts";
 import { inCity, isHost, listed } from "./lib/ev.ts";
 import type { SheetSpec } from "./sheets.tsx";
 
@@ -230,6 +231,17 @@ export interface Kit {
 export const cityOf = (k: Kit, e: Ev): EvCity | null => (e.polis ? k.city : null);
 export const ofCity = (e: Ev, c: EvCity): boolean => inCity(e, c) && (e.scope === "public" || (e.scope === "polis" && c.member));
 export const shownAlone = (e: Ev): boolean => listed(e) && e.scope === "public";
+export const acceptsGuestUploads = (k: Kit, e: Ev): boolean =>
+  k.closed === undefined &&
+  e.polis === k.city?.id &&
+  e.scope === "public" &&
+  e.review === "ok" &&
+  e.kind !== "season" &&
+  e.state !== "cancelled" &&
+  !e.removed &&
+  !e.archived &&
+  !e.pending &&
+  hasApp(k.apps, "archive");
 export const coverOf = (e: Ev): PictureRef | null =>
   e.cover !== "" && e.coverType !== "" ? { cid: e.cover, type: e.coverType } : e.src !== null && e.image !== "" ? { url: e.image } : null;
 export const handleOf = (k: Pick<Kit, "nameOf">, did: string): string | undefined => k.nameOf.handle?.(did);

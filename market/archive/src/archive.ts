@@ -145,7 +145,7 @@ import { firstUploads } from "./uploads.ts";
 
 export type Ctx = AppContext<
   (typeof PAGE_SERVICES)[number] | "data" | "files",
-  "svc.ai" | "svc.link" | "svc.stt" | "svc.shot" | "domain.services" | "domain.events"
+  "svc.ai" | "svc.eventinbox" | "svc.link" | "svc.stt" | "svc.shot" | "domain.services" | "domain.events"
 >;
 
 const EMPTY_WORLD: World = {
@@ -2241,6 +2241,11 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
   };
 
   const commands = archiveCommands({
+    guestInbox: () => {
+      const directory = ctx["domain.services"]?.getSnapshot();
+      if (directory && (directory.phase === "offline" || directory.active.eventinbox !== "city")) return;
+      return ctx["svc.eventinbox"];
+    },
     composeArticle,
     publishArticle,
     saveRecap: (input: SaveRecapInput) => saveArchiveRecap(ctx, input),

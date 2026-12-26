@@ -5,7 +5,7 @@ import { toneClass } from "@pol/ui-kit/tone";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { Ev, PublicEventView } from "../model.ts";
 import { publicEventOf, publicEvOf } from "../select.ts";
-import { type Kit, resolveEv } from "./kit.ts";
+import { acceptsGuestUploads, type Kit, resolveEv } from "./kit.ts";
 import { moment, partOf } from "./lib/ev.ts";
 import { Missing, type Run } from "./parts.tsx";
 import { PublicPage } from "./public.tsx";
@@ -59,6 +59,7 @@ export interface PageProps {
   readonly run: Run;
   readonly owner: { readonly sub: string };
   readonly view: PublicEventView | undefined;
+  readonly materials?: "available" | "upload";
 }
 
 export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: string; readonly run: Run }): ReactNode {
@@ -91,7 +92,18 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
   const now = k.now;
   const m = moment(e, now);
   const view = publicEventOf({ world: k.world, me: k.me, city: k.city }, { city: e.polis, event: e.id }, now);
-  const props: PageProps = { k, e, m, now, role: host ? "host" : mine, run, owner, view };
+  const upload = page === "upload" && !tab && !part;
+  const props: PageProps = {
+    k,
+    e,
+    m,
+    now,
+    role: host ? "host" : mine,
+    run,
+    owner,
+    view,
+    ...(acceptsGuestUploads(k, e) ? { materials: upload ? "upload" : "available" } : {}),
+  };
   const seen: PageProps = own && ownWorld ? { ...props, k: { ...k, world: ownWorld }, e: own, role: mine } : { ...props, role: mine };
   const hostOnly = !host && ["manage", "edit", "checkin"].includes(page);
   const pub: PageProps = hostOnly
@@ -128,6 +140,7 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
   else body = <PublicPage {...pub} />;
   return (
     <div className={`${page === "edit" && host && k.closed === undefined ? "ev-page wide" : "ev-page"} ${toneClass("warm")}`} data-m={m}>
+      {upload && !props.materials ? <p role="status">{k.t("Uploads aren’t available for this event.")}</p> : null}
       {body}
     </div>
   );

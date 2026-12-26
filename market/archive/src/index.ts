@@ -8,7 +8,7 @@ export { types } from "./types.ts";
 export const name = "archive";
 export const inject = {
   required: [...PAGE_SERVICES, "data", "files"],
-  optional: ["svc.ai", "svc.link", "svc.stt", "svc.shot", "domain.services", "domain.events"],
+  optional: ["svc.ai", "svc.eventinbox", "svc.link", "svc.stt", "svc.shot", "domain.services", "domain.events"],
 } as const;
 export const grants: Grants = {
   keys: {

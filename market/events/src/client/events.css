@@ -835,6 +835,8 @@ textarea.ui-field-box.ev-about-inline:focus-visible { outline: none; }
 .ev-sheet-meta { margin: 8px 0 0; color: var(--ui-muted, var(--muted)); font-size: 13.5px; }
 span.ev-sheet-meta { margin: 0; }
 .ev-sheet-meta.center { text-align: center; }
+.ev-qr-options { display: flex; width: fit-content; max-width: 100%; min-width: 0; margin: 0 auto 12px; border: 0; }
+.ev-qr-options button { height: auto; min-height: 40px; padding: 5px 12px; line-height: 1.2; }
 .ev-qr-box { display: grid; place-items: center; padding: 14px; border-radius: 18px; background: #FFFFFF; border: 1px solid var(--ui-line, var(--line)); box-sizing: border-box; }
 .ev-qr-box.big { width: min(240px, 72vw); margin: 8px auto 12px; }
 .ev-qr-box svg { display: block; width: 100%; height: auto; }

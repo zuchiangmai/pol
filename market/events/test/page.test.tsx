@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 
 import { CAPABILITIES_OFF, cell } from "@pol/app-kit";
+import { qrFigure } from "@pol/contract/view";
+import { appWords } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
@@ -610,6 +612,61 @@ test("someone with no identity sees the city's calendar and an event's public pa
   expect(file).toContain("SUMMARY:茶会");
   expect(file).toContain("LOCATION:天台");
   expect(file).toContain("BEGIN:VEVENT");
+});
+
+test.each(["invite", "promote"])("the %s QR, clipboard and share action target the selected page for this event", async (mode) => {
+  const t = appWords("events");
+  const copyText = vi.fn(async () => true);
+  const share = vi.fn(async () => {});
+  const device = { copyText, share, canShare: () => true, publicUrl: (path: string) => `https://city.example${path}` };
+  const page = await open(mode === "invite" ? READING : `${READING}/manage`, [ev(READING, ME, "读书会")], {
+    me: mode === "invite" ? "" : ME,
+    device,
+  });
+  const openSheet = mode === "invite" ? '.v2bar [aria-label="邀请"]' : ".ev-promote-open";
+  await shown(page.box, openSheet);
+  await act(async () => page.box.querySelector<HTMLButtonElement>(openSheet)?.click());
+  await shown(document, ".ui-sheet");
+  const sheet = document.querySelector(".ui-sheet") as HTMLElement;
+  const qr = () => sheet.querySelector(".ev-qr path")?.getAttribute("d");
+  const url = "https://city.example/events/a1";
+  expect(qr()).toBe(qrFigure(url).path);
+  await act(async () => button(sheet, t("Upload Materials"))?.click());
+  expect(qr()).toBe(qrFigure(`${url}/upload`).path);
+  await act(async () => button(sheet, t("Copy Upload Link"))?.click());
+  await act(async () => button(sheet, t("Share"))?.click());
+  expect(copyText).toHaveBeenCalledWith(`${url}/upload`);
+  expect(share).toHaveBeenCalledWith("读书会", `${url}/upload`);
+  await act(async () => button(sheet, t("Public Page"))?.click());
+  expect(qr()).toBe(qrFigure(url).path);
+});
+
+test("an event that is no longer public stops offering the upload QR", async () => {
+  const t = appWords("events");
+  const e = ev(READING, ME, "读书会");
+  const page = await open(READING, [e]);
+  await act(async () => page.box.querySelector<HTMLButtonElement>('.v2bar [aria-label="邀请"]')?.click());
+  await shown(document, ".ui-sheet");
+  expect(button(document, t("Upload Materials"))).toBeDefined();
+  page.put({ ...e, scope: "polis" });
+  expect(button(document, t("Upload Materials"))).toBeUndefined();
+});
+
+test("the scanner preserves the upload path for an event in this city", async () => {
+  let scan: ((code: string) => void) | undefined;
+  const page = await open("", [ev(READING, ME, "读书会")], {
+    me: "",
+    device: {
+      lens: (_, take) => {
+        scan = take;
+        return () => {};
+      },
+    },
+  });
+  await act(async () => page.box.querySelector<HTMLButtonElement>('.v2bar [aria-label="扫码"]')?.click());
+  await vi.waitFor(() => expect(scan).toBeDefined());
+  await act(async () => scan?.("http://localhost:3000/events/a1/upload"));
+  expect(page.went).toEqual(["/events/a1/upload"]);
 });
 
 test("an event's cover is the file the model names, shown by the address useFile gives", async () => {
