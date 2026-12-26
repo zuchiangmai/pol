@@ -1,4 +1,4 @@
-import { domain, fmt, lang as locale } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import {
   AppWindow,
@@ -32,11 +32,12 @@ import { FdReportRow } from "./devices/forcedecks/fd-report.tsx";
 import { SecaReportRow } from "./devices/seca/seca.tsx";
 import { withoutScans } from "./devices/seca/seca-model.ts";
 import { placeCards } from "./masonry.ts";
-import { type Category, type DbShut, type DbView, digits, groupLatest, type Shown, shownOf, sourceKind } from "./model.ts";
-import { metricName, metricTerm, resultText } from "./names.ts";
+import { type Category, type DbShut, type DbView, groupLatest, shownOf, sourceKind } from "./model.ts";
+import { metricName, metricTerm } from "./names.ts";
 import { Banner, Failed, MetricName, RowButton, TopBar } from "./parts.tsx";
 import { ROOM_CODES } from "./room/room-chart.tsx";
 import { SourceFold } from "./source-fold.tsx";
+import { Value } from "./value.tsx";
 
 const t = domain("health");
 
@@ -75,52 +76,6 @@ const ICON: Record<Category, ReactNode> = {
 const day = (ms: number) => fmt.date(ms, "short");
 const when = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms">): number =>
   r.agg === "interval" && r.end_ms !== null ? r.end_ms : r.start_ms;
-
-const unitText = (u: string): string => (u === "/min" ? t("/min") : u);
-
-export function Duration({ ms }: { ms: number }) {
-  const total = Math.round(ms / 60_000);
-  const h = Math.floor(total / 60);
-  const parts = (n: number, unit: "hour" | "minute") =>
-    new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: "short" }).formatToParts(n).map((p, i) =>
-      p.type === "unit" || p.type === "literal" ? (
-        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one number, always in the same order
-        <small key={i}>{p.value}</small>
-      ) : (
-        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one number, always in the same order
-        <span key={i}>{p.value}</span>
-      ),
-    );
-  return (
-    <>
-      {h ? (
-        <>
-          <span className="h-dur">{parts(h, "hour")}</span>{" "}
-        </>
-      ) : null}
-      <span className="h-dur">{parts(total % 60, "minute")}</span>
-    </>
-  );
-}
-
-function Value({ s, lab = false }: { s: Shown; lab?: boolean }) {
-  switch (s.kind) {
-    case "num":
-      return (
-        <>
-          {s.cmp ? `${s.cmp === "<=" ? "≤" : s.cmp === ">=" ? "≥" : s.cmp} ` : ""}
-          {fmt.number(s.value, digits(s.value, lab || s.unit === "cm"))}
-          {s.unit ? <small> {unitText(s.unit)}</small> : null}
-        </>
-      );
-    case "duration":
-      return <Duration ms={s.ms} />;
-    case "text":
-      return <span className="h-val-tx">{resultText(s.text)}</span>;
-    default:
-      return <>–</>;
-  }
-}
 
 const srcKey = (r: LatestRow) => {
   const kind = sourceKind(r);

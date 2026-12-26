@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { type ReactNode, useRef, useState } from "react";
-import { Duration } from "../home.tsx";
+import { Duration } from "../value.tsx";
 
 const t = domain("health");
 

@@ -1,7 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { Brain, Droplet, Microscope, Moon } from "lucide-react";
 import type { Deps } from "../deps.ts";
-import { Duration } from "../home.tsx";
+import { Duration } from "../value.tsx";
 import { cvdTile, type TileModel } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
 import { NEED, type SleepBoard, useSleepBoard } from "./sleep-card.tsx";

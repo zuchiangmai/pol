@@ -4,7 +4,6 @@ import { ArrowDown, ArrowUp, Check, CircleAlert, CircleHelp, MessageCircle, Minu
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { sleepData } from "../chat/chat-sleep.ts";
 import type { Deps } from "../deps.ts";
-import { Duration } from "../home.tsx";
 import type { SleepPage as PageData, SleepSource } from "../lib/health/db/sleep-night.ts";
 import { goalFor } from "../lib/health/score/sleep/baseline.ts";
 import { addDays, circMean, localMinute } from "../lib/health/score/sleep/clock.ts";
@@ -12,6 +11,7 @@ import type { Night } from "../lib/health/score/sleep/night.ts";
 import { shiftedDays } from "../lib/health/score/sleep/timing.ts";
 import { Failed, TopBar, Waiting } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
+import { Duration } from "../value.tsx";
 import { SleepLine, SleepSpark, SleepTiming } from "./sleep-chart.tsx";
 import { localToday, useToday } from "./sleep-today.ts";
 import { bandLabel, SleepSources } from "./sleep-words.tsx";

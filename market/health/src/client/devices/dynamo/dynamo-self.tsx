@@ -61,8 +61,12 @@ const prepText = (p: string): string => {
   }
 };
 
-const goText = (mode: DynamoMode): string =>
-  mode === "force" ? t("Push as hard as you can, then relax. Repeat if asked.") : t("Move as far as you can, then come back.");
+const goText = (movement: string, mode: DynamoMode): string =>
+  mode === "rom"
+    ? t("Move as far as you can, then come back.")
+    : movement === "grip"
+      ? t("Squeeze as hard as you can, then let go. Repeat if asked.")
+      : t("Push as hard as you can, then relax. Repeat if asked.");
 
 const reasonText = (r: string | null): string => {
   switch (r) {
@@ -270,7 +274,7 @@ export function DynamoSelf({
             </div>
           </dl>
           <p className="h-notice-t" role="status">
-            {page.prep ? prepText(page.prep) : goText(mine.mode)}
+            {page.prep ? prepText(page.prep) : goText(mine.movement, mine.mode)}
           </p>
           {movementPose(mine.movement) ? <p className="h-note">{movementPose(mine.movement)}</p> : null}
           {mine.mode === "rom" ? <p className="h-note">{t("The device screen doesn’t show angles. Watch this page.")}</p> : null}

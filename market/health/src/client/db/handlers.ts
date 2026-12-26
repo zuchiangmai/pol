@@ -112,6 +112,7 @@ import { allowedUnits } from "../lib/health/metrics/units.ts";
 import { sameUnit } from "../lib/health/ocr/unit.ts";
 import { type LibFound, type Manifest, parseCatalog, parseManifest, sourceOf } from "../lib/health/packs.ts";
 import type { FitRide, RideFitness } from "../lib/health/score/fitness/vo2max.ts";
+import { localDay } from "../lib/health/score/sleep/clock.ts";
 import type { Night } from "../lib/health/score/sleep/night.ts";
 import type { Summary } from "../lib/health/score/sleep/summary.ts";
 
@@ -314,6 +315,11 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
           WHERE o.metric_id = ? AND o.start_ms = ? AND ${shown}
           ORDER BY s.priority, o.source_id LIMIT 1`,
       );
+      const total = db.prepare(
+        `SELECT d.sum, s.connector, s.external_id, s.name AS source_name
+           FROM v_daily d JOIN source s ON s.id = d.source_id
+          WHERE d.metric_id = ? AND d.day = ? AND d.sum IS NOT NULL`,
+      );
       try {
         for (const id of db.all<{ id: number }>("SELECT id FROM metric").map((r) => num(r.id))) {
           const ms = top.all<{ ms: number | null }>([id])[0]?.ms;
@@ -323,6 +329,11 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
           const by = r.connector === "staff" ? (parseMeta(r.import_meta) as { by?: string }).by : undefined;
           const cmp = comparatorOf(r.detail);
           const raw = r.connector === "manual" && !r.corrected ? rawOf(r.detail) : undefined;
+          const day =
+            r.agg === "cumulative" && r.connector !== "lab"
+              ? total.all<Record<string, any>>([id, localDay(num(r.start_ms), num(r.tz_min))])[0]
+              : undefined;
+          const summed = day && num(day.sum) !== r.value ? day : null;
           out.push({
             code: r.code,
             name: r.name,
@@ -331,14 +342,14 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
             start_ms: num(r.start_ms),
             end_ms: r.end_ms === null ? null : num(r.end_ms),
             tz_min: num(r.tz_min),
-            value: r.value as LatestRow["value"],
-            corrected: !!r.corrected,
-            connector: r.connector,
-            externalId: r.external_id,
-            sourceName: r.source_name,
+            value: summed ? num(summed.sum) : (r.value as LatestRow["value"]),
+            corrected: !summed && !!r.corrected,
+            connector: (summed ?? r).connector,
+            externalId: (summed ?? r).external_id,
+            sourceName: (summed ?? r).source_name,
             ...(by ? { by } : {}),
-            ...(cmp && !r.corrected ? { cmp } : {}),
-            ...(raw ? { raw } : {}),
+            ...(cmp && !r.corrected && !summed ? { cmp } : {}),
+            ...(raw && !summed ? { raw } : {}),
           });
         }
         const own = out.findIndex((r) => r.code === "loinc:8867-4");
@@ -361,6 +372,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       } finally {
         top.finalize();
         pick.finalize();
+        total.finalize();
       }
       return out;
     },

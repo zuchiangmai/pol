@@ -37,6 +37,7 @@ const NAMES: Record<string, () => string> = {
   "x:daily_calories_total": () => t("Calories burned"),
   "x:daily_heart_rate_avg": () => t("Daily average heart rate"),
   "x:daily_heart_rate_max": () => t("Daily max heart rate"),
+  "x:daily_sleep_avg_hrv": () => t("Average HRV in sleep"),
   "x:daily_sleep_respiratory_rate": () => t("Respiratory rate in sleep"),
   "loinc:103213-5": () => t("Time in bed"),
   "x:daily_awake_time": () => t("Awake time"),

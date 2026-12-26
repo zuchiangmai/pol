@@ -1,8 +1,8 @@
 import { domain, fmt } from "@pol/locale/words";
 import { CircleHelp } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { Duration } from "../home.tsx";
 import type { NightScore, ScorePart } from "../lib/health/score/sleep/score.ts";
+import { Duration } from "../value.tsx";
 
 const t = domain("health");
 

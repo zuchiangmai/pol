@@ -5,9 +5,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
 import type { BatchPreview, BatchRow, SourceSummary } from "../lib/health/db/batches.ts";
 import { NAMED_SOURCES } from "../lib/health/db/batches.ts";
-import { unitLabel } from "../model.ts";
+import { shownOf, unitLabel } from "../model.ts";
 import { metricName, metricTerm, sourceName } from "../names.ts";
 import { Confirm, copier, Failed, MetricName, RowButton, TopBar, useSheetHost, Waiting } from "../parts.tsx";
+import { Value } from "../value.tsx";
 import { cloudOf } from "./cloud.tsx";
 
 const t = domain("health");
@@ -291,7 +292,13 @@ export function SourcePage({
                     {connector === "ocr" ? <MetricName term={metricTerm(i.code, i.name)} copy={copy} /> : metricName(i.code, i.name)}
                   </span>
                   <span>
-                    {shown(i.value)} {unitLabel(i.unit)}
+                    {connector === "ocr" ? (
+                      <>
+                        {shown(i.value)} {unitLabel(i.unit)}
+                      </>
+                    ) : (
+                      <Value s={shownOf(i)} />
+                    )}
                   </span>
                   <span className="h-m">{fmt.dateTime(i.start_ms)}</span>
                 </li>
