@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { build, type Plugin } from "vite";
 import { buildHantPacks, type Pack, readHansPack } from "../../scripts/hant-words.ts";
 import { wordIdsIn } from "../../scripts/words-live.ts";
 
-const entry = resolve(import.meta.dirname, "../../packages/bundle-page/src/client/event-upload.ts");
+const entry = createRequire(import.meta.url).resolve("@pol/bundle-page/event-upload");
 
 function template(html: string, scripts: string): string {
   const tags: string[] = [];

@@ -10,6 +10,7 @@
     "./modules": "./src/modules.ts",
     "./developer-widgets": "./src/developer-widgets.ts",
     "./preview-modules": "./src/preview-modules.ts",
+    "./event-upload": "./src/client/event-upload.ts",
     "./health-modules": "./src/health-modules.ts"
   },
   "dependencies": {
