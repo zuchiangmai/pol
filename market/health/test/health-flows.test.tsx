@@ -80,11 +80,11 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     expect(posts[0]).toMatchObject({ op: "profile", device: DEV, birth: "1990-05", gender: "Female" });
     expect(posts[0]).not.toHaveProperty("ethnicity");
     expect(page.querySelector("h1")?.textContent).toBe("弹跳与爆发力");
-    expect(page.textContent).toContain("可以开始检测了");
+    expect(page.textContent).toContain("末尾应该是 K7Q2");
     expect(deps.db.working()).toBe(false);
     devState = "in_use";
     const press = (label: string) => act(() => [...page.querySelectorAll("button")].find((b) => b.textContent === label)?.click());
-    press("开始检测");
+    press("开始，然后放下手机");
     await settle(5);
     expect(page.textContent).toContain("设备正在使用中，请稍后再试");
     expect(posts.length).toBe(1);
@@ -93,8 +93,13 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     await settle(8);
     expect(posts[1]).toMatchObject({ op: "start", device: DEV });
     expect(posts[1]).not.toHaveProperty("testType");
-    expect(page.textContent).toContain("请确认屏幕上方的名字是 20261124200002 K7Q2");
-    expect(page.textContent).toContain("点 Stop Recording，再点 Analyse & Save");
+    expect(page.textContent).toContain("20261124200002 K7Q2");
+    expect([...page.querySelectorAll(".h-key")].map((k) => k.textContent)).toEqual([
+      "Zero Platforms",
+      "Start Recording",
+      "Stop Recording",
+      "Analyse & Save",
+    ]);
     expect(deps.db.working()).toBe(true);
     const wait = () =>
       act(async () => {
@@ -114,24 +119,25 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     await settle(3);
     expect(ingested).toEqual([]);
     expect(page.textContent).toContain("数据已收到，还没存入本机，正在重试…");
-    expect(page.textContent).not.toContain("已收到这次检测的结果");
+    expect(page.textContent).toContain("放下手机");
     shut = false;
     await wait();
     await settle(3);
     expect(ingested).toEqual(["r-1"]);
     expect(page.textContent).not.toContain("还没存入本机");
-    expect(page.textContent).toContain("已收到这次检测的结果");
-    press("查看测试结果");
-    expect(went).toContain("health/fd");
+    expect(page.textContent).not.toContain("放下手机");
+    expect(page.textContent).toContain("正在整理数据…");
+    press("查看报告");
+    expect(went).toEqual(["health/fd"]);
     went.length = 0;
     lease = { state: "closed", device: DEV, since: Date.now() };
     await wait();
     await settle(3);
-    expect(went).toEqual(["health/fd"]);
+    expect(went).toEqual([]);
     lease = null;
     const again = mount(<App deps={deps} sub={`s/${DEV}`} />);
     await settle(8);
-    expect(again.textContent).toContain("可以开始检测了");
+    expect(again.textContent).toContain("开始，然后放下手机");
     expect(again.textContent).not.toContain("已收到");
     const late = { ...payload, id: "r-2" };
     const sealedLate = await hpkeSeal(x25519.getPublicKey(sk), new TextEncoder().encode(JSON.stringify(late)), { info: FD_INFO });
@@ -143,7 +149,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     await settle(8);
     expect(ingested).toEqual(["r-1", "r-2"]);
     expect(third.textContent).toContain("已收到之前检测的结果");
-    expect(third.textContent).not.toContain("已收到这次检测的结果");
+    expect(third.textContent).toContain("开始，然后放下手机");
   } finally {
     vi.useRealTimers();
   }

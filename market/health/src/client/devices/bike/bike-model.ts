@@ -17,6 +17,7 @@ export function normalizedPower(power: readonly number[]): number | null {
 }
 
 export interface BikeRide {
+  uid: string;
   source_id: number;
   device: string;
   start_ms: number;

@@ -24,6 +24,7 @@ const test1 = (
   best: number,
   bad_s = 0,
 ): DynamoTest => ({
+  uid: "t",
   source_id: n,
   device: "dynamo-01",
   start_ms: at,

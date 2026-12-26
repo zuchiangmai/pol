@@ -13,6 +13,7 @@ const P = "x:fd/cmj/peak_power";
 const T0 = Date.UTC(2026, 10, 25, 9, 0);
 const MIN = 60_000;
 const jump = (at: number, h: number | null, more: Record<string, number> = {}, device = "forcedecks-01", test = "cmj"): FdTrial => ({
+  uid: "t",
   start_ms: at,
   tz_min: 480,
   device,

@@ -170,6 +170,7 @@ export interface BodyScan {
 }
 
 export interface FdTrial {
+  uid: string;
   start_ms: number;
   tz_min: number;
   device: string;
@@ -416,6 +417,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     fdTrials(): FdTrial[] {
       const rows = db.all<{
+        uid: string;
         source_id: number;
         start_ms: number;
         tz_min: number;
@@ -423,10 +425,11 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         code: string;
         value: number | string | null;
       }>(
-        `SELECT o.source_id, o.start_ms, o.tz_min, s.external_id AS device, m.code, o.value
+        `SELECT i.uid, o.source_id, o.start_ms, o.tz_min, s.external_id AS device, m.code, o.value
            FROM metric m
           CROSS JOIN v_observation o ON o.metric_id = m.id
            JOIN source s ON s.id = o.source_id
+           JOIN import i ON i.id = o.import_id
           WHERE s.connector = 'lab' AND m.code LIKE 'x:fd/%'
           ORDER BY o.start_ms DESC, o.source_id`,
       );
@@ -437,7 +440,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         const key = `${r.source_id}|${r.start_ms}|${test}`;
         let tr = at.get(key);
         if (!tr) {
-          tr = { start_ms: num(r.start_ms), tz_min: num(r.tz_min), device: r.device, test, values: {} };
+          tr = { uid: r.uid, start_ms: num(r.start_ms), tz_min: num(r.tz_min), device: r.device, test, values: {} };
           at.set(key, tr);
           out.push(tr);
         }
@@ -456,11 +459,12 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
     },
 
     bikeRides(): BikeRide[] {
-      const rides = db.all<{ source_id: number; device: string; start_ms: number; end_ms: number; tz_min: number }>(
-        `SELECT o.source_id, s.external_id AS device, o.start_ms, o.end_ms, o.tz_min
+      const rides = db.all<{ uid: string; source_id: number; device: string; start_ms: number; end_ms: number; tz_min: number }>(
+        `SELECT i.uid, o.source_id, s.external_id AS device, o.start_ms, o.end_ms, o.tz_min
            FROM v_observation o
            JOIN metric m ON m.id = o.metric_id
            JOIN source s ON s.id = o.source_id
+           JOIN import i ON i.id = o.import_id
           WHERE s.connector = 'lab' AND m.code = 'x:bike/session' AND o.end_ms IS NOT NULL
           ORDER BY o.start_ms DESC, o.source_id`,
       );
@@ -474,16 +478,33 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         ))
           values[v.code] = v.value === null ? null : num(v.value);
         const power = seriesOf(ride, "x:bike/power_1s").map(([, v]) => v);
-        return { ...ride, device: r.device, tz_min: num(r.tz_min), values, np: normalizedPower(power), fitness: rideFitness(db, ride) };
+        return {
+          ...ride,
+          uid: r.uid,
+          device: r.device,
+          tz_min: num(r.tz_min),
+          values,
+          np: normalizedPower(power),
+          fitness: rideFitness(db, ride),
+        };
       });
     },
 
     dynamoTests(): DynamoTest[] {
-      const tests = db.all<{ source_id: number; device: string; start_ms: number; end_ms: number; tz_min: number; detail: unknown }>(
-        `SELECT o.source_id, s.external_id AS device, o.start_ms, o.end_ms, o.tz_min, o.detail
+      const tests = db.all<{
+        uid: string;
+        source_id: number;
+        device: string;
+        start_ms: number;
+        end_ms: number;
+        tz_min: number;
+        detail: unknown;
+      }>(
+        `SELECT i.uid, o.source_id, s.external_id AS device, o.start_ms, o.end_ms, o.tz_min, o.detail
            FROM v_observation o
            JOIN metric m ON m.id = o.metric_id
            JOIN source s ON s.id = o.source_id
+           JOIN import i ON i.id = o.import_id
           WHERE s.connector = 'lab' AND m.code = 'x:dynamo/session' AND o.end_ms IS NOT NULL
           ORDER BY o.start_ms DESC, o.source_id`,
       );
@@ -502,6 +523,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         const points = mode ? seriesOf(test, `x:dynamo/${mode}_5hz`) : [];
         return {
           ...test,
+          uid: r.uid,
           device: r.device,
           tz_min: num(r.tz_min),
           side: sideOf(r.detail),

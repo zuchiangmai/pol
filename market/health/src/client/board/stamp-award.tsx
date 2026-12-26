@@ -107,7 +107,7 @@ export function StampAward({
               >
                 <i aria-hidden="true" style={{ animationDelay: `${FIRST_MS + i * NEXT_MS + FALL_MS * 0.8}ms` }} />
                 <span style={{ animationDelay: `${FIRST_MS + i * NEXT_MS}ms` }}>
-                  <Stamp day={r.last} />
+                  <Stamp kind={r.kind} day={r.last} />
                 </span>
               </span>
               <span className="visually-hidden">

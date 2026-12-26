@@ -84,7 +84,7 @@ async function open(sub: string, setup: (d: Deps) => void) {
   return { box, deps, went, toasts };
 }
 
-test("the seca mBCA Pro page opened again during a measurement goes back to waiting, asks again, and opens the result when it comes", async () => {
+test("the seca mBCA Pro page opened again during a measurement goes back to waiting, asks again, and shows the result on the same page when it comes", async () => {
   const answers = ["waiting", "waiting", "ready"];
   let asked = 0;
   const { box, went } = await open("s/seca-mbca-01", (d) => {
@@ -101,7 +101,9 @@ test("the seca mBCA Pro page opened again during a measurement goes back to wait
   await flush(5_000);
   expect(asked).toBe(2);
   await flush(5_000);
-  expect(went).toContain("health/seca");
+  expect(went).toEqual([]);
+  expect(box.textContent).toContain("正在整理数据…");
+  expect(box.textContent).not.toContain("放下手机");
 });
 
 test("away from the test page, the app keeps asking for a measurement in progress and says when its result came", async () => {

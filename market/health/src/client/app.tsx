@@ -5,7 +5,7 @@ import { AiTrust } from "./ai/ai-trust.tsx";
 import { BikePage } from "./board/bike-page.tsx";
 import { Board } from "./board/board.tsx";
 import { CheckInGuide, guideOf } from "./board/check-in-guide.tsx";
-import { dueStamps, type Stamped } from "./board/check-ins.tsx";
+import { dueStamps, type Kind, type Stamped } from "./board/check-ins.tsx";
 import { CvdPage } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
@@ -25,10 +25,11 @@ import { SelfService } from "./devices/self.tsx";
 import { SelfDevice, scanDevice } from "./devices/self-device.tsx";
 import { deviceOf, secaDeviceOf } from "./devices/self-flow.ts";
 import { watchTests } from "./devices/self-watch.ts";
+import { StampBookProvider, visitsOf } from "./devices/visit/book.ts";
 import { BackupAsk } from "./export/backup-ask.tsx";
 import { Share } from "./export/share.tsx";
 import type { Live } from "./face.ts";
-import { CategoryCard, DbNotice, DbPage, Home, TakeCtx, visitsOf } from "./home.tsx";
+import { CategoryCard, DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { LibraryPage } from "./library/library-page.tsx";
 import { packOfHash } from "./library/library-view.ts";
@@ -181,7 +182,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         setFd(sessionsOf(f));
         setRides(k);
         setDyn(y);
-        setStamped(s);
+        setStamped((was) => s ?? was);
       })
       .catch(() => {
         if (live) setReadFailed(true);
@@ -289,7 +290,19 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   );
 
   const first = status.state === "ready" && status.first && tip;
-  const due = ready && stamped ? dueStamps(visitsOf({ scans, fd, rides, dynamo: dyn }), latestOf(stamped, played), Date.now()) : {};
+  const given = useMemo(() => stamped && latestOf(stamped, played), [stamped, played]);
+  const keep = useCallback(
+    (kind: Kind, at: number) => {
+      setPlayed((p) => ({ ...p, [kind]: at }));
+      keepStamped(deps, { [kind]: at });
+    },
+    [deps],
+  );
+  const book = useMemo(
+    () => ({ results: { scans, fd, rides, dynamo: dyn }, stamped: given, reviews: counts?.reviews ?? 0, keep }),
+    [scans, fd, rides, dyn, given, counts, keep],
+  );
+  const due = ready && given ? dueStamps(visitsOf(book.results), given, Date.now()) : {};
 
   const shown = deps.receiving && ready ? progressOf(inbox) : null;
   const held = ready || view === "opening";
@@ -433,7 +446,12 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     if (sub !== "chat/list") at = "chat";
     page = <Chat deps={deps} sub={sub} db={ready} changed={refresh} />;
   } else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
-  else if (secaDevice) page = <SelfDevice deps={deps} device={secaDevice} back={up} changed={refresh} />;
+  else if (secaDevice)
+    page = (
+      <StampBookProvider value={book}>
+        <SelfDevice deps={deps} device={secaDevice} back={up} changed={refresh} />
+      </StampBookProvider>
+    );
   else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} />;
   else if (sub === "sources") page = <SourcesPage deps={deps} ready={ready} back={toMore} stamp={version} />;
   else if (sub.startsWith("sources/")) {

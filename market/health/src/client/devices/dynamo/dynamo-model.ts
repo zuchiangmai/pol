@@ -65,6 +65,7 @@ export function asymmetry(left: number | null, right: number | null): number | n
 }
 
 export interface DynamoTest {
+  uid: string;
   source_id: number;
   device: string;
   start_ms: number;

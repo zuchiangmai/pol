@@ -538,6 +538,7 @@ const fdView = (profile: "ready" | "failed", lease: "open" | null) => ({
     lease: lease ? { state: lease, since: NOW, code: null } : null,
   },
   taken: 0,
+  ids: [],
   bad: 0,
   unsaved: false,
 });
@@ -553,14 +554,14 @@ test("a profile the plates failed to make is made again from the kept details", 
   await click(button(box, "Try Again"));
   await settle(() => registered.length === 1);
   expect(registered).toEqual([{ birth: "1986-05", gender: "Female" }]);
-  await settle(() => !!button(box, "Start Test"));
+  await settle(() => !!button(box, "Start, then put your phone down"));
 });
 
 test("opened offline, the plates' page finds the person's own running test once it can ask", async () => {
   vi.setSystemTime(NOW);
   const { box } = await open(`s/${FD}`, (d) => plates(d, [{ ok: false, code: "network" }, fdView("ready", "open")]));
   await settle(() => !!box.textContent?.includes("Can’t reach the server."));
-  expect(button(box, "Start Test")).toBeUndefined();
+  expect(button(box, "Start, then put your phone down")).toBeUndefined();
   await click(button(box, "Try Again"));
-  await settle(() => !!box.textContent?.includes("Use the device’s screen."));
+  await settle(() => !!box.textContent?.includes("Put your phone down"));
 });

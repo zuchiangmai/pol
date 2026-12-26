@@ -27,10 +27,11 @@ import { type BikeRide, cardRow } from "./devices/bike/bike-model.ts";
 import { BikeReportRow } from "./devices/bike/bike-report.tsx";
 import type { DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import { DynamoHomeRow } from "./devices/dynamo/dynamo-report.tsx";
-import { type FdSession, startOf, withBestJump } from "./devices/forcedecks/fd-model.ts";
+import { type FdSession, withBestJump } from "./devices/forcedecks/fd-model.ts";
 import { FdReportRow } from "./devices/forcedecks/fd-report.tsx";
 import { SecaReportRow } from "./devices/seca/seca.tsx";
 import { withoutScans } from "./devices/seca/seca-model.ts";
+import { visitsOf } from "./devices/visit/book.ts";
 import { placeCards } from "./masonry.ts";
 import { type Category, type DbShut, type DbView, groupLatest, shownOf, sourceKind } from "./model.ts";
 import { metricName, metricTerm } from "./names.ts";
@@ -190,13 +191,6 @@ interface HomeProps {
   roomLive?: ReactNode;
   award?: Award | undefined;
 }
-
-export const visitsOf = (p: Pick<HomeProps, "scans" | "dynamo" | "fd" | "rides">): Visits => ({
-  seca: (p.scans ?? []).map((s) => s.start_ms),
-  dynamo: (p.dynamo ?? []).filter((x) => x.mode !== null).map((x) => x.start_ms),
-  fd: (p.fd ?? []).map(startOf),
-  bike: (p.rides ?? []).map((r) => r.start_ms),
-});
 
 function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNode; upload?(file: File): void }) {
   const { input, pick } = useUpload(upload);
@@ -365,7 +359,13 @@ export function Home(p: HomeProps) {
         <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} onClear={p.onClear} />
       ) : null}
 
-      {view === "ready" && p.rows ? <CheckIns go={p.go} visits={visitsOf(p)} award={p.award} /> : null}
+      {view === "ready" && p.rows ? (
+        <CheckIns
+          go={p.go}
+          visits={visitsOf({ scans: p.scans ?? null, fd: p.fd ?? null, rides: p.rides ?? null, dynamo: p.dynamo ?? null })}
+          award={p.award}
+        />
+      ) : null}
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 
       {view === "ready" &&

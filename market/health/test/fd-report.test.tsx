@@ -18,6 +18,7 @@ const H = "x:fd/cmj/jump_height_imp_mom";
 const T0 = Date.UTC(2026, 10, 20, 9, 0);
 const DAY = 86_400_000;
 const jump = (at: number, h: number, power: number): FdTrial => ({
+  uid: "t",
   start_ms: at,
   tz_min: 0,
   device: "forcedecks-01",

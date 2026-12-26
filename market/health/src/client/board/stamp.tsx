@@ -1,57 +1,60 @@
 import { useId } from "react";
+import { DeviceArt } from "../devices/device-icon.tsx";
+import { DEVICE_MODEL } from "../devices/device-names.ts";
+import { arcPath } from "../devices/visit/ink-ring.tsx";
+import { STAMP_RING } from "../devices/visit/ring.ts";
+import type { Kind } from "./check-ins.tsx";
 
 const inkDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 
-export function Stamp({ day }: { day: string }) {
+const Ring = ({ kind, r, width }: { kind: Kind; r: number; width: number }) =>
+  STAMP_RING[kind].map((a) => <path key={a.from} d={arcPath(a.from, a.to, r)} strokeWidth={width} />);
+
+export function Stamp({ kind, day }: { kind: Kind; day: string }) {
   const id = useId();
   const date = inkDate.format(new Date(`${day}T12:00`));
   return (
     <>
-      <svg className="h-st-sm" viewBox="6 6 148 148" aria-hidden="true">
-        <path id={`${id}b`} d="M28 80A52 52 0 0 1 132 80" stroke="none" />
-        <g transform="rotate(-7.5 80 80)">
-          <circle cx="80" cy="80" r="72" strokeWidth="3" />
-          <circle cx="80" cy="80" r="66" strokeWidth="1.2" strokeDasharray="4 2.5" />
-          <circle cx="80" cy="80" r="43" strokeDasharray="2.5 2.5" strokeOpacity=".75" />
-          <path className="h-st-f" d={SMALL_STAR} />
-          <path className="h-st-f" d={SMALL_STAR} transform="translate(116)" />
-          <path d="M73 140h.01M80 140h.01M87 140h.01" strokeWidth="3.5" strokeLinecap="round" />
-          <text fontSize="14.5" letterSpacing=".8">
-            <textPath href={`#${id}b`} startOffset="50%" textAnchor="middle">
-              Checked in
-            </textPath>
-          </text>
-          <text className="h-st-d" x="80" y="88.5" fontSize="24" strokeWidth="5" textAnchor="middle">
+      <svg className="h-st-sm" viewBox="28 28 344 344" aria-hidden="true">
+        <g transform="rotate(-9 200 200)">
+          <Ring kind={kind} r={160} width={15} />
+          <circle cx="200" cy="200" r="134" strokeWidth="5" />
+          <g transform="translate(140 82) scale(2.5)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <DeviceArt kind={kind} />
+          </g>
+          <text className="h-st-d" x="200" y="268" fontSize="58" textAnchor="middle">
             {date}
           </text>
         </g>
       </svg>
-      <svg className="h-st-lg" viewBox="32 32 336 336" aria-hidden="true">
+      <svg className="h-st-lg" viewBox="28 28 344 344" aria-hidden="true">
         <filter id={`${id}c`} x="-10%" y="-10%" width="120%" height="120%">
           <feTurbulence type="fractalNoise" baseFrequency="0.12" numOctaves="3" result="noise" />
           <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.8" xChannelSelector="R" yChannelSelector="G" />
         </filter>
         <path id={`${id}d`} d="M73 200A127 127 0 0 1 327 200" stroke="none" />
-        <path id={`${id}e`} d="M57 200A143 143 0 0 0 343 200" stroke="none" />
-        <g transform="rotate(-12 200 200)" filter={`url(#${id}c)`} opacity=".92">
-          <circle cx="200" cy="200" r="164" strokeWidth="4.2" strokeDasharray="140 1 65 1.5 120 1 85 2" />
-          <circle cx="200" cy="200" r="156" strokeWidth="1.8" />
-          <circle cx="200" cy="200" r="116" strokeWidth="2.2" />
-          <circle cx="200" cy="200" r="111" strokeWidth=".8" strokeDasharray="3 3" />
-          <circle cx="200" cy="200" r="82" strokeWidth="1.5" strokeDasharray="6 4" strokeOpacity=".8" />
-          <path className="h-st-f" d={LARGE_STAR} />
-          <path className="h-st-f" d={LARGE_STAR} transform="translate(272)" />
-          <text fontSize="28" letterSpacing="4">
+        <path id={`${id}e`} d="M53 200A147 147 0 0 0 347 200" stroke="none" />
+        <g transform="rotate(-12 200 200)" filter={`url(#${id}c)`}>
+          <Ring kind={kind} r={164} width={9} />
+          <circle cx="200" cy="200" r="153" strokeWidth="1.8" />
+          <circle cx="200" cy="200" r="114" strokeWidth="2.2" />
+          <circle cx="200" cy="200" r="109" strokeWidth=".8" strokeDasharray="3 3" />
+          <path className="h-st-f" d={STAR} />
+          <path className="h-st-f" d={STAR} transform="translate(272)" />
+          <text fontSize="27" letterSpacing="4">
             <textPath href={`#${id}d`} startOffset="50%" textAnchor="middle">
               Checked in
             </textPath>
           </text>
-          <text fontSize="20" letterSpacing="3">
+          <text fontSize="17" letterSpacing="1.6">
             <textPath href={`#${id}e`} startOffset="50%" textAnchor="middle">
-              Body check-in
+              {DEVICE_MODEL[kind]}
             </textPath>
           </text>
-          <text className="h-st-d" x="200" y="215" fontSize="42" strokeWidth="10" textAnchor="middle">
+          <g transform="translate(154 106) scale(1.92)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            <DeviceArt kind={kind} />
+          </g>
+          <text className="h-st-d" x="200" y="252" fontSize="38" textAnchor="middle">
             {date}
           </text>
         </g>
@@ -60,6 +63,4 @@ export function Stamp({ day }: { day: string }) {
   );
 }
 
-const SMALL_STAR = "M22 80L23.2 82.5L26 82.8L24 84.8L24.5 87.5L22 86.2L19.5 87.5L20 84.8L18 82.8L20.8 82.5Z";
-const LARGE_STAR =
-  "M64 193L66.06 197.17L70.66 197.84L67.33 201.09L68.12 205.67L64 203.5L59.88 205.67L60.67 201.09L57.34 197.84L61.94 197.17Z";
+const STAR = "M64 193L66.06 197.17L70.66 197.84L67.33 201.09L68.12 205.67L64 203.5L59.88 205.67L60.67 201.09L57.34 197.84L61.94 197.17Z";

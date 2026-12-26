@@ -55,6 +55,7 @@ test("states the change plainly, and is surer the more tests there are", async (
 test("the grip report judges each hand alone, and other movements have no chart", async () => {
   const hand = (n: number, side: "left" | "right", best: number, movement = "grip", mode: "force" | "rom" = "force") => ({
     source_id: 1,
+    uid: "t",
     device: "dynamo-01",
     start_ms: T0 + n * DAY,
     end_ms: T0 + n * DAY + 20_000,
@@ -95,6 +96,7 @@ test("a station's own name is a heading once, and every report has the same hist
   const start = (n: number) => ({ start_ms: T0 + n * DAY, end_ms: T0 + n * DAY + 1_200_000, tz_min: 0 });
   const jump = (n: number) => ({
     ...start(n),
+    uid: "t",
     device: "forcedecks-01",
     test: "cmj",
     values: { "x:fd/cmj/jump_height_imp_mom": 25 + n },
@@ -102,6 +104,7 @@ test("a station's own name is a heading once, and every report has the same hist
   const pull = (n: number) => ({
     ...start(n),
     source_id: 1,
+    uid: "t",
     device: "dynamo-01",
     side: "left" as const,
     movement: "grip",
@@ -113,6 +116,7 @@ test("a station's own name is a heading once, and every report has the same hist
   const ride = (n: number) => ({
     ...start(n),
     source_id: 1,
+    uid: "t",
     device: "kickr-bike-01",
     values: {},
     np: null,
@@ -147,6 +151,7 @@ test("a station's own name is a heading once, and every report has the same hist
 test("a ride without a result shows its figures first, then why", async () => {
   const ride = {
     source_id: 1,
+    uid: "t",
     device: "kickr-bike-01",
     start_ms: T0,
     end_ms: T0 + 1_200_000,

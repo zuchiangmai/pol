@@ -96,13 +96,13 @@ export async function takeSealed(
   info: Uint8Array,
   device: string,
   ct: string,
-): Promise<{ got: "taken" | "seen"; at: number; rest: Record<string, unknown> } | { got: "bad" } | { got: "later" }> {
+): Promise<{ got: "taken" | "seen"; id: string; at: number; rest: Record<string, unknown> } | { got: "bad" } | { got: "later" }> {
   const p = await openSealed(d, info, device, ct);
   if (p === "bad" || p === "later") return p === "bad" ? { got: "bad" } : { got: "later" };
   const { id, at, tz, obs, rest } = p;
   try {
     const out = await d.ingest({ v: 1, id, uid: await d.me(), src: `lab:${device}`, at, tz, obs });
-    return { got: out === "seen" ? "seen" : "taken", at, rest };
+    return { got: out === "seen" ? "seen" : "taken", id, at, rest };
   } catch (e) {
     return (e as { code?: string })?.code === "bad_result" ? { got: "bad" } : { got: "later" };
   }
@@ -114,17 +114,17 @@ export async function takePage(
   device: string,
   cursor: number,
   items: unknown,
-): Promise<{ next: number; taken: number; bad: number; stuck: boolean }> {
-  const out = { next: cursor, taken: 0, bad: 0, stuck: false };
+): Promise<{ next: number; ids: string[]; bad: number; stuck: boolean }> {
+  const out = { next: cursor, ids: [] as string[], bad: 0, stuck: false };
   for (const it of Array.isArray(items) ? items : []) {
     if (!isObj(it)) continue;
     const seq = int(it.seq);
     const ct = str(it.ct);
     if (seq === null || seq <= out.next) continue;
-    const got = ct ? (await takeSealed(d, info, device, ct)).got : "bad";
-    if (got === "later") return { ...out, stuck: true };
-    if (got === "taken") out.taken++;
-    else if (got === "bad") out.bad++;
+    const r = ct ? await takeSealed(d, info, device, ct) : { got: "bad" as const };
+    if (r.got === "later") return { ...out, stuck: true };
+    if (r.got === "taken") out.ids.push(r.id);
+    else if (r.got === "bad") out.bad++;
     out.next = seq;
   }
   return out;

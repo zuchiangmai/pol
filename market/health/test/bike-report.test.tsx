@@ -16,6 +16,7 @@ afterEach(() => document.body.replaceChildren());
 
 const T0 = Date.UTC(2026, 10, 20, 9, 0);
 const ride: BikeRide = {
+  uid: "t",
   source_id: 1,
   device: "kickr-bike-01",
   start_ms: T0,

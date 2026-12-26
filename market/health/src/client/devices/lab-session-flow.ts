@@ -183,7 +183,7 @@ export function createLabSelf<S extends LabSession>(
       const session = kind.readSession(r.body.session);
       if (!session) return { ok: false, code: "server" };
       const got = await takePage(d, kind.info, device, cursor, r.body.items);
-      taken += got.taken;
+      taken += got.ids.length;
       const bad = await update((k) => {
         const at = placeIn(k);
         if (!at) return got.bad;
