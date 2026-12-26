@@ -35,7 +35,7 @@ const noteOf = (n: RoomNight): string | null => {
   return f ? findingText(f, zoneOfNight(n.window)).title : null;
 };
 
-export function StayNights({ deps, stay, name, view, now }: { deps: Deps; stay: RoomSpan; name: string; view: ReportView; now: number }) {
+export function StayNights({ deps, stay, view, now }: { deps: Deps; stay: RoomSpan; view: ReportView; now: number }) {
   const report: RoomReport | null = view.report;
   if (!report?.nights.length) return null;
   const list = [...report.nights].reverse();
@@ -62,7 +62,7 @@ export function StayNights({ deps, stay, name, view, now }: { deps: Deps; stay: 
               ) : null
             }
           >
-            <NightView deps={deps} stay={stay} name={name} report={report} n={n} told={told} />
+            <NightView deps={deps} stay={stay} report={report} n={n} told={told} />
           </Fold>
         );
       })}

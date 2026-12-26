@@ -269,10 +269,11 @@ export function PastStayPage({
           <Farewell name={stay.name} nights={days.length} report={view.report} time={stayedFor(stay.to - stay.from)} />
         ) : null}
         {view.failed || noAverages || noNights ? <Failed title={t("Can’t read the data.")} /> : null}
-        <StayNights deps={deps} stay={span} name={stay.name} view={view} now={Date.now()} />
+        <StayNights deps={deps} stay={span} view={view} now={Date.now()} />
         {view.report?.nights.length ? (
           <>
             <AskAssistant
+              stay
               deps={deps}
               label={t("Sleep Room · {day}", { day: datesOf(stay) })}
               text={() => (view.report?.nights ?? []).map((n) => roomNightData(n, stay.name)).join("\n")}

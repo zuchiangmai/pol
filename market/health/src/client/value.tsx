@@ -4,7 +4,7 @@ import { resultText } from "./names.ts";
 
 const t = domain("health");
 
-export const unitText = (u: string): string => (u === "/min" ? t("/min") : u);
+const unitText = (u: string): string => (u === "/min" ? t("/min") : u);
 
 export function Duration({ ms }: { ms: number }) {
   const total = Math.round(ms / 60_000);

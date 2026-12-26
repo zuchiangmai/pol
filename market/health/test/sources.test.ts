@@ -51,7 +51,9 @@ describe("数据来源", () => {
 
     const one = h.batch({ importId: manual[0]!.importId });
     expect(one.rows).toBe(1);
-    expect(one.items).toEqual([{ code: WEIGHT, name: expect.any(String), unit: "kg", start_ms: AT + 24 * HOUR, value: 71 }]);
+    expect(one.items).toEqual([
+      { code: WEIGHT, name: expect.any(String), unit: "kg", agg: "instant", start_ms: AT + 24 * HOUR, end_ms: null, value: 71 },
+    ]);
     expect(h.batches({ connector: "lab" })[0]?.at).toBe(uuidTime(LAB_ID));
   });
 

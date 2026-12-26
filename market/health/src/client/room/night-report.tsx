@@ -280,7 +280,7 @@ function airNote(n: RoomNight): string {
   return off ? toNote(off) : n.air.some((a) => a.enough) ? t("Nothing to flag") : t("Not enough data to judge");
 }
 
-export function AskAssistant({ deps, label, text }: { deps: Deps; label: string; text: () => string }) {
+export function AskAssistant({ deps, label, text, stay = false }: { deps: Deps; label: string; text: () => string; stay?: boolean }) {
   const online = useOnline(deps);
   const ask = () => {
     deps.draft.put({ text: t("Explain this Sleep Room report."), data: { label, text: text() } });
@@ -290,12 +290,14 @@ export function AskAssistant({ deps, label, text }: { deps: Deps; label: string;
     <div className="h-nr-ask">
       <Button variant="secondary" disabled={!online} onClick={ask}>
         <MessageCircle aria-hidden="true" />
-        {t("Ask the Health Assistant about this")}
+        {stay ? t("Ask the Health Assistant about this stay") : t("Ask the Health Assistant about this")}
       </Button>
       <small>
-        {online
-          ? t("Puts the numbers shown here in a new chat. They go to the AI service once you send it.")
-          : t("Needs an internet connection.")}
+        {!online
+          ? t("Needs an internet connection.")
+          : stay
+            ? t("Puts the data from every night listed above in a new chat. It goes to the AI service once you send it.")
+            : t("Puts the numbers shown here in a new chat. They go to the AI service once you send it.")}
       </small>
     </div>
   );
@@ -404,19 +406,19 @@ function Air({ n }: { n: RoomNight }) {
 export function NightView({
   deps,
   stay,
-  name,
   report,
   n,
   told,
   top,
+  children,
 }: {
   deps: Deps;
   stay: RoomSpan;
-  name: string;
   report: RoomReport;
   n: RoomNight;
   told: Told & { morning: boolean };
   top?: Ref<HTMLDivElement>;
+  children?: ReactNode;
 }) {
   const zone = zoneOfNight(n.window);
   const { past } = told;
@@ -468,7 +470,7 @@ export function NightView({
           title={t("Moment by moment")}
         />
       </Fold>
-      <AskAssistant deps={deps} label={t("Sleep Room · {day}", { day: dayText(n.day) })} text={() => roomNightData(n, name)} />
+      {children}
     </div>
   );
 }
@@ -504,12 +506,13 @@ export function NightReport({
         key={n.day}
         deps={deps}
         stay={stay}
-        name={name}
         report={view.report}
         n={n}
         told={{ now, from: stay.from, past: false, morning: morning && n === last }}
         top={top}
-      />
+      >
+        <AskAssistant deps={deps} label={t("Sleep Room · {day}", { day: dayText(n.day) })} text={() => roomNightData(n, name)} />
+      </NightView>
       {nights.length > 1 || view.older ? (
         <Fold title={t("Earlier nights")}>
           <Days nights={nights} day={n.day} pick={pick} older={view.older} />

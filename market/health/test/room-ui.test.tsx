@@ -1658,12 +1658,12 @@ test("asking about a past stay becomes possible once the connection is back", as
       return () => void tell.delete(fn);
     };
   });
-  expect(button(box, "Ask the Health Assistant about this")?.disabled).toBe(true);
+  expect(button(box, "Ask the Health Assistant about this stay")?.disabled).toBe(true);
   online = true;
   await act(async () => {
     for (const fn of tell) fn();
   });
-  expect(button(box, "Ask the Health Assistant about this")?.disabled).toBe(false);
+  expect(button(box, "Ask the Health Assistant about this stay")?.disabled).toBe(false);
 });
 
 test("a check-out that fails says why, and only blames the connection when it was that", async () => {
@@ -1722,6 +1722,16 @@ test("a long past stay lists every night with its length, draws seven flowers at
   expect(rows).toHaveLength(8);
   expect(rows[0]).toContain("No sleep record");
   expect(rows[1]).toMatch(/\d hr/);
+  for (const fold of folds(box.querySelector('[aria-label="Each night"]') ?? box).slice(0, 2)) {
+    await act(async () => {
+      fold.open = true;
+      fold.dispatchEvent(new Event("toggle"));
+    });
+  }
+  await flush(0);
+  expect(box.querySelectorAll(".h-nr")).toHaveLength(2);
+  const asks = [...box.querySelectorAll("button")].filter((b) => b.textContent?.startsWith("Ask the Health Assistant"));
+  expect(asks.map((b) => b.textContent)).toEqual(["Ask the Health Assistant about this stay"]);
   const two = await open(at, page(true));
   expect(two.box.textContent).not.toContain("No sleep record");
 });

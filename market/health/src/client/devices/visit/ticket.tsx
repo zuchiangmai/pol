@@ -7,7 +7,7 @@ import { entryOf, useStampBook } from "./book.ts";
 
 const t = domain("health");
 
-export const Plate = ({ kind }: { kind: Kind }) => (
+const Plate = ({ kind }: { kind: Kind }) => (
   <span className="h-plate" role="img" aria-label={t("Checkpoint {n, number}", { n: CHECKPOINT[kind] })}>
     {CHECKPOINT[kind]}
   </span>

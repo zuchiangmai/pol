@@ -68,7 +68,7 @@ export const tallyOf = (take: DynamoTake): Tally => ({ reps: take.reps.filter((r
 
 const full = (t: Tally): boolean => t.reps >= REPS && !t.lost;
 
-export type Turn = "measure" | "rest" | "ending";
+type Turn = "measure" | "rest" | "ending";
 
 export function turnOf(take: DynamoTake, other: Tally): Turn {
   if (take.reps.some((r) => r.to === null) || !full(tallyOf(take))) return "measure";
