@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FileMaterials, Materials } from "@pol/app-kit/kinds";
+import { FileMaterials, Materials, standIn } from "@pol/app-kit/kinds";
 import type { CityView } from "@pol/contract/city";
+import { recordSlug } from "@pol/contract/routes";
 import { createHandler, madeBlobs, Services, type Stat, Storage, staticKeys } from "@pol/host";
 import {
   argsOf,
@@ -130,8 +131,8 @@ async function room() {
       inbox.close();
       inbox = open();
     },
-    closeCity: () => {
-      view = { ...view, closed: now };
+    updateView: (patch: Partial<CityView>) => {
+      view = { ...view, ...patch };
     },
     list: (ref = event) => call("list", { event: ref }, host),
     edit: (patch: ValueMap) => put(host, "ev/edit", event, { ...eventBody, ...patch }),
@@ -229,8 +230,90 @@ test("ordered parts support exact retries, never expose unfinished files, and ca
   expect(r.made.has(blobRef(png).ref)).toBe(true);
 });
 
-test("calendar changes apply to both submissions and reviews", async () => {
+test("an anonymous scan only returns the canonical reference and current title, even for an old QR", async () => {
   const r = await room();
+  const slug = recordSlug(event, "Talk");
+  expect(await r.call("resolve", { slug })).toEqual({ event, title: "Talk" });
+  await r.edit({ title: "New title", about: "Extra details", checkinCode: "secret", guests: [{ who: other, at: 1 }] });
+  for (const key of [slug, "TALK", encodeURIComponent(event)]) {
+    expect(await r.call("resolve", { slug: key, event: other, title: "Claimed title" })).toEqual({ event, title: "New title" });
+  }
+  for (const key of ["", "missing", "x".repeat(601), `${other}~other-talk`, "invalid/path-talk"]) {
+    await expect(r.call("resolve", { slug: key })).rejects.toMatchObject({ word: "deny", message: "deny" });
+  }
+  await expect(r.api.call("resolve", { slug }, { to: other })).rejects.toMatchObject({ word: "deny" });
+  await expect(r.call("resolve", { slug }, host)).rejects.toMatchObject({ word: "deny" });
+  await expect(r.call("resolve", { slug }, undefined, true)).rejects.toMatchObject({ word: "deny" });
+  expect(await r.list()).toEqual({ items: [] });
+  expect(r.published).toHaveLength(0);
+});
+
+test("QR codes distinguish authors without exposing hidden events or guessing an ambiguous short code", async () => {
+  const r = await room();
+  const hidden = `${other}~talk`;
+  const peers = [event, hidden];
+  const slug = recordSlug(event, "Talk", peers);
+  const second = recordSlug(hidden, "Hidden", peers);
+  await r.put(other, "ev/event", "talk", { ...r.eventBody, title: "Hidden", scope: "link" });
+  await r.edit({ title: "Renamed" });
+  expect(await r.call("resolve", { slug })).toEqual({ event, title: "Renamed" });
+  for (const key of ["talk", "talk-talk", second, hidden]) {
+    await expect(r.call("resolve", { slug: key })).rejects.toMatchObject({ word: "deny", message: "deny" });
+  }
+  await r.put(other, "ev/edit", hidden, { ...r.eventBody, title: "Second" });
+  await expect(r.call("resolve", { slug: second })).rejects.toMatchObject({ word: "deny" });
+  await r.put(coord, "ev/review", hidden, { ok: true });
+  expect(await r.call("resolve", { slug: second })).toEqual({ event: hidden, title: "Second" });
+  await expect(r.call("resolve", { slug: "talk" })).rejects.toMatchObject({ word: "deny" });
+  await r.put(coord, "ev/review", hidden, { ok: false, why: "Private reason" });
+  await expect(r.call("resolve", { slug: second })).rejects.toMatchObject({ word: "deny", message: "deny" });
+  await expect(r.call("submit", { ...note, event: hidden })).rejects.toMatchObject({ word: "deny" });
+});
+
+test("only an anonymous lookup of the current, open city can retry while its calendar loads", async () => {
+  const r = await room();
+  const scan = () => r.call("resolve", { slug: "talk" });
+  r.updateView({ loaded: false });
+  await expect(scan()).rejects.toMatchObject({ word: "busy" });
+  await expect(r.call("submit", note)).rejects.toMatchObject({ word: "deny" });
+  await expect(r.list()).rejects.toMatchObject({ word: "deny" });
+  r.updateView({ loaded: true });
+  expect(await scan()).toEqual({ event, title: "Talk" });
+  r.updateView({ did: other, loaded: false });
+  await expect(scan()).rejects.toMatchObject({ word: "deny" });
+  r.updateView({ did: city, closed: 1 });
+  await expect(scan()).rejects.toMatchObject({ word: "deny" });
+});
+
+test("unresolved code collisions and archived readings never select a guest inbox", async () => {
+  const r = await room();
+  await r.put(host, "ev/event", "Talk", r.eventBody);
+  const slug = recordSlug(event, "Talk", [event, `${host}~Talk`]);
+  await expect(r.call("resolve", { slug })).rejects.toMatchObject({ word: "deny" });
+  const by = "a".repeat(64);
+  await r.put(city, "ev/event", "as-old", { ...r.eventBody, v02: { by, key: "old", at: 1, id: "old", listed: true } });
+  const old = `${standIn(by)}~old`;
+  await expect(r.call("resolve", { slug: recordSlug(old, "Talk") })).rejects.toMatchObject({ word: "deny" });
+  await expect(r.call("submit", { ...note, event: old })).rejects.toMatchObject({ word: "deny" });
+});
+
+test("the full QR code can distinguish a hex key from a season with the same prefix", async () => {
+  const r = await room();
+  const key = "a".repeat(64);
+  const season = `aaaaaaaaaabb${"c".repeat(52)}`;
+  const ref = `${host}~${key}`;
+  await r.put(host, "ev/event", key, { ...r.eventBody, title: "讲座" });
+  await r.put(host, "ev/event", season, { ...r.eventBody, kind: "season" });
+  const slug = recordSlug(ref, "讲座", [event, ref, `${host}~${season}`]);
+  expect(await r.call("resolve", { slug })).toEqual({ event: ref, title: "讲座" });
+  await expect(r.call("resolve", { slug: "aaaaaaaaaa" })).rejects.toMatchObject({ word: "deny" });
+  await expect(r.call("resolve", { slug: "aaaaaaaaaabb" })).rejects.toMatchObject({ word: "deny" });
+});
+
+test("calendar changes apply to lookups, submissions and reviews", async () => {
+  const r = await room();
+  const scan = () => r.call("resolve", { slug: "talk" });
+  expect(await scan()).toEqual({ event, title: "Talk" });
   await r.call("submit", note);
   await r.put(other, "ev/event", "new", r.eventBody);
   await expect(r.call("submit", { ...note, event: `${other}~new` })).rejects.toMatchObject({ word: "deny" });
@@ -244,15 +327,19 @@ test("calendar changes apply to both submissions and reviews", async () => {
     { kind: "season" },
   ]) {
     await r.edit(change);
+    await expect(scan()).rejects.toMatchObject({ word: "deny" });
     await expect(r.call("submit", note)).rejects.toMatchObject({ word: "deny" });
     await expect(r.call("review", { event, id, approve: true }, host)).rejects.toMatchObject({ word: "deny" });
   }
   await r.edit({});
+  expect(await scan()).toEqual({ event, title: "Talk" });
   await r.put(coord, "ev/trash", event, { on: true });
+  await expect(scan()).rejects.toMatchObject({ word: "deny" });
   await expect(r.call("submit", note)).rejects.toMatchObject({ word: "deny" });
   await r.put(coord, "ev/trash", event, { on: false });
   expect((await r.list()).items).toHaveLength(1);
-  r.closeCity();
+  r.updateView({ closed: 1 });
+  await expect(scan()).rejects.toMatchObject({ word: "deny" });
   await expect(r.call("submit", note)).rejects.toMatchObject({ word: "deny" });
   await expect(r.list()).rejects.toMatchObject({ word: "deny" });
 });
@@ -313,6 +400,12 @@ test("the city service directory advertises anonymous upload, and the HTTP handl
     });
   const directory = await listServices(origin, { fetch: fetcher, to: city });
   expect(directory.svcs.eventinbox).toBeDefined();
+  r.updateView({ loaded: false });
+  await expect(handle("resolve", { slug: "talk-talk" })).rejects.toMatchObject({ err: "busy", status: 503 });
+  r.updateView({ loaded: true });
+  expect(await handle("resolve", { slug: "talk-talk" })).toEqual({ event, title: "Talk" });
+  await expect(handle("resolve", { slug: "unknown" })).rejects.toMatchObject({ err: "deny", status: 403 });
+  await expect(handle("resolve", { slug: "talk" }, true)).rejects.toMatchObject({ err: "deny", status: 403 });
   const bytes = new Uint8Array(4 * 1024 * 1024);
   bytes.set(png);
   bytes[bytes.length - 1] = 91;

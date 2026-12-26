@@ -263,12 +263,16 @@ const KNOWN_SPA_FIRST_SEGMENTS = new Set([
 
 const CITY_DOMAIN_ROUTE = /^\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)\/?$/i;
 
+export function isEventUploadRoute(path: string | undefined): boolean {
+  return path !== undefined && /^\/events\/[a-z0-9_-]+\/upload\/?$/.test(path);
+}
+
 export function isKnownSpaShellRoute(path: string | undefined): boolean {
   if (path === undefined) return true;
   if (!path.startsWith("/") || DOT_OR_ENCODED_SLASH.test(path) || /\\|\/\//.test(path)) return false;
   if (path === "/" || /^\/(?:events|archive|plaza)\/?$/.test(path)) return true;
   if (/^\/events\/(?:new|host-apply|peek)\/?$/.test(path)) return true;
-  if (/^\/events\/[a-z0-9_-]+\/upload\/?$/.test(path)) return true;
+  if (isEventUploadRoute(path)) return true;
   if (/^\/did:[^/]+\/?$/.test(path)) return true;
   const domainMatch = CITY_DOMAIN_ROUTE.exec(path);
   if (domainMatch) {

@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 
 import { cell } from "@pol/app-kit";
-import { applyLanguages } from "@pol/locale/words";
+import { applyLanguages, appWords } from "@pol/locale/words";
 import { hookOf } from "@pol/ui/testing";
 import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { GuestActions, GuestItem } from "../src/client/guest-actions.ts";
+import { GuestUploadPage } from "../src/client/guest-page.tsx";
 import type { Archive } from "../src/model.ts";
 import { archiveOf } from "./screens/archive.ts";
 import { ADA, EVENT, EVENTS, ME } from "./screens/data.ts";
@@ -181,4 +183,37 @@ test("an open review queue drops its private contents when host access ends", as
   await act(async () => data.set(visitor()));
   expect(document.querySelector(".arc-guest-review, .arc-guest-inbox")).toBeNull();
   expect(document.querySelector("[data-upload]")).not.toBeNull();
+});
+
+test("the guest page waits for its own destination, retries network errors and locks the submit to the resolved ref", async () => {
+  const host = document.createElement("main");
+  document.body.append(host);
+  const mount = createRoot(host);
+  const call = vi.fn(async (_name: string, input: Record<string, unknown>) => ({ id: String(input.id), next: 0 }));
+  let fail: (reason: Error) => void = () => {};
+  const waiting = new Promise<null>((_, reject) => {
+    fail = reject;
+  });
+  const lookup = vi.fn().mockReturnValueOnce(waiting).mockResolvedValue({ event: ref, title: event.title });
+  try {
+    await act(async () => mount.render(<GuestUploadPage lookup={lookup} inbox={{ call }} onClose={vi.fn()} t={appWords("archive")} />));
+    expect(host.textContent).toContain("Loading");
+    expect(document.querySelector(".aa-sheet")).toBeNull();
+    expect(call).not.toHaveBeenCalled();
+    await act(async () => fail(new Error("Offline")));
+    expect(host.textContent).toContain("Check your connection");
+    await press("[role=alert] button[data-variant=primary]");
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(document.querySelector(".aa-dest-name")?.textContent).toBe(event.title);
+    expect(document.querySelector(".aa-who, #aa-priv, .aa-sel")).toBeNull();
+    await act(async () => type(document.querySelector(".aa-in") as HTMLTextAreaElement, "Guest text"));
+    await press(".aa-go");
+    expect(call).toHaveBeenCalledExactlyOnceWith(
+      "submit",
+      expect.objectContaining({ event: ref, kind: "text", text: "Guest text", offset: 0 }),
+    );
+    expect(document.querySelector(".aa-done-n")?.textContent).toContain("host approves");
+  } finally {
+    await act(async () => mount.unmount());
+  }
 });

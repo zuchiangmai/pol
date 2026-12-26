@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
+import { gzipSync } from "node:zlib";
 import { pageModules } from "@pol/bundle-page/modules";
 import { parseSync } from "vite";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -328,4 +329,29 @@ test("default production site build is environment-agnostic with zero hardcoded 
   const allFiles = readdirSync(out, { recursive: true, encoding: "utf8" }).filter((name) => /\.(?:html|js|css|json)$/.test(name));
   const withDevPlc = allFiles.filter((name) => readFileSync(join(out, name), "utf8").includes("devplc.zuzalu.ink"));
   expect(withDevPlc).toEqual([]);
+});
+
+test("the upload page starts independently, keeps signed-in boot inert and fits its first-visit budget", () => {
+  const html = readFileSync(join(out, "event-upload.html"), "utf8");
+  const fallback = /<template id="city-entry">([\s\S]*?)<\/template>/.exec(html)?.[0] ?? "";
+  expect(fallback).toContain('src="/assets/index-');
+  const initial = html.replace(fallback, "");
+  expect(initial).not.toContain('rel="modulepreload"');
+  const links = [...initial.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1] ?? "");
+  expect(links).toHaveLength(2);
+  let bytes = gzipSync(html).length;
+  for (const path of links) {
+    expect(path).toMatch(/^\/assets\/routes\/upload-[\w-]+\.(?:css|js)$/);
+    expect(bootFiles()).not.toContain(path);
+    expect(listed()).toContain(path);
+    bytes += statSync(join(out, `${path}.gz`)).size;
+    if (path.endsWith(".js")) {
+      const js = readFileSync(join(out, path), "utf8");
+      expect(js).toContain("eventinbox");
+      expect(js).toContain("选择文件");
+      expect(js).not.toContain("record-db.worker");
+      expect(js).not.toContain(".well-known/zu-recs");
+    }
+  }
+  expect(bytes).toBeLessThan(500 * 1024);
 });

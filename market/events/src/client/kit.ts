@@ -136,6 +136,7 @@ export interface EventsDevice {
   copyText(text: string): Promise<boolean>;
   canShare(): boolean;
   share(title: string, url: string): Promise<void>;
+  saveQrImage(url: string, name: string): Promise<void>;
   save(name: string, text: string, type: string): Dump | undefined;
   picture(file: File): Promise<Picture>;
   preview(file: File): string;
@@ -212,6 +213,7 @@ export interface Kit {
   readonly codes?: ReadonlyMap<string, string>;
   readonly forms: EventsFormsSnap;
   readonly gone: ReadonlySet<string>;
+  readonly syncing?: boolean;
   readonly pref: Readonly<Record<string, string>>;
   readonly ui: EventsUiState;
   readonly uiActions: EventsUiActions;

@@ -1,4 +1,5 @@
 import { cell, derive, isImageFileLike, type Source, unwrapCommands } from "@pol/app-kit";
+import { qrFigure } from "@pol/contract/view";
 import { bindCommands, drawOrientedImageOnCanvas, namesCell, prepareCameraImageBlob, sentence } from "@pol/ui/helpers";
 import type { DeskWidget } from "@pol/ui-widgets/model";
 import type { Context } from "cordis";
@@ -121,6 +122,42 @@ function save(name: string, text: string, type: string): Dump | undefined {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   return undefined;
+}
+
+async function saveQrImage(url: string, name: string): Promise<void> {
+  const { size, path } = qrFigure(url);
+  const scale = Math.ceil(1024 / size);
+  const canvas = document.createElement("canvas");
+  canvas.width = size * scale;
+  canvas.height = size * scale;
+  const g = canvas.getContext("2d");
+  if (!g) throw new Error("Canvas unavailable");
+  g.scale(scale, scale);
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, size, size);
+  g.fillStyle = "#0a1d15";
+  g.fill(new Path2D(path));
+
+  const png = canvas.toDataURL("image/png");
+  const base64 = png.split(",")[1];
+  if (!base64) throw new Error("Missing PNG");
+  const touch = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  if (touch && typeof navigator.share === "function" && typeof navigator.canShare === "function") {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const files = [new File([bytes], name, { type: "image/png" })];
+    try {
+      if (navigator.canShare({ files })) {
+        await navigator.share({ files });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+    }
+  }
+  const link = document.createElement("a");
+  link.href = png;
+  link.download = name;
+  link.click();
 }
 
 async function picture(file: File): Promise<Picture> {
@@ -316,6 +353,7 @@ export function apply(ctx: Context): void {
     share: async (title, url) => {
       await navigator.share({ title, url }).catch(() => undefined);
     },
+    saveQrImage,
     save,
     picture,
     preview: (file) => URL.createObjectURL(file),

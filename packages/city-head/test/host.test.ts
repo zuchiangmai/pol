@@ -39,9 +39,10 @@ function freePort(): Promise<number> {
 
 const BUILT = "<dir>/index.html";
 
-async function start(head: { page?: string; noindex?: boolean }, page: string | undefined = PAGE): Promise<void> {
+async function start(head: { page?: string; noindex?: boolean }, page: string | undefined = PAGE, upload?: string): Promise<void> {
   dir = mkdtempSync(join(tmpdir(), "pol-city-head-"));
   if (page !== undefined) writeFileSync(join(dir, "index.html"), page);
+  if (upload) writeFileSync(join(dir, "event-upload.html"), upload);
   const config = head.page === undefined ? head : { ...head, page: head.page.replace("<dir>", dir) };
   const [hostPort, dirPort] = [await freePort(), await freePort()];
   origin = `http://127.0.0.1:${hostPort}`;
@@ -1256,4 +1257,29 @@ test("pol-head/page injects #pol-config with the operated city DID and configure
 
   const crawlerHtml = await text(page("/", "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"));
   expect(crawlerHtml).not.toContain('id="pol-config"');
+});
+
+test("only event upload links use the independent page, with the runtime city and no indexing", async () => {
+  await start({ page: BUILT }, PAGE, PAGE.replace("index-AbCdEf12.js", "guest.js"));
+  const previews: string[] = [];
+  host?.ctx.on(
+    "head/preview",
+    async (path) => {
+      previews.push(path);
+      return undefined;
+    },
+    true,
+  );
+  for (const path of ["/events/open-day-k1a2b3/upload?from=qr", "/events/open-day-k1a2b3/upload/"]) {
+    const res = await page(path);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
+    const html = await res.text();
+    expect(html).toContain("guest.js");
+    expect(html).toContain('id="pol-config"');
+  }
+  expect(previews).toEqual([]);
+  for (const path of ["/", "/events", "/events/open-day-k1a2b3", "/events/open-day-k1a2b3/upload/extra"]) {
+    expect(await text(page(path))).toContain("index-AbCdEf12.js");
+  }
 });

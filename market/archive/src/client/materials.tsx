@@ -12,6 +12,7 @@ import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import type { GuestActions } from "./guest-actions.ts";
 import { GuestInbox } from "./guest-inbox.tsx";
+import { GuestSheet } from "./guest-sheet.tsx";
 import { KindIcon, kindsName, nameOf } from "./home.tsx";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { endonym } from "./lib/flip.ts";
@@ -254,26 +255,17 @@ function UploadButton({
       )}
       {adding &&
         (guest ? (
-          <AddSheet
-            locked
-            dest={c.id}
-            api={{
-              guest: true,
-              dests: () => [{ id: c.id, kind: "event", title: c.title, files: true, open: true }],
-              have: () => [],
-              card: async () => null,
-              addItem: (_, item) => guest.submit(c.ref, item),
-              me: "",
-              people: () => [],
-              preview: p.preview,
-              unpreview: p.unpreview,
-            }}
+          <GuestSheet
+            event={c.ref}
+            title={c.title}
+            submit={guest.submit}
+            preview={p.preview}
+            unpreview={p.unpreview}
             onClose={close}
             onAdded={(n) => {
               close();
               p.toast(t("Sent {n}. They’ll be public once the host approves them.", { n }));
             }}
-            onSee={close}
             t={t}
           />
         ) : (

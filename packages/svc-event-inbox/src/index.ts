@@ -1,7 +1,8 @@
 import {
-  calendarFromHeld,
+  calendarOf,
   Edits,
   Events,
+  eventRecordsOf,
   HostLists,
   IntakeGrants,
   isPublicCalendarEvent,
@@ -9,11 +10,13 @@ import {
   parseRef,
   Reviews,
   SourceAccounts,
+  seasonRefsOf,
   Trash,
   VisitorPolicy,
 } from "@pol/app-kit/kinds";
 import { type CityView, citySeatMaps } from "@pol/contract/city";
 import type { HeldRecord } from "@pol/contract/records";
+import { decodedRest, recordCodeMap } from "@pol/contract/routes";
 import type { MadeBlobs, Stat, Storage } from "@pol/host";
 import type {} from "@pol/host/cities";
 import type {} from "@pol/host/records";
@@ -48,17 +51,35 @@ const calendarTypes = [
   "v02/link",
 ];
 
+function uploadEvent(slug: string, codes: ReadonlyMap<string, string | null>) {
+  const raw = decodedRest(slug).trim();
+  if (raw.includes("~")) return raw;
+  if (!/^[a-z0-9_-]+$/i.test(raw)) return;
+  let suffix = raw.toLowerCase();
+  for (;;) {
+    const hit = codes.get(suffix);
+    if (hit !== undefined) return hit;
+    const dash = suffix.indexOf("-");
+    if (dash < 0) return;
+    suffix = suffix.slice(dash + 1);
+  }
+}
+
 function calendarAccess({ storage, city, getView }: Options) {
   let stamp = "";
-  let open = new Map<string, readonly string[]>();
-  return (event: string, caller: CallContext, review: boolean) => {
+  let open = new Map<string, { title: string; hosts: readonly string[] }>();
+  const codes = new Map<string, string | null>();
+  return (target: string, caller: CallContext, action: "resolve" | "submit" | "review") => {
     const { asker } = caller;
-    if (caller.to !== city || caller.holder !== undefined || caller.cap !== undefined || (!review && asker !== undefined))
+    if (caller.to !== city || caller.holder !== undefined || caller.cap !== undefined || (action !== "review" && asker !== undefined))
       throw new SvcFailure("deny");
-    if (!event || event.length > 600 || !parseRef(event)) bad();
+    if (action === "resolve") {
+      if (!target || target.length > 600) throw new SvcFailure("deny");
+    } else if (!target || target.length > 600 || !parseRef(target)) bad();
     storage.releaseHeldBack();
     const view = getView();
-    if (view.did !== city || !view.loaded || view.closed !== undefined) throw new SvcFailure("deny");
+    if (view.did !== city || view.closed !== undefined) throw new SvcFailure("deny");
+    if (!view.loaded) throw new SvcFailure(action === "resolve" ? "busy" : "deny");
     const version = JSON.stringify([view, calendarTypes.map((type) => storage.catalog.version(city, type))]);
     if (stamp !== version) {
       const held: HeldRecord[] = [];
@@ -77,16 +98,28 @@ function calendarAccess({ storage, city, getView }: Options) {
           if (!cursor || page.length < 256) break;
         }
       }
+      const records = eventRecordsOf(held, city);
+      const events = calendarOf(view, records);
       open = new Map(
-        calendarFromHeld(held, view)
+        events
           .filter((e) => isPublicCalendarEvent(e) && e.standing === "on" && !e.archived)
-          .map((e) => [e.ref, e.hosts ?? [e.host]]),
+          .map((e) => [e.ref, { title: e.body.title, hosts: e.hosts ?? [e.host] }]),
       );
+      codes.clear();
+      for (const [ref, code] of recordCodeMap([...events.map((e) => e.ref), ...seasonRefsOf(view, records)])) {
+        codes.set(code, open.has(ref) && !codes.has(code) ? ref : null);
+      }
       stamp = version;
     }
-    const hosts = open.get(event);
-    if (!hosts || (review && (!asker || asker === city || (!hosts.includes(asker) && !view.holders.coordinator.includes(asker)))))
+    const event = action === "resolve" ? uploadEvent(target, codes) : target;
+    if (!event) throw new SvcFailure("deny");
+    const entry = open.get(event);
+    if (
+      !entry ||
+      (action === "review" && (!asker || asker === city || (!entry.hosts.includes(asker) && !view.holders.coordinator.includes(asker))))
+    )
       throw new SvcFailure("deny");
+    return { event, title: entry.title };
   };
 }
 
@@ -123,16 +156,20 @@ export function eventInbox(options: Options) {
   const api = provider(
     description,
     {
+      async resolve({ slug }, ctx) {
+        limits.take(["resolve", 600]);
+        return check(slug, ctx, "resolve");
+      },
       async submit(input, ctx) {
         limits.take(["city", 600]);
-        check(input.event, ctx, false);
+        check(input.event, ctx, "submit");
         limits.take([`event:${input.event}`, 180]);
         sweep();
         const key = keyOf(input.event, input.id);
         return store.submit(input, key, storage.now(), !!published(key));
       },
       async list({ event, limit, cursor }, ctx) {
-        check(event, ctx, true);
+        check(event, ctx, "review");
         sweep();
         const page = paginateEventItems(
           store.list(event),
@@ -143,12 +180,12 @@ export function eventInbox(options: Options) {
         return { items: [...page.items], ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
       },
       async read({ event, id, offset }, ctx) {
-        check(event, ctx, true);
+        check(event, ctx, "review");
         sweep();
         return { bytes: store.read(keyOf(event, id), numberOf(offset)) };
       },
       async review({ event, id, approve }, ctx) {
-        check(event, ctx, true);
+        check(event, ctx, "review");
         sweep();
         const key = keyOf(event, id);
         if (active) {

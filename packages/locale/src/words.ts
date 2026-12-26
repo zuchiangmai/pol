@@ -1,4 +1,18 @@
-import { applyPrefs, clockOpts, dirOf, fmt, format, lang, sourceLang, type T, domain as v02Domain } from "./locale/i18n.ts";
+import {
+  applyPrefs,
+  chain,
+  clockOpts,
+  dirOf,
+  fmt,
+  format,
+  lang,
+  resolve,
+  sourceLang,
+  type T,
+  use,
+  domain as v02Domain,
+} from "./locale/i18n.ts";
+import type { Pack } from "./locale/l10n/load.ts";
 
 export type { T, Values } from "./locale/i18n.ts";
 export { clockOpts, fmt, lang };
@@ -45,3 +59,10 @@ export const applyLanguages = (list: readonly string[]): Promise<void> => applyP
  * is, so this is safe for any app.
  */
 export const appTitle = (app: string, title: string): string => domain(app)(title, { $ctx: "manifest.name" });
+
+export function applyPageWords(packs: Readonly<Record<string, Pack>>): void {
+  const layers = chain().flatMap((locale) =>
+    Object.entries(packs[locale] ?? {}).map(([domain, entries]) => ({ domain, locale, entries, tier: 4, safe: true, builtin: true })),
+  );
+  use(resolve(chain(), layers), { save: false });
+}

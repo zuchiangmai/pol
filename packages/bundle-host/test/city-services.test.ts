@@ -88,7 +88,7 @@ afterEach(async () => {
   delete process.env.POL_TEST_ART_KEY;
 });
 
-test("the event inbox and quota are on by default and only guest submission allows anonymous calls", async () => {
+test("the default event inbox allows anonymous calls only for upload lookup and submission", async () => {
   const city = await start([]);
   expect(
     host?.ctx
@@ -100,7 +100,11 @@ test("the event inbox and quota are on by default and only guest submission allo
   const { svcs } = await listServices(origin);
   expect(Object.keys(svcs)).toEqual(["eventinbox"]);
   const calls = host?.ctx.get("svc")?.services.get(city, "eventinbox")?.description.calls ?? {};
-  expect(Object.keys(calls).filter((name) => calls[name]?.anon)).toEqual(["submit"]);
+  expect(
+    Object.keys(calls)
+      .filter((name) => calls[name]?.anon)
+      .sort(),
+  ).toEqual(["resolve", "submit"]);
   await expect(callService(origin, "eventinbox", "list", { event: "unknown" })).rejects.toMatchObject({ status: 403 });
 });
 

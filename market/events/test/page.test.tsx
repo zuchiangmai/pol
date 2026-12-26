@@ -614,11 +614,12 @@ test("someone with no identity sees the city's calendar and an event's public pa
   expect(file).toContain("BEGIN:VEVENT");
 });
 
-test.each(["invite", "promote"])("the %s QR, clipboard and share action target the selected page for this event", async (mode) => {
+test.each(["invite", "promote"])("the %s QR, saved image, clipboard and share link target the selected page", async (mode) => {
   const t = appWords("events");
   const copyText = vi.fn(async () => true);
   const share = vi.fn(async () => {});
-  const device = { copyText, share, canShare: () => true, publicUrl: (path: string) => `https://city.example${path}` };
+  const saveQrImage = vi.fn(async () => {});
+  const device = { copyText, share, saveQrImage, canShare: () => true, publicUrl: (path: string) => `https://city.example${path}` };
   const page = await open(mode === "invite" ? READING : `${READING}/manage`, [ev(READING, ME, "读书会")], {
     me: mode === "invite" ? "" : ME,
     device,
@@ -631,14 +632,33 @@ test.each(["invite", "promote"])("the %s QR, clipboard and share action target t
   const qr = () => sheet.querySelector(".ev-qr path")?.getAttribute("d");
   const url = "https://city.example/events/a1";
   expect(qr()).toBe(qrFigure(url).path);
+  expect(button(sheet, "保存二维码")).toBeUndefined();
   await act(async () => button(sheet, t("Upload Materials"))?.click());
   expect(qr()).toBe(qrFigure(`${url}/upload`).path);
+  await act(async () => button(sheet, "保存二维码")?.click());
+  expect(saveQrImage).toHaveBeenCalledExactlyOnceWith(`${url}/upload`, "a1-upload-qr.png");
   await act(async () => button(sheet, t("Copy Upload Link"))?.click());
   await act(async () => button(sheet, t("Share"))?.click());
   expect(copyText).toHaveBeenCalledWith(`${url}/upload`);
   expect(share).toHaveBeenCalledWith("读书会", `${url}/upload`);
   await act(async () => button(sheet, t("Public Page"))?.click());
   expect(qr()).toBe(qrFigure(url).path);
+  expect(button(sheet, "保存二维码")).toBeUndefined();
+});
+
+test("if the upload QR image can’t be saved, the sheet keeps the upload link available", async () => {
+  const t = appWords("events");
+  const copyText = vi.fn(async () => true);
+  const page = await open(READING, [ev(READING, ME, "读书会")], {
+    device: { copyText, saveQrImage: vi.fn().mockRejectedValue(new Error("Canvas unavailable")) },
+  });
+  await act(async () => page.box.querySelector<HTMLButtonElement>('.v2bar [aria-label="邀请"]')?.click());
+  await shown(document, ".ui-sheet");
+  await act(async () => button(document, t("Upload Materials"))?.click());
+  await act(async () => button(document, "保存二维码")?.click());
+  expect(page.said).toContain("!无法保存二维码。可以复制上传链接。");
+  await act(async () => button(document, t("Copy Upload Link"))?.click());
+  expect(copyText).toHaveBeenCalledWith("http://localhost:3000/events/a1/upload");
 });
 
 test("an event that is no longer public stops offering the upload QR", async () => {
@@ -647,9 +667,11 @@ test("an event that is no longer public stops offering the upload QR", async () 
   const page = await open(READING, [e]);
   await act(async () => page.box.querySelector<HTMLButtonElement>('.v2bar [aria-label="邀请"]')?.click());
   await shown(document, ".ui-sheet");
-  expect(button(document, t("Upload Materials"))).toBeDefined();
+  await act(async () => button(document, t("Upload Materials"))?.click());
+  expect(button(document, "保存二维码")).toBeDefined();
   page.put({ ...e, scope: "polis" });
   expect(button(document, t("Upload Materials"))).toBeUndefined();
+  expect(button(document, "保存二维码")).toBeUndefined();
 });
 
 test("the scanner preserves the upload path for an event in this city", async () => {
@@ -1463,4 +1485,24 @@ test("hostless city takeover hides Hosts section and explicit ev/hosts on Sola e
   const hostLink = solaView.box.querySelector(".ev-people a.ev-who-link");
   expect(hostLink).not.toBeNull();
   expect(solaView.box.textContent).not.toContain("4Seas Community");
+});
+
+test("a slow event sync cannot turn the upload route into a missing event", async () => {
+  const page = await open("a1/upload", []);
+  const t = appWords("events");
+  act(() => page.snap.set({ ...page.snap.getSnapshot(), syncing: true }));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await page.at("t1/upload");
+    await act(async () => {
+      vi.advanceTimersByTime(22000);
+    });
+    expect(page.box.textContent).toContain(t("Looking for the event…"));
+    expect(page.box.textContent).not.toContain(t("Event not found"));
+    expect(page.box.textContent).toContain(t("Back to Events"));
+    page.put(ev(TEA, OTHER, "Workshop"));
+    expect(page.box.textContent).toContain("Workshop");
+  } finally {
+    vi.useRealTimers();
+  }
 });

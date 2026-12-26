@@ -431,10 +431,11 @@ export function Missing({ k, id, wait = true }: { readonly k: Kit; readonly id: 
     const n = setTimeout(() => setLate(true), LATE);
     return () => clearTimeout(n);
   }, [id]);
-  if (wait && !k.gone.has(id) && !late) return <p className="empty">{t("Looking for the event…")}</p>;
+  const pending = wait && !k.gone.has(id) && (!late || k.syncing);
+  if (pending && !late) return <p className="empty">{t("Looking for the event…")}</p>;
   return (
     <div className="empty">
-      <p>{t("Event not found")}</p>
+      <p role="status">{pending ? t("Looking for the event…") : t("Event not found")}</p>
       <Button onClick={() => k.go("/events")}>{t("Back to Events")}</Button>
     </div>
   );

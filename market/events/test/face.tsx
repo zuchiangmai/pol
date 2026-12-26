@@ -141,6 +141,7 @@ export async function draw(sub: string, s: Setting): Promise<Drawn> {
     copyText: async () => true,
     canShare: () => false,
     share: async () => {},
+    saveQrImage: async () => {},
     save: () => undefined,
     picture: async (file) => ({ name: file.name, type: file.type, bytes: new Uint8Array() }),
     preview: () => "blob:picked",

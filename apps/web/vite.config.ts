@@ -12,6 +12,7 @@ import { stamp, treeOf } from "../../scripts/version.ts";
 import bootWords from "./boot-words.json" with { type: "json" };
 import web from "./package.json" with { type: "json" };
 import { releaseGraph } from "./release-assets.ts";
+import { buildUpload, uploadDev } from "./upload-build.ts";
 
 const host = process.env.POL_HOST ?? "http://127.0.0.1:4100";
 const relay = process.env.POL_RELAY ?? "http://127.0.0.1:3340";
@@ -50,6 +51,7 @@ function precacheList(): Plugin {
         join(out, "plugins", "index.json"),
         `${JSON.stringify({ abi: WEB_PLATFORM_ABI, plugins: sortedDescriptors, specifierFiles })}\n`,
       );
+      const upload = await buildUpload(out, TARGET);
       const files: string[] = [];
       const walk = (dir: string): void => {
         for (const name of readdirSync(dir)) {
@@ -106,6 +108,7 @@ function precacheList(): Plugin {
             `<script type="application/json" id="boot-assets">${JSON.stringify({ build: commit, release: stamp, files: assets })}</script>`,
         ),
       );
+      await writeFile(join(out, "event-upload.html"), upload(await readFile(htmlPath, "utf8")));
       if (existsSync(swPath)) {
         const rawSw = await readFile(swPath, "utf8");
         const fields = { RELEASE: stamp, BOOT_ASSETS: assets, MODULE_ASSETS: moduleDigests, MODULES: modules, LAZY: lazy };
@@ -314,6 +317,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    uploadDev(),
     hantPacksPlugin(),
     graph.platform(),
     externalizeDeepFilterWasm(),

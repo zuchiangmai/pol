@@ -292,6 +292,8 @@ test("sw.js isSharedShell accepts index.html with injected #pol-config without a
   expect(context.releaseOf(html)).toBe("0123456789abcdef");
   expect(await context.isSharedShell(res, "0123456789abcdef")).toBe(true);
   expect(await context.isSharedShell(res, "fedcba9876543210")).toBe(false);
+  const upload = { ...res, body: html.replace("</head>", '<template id="city-entry"></template></head>') };
+  expect(await context.isSharedShell(upload, "0123456789abcdef")).toBe(false);
 });
 
 test("syncAskedDirectory reloads at most once per target, breaks stale SW #pol-config loops, and refuses unguarded reload when storage writes fail", () => {
