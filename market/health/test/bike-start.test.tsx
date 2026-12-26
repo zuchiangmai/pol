@@ -341,6 +341,45 @@ test("a bike someone else is on, one resetting after a ride, and a ride the desk
   await settle(() => !!ended.box.textContent?.includes("The desk ended this ride."));
 });
 
+test("a saved ride without a VO2 max still gets its ticket, saying why, and the bike can be ridden again", async () => {
+  vi.setSystemTime(NOW);
+  const from = NOW - 180_000;
+  const { box } = await open(`s/${DEV}`, async (d) => {
+    bike(d, { open: true });
+    const session = { id: "ride-1", state: "closed" as const, from, to: NOW, reason: "idle" as const, result: "ready" as const };
+    d.bike = {
+      ...d.bike,
+      check: async () => ({ ok: true, session, taken: 0, bad: 0, unsaved: false }) as Awaited<ReturnType<Deps["bike"]["check"]>>,
+    };
+    await d.db.rpc.ingest({
+      doc: {
+        v: 1,
+        id: "ride-1",
+        uid: "did:zu:test-person",
+        device: DEV,
+        src: `lab:${DEV}`,
+        at: from,
+        tz: 0,
+        obs: [
+          { code: "x:bike/session", v: null, u: "", t: from, end: NOW },
+          { code: "x:bike/power_avg", v: 118, u: "W", t: from },
+          { code: "x:bike/hr_avg", v: 129, u: "/min", t: from },
+        ],
+      },
+    });
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 86_400_000);
+  });
+  await flush(2_500);
+  await settle(() => !!box.querySelector('button[aria-label="Stamp"]'));
+  expect(box.textContent).toContain("No pedalling for 60 seconds, so the test ended.");
+  expect([...box.querySelectorAll("dl > div")].map((x) => x.textContent)).toEqual(["Average power118W", "Time03:00"]);
+  expect(box.querySelector(".h-tk-w")?.textContent).toBeTruthy();
+  await click(box.querySelector('button[aria-label="Stamp"]'));
+  await click(button(box, "Ride again"));
+  await settle(() => button(box, "Start Test")?.hasAttribute("disabled") === false);
+});
+
 test("a bike in use can't be started, but the rider can continue their own ride from another phone", async () => {
   vi.setSystemTime(NOW);
   let started: string[] = [];
@@ -476,8 +515,8 @@ test("ending a ride without a connection says why, next to the button", async ()
     d.bike.stop = async () => ({ ok: false, code: "network" });
     await known(d);
   });
-  await settle(() => !!button(box, "End Test"));
-  await click(button(box, "End Test"));
+  await settle(() => !!button(box, "End early"));
+  await click(button(box, "End early"));
   await settle(() => !!box.querySelector(".h-bike-ride")?.textContent?.includes("Can’t reach the server."));
 });
 
@@ -494,7 +533,7 @@ test("a phone that loses the live stream isn't told to check the strap", async (
     };
     await known(d);
   });
-  await settle(() => !!button(box, "End Test"));
+  await settle(() => !!button(box, "End early"));
   await act(async () => drop?.());
   vi.setSystemTime(NOW + 20_000);
   await flush(1_000);

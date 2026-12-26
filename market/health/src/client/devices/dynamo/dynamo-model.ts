@@ -1,3 +1,4 @@
+import { REPS } from "../visit/ring.ts";
 export type DynamoMode = "force" | "rom";
 export type DynamoSide = "left" | "right";
 
@@ -54,6 +55,24 @@ export function repsOf(mode: DynamoMode, seconds: readonly DynamoSecond[]): Dyna
   }
   const best = reps.length ? Math.max(...reps.map((r) => r.peak)) : null;
   return { reps, best, bad: sorted.filter((s) => s.bad).length };
+}
+
+export interface Tally {
+  reps: number;
+  lost: boolean;
+}
+
+export const NO_REPS: Tally = { reps: 0, lost: false };
+
+export const tallyOf = (take: DynamoTake): Tally => ({ reps: take.reps.filter((r) => r.to !== null).length, lost: take.bad > 0 });
+
+const full = (t: Tally): boolean => t.reps >= REPS && !t.lost;
+
+export type Turn = "measure" | "rest" | "ending";
+
+export function turnOf(take: DynamoTake, other: Tally): Turn {
+  if (take.reps.some((r) => r.to === null) || !full(tallyOf(take))) return "measure";
+  return full(other) ? "ending" : "rest";
 }
 
 export function asymmetry(left: number | null, right: number | null): number | null {

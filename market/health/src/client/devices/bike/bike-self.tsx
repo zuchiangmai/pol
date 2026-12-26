@@ -1,5 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
+import { Bike, Clock, HeartPulse } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { riderOf, useCvd } from "../../board/cvd-data.ts";
 import type { Deps } from "../../deps.ts";
@@ -7,8 +8,10 @@ import type { FitRide, RideFitness } from "../../lib/health/score/fitness/vo2max
 import { TopBar, Waiting } from "../../parts.tsx";
 import { ageOf } from "../../profile.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
-import { DevicePhoto } from "../device-photo.tsx";
 import { failText, NotSaved, Unreadable, useOnce } from "../station-parts.tsx";
+import { useChime } from "../visit/chime.ts";
+import { Finish } from "../visit/finish.tsx";
+import { Need, Prepare } from "../visit/ticket.tsx";
 import { AboutYouForm, useAboutYou } from "./bike-about.tsx";
 import { type BikeCheck, type BikeSample, type BikeSession, type BikeState, HR_WARN_MS, readinessOf } from "./bike-flow.ts";
 import { bikePage, recentRide } from "./bike-model.ts";
@@ -193,7 +196,9 @@ export function BikeSelf({
     return deps.bike.follow(device, { visible: deps.visible, onVisible: deps.onVisible, onResult });
   }, [watch, deps, device, onResult]);
 
-  const own = mine?.moved ? null : mine;
+  const [aside, setAside] = useState<string | null>(null);
+  const chime = useChime();
+  const own = mine?.moved || mine?.id === aside ? null : mine;
   const riding = own?.state === "open";
   useEffect(() => {
     if (!riding) return;
@@ -207,12 +212,12 @@ export function BikeSelf({
   useEffect(() => {
     trace.current = rideId !== undefined && rideFrom !== undefined ? traceFor(rideId, rideFrom) : null;
   }, [rideId, rideFrom]);
-  const { view, failed, reload } = useCvd(deps, 0, riding, false);
+  const { view, failed, reload } = useCvd(deps, 0, own !== null, false);
   useEffect(() => {
-    if (!riding || !failed) return;
+    if (!own || !failed) return;
     const id = setTimeout(reload, 10_000);
     return () => clearTimeout(id);
-  }, [riding, failed, reload]);
+  }, [own, failed, reload]);
   const rider = useMemo(() => (view ? riderOf(view) : null), [view]);
   const [fit, setFit] = useState<{ rides: FitRide[]; base: Pick<RideFitness, "kg" | "rest"> } | null>(null);
   const [fitTry, setFitTry] = useState(0);
@@ -260,6 +265,8 @@ export function BikeSelf({
     HR_WARN_MS,
   );
   const scene = page.phase === "riding" && rider ? sceneOf(live, left, page.hrWarn) : null;
+  const saved = page.phase === "saved" && own !== null;
+  const done = scene === "done" || scene === "blocked";
   const asks = !!need && (need.birth || need.weight);
   const testing = pending || page.phase === "riding" || page.phase === "sorting" || page.phase === "unsaved";
   useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
@@ -269,8 +276,9 @@ export function BikeSelf({
       setErr(null);
       await f();
     });
-  const begin = () =>
-    act(async () => {
+  const begin = () => {
+    chime();
+    return act(async () => {
       setRefused(false);
       const r = await deps.bike.start(device);
       if (!alive.current) return;
@@ -285,6 +293,7 @@ export function BikeSelf({
       setMine({ id: r.session, state: "open", from: at, to: null, reason: null, result: null });
       setWatch((n) => n + 1);
     });
+  };
   const end = () =>
     act(async () => {
       const r = await deps.bike.stop(device);
@@ -297,8 +306,45 @@ export function BikeSelf({
     <div className="h-page h-self h-bike">
       <TopBar title={deviceTitle("bike")} sub={DEVICE_MODEL.bike} back="page" onBack={back} />
       {name === DEVICE_MODEL.bike ? null : <p className="h-dev">{name}</p>}
-      {page.phase === "riding" || page.phase === "sorting" || page.phase === "unsaved" ? null : <DevicePhoto kind="bike" />}
-      <LiveFigures sample={connected ? sample : null} />
+      {saved ? (
+        <>
+          {page.reason && page.reason !== "user" ? <p className="h-note">{reasonText(page.reason)}</p> : null}
+          <Finish
+            key={own.id}
+            deps={deps}
+            test={{ kind: "bike", uid: own.id, rider }}
+            again={
+              <Button variant="ghost" onClick={() => setAside(own.id)}>
+                {t("Ride again")}
+              </Button>
+            }
+          />
+        </>
+      ) : null}
+      {page.phase === "idle" || page.phase === "unread" || page.phase === "empty" ? (
+        <Prepare
+          kind="bike"
+          now={deps.now()}
+          needs={
+            <>
+              <Need
+                icon={<Clock />}
+                title={t("About 4 minutes")}
+                note={t("1 minute of easy riding, then 3 steady minutes. It ends by itself after 60 seconds without pedalling.")}
+              />
+              <Need
+                icon={<HeartPulse />}
+                title={connected && sample?.hr ? t("The heart rate strap is connected") : t("Wear the heart rate strap")}
+                note={
+                  connected && sample?.hr ? `${fmt.number(sample.hr)} ${t("/min")}` : t("Wet the electrodes and wear it the right way up.")
+                }
+              />
+              <Need icon={<Bike />} title={t("Set the saddle so your knee bends slightly at the lowest point")} />
+            </>
+          }
+        />
+      ) : null}
+      {saved || page.phase === "riding" ? null : <LiveFigures sample={connected ? sample : null} />}
       {mine?.moved && recentRide(mine, deps.now()) ? (
         <div className="h-notice" role="status">
           <p className="h-notice-t">
@@ -311,6 +357,7 @@ export function BikeSelf({
       {scene && rider ? (
         <LiveEstimate key={rideId} live={live} left={left} scene={scene} hrWarn={page.hrWarn} rider={rider} noRest={<NoRest />} />
       ) : null}
+      {page.phase === "riding" ? <LiveFigures sample={connected ? sample : null} /> : null}
       {page.phase === "riding" ? (
         <section className="h-card h-bike-ride">
           <p className="h-bike-clock" role="timer">
@@ -324,35 +371,25 @@ export function BikeSelf({
             <p className="h-notice-t" role="alert">
               {t("No heart rate. Check the strap: wet the electrodes and wear it the right way up.")}
             </p>
-          ) : (
-            <p className="h-note">{t("Tap End Test when you’re done.")}</p>
-          )}
+          ) : null}
           {err ? (
             <p className="h-notice-t" role="alert">
               {failText(err)}
             </p>
           ) : null}
-          <Button variant="primary" disabled={pending} onClick={() => void end()}>
-            {pending ? t("Ending…") : t("End Test")}
+          <Button variant={done ? "primary" : "secondary"} className="h-bike-end" disabled={pending} onClick={() => void end()}>
+            {pending ? t("Ending…") : done ? t("End Test") : t("End early")}
           </Button>
+          {done || !scene || live?.partial ? null : <p className="h-note">{t("If you end now, this ride won’t have a VO2 max.")}</p>}
         </section>
       ) : null}
-      {page.phase === "riding" ? null : (
+      {page.phase === "riding" || saved ? null : (
         <>
           {page.phase === "sorting" ? (
             <Waiting title={t("Putting your data together…")} note={stale ? failText(stale) : reasonText(page.reason)} />
           ) : null}
           {page.phase === "unsaved" ? <NotSaved /> : null}
           {page.phase === "unread" ? <Unreadable /> : null}
-          {page.phase === "saved" ? (
-            <div className="h-notice" role="status">
-              <p className="h-notice-t">{t("This {time} ride is saved on this device.", { time: clockOf(page.elapsed) })}</p>
-              {page.reason && page.reason !== "user" ? <p className="h-note">{reasonText(page.reason)}</p> : null}
-              <Button variant="secondary" onClick={() => deps.shell.go("health/bike")}>
-                {t("See your rides")}
-              </Button>
-            </div>
-          ) : null}
           {page.phase === "empty" ? (
             <div className="h-notice" role="status">
               <p className="h-notice-t">{t("No ride data was recorded this time.")}</p>

@@ -2,14 +2,15 @@ import { domain } from "@pol/locale/words";
 import { type ReactNode, useState } from "react";
 import { Flower } from "../../flower/flower.tsx";
 import { useCalm } from "../../still.ts";
+import { InkRing } from "../visit/ink-ring.tsx";
 import { HeartNotes, type Rider, vo2Text, whyText } from "./bike-vo2.tsx";
 import { clockOf } from "./clock.ts";
-import { callOf, progressOf, pulsing, type Scene, washed } from "./live-scene.ts";
+import { arcsOf, callOf, pulsing, type Scene, washed } from "./live-scene.ts";
 import { type LiveVo2, STEADY_S } from "./live-vo2.ts";
 
 const t = domain("health");
 
-const SIZE = 280;
+const SIZE = "100%";
 
 function sayOf(scene: Scene, live: LiveVo2 | null, left: number, careful: boolean): string {
   const hr = live?.steady.hr ?? 0;
@@ -81,6 +82,18 @@ function Spoken({ call, text }: { call: string; text: string }) {
   );
 }
 
+const AROUND = 30;
+
+function ZoneBar({ lo, hi, at }: { lo: number; hi: number; at: number | null }) {
+  const place = (v: number) => `${Math.min(100, Math.max(0, ((v - lo + AROUND) / (hi - lo + 2 * AROUND)) * 100)).toFixed(1)}%`;
+  return (
+    <div className="h-zone" aria-hidden="true">
+      <span style={{ insetInlineStart: place(lo), inlineSize: `calc(${place(hi)} - ${place(lo)})` }} />
+      {at === null ? null : <i style={{ insetInlineStart: place(at) }} />}
+    </div>
+  );
+}
+
 const ZONED: readonly Scene[] = ["warm", "rise", "ease", "settle", "back", "hold"];
 
 export function LiveEstimate({
@@ -116,9 +129,11 @@ export function LiveEstimate({
   return (
     <section className="h-card h-vo2 h-ride" data-scene={scene}>
       <h2>{warm ? t("VO2 max") : t("VO2 max, this ride")}</h2>
-      <Flower size={SIZE} dim={washed(scene)} ring={progressOf(scene, live, left)} beat={beats && !still ? hr : null}>
-        <Middle scene={scene} live={live} />
-      </Flower>
+      <InkRing arcs={arcsOf(scene, live, left)}>
+        <Flower size={SIZE} dim={washed(scene)} beat={beats && !still ? hr : null}>
+          <Middle scene={scene} live={live} />
+        </Flower>
+      </InkRing>
       {scene === "done" && r?.ok ? (
         <>
           {r.rough ? <span className="h-tag">{t("Lower precision")}</span> : null}
@@ -132,7 +147,10 @@ export function LiveEstimate({
       <Spoken call={callOf(scene, remainingOf(live))} text={scene === "nohr" ? "" : said} />
       {scene === "done" ? <p className="h-note">{t("It updates as you ride. The ride report gives the final value.")}</p> : null}
       {live?.zone && ZONED.includes(scene) ? (
-        <p className="h-bike-zone">{t("Target heart rate {lo}–{hi} /min", { lo: live.zone.lo, hi: live.zone.hi })}</p>
+        <>
+          <p className="h-bike-zone">{t("Target heart rate {lo}–{hi} /min", { lo: live.zone.lo, hi: live.zone.hi })}</p>
+          <ZoneBar lo={live.zone.lo} hi={live.zone.hi} at={hr} />
+        </>
       ) : null}
       {scene === "hold" || scene === "back" ? (
         <p className="h-note">{t("Outside the power range, the time moves back. Return to it and keep riding.")}</p>
