@@ -1,5 +1,6 @@
 import type { DbClient } from "../db/client.ts";
 import type { MergeReport } from "../lib/health/db/merge.ts";
+import { readSettings, type Settings } from "../lib/health/db/sync.ts";
 import { collect, PackError, type PackOptions, packExport, unpackExport } from "../lib/health/export/pack.ts";
 import { sha256Hex } from "../lib/health/packs.ts";
 
@@ -28,13 +29,16 @@ export async function makeBackup(
   db: Db,
   password: string,
   now: number,
-  opts: PackOptions = {},
+  opts: PackOptions & { profile?: Settings["profile"] } = {},
 ): Promise<{ blob: Blob; left: number; missed: boolean }> {
+  const { profile, ...pack } = opts;
   return db.longOp(async () => {
     const { bytes } = await db.rpc.exportPlain();
     const mine = await db.rpc.libMine({ cap: MINE_CAP }).catch(() => null);
     const lib = (mine?.files ?? []).map((f) => ({ sha: f.sha, name: f.name, added: f.added }));
-    const manifest = new TextEncoder().encode(JSON.stringify({ fmt: "zu-health-backup", v: 1, at: now, lib }));
+    const manifest = new TextEncoder().encode(
+      JSON.stringify({ fmt: "zu-health-backup", v: 1, at: now, lib, ...(profile ? { profile } : {}) }),
+    );
     const parts: Uint8Array<ArrayBuffer>[] = [];
     for await (const c of packExport(
       [
@@ -43,7 +47,7 @@ export async function makeBackup(
         ...(mine?.files ?? []).map((f) => ({ name: `lib/${f.sha}.md`, data: f.raw })),
       ],
       password,
-      opts,
+      pack,
     ))
       parts.push(c as Uint8Array<ArrayBuffer>);
     return { blob: new Blob(parts, { type: "application/octet-stream" }), left: mine?.left ?? 0, missed: !mine };
@@ -61,6 +65,15 @@ const namesOf = (manifest: Uint8Array | undefined): Map<string, string> => {
   } catch {}
   return out;
 };
+
+function profileOf(manifest: Uint8Array | undefined): Settings["profile"] {
+  try {
+    const v: unknown = JSON.parse(new TextDecoder().decode(manifest));
+    return v && typeof v === "object" && "profile" in v ? readSettings({ profile: v.profile }).profile : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 async function restoreMine(db: Db, files: Map<string, Uint8Array>): Promise<{ added: number; failed: number }> {
   const names = namesOf(files.get("manifest.json"));
@@ -88,7 +101,9 @@ async function* chunksOf(b: Blob): AsyncGenerator<Uint8Array> {
   for (let i = 0; i < b.size; i += READ) yield new Uint8Array(await b.slice(i, i + READ).arrayBuffer());
 }
 
-type RestoreResult = { ok: true; report: MergeReport; lib: { added: number; failed: number } } | { ok: false; code: BackupFail };
+type RestoreResult =
+  | { ok: true; report: MergeReport; lib: { added: number; failed: number }; profile?: Settings["profile"] }
+  | { ok: false; code: BackupFail };
 
 export async function restoreBackup(db: Db, file: Blob, password: string): Promise<RestoreResult> {
   return db.longOp(async () => {
@@ -106,6 +121,7 @@ export async function restoreBackup(db: Db, file: Blob, password: string): Promi
     } catch {
       return { ok: false, code: "merge" };
     }
-    return { ok: true, report, lib: await restoreMine(db, files) };
+    const profile = profileOf(files.get("manifest.json"));
+    return { ok: true, report, lib: await restoreMine(db, files), ...(profile ? { profile } : {}) };
   });
 }

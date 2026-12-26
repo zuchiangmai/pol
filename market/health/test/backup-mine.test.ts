@@ -68,6 +68,16 @@ describe("imported library files in the encrypted backup", () => {
     expect(listDocs(b)).toHaveLength(1);
   });
 
+  it("carries birth month and sex, and drops a profile it can't read", async () => {
+    const profile = { birth: "1986-05", gender: "Female", set_at: "7", set_by: "d1" };
+    const { blob } = await makeBackup(client(libDb()), PW, NOW, { iter: 1, profile });
+    const r = await restoreBackup(client(libDb()), blob, PW);
+    expect(r.ok && r.profile).toEqual(profile);
+    const bad = await makeBackup(client(libDb()), PW, NOW, { iter: 1, profile: { ...profile, extra: 1 } as typeof profile });
+    const back = await restoreBackup(client(libDb()), bad.blob, PW);
+    expect(back.ok && back.profile).toBeFalsy();
+  });
+
   it("keeps the newest files within the size cap and counts the ones left out", async () => {
     const db = libDb();
     await doc(db, "Old", `# Old\n\n${"a".repeat(400)}`, NOW - 30);

@@ -25,7 +25,7 @@ export interface TabEnv {
 }
 
 export type TabMsg =
-  | { t: "hello"; tab: string; v?: string }
+  | { t: "hello"; tab: string; v?: string; shown?: true }
   | { t: "leader"; tab: string; v?: string }
   | { t: "starting"; tab: string; v?: string }
   | { t: "failed"; code: FailCode; detail?: string }

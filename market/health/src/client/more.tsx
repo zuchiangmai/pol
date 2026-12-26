@@ -132,7 +132,7 @@ function BackupRow({
     setMsg(null);
     try {
       const kept = await deps.db.rpc.sources().then(tallyOf, () => null);
-      const { blob, left, missed } = await makeBackup(deps.db, pw, deps.now());
+      const { blob, left, missed } = await makeBackup(deps.db, pw, deps.now(), { profile: await deps.profile.synced() });
       deps.save(backupName(deps.now()), blob);
       const at = deps.now();
       void (kept ? Promise.resolve(kept) : deps.db.rpc.sources().then(tallyOf))
@@ -165,6 +165,7 @@ function BackupRow({
     setSince(null);
     setBusy(false);
     if (!r.ok) return setMsg({ bad: true, text: backupFail(r.code) });
+    if (r.profile) await deps.sync.apply({ profile: r.profile }).catch(() => undefined);
     if (before?.records === 0)
       void Promise.all([deps.backups.read(), deps.db.rpc.sources()])
         .then(([note, list]) => (note.at === null ? deps.backups.backedUp(deps.now(), tallyOf(list)) : undefined))
@@ -444,7 +445,7 @@ export function More({
 
       <ul className="h-rows" aria-label={t("Personal Details")}>
         <li>
-          <AboutRow deps={deps} />
+          <AboutRow deps={deps} stamp={stamp ?? 0} />
         </li>
       </ul>
 

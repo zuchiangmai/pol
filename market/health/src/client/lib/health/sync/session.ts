@@ -2,6 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import type { MergeReport } from "../db/merge.ts";
 import type { Cursor } from "../db/subset.ts";
 import {
+  digest as digestOf,
   type Inventory,
   inventoryText,
   MAX_LINES,
@@ -139,7 +140,6 @@ const rowsOf = (fp: string | null | undefined): number => {
   const n = fp ? Number(fp.slice(0, fp.indexOf(":"))) : 0;
   return Number.isFinite(n) ? n : 0;
 };
-const digestOf = (inv: Inventory): string => hex(sha256(utf8.encode(inventoryText(inv))));
 
 class Keys {
   readonly erased: number;

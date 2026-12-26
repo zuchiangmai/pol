@@ -93,6 +93,7 @@ export const browserRtc = (): Rtc => {
 export function runLan(d: {
   lan: Lan;
   ready(): boolean;
+  held(): boolean;
   onReady(fn: () => void): () => void;
   visible(): boolean;
   onVisibility(fn: () => void): () => void;
@@ -110,7 +111,7 @@ export function runLan(d: {
   const decide = () => {
     clearTimeout(retry);
     if (!want()) {
-      if (release || asking) drop(d.visible() ? "locked" : "hidden");
+      drop(!d.visible() ? "hidden" : d.held() ? "other_tab" : "locked");
       return;
     }
     if (release || asking) return;

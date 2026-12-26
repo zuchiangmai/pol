@@ -39,7 +39,7 @@ interface Facts {
   failed: boolean;
 }
 
-function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
+function useProfileFacts(deps: Deps, stamp = 0): [Facts | null, () => Promise<void>] {
   const [f, setF] = useState<Facts | null>(null);
   const load = useCallback(async () => {
     let p: Profile = {};
@@ -67,15 +67,16 @@ function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
     setF({ p, height, weight, failed });
   }, [deps]);
   useEffect(() => {
+    void stamp;
     void load();
-  }, [load]);
+  }, [load, stamp]);
   return [f, load];
 }
 
 const cm = (v: number) => `${fmt.number(v, { maximumFractionDigits: 1 })} cm`;
 
-export function AboutRow({ deps }: { deps: Deps }) {
-  const [f] = useProfileFacts(deps);
+export function AboutRow({ deps, stamp }: { deps: Deps; stamp: number }) {
+  const [f] = useProfileFacts(deps, stamp);
   const parts = f
     ? [
         f.p.birth ? t("{n, plural, one {# year} other {# years}} old", { n: ageOf(f.p.birth, deps.now()) }) : null,

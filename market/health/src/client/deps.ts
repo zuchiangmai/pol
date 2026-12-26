@@ -236,8 +236,8 @@ export function createDeps(
     changed: async () => {
       await seca.forget();
       await fd.forget();
-      await room.forget();
     },
+    kept: () => lan.changed(),
     stamp: () => sync.stamp(),
   });
   const sync: SyncStore = createSyncStore({
@@ -451,7 +451,7 @@ export function createDeps(
     },
     devicePrefix: publicUrl("/health/d/"),
     chatOpen: { session: null },
-    ai: createAiService({ client: createAiClient(), scratch: own, db: db.rpc, now: () => Date.now(), shared: sharedLimit }),
+    ai: createAiService({ client: createAiClient(), scratch: own, db: db.rpc, now: () => Date.now(), lock, shared: sharedLimit }),
     whoop: { ...whoop.link, disconnect: () => sync.stopWhoop() },
     whoopRedirect: whoop.redirect,
     oura: oura.link,
@@ -473,6 +473,7 @@ export function createDeps(
       runLan({
         lan,
         ready: () => db.status().state === "ready" && db.leading(),
+        held: () => db.status().state === "ready" && !db.leading(),
         onReady: (fn) => db.subscribe(fn),
         visible: () => document.visibilityState !== "hidden",
         onVisibility(fn) {

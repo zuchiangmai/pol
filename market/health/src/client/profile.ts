@@ -28,6 +28,7 @@ export function createProfile(d: {
   scratch: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown> };
   box: { seal(v: unknown): Promise<unknown>; open(b: unknown): Promise<unknown> };
   changed(): void | Promise<void>;
+  kept?: () => void;
   stamp?: () => Promise<Stamp>;
 }): ProfileStore {
   const read = async (): Promise<{ p: Profile; stamp: Stamp | null } | null> => {
@@ -63,6 +64,7 @@ export function createProfile(d: {
     if (same(next, old)) return;
     const stamp = d.stamp ? await d.stamp() : null;
     await d.scratch.set(K, await d.box.seal({ ...next, ...stamp }));
+    d.kept?.();
     if (another(next, old)) await d.changed();
   };
   const take = async (p: ProfileSetting): Promise<void> => {
