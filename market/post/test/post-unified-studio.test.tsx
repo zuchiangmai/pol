@@ -930,9 +930,10 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
     if (!xCard) throw new Error("Missing X card");
     const xButton = xCard.querySelector<HTMLButtonElement>('[data-mode="browser"]');
     if (!xButton) throw new Error("Missing browser button");
+    const recovery = t("If the form didn’t open, refresh this page or open ZuPost from the toolbar and choose Channels → Add Channel.");
     const clickX = async () => {
       await act(async () => xButton.click());
-      expect(xButton.textContent).toMatch(/Opening ZuPost…|正在打开 ZuPost…/);
+      expect(xButton.textContent).toBe(t("Opening ZuPost…"));
       const message = spy.mock.calls.at(-1)?.[0];
       expect(message).toMatchObject({ reqId: expect.any(String), payload: { channel: "x" } });
       return message.reqId;
@@ -954,17 +955,17 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
       result(second, "ready", "medium");
       result(second, "ready", "x", "https://example.org");
     });
-    expect(xButton.textContent).toMatch(/Opening ZuPost…|正在打开 ZuPost…/);
+    expect(xButton.textContent).toBe(t("Opening ZuPost…"));
     await act(async () => result(second));
     expect(xButton.textContent).toContain(t("Browser (ZuPost)"));
     const failed = await clickX();
     await act(async () => result(failed, "failed"));
-    expect(xCard.textContent).toMatch(/refresh this page|刷新本页/);
+    expect(xCard.textContent).toContain(recovery);
     vi.useFakeTimers();
     try {
       const old = await clickX();
       await act(async () => vi.advanceTimersByTime(5000));
-      expect(xCard.textContent).toMatch(/Channels → Add Channel|渠道 → 添加渠道/);
+      expect(xCard.textContent).toContain(recovery);
       expect(page.querySelector(".ps-setup-card")?.textContent).not.toContain("v0.4.2");
       await act(async () => {
         result(old);
@@ -973,7 +974,7 @@ test("bottom-left Channel Accounts opens dedicated AccountsPage, legacy shell an
       expect(page.querySelector(".ps-setup-card")?.textContent).toContain("v0.4.2");
       const retry = await clickX();
       await act(async () => result(retry));
-      expect(xCard.textContent).not.toMatch(/refresh this page|刷新本页/);
+      expect(xCard.textContent).not.toContain(recovery);
     } finally {
       vi.useRealTimers();
     }

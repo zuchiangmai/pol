@@ -1,5 +1,4 @@
 import type { InternalRoute } from "@pol/contract/routes";
-import { lang } from "@pol/locale/words";
 import { ChevronLeft, ExternalLink, Plus } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { EntityView, PostScope } from "../entities.ts";
@@ -263,7 +262,6 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
   const [feedback, setFeedback] = useState<{ target: string; waiting: boolean }>();
   const cancelOpen = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelOpen.current?.(), []);
-  const zh = lang().startsWith("zh");
   const handleBrowserChannel = (channel?: string): void => {
     if (!channel) return;
     cancelOpen.current?.();
@@ -762,19 +760,13 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
                         onClick={() => handleBrowserChannel(card.browserChannel)}
                       >
                         <Plus size={14} aria-hidden="true" />
-                        <span aria-live="polite">
-                          {feedbackHere && feedback.waiting ? (zh ? "正在打开 ZuPost…" : t("Opening ZuPost…")) : t("Browser (ZuPost)")}
-                        </span>
+                        <span aria-live="polite">{feedbackHere && feedback.waiting ? t("Opening ZuPost…") : t("Browser (ZuPost)")}</span>
                       </button>
                     ) : null}
                   </div>
                   {feedbackHere && !feedback.waiting ? (
                     <p role="status" className="ps-section-hint">
-                      {zh
-                        ? "如果表单没打开，请刷新本页，或从工具栏打开 ZuPost，选择「渠道 → 添加渠道」。"
-                        : t(
-                            "If the form didn’t open, refresh this page or open ZuPost from the toolbar and choose Channels → Add Channel.",
-                          )}
+                      {t("If the form didn’t open, refresh this page or open ZuPost from the toolbar and choose Channels → Add Channel.")}
                     </p>
                   ) : null}
                 </article>
