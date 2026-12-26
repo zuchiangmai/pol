@@ -3,6 +3,7 @@ import { ListChecks } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Bar, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
+import { ValueWait } from "../loading/dots.tsx";
 import { RowButton, TopBar } from "../parts.tsx";
 import type { LinkEntry, Listed } from "./link-log.ts";
 
@@ -23,7 +24,7 @@ export function LinkRecordsRow({ deps }: { deps: Deps }) {
     <RowButton
       icon={<ListChecks />}
       label={t("Connection Records")}
-      value={l ? (l.ok ? fmt.number(l.entries.length) : "—") : null}
+      value={l ? l.ok ? fmt.number(l.entries.length) : "—" : <ValueWait />}
       onClick={() => deps.shell.go("health/link/list")}
     />
   );

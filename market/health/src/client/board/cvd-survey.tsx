@@ -447,7 +447,7 @@ export function CvdSurvey({
       ) : failed ? (
         <Failed title={t("Can’t read the data.")} retry={() => setTick((n) => n + 1)} />
       ) : (
-        <Placeholder>
+        <Placeholder shape="heart">
           <Bar h={43} />
           <BoneCard h={142} />
           <Bar h={48} />

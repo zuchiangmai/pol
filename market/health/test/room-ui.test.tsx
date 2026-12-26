@@ -1816,5 +1816,5 @@ test("a stay not downloaded yet shows loading, not a first-night note or a failu
   expect(box.textContent).toContain("Loading this room’s data…");
   expect(box.textContent).not.toContain("Couldn’t load");
   expect(box.textContent).not.toContain("Your first night report");
-  expect(box.querySelector(".h-stay .h-spin")).toBeNull();
+  expect(box.querySelector(".h-stay .h-dot-mark")).toBeNull();
 });

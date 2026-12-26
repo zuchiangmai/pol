@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { AppWindow, FlaskConical, Layers, LockKeyhole, PencilLine, QrCode, ScanLine, ScanText, SmartphoneNfc } from "lucide-react";
+import { AppWindow, FlaskConical, Layers, PencilLine, QrCode, ScanLine, ScanText, SmartphoneNfc } from "lucide-react";
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from "react";
 import { type Award, CheckIns } from "./board/check-ins.tsx";
 import { headlinesOf } from "./board/headline.ts";
@@ -14,6 +14,7 @@ import type { DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import type { FdSession } from "./devices/forcedecks/fd-model.ts";
 import { visitsOf } from "./devices/visit/book.ts";
 import { latestGroups } from "./latest-groups.ts";
+import { Bones } from "./loading/dots.tsx";
 import { useMasonry } from "./masonry.ts";
 import { type DbShut, type DbView, when } from "./model.ts";
 import { Banner, Failed, RowButton, TopBar } from "./parts.tsx";
@@ -260,13 +261,13 @@ export function Home(p: HomeProps) {
   );
 }
 
+const OPENING = ["lock", "heart", "moon", "drop", "flask"] as const;
+
 function Wait() {
   return (
-    <>
+    <Bones shape={OPENING} spoken>
       <div className="h-hold h-hold-wait" role="status" aria-label={t("Decrypting your data…")}>
-        <span className="h-hold-ico" data-pulse="" aria-hidden="true">
-          <LockKeyhole />
-        </span>
+        <i data-spot="" aria-hidden="true" />
         <p className="h-hold-t">{t("Decrypting your data…")}</p>
         <p className="h-hold-b">
           {t(
@@ -274,11 +275,11 @@ function Wait() {
           )}
         </p>
       </div>
-      <div className="h-bones-b" aria-hidden="true">
+      <div className="h-hold-next" aria-hidden="true">
         <BoneCard h={141} />
         <BoneRows n={3} />
       </div>
-    </>
+    </Bones>
   );
 }
 

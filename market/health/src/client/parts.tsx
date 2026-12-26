@@ -24,6 +24,7 @@ import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import { deviceTitle } from "./devices/device-names.ts";
 import type { Live } from "./face.ts";
+import { DotMark } from "./loading/dots.tsx";
 import { unitLabel } from "./model.ts";
 import { codesNamed, lineCode, type MetricTerm, metricName, termLine, termTag } from "./names.ts";
 
@@ -148,7 +149,7 @@ export function RowButton({
 export function Waiting({ title, note, soon = false, children }: { title: string; note?: string; soon?: boolean; children?: ReactNode }) {
   return (
     <div className="h-notice h-wait" data-soon={soon ? "" : undefined} role="status">
-      <span className="h-spin" aria-hidden="true" />
+      <DotMark />
       <p className="h-notice-t">{title}</p>
       {note ? <p className="h-note">{note}</p> : null}
       {children}
@@ -156,10 +157,12 @@ export function Waiting({ title, note, soon = false, children }: { title: string
   );
 }
 
+const ANY = ["drop", "heart", "moon"] as const;
+
 export const Opening = ({ title = null, back }: { title?: string | null; back: () => void }) => (
   <div className="h-page h-self">
     <TopBar title={title} back="page" onBack={back} />
-    <Placeholder title={t("Opening…")}>
+    <Placeholder shape={ANY} title={t("Opening…")}>
       <BoneTicket />
     </Placeholder>
   </div>

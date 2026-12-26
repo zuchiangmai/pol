@@ -464,7 +464,7 @@ export function CvdPage({
       ) : failed ? (
         <Failed title={t("Can’t read the data.")} retry={reload} />
       ) : (
-        <Placeholder>
+        <Placeholder shape="heart">
           <BoneCard h={210} />
           <BoneCard h={393} />
         </Placeholder>

@@ -275,7 +275,7 @@ export function AllData({
       {failed ? <Failed title={t("Can’t read the data.")} retry={retry} /> : null}
       {!ready || !p.rows || heart === undefined ? (
         failed ? null : (
-          <Placeholder>
+          <Placeholder shape="book">
             <BoneCard h={260} />
             <BoneCard h={300} />
             <BoneCard h={220} />

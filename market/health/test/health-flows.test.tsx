@@ -353,7 +353,7 @@ test("while a backup exports, the sheet shows a wait panel with the time so far 
   open();
   await settle(10);
   expect(sheet().textContent).toContain("已导出");
-  expect(sheet().querySelector('[role="status"] .h-spin')).toBeNull();
+  expect(sheet().querySelector('[role="status"] .h-dot-mark')).toBeNull();
   expect(leave()).toBe(false);
 });
 

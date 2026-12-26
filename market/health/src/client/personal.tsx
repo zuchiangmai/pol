@@ -7,6 +7,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { BoneRows, Placeholder } from "./bones.tsx";
 import type { Deps } from "./deps.ts";
 import type { Ethnicity } from "./devices/seca/seca-self-flow.ts";
+import { ValueWait } from "./loading/dots.tsx";
 import { parseNumber } from "./manual-form.ts";
 import { Failed, RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { ageOf, type Profile } from "./profile.ts";
@@ -86,7 +87,7 @@ export function AboutRow({ deps }: { deps: Deps }) {
     <RowButton
       icon={<UserRound />}
       label={t("Personal Details")}
-      value={f ? (parts.length ? parts.join(" · ") : t("Not entered")) : null}
+      value={f ? parts.length ? parts.join(" · ") : t("Not entered") : <ValueWait />}
       onClick={() => deps.shell.go("health/profile")}
     />
   );
@@ -185,7 +186,7 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
         {t("Basic Info")}
       </h2>
       {f ? null : (
-        <Placeholder>
+        <Placeholder shape="body">
           <BoneRows n={4} />
         </Placeholder>
       )}

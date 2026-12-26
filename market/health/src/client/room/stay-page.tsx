@@ -2,7 +2,7 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { CircleAlert, CircleCheck, DoorOpen, RefreshCw } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Bar, BoneAir, BoneCard, BoneFolds, BoneNight, BoneRows, Placeholder } from "../bones.tsx";
+import { Bar, BoneAir, BoneCard, BoneFolds, BoneRows, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import { Fold } from "../fold.tsx";
 import type { RoomReading } from "../lib/health/db/room.ts";
@@ -10,6 +10,7 @@ import { BED_CODES } from "../lib/health/metrics/bed.ts";
 import type { AirLevel } from "../lib/health/score/room/bands.ts";
 import { localDay, localMinute } from "../lib/health/score/sleep/clock.ts";
 import { offsetIn } from "../lib/health/withings/decode.ts";
+import { BoneNight } from "../loading/dots.tsx";
 import { metricName } from "../names.ts";
 import { Banner, Confirm, Failed, TopBar } from "../parts.tsx";
 import { Duration } from "../value.tsx";
@@ -342,7 +343,7 @@ export function StayBody({
         return <SideAsk setFirst={(s) => setFirst(s, true)} />;
       case "loading":
         return view.failed || !hadNight ? null : greeting === "morning" || greeting === null ? (
-          <Placeholder>
+          <Placeholder night>
             <BoneNight h={410} />
             <BoneCard h={154} />
             <BoneRows n={3} h={57} />
@@ -351,7 +352,7 @@ export function StayBody({
             <BoneFolds n={1} />
           </Placeholder>
         ) : (
-          <Placeholder>
+          <Placeholder night>
             <BoneFolds n={1} />
           </Placeholder>
         );
@@ -368,7 +369,7 @@ export function StayBody({
             zone={zone}
             empty={
               brief && arriving ? (
-                <Placeholder title={t("Loading this room’s data…")}>
+                <Placeholder night title={t("Loading this room’s data…")}>
                   <Bar w="56%" h={37} />
                   <Bar w="78%" />
                   <Bar w="30%" />
@@ -412,7 +413,7 @@ export function StayBody({
             )}
           </Fold>
         ) : arriving ? (
-          <Placeholder>
+          <Placeholder night>
             <BoneFolds n={1} />
           </Placeholder>
         ) : null;
@@ -503,7 +504,7 @@ export function StayPage({
   if (!room.loaded)
     return (
       <Page title={null} back={back}>
-        <Placeholder>
+        <Placeholder night>
           <Bar w="54%" h={44} />
           <BoneCard h={330}>
             <BoneAir />

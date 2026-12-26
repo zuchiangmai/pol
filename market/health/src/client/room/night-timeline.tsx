@@ -104,7 +104,7 @@ export function NightTimeline({
     return failed ? (
       <Failed title={t("Can’t read the data.")} />
     ) : series ? null : (
-      <Placeholder>
+      <Placeholder night>
         <Bar h={72} />
         <Bar h={56} />
         <Bar h={56} />

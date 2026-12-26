@@ -2,6 +2,7 @@ import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useState } from "react";
 import { Bar } from "./bones.tsx";
 import type { Deps } from "./deps.ts";
+import { Bones } from "./loading/dots.tsx";
 import { Banner, Failed, QrBox, TopBar, Waiting } from "./parts.tsx";
 
 const t = domain("health");
@@ -58,9 +59,9 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
           <Banner tone="ok">{t("Ready to show to staff")}</Banner>
         </>
       ) : st.s === "working" ? (
-        <span className="h-bones-b" aria-hidden="true">
+        <Bones inline>
           <Bar h={45} />
-        </span>
+        </Bones>
       ) : null}
       <section className="h-card">
         <h2>{t("Data Storage")}</h2>

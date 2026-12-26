@@ -1,5 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { type ReactNode, useEffect, useState } from "react";
+import { Bones } from "./loading/dots.tsx";
+import type { Shape } from "./loading/shapes.ts";
 
 const t = domain("health");
 
@@ -8,7 +10,17 @@ const waiting: symbol[] = [];
 
 export const Bar = ({ w = "100%", h = 14 }: { w?: string; h?: number }) => <i style={{ inlineSize: w, blockSize: h }} />;
 
-export function Placeholder({ title, children }: { title?: string; children: ReactNode }) {
+export function Placeholder({
+  title,
+  shape,
+  night,
+  children,
+}: {
+  title?: string;
+  shape?: Shape | readonly Shape[];
+  night?: boolean;
+  children: ReactNode;
+}) {
   const [lead, setLead] = useState(false);
   const [long, setLong] = useState(false);
   useEffect(() => {
@@ -27,9 +39,9 @@ export function Placeholder({ title, children }: { title?: string; children: Rea
         <span className="visually-hidden">{title ?? t("Loading…")}</span>
         {long ? <span className="h-bones-long">{t("Taking a little longer than usual.")}</span> : null}
       </p>
-      <div className="h-bones-b" aria-hidden="true">
+      <Bones shape={shape} night={night}>
         {children}
-      </div>
+      </Bones>
     </div>
   );
 }
@@ -68,8 +80,6 @@ export const BoneFolds = ({ n }: { n: number }) => (
     ))}
   </>
 );
-
-export const BoneNight = ({ h }: { h: number }) => <i className="h-bone-night" style={{ blockSize: h }} />;
 
 export const BoneAir = ({ n = 4 }: { n?: number }) => (
   <div className="h-bone-air">

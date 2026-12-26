@@ -191,7 +191,7 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
       {failed ? (
         <Failed title={t("Can’t read the data.")} retry={reload} />
       ) : items === null ? (
-        <Placeholder title={t("Opening…")}>
+        <Placeholder shape="flask" title={t("Opening…")}>
           <BoneCard h={220} />
         </Placeholder>
       ) : null}

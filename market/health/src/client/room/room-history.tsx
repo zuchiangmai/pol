@@ -1,7 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { BedDouble, ChevronRight, Info } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Bar, BoneAir, BoneCard, BoneFolds, BoneNight, BoneRows, Placeholder } from "../bones.tsx";
+import { Bar, BoneAir, BoneCard, BoneFolds, BoneRows, Placeholder } from "../bones.tsx";
 import { roomNightData } from "../chat/chat-room.ts";
 import type { Deps } from "../deps.ts";
 import { Fold } from "../fold.tsx";
@@ -9,6 +9,7 @@ import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/roo
 import type { RoomReport } from "../lib/health/db/room-report.ts";
 import type { RoomNight } from "../lib/health/score/room/report.ts";
 import { clockNights } from "../lib/health/score/room/report.ts";
+import { BoneNight, Bones } from "../loading/dots.tsx";
 import { metricName } from "../names.ts";
 import { Failed, RowButton, TopBar } from "../parts.tsx";
 import { Farewell, takeLeft } from "./door.tsx";
@@ -142,8 +143,10 @@ function StayRow({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path
       {avg ? (
         <Averages avg={avg} />
       ) : failed ? null : (
-        <span className="h-report-v h-bones-b" aria-hidden="true">
-          <Bar h={45} />
+        <span className="h-report-v">
+          <Bones night inline>
+            <Bar h={45} />
+          </Bones>
         </span>
       )}
       <ChevronRight aria-hidden="true" className="h-report-go" />
@@ -174,7 +177,7 @@ function LastStay({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (pat
       ) : avg || failed ? null : (
         <div className="h-sroom-b">
           <h3 className="h-sroom-k">{t("Averages for this stay")}</h3>
-          <Placeholder>
+          <Placeholder night>
             <BoneAir />
           </Placeholder>
         </div>
@@ -224,7 +227,7 @@ export function RoomHistory({
       {stays ? null : retry ? (
         <Failed title={t("Can’t read the data.")} retry={retry} />
       ) : (
-        <Placeholder>
+        <Placeholder night>
           <BoneCard h={120} />
           <BoneCard h={120} />
         </Placeholder>
@@ -254,7 +257,7 @@ export function RoomHistory({
 }
 
 const PastWait = ({ nights }: { nights: number }) => (
-  <Placeholder>
+  <Placeholder night>
     {nights > 1 ? (
       <BoneRows n={nights} h={55} />
     ) : (

@@ -1,6 +1,8 @@
 import { domain, fmt } from "@pol/locale/words";
-import { type ReactNode, useId } from "react";
+import { type CSSProperties, type ReactNode, useId, useState } from "react";
 import type { RoomNight, RoomStage } from "../lib/health/score/room/report.ts";
+import { skyTime } from "../loading/dots.tsx";
+import { nightLevel } from "../loading/motion.ts";
 import { metricName } from "../names.ts";
 import { Duration } from "../value.tsx";
 import { leadOf, type Told } from "./night-heading.ts";
@@ -12,6 +14,7 @@ const ROWS: readonly RoomStage[] = ["awake", "rem", "light", "deep"];
 const EDGE = 16;
 const STEPS_H = [1, 2, 3, 4, 6, 12];
 const HOUR_MS = 3_600_000;
+const ROW_PX = 28;
 
 const airName = (code: string): string => (code === "x:room_co2" ? "CO₂" : code === "x:room_pm25" ? "PM2.5" : metricName(code, code));
 
@@ -23,7 +26,16 @@ function hoursIn({ start, end, tz }: RoomNight["window"]): number[] {
   return out;
 }
 
+function settling(row: number, along: number, since: number | null): CSSProperties {
+  if (since === null) return {};
+  return {
+    "--from": `${Math.round((nightLevel(along, since) - row) * ROW_PX)}px`,
+    "--late": `${Math.round(along * 300)}ms`,
+  } as CSSProperties;
+}
+
 function Track({ n, zone }: { n: RoomNight; zone: string }) {
+  const [since] = useState(skyTime);
   const { start, end } = n.window;
   const pct = (at: number) => ((Math.min(Math.max(at, start), end) - start) / (end - start)) * 100;
   const box = (from: number, to: number) => ({ insetInlineStart: `${pct(from)}%`, inlineSize: `${pct(to) - pct(from)}%` });
@@ -34,12 +46,16 @@ function Track({ n, zone }: { n: RoomNight; zone: string }) {
     <>
       <div className="h-sky-c">
         {n.stages.length ? (
-          <div className="h-sky-s" aria-hidden="true">
+          <div className="h-sky-s" data-settle={since === null ? undefined : ""} aria-hidden="true">
             {n.stages.map((s) => (
               <span
                 key={s.start}
                 data-stage={s.stage}
-                style={{ ...box(s.start, s.end), insetBlockStart: `${ROWS.indexOf(s.stage) * 25}%` }}
+                style={{
+                  ...box(s.start, s.end),
+                  insetBlockStart: `${ROWS.indexOf(s.stage) * 25}%`,
+                  ...settling(ROWS.indexOf(s.stage), pct(s.start) / 100, since),
+                }}
               />
             ))}
           </div>

@@ -327,7 +327,7 @@ export function LabPages({
       />
       {stuck ? <Failed title={t("Can’t read the data.")} retry={retry} /> : null}
       {!rows && !stuck ? (
-        <Placeholder>
+        <Placeholder shape="flask">
           {view === "" ? (
             <>
               <Bar w="80%" h={22} />

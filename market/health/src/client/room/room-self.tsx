@@ -26,6 +26,7 @@ import { Fold } from "../fold.tsx";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import type { AirLevel } from "../lib/health/score/room/bands.ts";
 import { localDay } from "../lib/health/score/sleep/clock.ts";
+import { Bones } from "../loading/dots.tsx";
 import { metricName } from "../names.ts";
 import { Banner, Failed, RowButton, TopBar, useLive } from "../parts.tsx";
 import { markArrived } from "./bloom.tsx";
@@ -383,7 +384,7 @@ export function Trend({
       ) : failed ? (
         <Failed title={t("Can’t read the data.")} />
       ) : (
-        <Placeholder>
+        <Placeholder night>
           <Bar h={44} />
           <Bar h={200} />
         </Placeholder>
@@ -483,7 +484,7 @@ export const firstPull = (s: RoomStay, room: Pick<RoomView, "missed" | "syncing"
 export function RoomEmpty({ stay, room, now, retry }: { stay: RoomStay; room: RoomView; now: number; retry: () => void }) {
   if (room.read === null || firstPull(stay, room))
     return (
-      <Placeholder title={t("Loading this room’s data…")}>
+      <Placeholder night title={t("Loading this room’s data…")}>
         <BoneAir />
       </Placeholder>
     );
@@ -577,9 +578,9 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
       {view.report || view.failed || localDay(stay.from, zoneMin) === localDay(now, zoneMin) ? (
         <LastNight view={view} />
       ) : (
-        <div className="h-bones-b" aria-hidden="true">
+        <Bones night>
           <Bar h={41} />
-        </div>
+        </Bones>
       )}
       <div className="h-sroom-b">
         {values.length ? <AirRows rows={values} /> : <RoomEmpty stay={stay} room={room} now={now} retry={() => void room.sync()} />}
@@ -605,9 +606,9 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
             />
           </div>
         ) : series || seriesLost || !values.length || end - from < TREND_MS ? null : (
-          <div className="h-bones-b" aria-hidden="true">
+          <Bones night>
             <Bar h={94} />
-          </div>
+          </Bones>
         )}
       </div>
       {idle > QUIET_MS ? (

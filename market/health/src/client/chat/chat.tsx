@@ -52,6 +52,7 @@ import { uuidv7 } from "../lib/health/uuidv7.ts";
 import { reviewText, roleText } from "../library/library-pack.tsx";
 import { ChatLibraryAsk } from "../library/library-page.tsx";
 import { withdrawnLookup } from "../library/pack-flow.ts";
+import { DotMark } from "../loading/dots.tsx";
 import { unitLabel } from "../model.ts";
 import { type MetricTerm, metricName } from "../names.ts";
 import { readReport, renamePending, saveReport } from "../ocr/ocr-flow.ts";
@@ -1700,7 +1701,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       ) : null}
       {ready !== false && (!db || ready === null || (opening && !shown.length && !live)) ? (
         <div className="h-chat-wait" role="status">
-          <span className="h-spin" aria-hidden="true" />
+          <DotMark />
           <p>{db ? t("Loading the conversation…") : t("Unlocking your encrypted data…")}</p>
           {db ? null : <small>{t("The more data, the longer it takes to open")}</small>}
         </div>

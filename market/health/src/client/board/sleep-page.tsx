@@ -446,7 +446,7 @@ export function SleepPageView({
         ) : null}
       </div>
       {data === null ? (
-        <Placeholder>
+        <Placeholder shape="moon">
           <BoneCard h={150} />
           <BoneCard h={480} />
         </Placeholder>

@@ -358,7 +358,7 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
           {t("Can't reach the library service right now. It will try again automatically.")}
         </p>
       ) : cat ? null : (
-        <Placeholder>
+        <Placeholder shape="book">
           <Bar w="22%" h={18} />
           <BoneRows n={3} h={92} />
         </Placeholder>
