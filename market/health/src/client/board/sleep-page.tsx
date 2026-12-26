@@ -2,6 +2,7 @@ import { domain, fmt, lang as locale } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ArrowDown, ArrowUp, Check, CircleAlert, CircleHelp, MessageCircle, Minus } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { BoneCard, Placeholder } from "../bones.tsx";
 import { sleepData } from "../chat/chat-sleep.ts";
 import type { Deps } from "../deps.ts";
 import type { SleepPage as PageData, SleepSource } from "../lib/health/db/sleep-night.ts";
@@ -9,7 +10,7 @@ import { goalFor } from "../lib/health/score/sleep/baseline.ts";
 import { addDays, circMean, localMinute } from "../lib/health/score/sleep/clock.ts";
 import type { Night } from "../lib/health/score/sleep/night.ts";
 import { shiftedDays } from "../lib/health/score/sleep/timing.ts";
-import { Failed, TopBar, Waiting } from "../parts.tsx";
+import { Failed, TopBar } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
 import { Duration } from "../value.tsx";
 import { SleepLine, SleepSpark, SleepTiming } from "./sleep-chart.tsx";
@@ -444,7 +445,12 @@ export function SleepPageView({
           </Button>
         ) : null}
       </div>
-      {data === null ? <Waiting title={t("Loading…")} soon /> : null}
+      {data === null ? (
+        <Placeholder>
+          <BoneCard h={150} />
+          <BoneCard h={480} />
+        </Placeholder>
+      ) : null}
       {data !== null && !nights.length ? <p className="h-note">{t("No data in this period")}</p> : null}
       {nights.length ? (
         <>

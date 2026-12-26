@@ -3,17 +3,18 @@ import {
   ArrowUpFromLine,
   Bike,
   ChevronDown,
-  ChevronRight,
   Database,
   FlaskConical,
   Footprints,
   HeartPulse,
+  History,
   Moon,
   PersonStanding,
   Shapes,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import type { BodyScan, LastLab, LatestRow } from "./db/handlers.ts";
+import { BoneCard, Placeholder } from "./bones.tsx";
+import type { BodyScan, LatestRow } from "./db/handlers.ts";
 import type { BikeRide } from "./devices/bike/bike-model.ts";
 import { BikeReportRow } from "./devices/bike/bike-report.tsx";
 import type { DynamoTest } from "./devices/dynamo/dynamo-model.ts";
@@ -25,10 +26,10 @@ import { type Kept, latestGroups } from "./latest-groups.ts";
 import { useMasonry } from "./masonry.ts";
 import { type Category, type Group, shownOf, sourceKind, when } from "./model.ts";
 import { metricName, metricTerm } from "./names.ts";
-import { Failed, MetricName, RowButton, TopBar, Waiting } from "./parts.tsx";
+import { Failed, MetricName, RowButton, TopBar } from "./parts.tsx";
 import { SourceFold } from "./source-fold.tsx";
 import { isBed, sources, srcKey, srcName } from "./source-name.ts";
-import { useUpload } from "./upload.tsx";
+import { UploadLab } from "./upload.tsx";
 import { Value } from "./value.tsx";
 
 const t = domain("health");
@@ -113,20 +114,6 @@ function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string })
 
 const SHOWN = 4;
 
-function UploadLab({ upload }: { upload: (file: File) => void }) {
-  const { input, pick } = useUpload(upload);
-  return (
-    <>
-      {input}
-      <button type="button" className="h-up" onClick={pick}>
-        <ArrowUpFromLine aria-hidden="true" />
-        <span className="h-up-w">{t("Upload a lab report")}</span>
-        <span className="h-up-n">{t("Take a photo or upload a lab report")}</span>
-      </button>
-    </>
-  );
-}
-
 export function CategoryCard({
   category,
   rows,
@@ -134,7 +121,6 @@ export function CategoryCard({
   fd,
   ride,
   dynamo,
-  lab: upload,
   upload: pick,
   copy,
   go,
@@ -147,7 +133,6 @@ export function CategoryCard({
   fd?: FdSession | undefined;
   ride?: BikeRide | undefined;
   dynamo?: DynamoTest | undefined;
-  lab?: LastLab | undefined;
   upload?: ((file: File) => void) | undefined;
   copy?: ((line: string) => void) | undefined;
   go: (path: string) => void;
@@ -155,14 +140,15 @@ export function CategoryCard({
   open?: ((r: LatestRow) => void) | undefined;
 }) {
   const [all, setAll] = useState(false);
-  const newest = rows.length ? day(Math.max(...rows.map(when))) : report ? day(report.start_ms) : upload ? day(upload.day) : "";
+  const newest = rows.length ? day(Math.max(...rows.map(when))) : report ? day(report.start_ms) : "";
   const top = rows.slice(0, 3);
   const rest = rows.slice(3);
   const folds = rest.length > SHOWN + 1;
   const listed = folds && !all ? rest.slice(0, SHOWN) : rest;
   const srcs = sources(rows);
   const lab = category === "lab";
-  const opens = (r: LatestRow): (() => void) | undefined => (open && !r.summed && sourceKind(r) === "manual" ? () => open(r) : undefined);
+  const opens = (r: LatestRow): (() => void) | undefined =>
+    open && !lab && !r.summed && sourceKind(r) === "manual" ? () => open(r) : undefined;
   const tap = (r: LatestRow, body: ReactNode): ReactNode => {
     const act = opens(r);
     return act ? (
@@ -183,7 +169,7 @@ export function CategoryCard({
         <span className="h-cat-d">{newest}</span>
         {pick ? <UploadLab upload={pick} /> : null}
       </header>
-      {pick && !top.length && !upload ? (
+      {pick && !top.length ? (
         <p className="h-cat-none">{t("No lab results yet. Upload a lab report and every result is read for you.")}</p>
       ) : null}
       {top.length ? (
@@ -197,11 +183,7 @@ export function CategoryCard({
                     <Value s={shownOf(r)} lab={lab} />
                   </b>
                   <span className="h-val-n">
-                    {category === "lab" ? (
-                      <MetricName term={metricTerm(r.code, r.name)} copy={opens(r) ? undefined : copy} />
-                    ) : (
-                      metricName(r.code, r.name)
-                    )}
+                    {category === "lab" ? <MetricName term={metricTerm(r.code, r.name)} copy={copy} /> : metricName(r.code, r.name)}
                   </span>
                   {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
                 </>,
@@ -214,15 +196,6 @@ export function CategoryCard({
       {fd ? <FdReportRow session={fd} go={go} /> : null}
       {ride ? <BikeReportRow ride={ride} go={go} /> : null}
       {dynamo ? <DynamoHomeRow test={dynamo} go={go} /> : null}
-      {upload ? (
-        <button type="button" className="h-report" onClick={() => go(`health/sources/ocr/${upload.importId}`)}>
-          <span className="h-report-t">
-            <b>{t("Latest lab report uploaded")}</b>
-            <small>{t("Tested {date} · {n, number} results", { date: day(upload.day), n: upload.metrics })}</small>
-          </span>
-          <ChevronRight aria-hidden="true" className="h-report-go" />
-        </button>
-      ) : null}
       {listed.length ? (
         <ul className="h-rest">
           {listed.map((r) => (
@@ -231,11 +204,7 @@ export function CategoryCard({
                 r,
                 <>
                   <span className="h-n">
-                    {category === "lab" ? (
-                      <MetricName term={metricTerm(r.code, r.name)} copy={opens(r) ? undefined : copy} />
-                    ) : (
-                      metricName(r.code, r.name)
-                    )}
+                    {category === "lab" ? <MetricName term={metricTerm(r.code, r.name)} copy={copy} /> : metricName(r.code, r.name)}
                     {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
                   </span>
                   <span className="h-v">
@@ -252,6 +221,13 @@ export function CategoryCard({
           {all ? t("Show Less") : t("Show {n, number} More", { n: rest.length - SHOWN })}
           <ChevronDown aria-hidden="true" />
         </button>
+      ) : null}
+      {lab && rows.length ? (
+        <ul className="h-rows h-cat-more">
+          <li>
+            <RowButton icon={<History />} label={t("See past lab results")} onClick={() => go("health/lab")} />
+          </li>
+        </ul>
       ) : null}
       {rows.length ? (
         <SourceFold names={srcs.map(srcName)}>
@@ -280,11 +256,10 @@ export function AllData({
   ...p
 }: Kept & {
   rides?: BikeRide[] | null;
-  lab: LastLab | null;
   ready: boolean;
   failed: boolean;
   retry(): void;
-  heart?: ReactNode;
+  heart: ReactNode | undefined;
   upload(file: File): void;
   copy(line: string): void;
   nameOf(id: string): string;
@@ -293,14 +268,18 @@ export function AllData({
   go(path: string): void;
 }) {
   const cards = useMasonry();
-  const { scans, fd, rides, dynamo, lab } = p;
+  const { scans, fd, rides, dynamo } = p;
   return (
     <div className="h-page h-all">
       <TopBar title={t("All Data")} back="page" onBack={back} />
       {failed ? <Failed title={t("Can’t read the data.")} retry={retry} /> : null}
-      {!ready || !p.rows ? (
+      {!ready || !p.rows || heart === undefined ? (
         failed ? null : (
-          <Waiting title={t("Loading…")} soon />
+          <Placeholder>
+            <BoneCard h={260} />
+            <BoneCard h={300} />
+            <BoneCard h={220} />
+          </Placeholder>
         )
       ) : (
         <>
@@ -315,7 +294,6 @@ export function AllData({
                 fd={g.category === "force" ? fd?.[0] : undefined}
                 ride={g.category === "bike" ? rides?.[0] : undefined}
                 dynamo={g.category === "force" ? dynamo?.find((x) => x.mode !== null) : undefined}
-                lab={g.category === "lab" ? (lab ?? undefined) : undefined}
                 upload={g.category === "lab" ? upload : undefined}
                 copy={p.copy}
                 go={go}

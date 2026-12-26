@@ -19,13 +19,15 @@ import {
   Wind,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Bar, BoneAir, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import { Need } from "../devices/visit/ticket.tsx";
 import { Fold } from "../fold.tsx";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import type { AirLevel } from "../lib/health/score/room/bands.ts";
+import { localDay } from "../lib/health/score/sleep/clock.ts";
 import { metricName } from "../names.ts";
-import { Banner, Failed, RowButton, TopBar, useLive, Waiting } from "../parts.tsx";
+import { Banner, Failed, RowButton, TopBar, useLive } from "../parts.tsx";
 import { markArrived } from "./bloom.tsx";
 import { useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, comfortOf, gaugeOf, num, RoomChart, showsNights, stampIn, summaryOf, unitOf, withUnit, zoneOf } from "./room-chart.tsx";
@@ -40,6 +42,7 @@ const t = domain("health");
 
 const ROOM_PULL_MS = 15 * 60_000;
 const STALE_MS = 2 * 3_600_000;
+const ARRIVING_MS = 2 * ROOM_PULL_MS;
 const QUIET_MS = 20 * 86_400_000;
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -74,7 +77,8 @@ export const failText = (code: string): string => {
 
 export interface RoomView {
   loaded: boolean;
-  read: boolean;
+  read: "ok" | "failed" | null;
+  missed: boolean;
   stays: RoomStay[];
   moves: RoomStay[];
   shown: RoomStay | null;
@@ -90,7 +94,8 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
   const [stays, setStays] = useState<RoomStay[]>([]);
   const [moves, setMoves] = useState<RoomStay[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [read, setRead] = useState(false);
+  const [read, setRead] = useState<RoomView["read"]>(null);
+  const [missed, setMissed] = useState(false);
   const [readings, setReadings] = useState<RoomReading[]>([]);
   const [first, setFirstSides] = useState<Side[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -111,7 +116,8 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
     setStays(all);
     setMoves(moved);
     setLoaded(true);
-    setRead(ready);
+    setRead(ready ? (got ? "ok" : "failed") : null);
+    setMissed(!!cur && deps.room.missed(cur.stay));
     setReadings((kept) => (got ?? kept).filter((r) => r.at >= (cur?.from ?? 0)));
     setFirstSides(fs);
   }, [deps, ready]);
@@ -122,8 +128,8 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
       const r = await deps.room.sync().catch(() => null);
       if (r?.ok && r.written) changed();
     } finally {
-      if (live.current) setSyncing(false);
       await reload();
+      if (live.current) setSyncing(false);
     }
   }, [deps, ready, changed, reload]);
   const tick = useLive().useRooms((n) => n);
@@ -160,7 +166,7 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
     },
     [deps, changed, reload],
   );
-  return { loaded, read, stays, moves, shown: lastStay(stays), readings, first, setFirst, syncing, sync, reload };
+  return { loaded, read, missed, stays, moves, shown: lastStay(stays), readings, first, setFirst, syncing, sync, reload };
 }
 
 export function useSeries(
@@ -377,7 +383,10 @@ export function Trend({
       ) : failed ? (
         <Failed title={t("Can’t read the data.")} />
       ) : (
-        <Waiting title={t("Loading…")} soon />
+        <Placeholder>
+          <Bar h={44} />
+          <Bar h={200} />
+        </Placeholder>
       )}
     </section>
   );
@@ -468,16 +477,27 @@ export function Beds({
 export const staleText = (s: RoomStay, now: number): string | null =>
   s.winTo !== null && now - s.winTo > STALE_MS ? t("Room sensors haven’t uploaded since {time}", { time: stampIn(s.winTo, s.tz) }) : null;
 
-export const emptyNote = (s: RoomStay, syncing: boolean, className: string): ReactNode =>
-  s.pulled === null && syncing ? (
-    <Waiting title={t("Loading…")} soon />
-  ) : (
-    <p className={className}>
-      {s.pulled === null
-        ? t("Couldn’t load this room’s data. Connect to the internet and try again.")
+export const firstPull = (s: RoomStay, room: Pick<RoomView, "missed" | "syncing">): boolean =>
+  s.pulled === null && (room.syncing || !room.missed);
+
+export function RoomEmpty({ stay, room, now, retry }: { stay: RoomStay; room: RoomView; now: number; retry: () => void }) {
+  if (room.read === null || firstPull(stay, room))
+    return (
+      <Placeholder title={t("Loading this room’s data…")}>
+        <BoneAir />
+      </Placeholder>
+    );
+  if (room.read === "failed") return <Failed title={t("Can’t read the data.")} retry={retry} />;
+  if (stay.pulled === null)
+    return <Failed title={t("Couldn’t load this room’s data. Check your connection and try again.")} retry={retry} />;
+  return (
+    <p className="h-help">
+      {now - stay.from < ARRIVING_MS
+        ? t("The first data since you checked in hasn’t arrived yet. It will show up here by itself.")
         : t("This room’s sensors aren’t sending data right now.")}
     </p>
   );
+}
 
 export const gapText = (s: RoomStay): string | null =>
   s.gap
@@ -522,7 +542,7 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
   const end = quantize(stay?.to ?? now);
   const from = stay ? Math.max(stay.from, end - DAY_MS) : end;
   const size = sizeFor(end - from);
-  const { series } = useSeries(deps, stay?.room ?? null, from, end, size, room.readings, stay?.winTo);
+  const { series, failed: seriesLost } = useSeries(deps, stay?.room ?? null, from, end, size, room.readings, stay?.winTo);
   const current = standing(room.readings, stay?.winTo ?? null);
   const values = current
     .filter((r) => r.side === null && r.value !== null)
@@ -533,6 +553,7 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
   if (!stay) return null;
   const said = now - (stay.winTo ?? stay.from) <= STALE_MS ? nowText(levelsOf(current, {})) : null;
   const idle = now - (stay.pulled ?? stay.from);
+  const zoneMin = -new Date(now).getTimezoneOffset();
   const stale = staleText(stay, now);
   const temp = bucketsOf(series, "x:room_temperature");
   const tempSum = summaryOf(temp);
@@ -553,15 +574,15 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
           </span>
         </p>
       ) : null}
-      <LastNight view={view} />
+      {view.report || view.failed || localDay(stay.from, zoneMin) === localDay(now, zoneMin) ? (
+        <LastNight view={view} />
+      ) : (
+        <div className="h-bones-b" aria-hidden="true">
+          <Bar h={41} />
+        </div>
+      )}
       <div className="h-sroom-b">
-        {values.length ? (
-          <AirRows rows={values} />
-        ) : room.read ? (
-          emptyNote(stay, room.syncing, "h-cat-none")
-        ) : (
-          <Waiting title={t("Loading…")} soon />
-        )}
+        {values.length ? <AirRows rows={values} /> : <RoomEmpty stay={stay} room={room} now={now} retry={() => void room.sync()} />}
         {tempSum && trendy ? (
           <div className="h-sroom-trend">
             <p>
@@ -583,7 +604,11 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
               compact
             />
           </div>
-        ) : null}
+        ) : series || seriesLost || !values.length || end - from < TREND_MS ? null : (
+          <div className="h-bones-b" aria-hidden="true">
+            <Bar h={94} />
+          </div>
+        )}
       </div>
       {idle > QUIET_MS ? (
         <p className="h-warn">

@@ -397,10 +397,9 @@ export function BikeSelf({
           ) : null}
           {page.hint && !(page.hint === "in_use" && mine?.moved) ? <p className="h-notice-t">{hintText(page.hint)}</p> : null}
           {err ? <p className="h-notice-t">{failText(err)}</p> : null}
-          {!page.hint && !err && page.phase === "idle" && need && !asks ? (
-            <p className="h-note">{t("The bike and the strap are ready. You can start.")}</p>
+          {!page.hint && !err && page.phase === "idle" && !asks ? (
+            <p className="h-note">{need && page.canStart ? t("The bike and the strap are ready. You can start.") : t("Loading…")}</p>
           ) : null}
-          {page.phase !== "sorting" && page.phase !== "unsaved" && fit && fit.base.rest === null ? <NoRest /> : null}
           {asks && checked && page.phase !== "sorting" && page.phase !== "unsaved" ? (
             <AboutYouForm
               deps={deps}
@@ -428,6 +427,7 @@ export function BikeSelf({
             </div>
           )}
           <LiveFigures sample={connected ? sample : null} />
+          {page.phase !== "sorting" && page.phase !== "unsaved" && fit && fit.base.rest === null ? <NoRest /> : null}
         </>
       )}
     </div>

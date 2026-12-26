@@ -1,11 +1,11 @@
 import { domain, fmt } from "@pol/locale/words";
 import { ChevronRight, Moon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Bar, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import type { SleepPage, SleepSource } from "../lib/health/db/sleep-night.ts";
 import { addDays } from "../lib/health/score/sleep/clock.ts";
 import type { Summary } from "../lib/health/score/sleep/summary.ts";
-import { Waiting } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
 import { Duration } from "../value.tsx";
 import { type Pointer, SleepSpark } from "./sleep-chart.tsx";
@@ -73,7 +73,11 @@ export function SleepCardView({ board, today, go }: { board: SleepBoard | null; 
         <span className="h-cat-d">{last ? fmt.date(new Date(`${last}T12:00:00`), "short") : ""}</span>
         <ChevronRight className="h-sl-go" aria-hidden="true" />
       </header>
-      {board === null ? <Waiting title={t("Loading…")} soon /> : null}
+      {board === null ? (
+        <Placeholder>
+          <Bar h={150} />
+        </Placeholder>
+      ) : null}
       {empty ? (
         <p className="h-cat-none">
           {t("{n, plural, one {Needs # more night of data} other {Needs # more nights of data}}", {

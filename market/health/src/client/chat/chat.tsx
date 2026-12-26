@@ -39,7 +39,7 @@ import {
 } from "react";
 import { AiSteps } from "../ai/ai-steps.tsx";
 import { failLabel } from "../ai/ai-trust.tsx";
-import type { ReviewItem } from "../db/handlers.ts";
+import { BoneRows, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import type { AiFailCode } from "../lib/ai/protocol.ts";
 import { type Inline, type LinkGate, linkGate, type Node, render } from "../lib/ai/render.ts";
@@ -48,7 +48,6 @@ import type { Cite } from "../lib/ai/tools.ts";
 import { msg } from "../lib/ai/wait.ts";
 import type { ReportLines } from "../lib/health/db/ai-query.ts";
 import { type ChatSession, keptOnly } from "../lib/health/db/chat.ts";
-import type { OcrCandidates } from "../lib/health/db/ocr.ts";
 import { uuidv7 } from "../lib/health/uuidv7.ts";
 import { reviewText, roleText } from "../library/library-pack.tsx";
 import { ChatLibraryAsk } from "../library/library-page.tsx";
@@ -58,7 +57,7 @@ import { type MetricTerm, metricName } from "../names.ts";
 import { readReport, renamePending, saveReport } from "../ocr/ocr-flow.ts";
 import { failText, unnamedText } from "../ocr/ocr-import.tsx";
 import { autoSave } from "../ocr/ocr-review-form.ts";
-import { Confirm, copier, Failed, MetricName, TopBar, useLive, useSheetHost, Waiting } from "../parts.tsx";
+import { Confirm, copier, Failed, MetricName, TopBar, useLive, useSheetHost } from "../parts.tsx";
 import { isOcr } from "../review-form.ts";
 import { heardOf } from "../room/room-flow.ts";
 import { type Block, CITE, historyOf, type Live, runTurn } from "./chat-flow.ts";
@@ -915,7 +914,12 @@ function SessionList({
     deps.shell.toast(t("Couldn’t delete. Try again, and reload the page if it keeps failing."), true);
     load();
   };
-  if (!list) return <Waiting soon title={t("Opening…")} />;
+  if (!list)
+    return (
+      <Placeholder title={t("Opening…")}>
+        <BoneRows n={4} h={60} />
+      </Placeholder>
+    );
   if (list === "failed") return <Failed title={t("Couldn’t open. Try again, and reload the page if it keeps failing.")} retry={load} />;
   return (
     <>

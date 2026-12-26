@@ -1,6 +1,7 @@
-import { domain, fmt } from "@pol/locale/words";
+import { domain } from "@pol/locale/words";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { Bar, BoneCard, Placeholder } from "../../bones.tsx";
 import { localDay } from "../../lib/health/score/sleep/clock.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
@@ -129,7 +130,15 @@ function Curves({ mode, shown, series }: { mode: DynamoMode; shown: DynamoTest[]
       live = false;
     };
   }, [shown, mode, series]);
-  if (!data?.length) return null;
+  if (!data)
+    return (
+      <Placeholder>
+        <BoneCard h={251}>
+          <Bar h={150} />
+        </BoneCard>
+      </Placeholder>
+    );
+  if (!data.length) return null;
   const span = Math.max(...data.map((d) => d.test.end_ms - d.test.start_ms), 1000);
   const vs = data.flatMap((d) => d.points.map(([, v]) => v));
   const lo = Math.min(0, ...vs);

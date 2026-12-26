@@ -4,10 +4,11 @@ import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { ChevronRight, UserRound } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { BoneRows, Placeholder } from "./bones.tsx";
 import type { Deps } from "./deps.ts";
 import type { Ethnicity } from "./devices/seca/seca-self-flow.ts";
 import { parseNumber } from "./manual-form.ts";
-import { Failed, RowButton, TopBar, useSheetHost, Waiting } from "./parts.tsx";
+import { Failed, RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { ageOf, type Profile } from "./profile.ts";
 
 const t = domain("health");
@@ -179,11 +180,16 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   return (
     <div className="h-page">
       <TopBar title={t("Personal Details")} back="page" onBack={back} />
-      {f ? null : <Waiting title={t("Loading…")} soon />}
-      <h2 className="h-group-t" id="h-profile-basic" hidden={!f}>
+
+      <h2 className="h-group-t" id="h-profile-basic">
         {t("Basic Info")}
       </h2>
-      <ul className="h-rows" aria-labelledby="h-profile-basic">
+      {f ? null : (
+        <Placeholder>
+          <BoneRows n={4} />
+        </Placeholder>
+      )}
+      <ul className="h-rows" aria-labelledby="h-profile-basic" hidden={!f}>
         {rows.map((r) => (
           <li key={r.k}>
             <button type="button" className="h-rowbtn" onClick={() => edit(r.k)}>

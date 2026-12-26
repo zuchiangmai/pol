@@ -2,14 +2,15 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ChevronRight, HeartPulse, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
+import { BoneCard, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import { HeartNotes, Vo2About } from "../devices/bike/bike-vo2.tsx";
 import type { Assessment, Flag, InputKey, ModelId, Question, Used } from "../lib/health/score/cvd/assess.ts";
-import { type Measure, MG_PER_MMOL } from "../lib/health/score/cvd/facts.ts";
+import type { Measure } from "../lib/health/score/cvd/facts.ts";
 import { guideOf, type LabRow } from "../lib/health/score/cvd/labs.ts";
 import { MODELS } from "../lib/health/score/cvd/registry.ts";
 import { unitLabel } from "../model.ts";
-import { Failed, TopBar, Waiting } from "../parts.tsx";
+import { Failed, TopBar } from "../parts.tsx";
 import { srcName } from "../source-name.ts";
 import { RiskLine, RiskNumber } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
@@ -463,7 +464,10 @@ export function CvdPage({
       ) : failed ? (
         <Failed title={t("Can’t read the data.")} retry={reload} />
       ) : (
-        <Waiting title={t("Loading…")} soon />
+        <Placeholder>
+          <BoneCard h={210} />
+          <BoneCard h={393} />
+        </Placeholder>
       )}
     </div>
   );

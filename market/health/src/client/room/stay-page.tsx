@@ -2,15 +2,16 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { CircleAlert, CircleCheck, DoorOpen, RefreshCw } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Bar, BoneAir, BoneCard, BoneFolds, BoneNight, BoneRows, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import { Fold } from "../fold.tsx";
 import type { RoomReading } from "../lib/health/db/room.ts";
 import { BED_CODES } from "../lib/health/metrics/bed.ts";
 import type { AirLevel } from "../lib/health/score/room/bands.ts";
-import { localMinute } from "../lib/health/score/sleep/clock.ts";
+import { localDay, localMinute } from "../lib/health/score/sleep/clock.ts";
 import { offsetIn } from "../lib/health/withings/decode.ts";
 import { metricName } from "../names.ts";
-import { Banner, Confirm, Failed, TopBar, Waiting } from "../parts.tsx";
+import { Banner, Confirm, Failed, TopBar } from "../parts.tsx";
 import { Duration } from "../value.tsx";
 import { wakeBells } from "./bells.ts";
 import { markLeft } from "./door.tsx";
@@ -24,12 +25,13 @@ import type { RoomStay } from "./room-flow.ts";
 import { HistoryButton } from "./room-scene.tsx";
 import {
   Beds,
-  emptyNote,
   failText,
+  firstPull,
   gapText,
   Now,
   open,
   quantize,
+  RoomEmpty,
   RoomIntro,
   type RoomView,
   type Side,
@@ -254,6 +256,8 @@ export function StayBody({
   const stale = staleText(stay, now);
   const gap = gapText(stay);
   const working = room.syncing || pulling;
+  const asked = { ...room, syncing: working };
+  const pulls = firstPull(stay, asked);
   const minute = localMinute(now, tz);
   const night = lastNight(view);
   const asks = !!view.report?.unsure && stay.sides.length === 2 && !room.first.length;
@@ -314,7 +318,11 @@ export function StayBody({
         ? t("Updated {ago}", { ago: fmt.ago(stay.winTo) })
         : t("Offline, showing data up to {time}", { time: stampIn(stay.winTo, zone) });
   const attention = !!said && said.tone !== "ok";
-  const plan = planOf({ attention, greeting, morning: state, slept: view.report ? !!night : null, asks });
+  const unsettled = !night && (pulls || (view.asking && view.unheard) || (greeting === "morning" && (working || view.asking)));
+  const hadNight = localDay(stay.from, tz) !== localDay(now, tz);
+  const plan = planOf({ attention, greeting, morning: state, slept: view.report && !unsettled ? !!night : null, asks });
+  const arriving = pulls || room.read === null;
+  const brief = !attention && greeting === "morning" && (plan.includes("night") || (plan.includes("loading") && hadNight));
   const breathe = () => {
     wakeBells();
     setBreathing(true);
@@ -324,11 +332,24 @@ export function StayBody({
   const block = (b: Block): ReactNode => {
     switch (b) {
       case "hello":
-        return view.report || greeting !== "morning" ? <Greeting kind={greeting} breathe={breathe} /> : null;
+        return plan.includes("loading") && greeting === "morning" ? null : <Greeting kind={greeting} breathe={breathe} />;
       case "side":
         return <SideAsk setFirst={(s) => setFirst(s, true)} />;
       case "loading":
-        return view.failed ? null : <Waiting title={t("Loading…")} soon />;
+        return view.failed || !hadNight ? null : greeting === "morning" || greeting === null ? (
+          <Placeholder>
+            <BoneNight h={410} />
+            <BoneCard h={154} />
+            <BoneRows n={3} h={57} />
+            <BoneFolds n={1} />
+            <Bar h={57} />
+            <BoneFolds n={1} />
+          </Placeholder>
+        ) : (
+          <Placeholder>
+            <BoneFolds n={1} />
+          </Placeholder>
+        );
       case "room":
         return (
           <Live
@@ -337,10 +358,20 @@ export function StayBody({
             levels={levels}
             said={said}
             side={side}
-            fold={!attention && greeting === "morning" && plan.includes("night")}
+            fold={brief}
             now={now}
             zone={zone}
-            empty={room.read ? emptyNote(stay, working, "h-help") : <Waiting title={t("Loading…")} soon />}
+            empty={
+              brief && arriving ? (
+                <Placeholder title={t("Loading this room’s data…")}>
+                  <Bar w="56%" h={37} />
+                  <Bar w="78%" />
+                  <Bar w="30%" />
+                </Placeholder>
+              ) : (
+                <RoomEmpty stay={stay} room={asked} now={now} retry={() => void update()} />
+              )
+            }
           />
         );
       case "night":
@@ -375,6 +406,10 @@ export function StayBody({
               </p>
             )}
           </Fold>
+        ) : arriving ? (
+          <Placeholder>
+            <BoneFolds n={1} />
+          </Placeholder>
         ) : null;
     }
   };
@@ -463,7 +498,13 @@ export function StayPage({
   if (!room.loaded)
     return (
       <Page title={null} back={back}>
-        <Waiting title={t("Loading…")} soon />
+        <Placeholder>
+          <Bar w="54%" h={44} />
+          <BoneCard h={330}>
+            <BoneAir />
+          </BoneCard>
+          <BoneFolds n={2} />
+        </Placeholder>
       </Page>
     );
   const last = seen.current;

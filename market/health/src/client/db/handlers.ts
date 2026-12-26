@@ -196,39 +196,11 @@ export interface ReviewItem {
   candidates: ResultCandidates | OcrCandidates | { kind: string; [k: string]: unknown };
 }
 
-export interface LastLab {
-  importId: number;
-  day: number;
-  metrics: number;
-}
-
 export interface Counts {
   observations: number;
   reviews: number;
   imports: number;
-  lab?: LastLab | null;
 }
-
-const lastLab = (db: Db): LastLab | null => {
-  const by = new Map<string, { uid: string; parts: { id: number; span: [number, number][] }[] }>();
-  for (const r of db.all<{ id: number; uid: string; blob: string | null; meta: string | null }>(
-    `SELECT i.id, i.uid, i.blob, i.meta FROM import i JOIN source s ON s.id = i.source_id WHERE s.connector = 'ocr' AND i.status = 'done'`,
-  )) {
-    const meta = parseMeta(r.meta);
-    const span = Object.values(meta.span ?? {});
-    if (!span.length) continue;
-    const key = r.blob ?? (typeof meta.file === "string" ? meta.file : `#${r.id}`);
-    const g = by.get(key) ?? { uid: r.uid, parts: [] };
-    if (r.uid < g.uid) g.uid = r.uid;
-    g.parts.push({ id: num(r.id), span });
-    by.set(key, g);
-  }
-  const newest = [...by.values()].sort((x, y) => (x.uid < y.uid ? 1 : x.uid > y.uid ? -1 : 0))[0];
-  if (!newest) return null;
-  const main = [...newest.parts].sort((x, y) => y.span.length - x.span.length)[0] as { id: number; span: [number, number][] };
-  const all = newest.parts.flatMap((p) => p.span);
-  return { importId: main.id, day: Math.min(...all.map(([from]) => from)), metrics: all.length };
-};
 
 export function quickCheck(db: Db): string[] {
   try {
@@ -285,6 +257,33 @@ function rawOf(detail: unknown): LatestRow["raw"] {
   }
 }
 
+function rowOf(r: Record<string, any>): LatestRow {
+  const by = r.connector === "staff" ? (parseMeta(r.import_meta) as { by?: string }).by : undefined;
+  const cmp = r.corrected ? undefined : comparatorOf(r.detail);
+  const raw = r.connector === "manual" && !r.corrected ? rawOf(r.detail) : undefined;
+  return {
+    code: r.code,
+    name: r.name,
+    unit: r.unit,
+    agg: r.agg,
+    start_ms: num(r.start_ms),
+    end_ms: r.end_ms === null ? null : num(r.end_ms),
+    tz_min: num(r.tz_min),
+    value: r.value as LatestRow["value"],
+    corrected: !!r.corrected,
+    connector: r.connector,
+    externalId: r.external_id,
+    sourceName: r.source_name,
+    ...(by ? { by } : {}),
+    ...(cmp ? { cmp } : {}),
+    ...(raw ? { raw } : {}),
+  };
+}
+
+const bare = ({ cmp: _cmp, raw: _raw, ...r }: LatestRow): LatestRow => r;
+
+export const HISTORY_MAX = 200;
+
 const like = (q: string): string => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 export function createHandlers(db: Db, env: HandlerEnv = {}) {
@@ -328,32 +327,24 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
           if (ms === null || ms === undefined) continue;
           const r = pick.all<Record<string, any>>([id, ms])[0];
           if (!r) continue;
-          const by = r.connector === "staff" ? (parseMeta(r.import_meta) as { by?: string }).by : undefined;
-          const cmp = comparatorOf(r.detail);
-          const raw = r.connector === "manual" && !r.corrected ? rawOf(r.detail) : undefined;
           const day =
             r.agg === "cumulative" && r.connector !== "lab"
               ? total.all<Record<string, any>>([id, localDay(num(r.start_ms), num(r.tz_min))])[0]
               : undefined;
           const summed = day && num(day.sum) !== r.value ? day : null;
-          out.push({
-            code: r.code,
-            name: r.name,
-            unit: r.unit,
-            agg: r.agg,
-            start_ms: num(r.start_ms),
-            end_ms: r.end_ms === null ? null : num(r.end_ms),
-            tz_min: num(r.tz_min),
-            value: summed ? num(summed.sum) : (r.value as LatestRow["value"]),
-            corrected: !summed && !!r.corrected,
-            connector: (summed ?? r).connector,
-            externalId: (summed ?? r).external_id,
-            sourceName: (summed ?? r).source_name,
-            ...(by ? { by } : {}),
-            ...(cmp && !r.corrected && !summed ? { cmp } : {}),
-            ...(raw && !summed ? { raw } : {}),
-            ...(summed ? { summed: true as const } : {}),
-          });
+          out.push(
+            summed
+              ? {
+                  ...bare(rowOf(r)),
+                  value: num(summed.sum),
+                  corrected: false,
+                  connector: summed.connector,
+                  externalId: summed.external_id,
+                  sourceName: summed.source_name,
+                  summed: true as const,
+                }
+              : rowOf(r),
+          );
         }
         const own = out.findIndex((r) => r.code === "loinc:8867-4");
         const bed = latestBedHeart(db, own < 0 ? null : num(out[own]?.start_ms));
@@ -378,6 +369,32 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         total.finalize();
       }
       return out;
+    },
+
+    history(a: { codes: string[] }): LatestRow[] {
+      const read = db.prepare(
+        `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.tz_min, o.value, o.corrected,
+                s.connector, s.external_id, s.name AS source_name, i.meta AS import_meta, o.detail
+           FROM v_observation o
+           JOIN metric m ON m.id = o.metric_id
+           JOIN source s ON s.id = o.source_id
+           JOIN import i ON i.id = o.import_id
+          WHERE o.metric_id = (SELECT id FROM metric WHERE code = ?) AND o.value IS NOT NULL
+          ORDER BY o.start_ms DESC, s.priority, o.source_id`,
+      );
+      try {
+        return a.codes.flatMap((code) => {
+          const out: LatestRow[] = [];
+          for (const r of read.all<Record<string, any>>([code])) {
+            if (out.at(-1)?.start_ms === num(r.start_ms)) continue;
+            if (out.length === HISTORY_MAX) break;
+            out.push(rowOf(r));
+          }
+          return out;
+        });
+      } finally {
+        read.finalize();
+      }
     },
 
     bodyScans(): BodyScan[] {
@@ -891,7 +908,6 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
         observations: num((db.all<{ n: number }>("SELECT count(*) AS n FROM observation")[0] as { n: number }).n),
         reviews: num((db.all<{ n: number }>("SELECT count(*) AS n FROM import WHERE status = 'review'")[0] as { n: number }).n),
         imports: num((db.all<{ n: number }>("SELECT count(*) AS n FROM import WHERE status = 'done'")[0] as { n: number }).n),
-        lab: lastLab(db),
       };
     },
 

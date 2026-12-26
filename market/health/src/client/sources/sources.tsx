@@ -2,12 +2,13 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BoneRows, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import type { BatchPreview, BatchRow, SourceSummary } from "../lib/health/db/batches.ts";
 import { NAMED_SOURCES } from "../lib/health/db/batches.ts";
 import { shownOf, unitLabel } from "../model.ts";
 import { metricName, metricTerm, sourceName } from "../names.ts";
-import { Confirm, copier, Failed, MetricName, RowButton, TopBar, useSheetHost, Waiting } from "../parts.tsx";
+import { Confirm, copier, Failed, MetricName, RowButton, TopBar, useSheetHost } from "../parts.tsx";
 import { Value } from "../value.tsx";
 import { cloudOf } from "./cloud.tsx";
 
@@ -97,7 +98,11 @@ export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: b
     <div className="h-page h-more">
       <TopBar title={t("Manage Data")} back="page" onBack={back} />
       {failed ? <Failed title={t("Can’t read the data.")} retry={() => setRound((n) => n + 1)} /> : null}
-      {!list && !failed ? <Waiting title={t("Loading…")} soon /> : null}
+      {!list && !failed ? (
+        <Placeholder>
+          <BoneRows n={3} />
+        </Placeholder>
+      ) : null}
       {list && !list.length ? <p className="h-note">{t("No data yet")}</p> : null}
       {list?.length ? (
         <>
@@ -222,7 +227,11 @@ export function SourcePage({
     <div className="h-page h-more h-src">
       <TopBar title={name} back="page" onBack={back} />
       {failed ? <Failed title={t("Can’t read the data.")} retry={() => void load()} /> : null}
-      {!list && !failed ? <Waiting title={t("Loading…")} soon /> : null}
+      {!list && !failed ? (
+        <Placeholder>
+          <BoneRows n={3} />
+        </Placeholder>
+      ) : null}
       {list && !list.length ? <p className="h-note">{t("No data yet")}</p> : null}
       {list?.length ? (
         <>

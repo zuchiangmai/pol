@@ -48,20 +48,22 @@ export function Board({
   );
 }
 
-export function HeartCard({
+export function WithHeart({
   deps,
   go,
   stamp,
   on,
+  children,
 }: {
   deps: Pick<Deps, "db" | "profile">;
   go: (path: string) => void;
   stamp: number;
   on: boolean;
+  children: (card: ReactNode | undefined) => ReactNode;
 }) {
   const { view, failed, reload } = useCvd(deps, stamp, on);
-  if (!view && failed) return <Failed title={t("Can’t read the data.")} retry={reload} />;
-  return view ? <CvdBoardCard view={view} go={go} /> : null;
+  if (view) return children(<CvdBoardCard view={view} go={go} />);
+  return children(failed ? <Failed title={t("Can’t read the data.")} retry={reload} /> : undefined);
 }
 
 export function RiskRow({ view, go }: { view: CvdView; go: (path: string) => void }) {

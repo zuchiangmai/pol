@@ -265,19 +265,6 @@ describe("what the second review found", () => {
     expect(h.pendingOf({ sha: sha("7") })).toEqual([]);
   });
 
-  it("links home to the report that was uploaded last, counting every part of it, and opens its largest part", () => {
-    const { h } = device();
-    const id = ingest(h, sha("8"), [
-      { name: "葡萄糖", v: 97, unit: "mg/dL", named: "loinc:2345-7" },
-      { name: "肌酐", v: 0.8, unit: "mg/dL", named: "loinc:2160-0" },
-      { name: "某项", v: 1, unit: "mg/dL" },
-    ]);
-    const creat = { metric: "loinc:2160-0", start_ms: NOON, tz_min: 480, value: 0.8, unit: "mg/dL" };
-    const { importId, rest } = h.confirmReview({ importId: id, rows: [glucose(97), creat], strict: true, noOverwrite: true, keep: [0, 1] });
-    h.confirmReview({ importId: rest as number, rows: [{ ...glucose(1), metric: "loinc:1751-7", unit: "g/dL" }] });
-    expect(h.counts().lab).toEqual({ importId, day: NOON, metrics: 3 });
-  });
-
   it("keeps a row's settled pick when the model gives no pick for it on a resend", async () => {
     const { h } = device();
     const named = { map: async (asks: readonly { name: string }[]) => asks.map((a) => picks[a.name] ?? null), check: async () => [] };

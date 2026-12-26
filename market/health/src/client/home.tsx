@@ -4,9 +4,10 @@ import { AppWindow, FlaskConical, Layers, LockKeyhole, PencilLine, QrCode, ScanL
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from "react";
 import { type Award, CheckIns } from "./board/check-ins.tsx";
 import { headlinesOf } from "./board/headline.ts";
-import { localToday, useToday } from "./board/sleep-today.ts";
+import { useToday } from "./board/sleep-today.ts";
 import { Today, tilesOf } from "./board/today.tsx";
-import type { BodyScan, Counts, LastLab, LatestRow } from "./db/handlers.ts";
+import { BoneCard, BoneRows } from "./bones.tsx";
+import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
 import type { BikeRide } from "./devices/bike/bike-model.ts";
 import type { DynamoTest } from "./devices/dynamo/dynamo-model.ts";
@@ -48,6 +49,7 @@ interface HomeProps {
   apple?: ReactNode;
   keepStart?: boolean;
   room?: ReactNode;
+  pastKnown?: boolean;
   roomPast?: ReactNode;
   board?: { key: string; node: ReactNode; full?: boolean }[] | undefined;
   risk?: ReactNode;
@@ -101,39 +103,20 @@ function Start({ go, apple, upload }: { go(path: string): void; apple?: ReactNod
   );
 }
 
-function LabRow({
-  last,
-  rows,
-  upload,
-  go,
-}: {
-  last: LastLab | null;
-  rows: readonly LatestRow[];
-  upload: ((file: File) => void) | undefined;
-  go(path: string): void;
-}) {
+function LabRow({ rows, upload, go }: { rows: readonly LatestRow[]; upload: ((file: File) => void) | undefined; go(path: string): void }) {
   const { input, pick } = useUpload(upload);
-  const said = (day: number, n: number) => t("{date} · {n, plural, one {# result} other {# results}}", { date: fmt.date(day, "short"), n });
-  if (last)
+  if (rows.length)
     return (
       <RowButton
         icon={<FlaskConical />}
         label={t("Lab Tests")}
-        value={said(last.day, last.metrics)}
-        onClick={() => go(`health/sources/ocr/${last.importId}`)}
+        value={t("{n, plural, one {# item} other {# items}} · newest {date}", {
+          n: rows.length,
+          date: day(Math.max(...rows.map(when))),
+        })}
+        onClick={() => go("health/lab")}
       />
     );
-  if (rows.length) {
-    const newest = Math.max(...rows.map(when));
-    return (
-      <RowButton
-        icon={<FlaskConical />}
-        label={t("Lab Tests")}
-        value={said(newest, rows.filter((r) => localToday(when(r)) === localToday(newest)).length)}
-        onClick={() => go("health/all")}
-      />
-    );
-  }
   return (
     <>
       {input}
@@ -149,7 +132,8 @@ export function Home(p: HomeProps) {
   const groups = latestGroups(p);
   const labRows = groups.find((g) => g.category === "lab")?.rows ?? [];
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
-  const empty = view === "ready" && !!p.rows && !groups.length && !p.scans?.length && !p.roomPast;
+  const empty = view === "ready" && p.pastKnown !== false && !!p.rows && !groups.length && !p.scans?.length && !p.roomPast;
+  const waiting = view === "opening" || (view === "ready" && !p.rows && !p.readFailed);
   const cards = useMasonry();
   const sleepFirst = !!p.board?.some((c) => c.key === "sleep" && c.node && (c.full || groups.some((g) => g.category === "sleep")));
   const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
@@ -165,7 +149,9 @@ export function Home(p: HomeProps) {
             ? t("Last updated {date}", { date: day(latest) })
             : empty
               ? t("Your data is encrypted and stored in this browser.")
-              : undefined
+              : waiting
+                ? null
+                : undefined
         }
         back="desk"
         right={
@@ -224,7 +210,7 @@ export function Home(p: HomeProps) {
         </Banner>
       ) : null}
 
-      {view === "opening" || (view === "ready" && !p.rows && !p.readFailed) ? <Wait /> : null}
+      {waiting ? <Wait /> : null}
       {view === "ready" && p.rows && p.readFailed ? (
         <Banner
           tone="warn"
@@ -261,7 +247,7 @@ export function Home(p: HomeProps) {
             <ul className="h-rows">
               {p.risk ? <li>{p.risk}</li> : null}
               <li>
-                <LabRow last={p.counts?.lab ?? null} rows={labRows} upload={p.upload} go={p.go} />
+                <LabRow rows={labRows} upload={p.upload} go={p.go} />
               </li>
               <li>
                 <RowButton icon={<Layers />} label={t("All Data")} onClick={() => p.go("health/all")} />
@@ -276,22 +262,23 @@ export function Home(p: HomeProps) {
 
 function Wait() {
   return (
-    <div className="h-hold" role="status" aria-label={t("Decrypting your data…")}>
-      <span className="h-hold-ico" data-pulse="" aria-hidden="true">
-        <LockKeyhole />
-      </span>
-      <p className="h-hold-t">{t("Decrypting your data…")}</p>
-      <p className="h-hold-b">
-        {t(
-          "Your health data is stored encrypted on this device. Each time PhysiMind opens, the data is decrypted on this device before it appears. This takes a moment.",
-        )}
-      </p>
-      <div className="h-skel" aria-hidden="true">
-        <span />
-        <span />
-        <span />
+    <>
+      <div className="h-hold h-hold-wait" role="status" aria-label={t("Decrypting your data…")}>
+        <span className="h-hold-ico" data-pulse="" aria-hidden="true">
+          <LockKeyhole />
+        </span>
+        <p className="h-hold-t">{t("Decrypting your data…")}</p>
+        <p className="h-hold-b">
+          {t(
+            "Your health data is stored encrypted on this device. Each time PhysiMind opens, the data is decrypted on this device before it appears. This takes a moment.",
+          )}
+        </p>
       </div>
-    </div>
+      <div className="h-bones-b" aria-hidden="true">
+        <BoneCard h={141} />
+        <BoneRows n={3} />
+      </div>
+    </>
   );
 }
 

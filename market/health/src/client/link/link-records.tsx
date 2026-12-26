@@ -1,6 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { ListChecks } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Bar, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import { RowButton, TopBar } from "../parts.tsx";
 import type { LinkEntry, Listed } from "./link-log.ts";
@@ -63,6 +64,11 @@ export function LinkRecords({ deps, back }: { deps: Deps; back: () => void }) {
             ))
           : null}
       </ul>
+      {l ? null : (
+        <Placeholder>
+          <Bar w="52%" h={20} />
+        </Placeholder>
+      )}
       {l && l.ok && l.entries.length === 0 ? <p className="h-note">{t("No connection records on this device")}</p> : null}
       {l && !l.ok ? <p className="h-note">{t("Couldn’t read the connection records.")}</p> : null}
     </div>

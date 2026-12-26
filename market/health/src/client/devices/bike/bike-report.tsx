@@ -1,7 +1,9 @@
 import { domain, fmt } from "@pol/locale/words";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { Bar, Placeholder } from "../../bones.tsx";
 import { Flower } from "../../flower/flower.tsx";
+import { Failed } from "../../parts.tsx";
 import { ChangeCard } from "../change-card.tsx";
 import { deviceTitle } from "../device-names.ts";
 import { ReportPage, usePicked } from "../report-page.tsx";
@@ -88,15 +90,15 @@ export function BikeReport({
 }) {
   const list = rides ?? [];
   const [at, setAt] = usePicked(list.map(keyOf));
-  const [curves, setCurves] = useState<BikeSeries | null>(null);
+  const [curves, setCurves] = useState<BikeSeries | "failed" | null>(null);
   const cur = list[at];
   useEffect(() => {
     if (!cur) return;
     let live = true;
     setCurves(null);
     void series(cur)
-      .then((s) => live && setCurves(s))
-      .catch(() => {});
+      .then((s) => live && setCurves(s ?? { power: [], cadence: [], hr: [] }))
+      .catch(() => live && setCurves("failed"));
     return () => {
       live = false;
     };
@@ -166,12 +168,19 @@ export function BikeReport({
               </div>
             ))}
           </dl>
-          {curves ? (
+          {curves === null ? (
+            <Placeholder>
+              <Bar h={124} />
+              <Bar h={124} />
+            </Placeholder>
+          ) : curves === "failed" ? (
+            <Failed title={t("Can’t read the data.")} />
+          ) : (
             <>
               <Curve label={t("Power")} unit="W" points={curves.power} ride={cur} />
               <Curve label={t("Heart rate")} unit={t("/min")} points={curves.hr} ride={cur} />
             </>
-          ) : null}
+          )}
         </section>
       ) : null}
       {vo2?.ok ? null : result}

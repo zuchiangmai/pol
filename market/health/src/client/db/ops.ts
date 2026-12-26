@@ -10,6 +10,7 @@ const heavy: OpSpec = { kind: "heavy" };
 
 export const OPS: Record<keyof Handlers, OpSpec> = {
   latest: read,
+  history: read,
   bodyScans: read,
   fdTrials: read,
   bikeRides: read,

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import type { Deps } from "./deps.ts";
 import type { PeerRow } from "./lib/health/sync/lan.ts";
 import { peerKind } from "./lib/health/sync/names.ts";
-import { Failed, RowButton, TopBar, useLive } from "./parts.tsx";
+import { Failed, RowButton, TopBar, useLive, Waiting } from "./parts.tsx";
 
 const t = domain("health");
 
@@ -196,7 +196,7 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
         </ul>
       ) : null}
       {st?.enabled && !st.paused && !live.peers.length && !idle ? (
-        <p className="h-note">{t("No other devices found on this network yet")}</p>
+        <Waiting title={t("Looking for your other devices on this network…")} soon />
       ) : null}
       <p className="h-note">{t("Connected devices sync automatically when PhysiMind is open on the same local network.")}</p>
     </div>

@@ -2,10 +2,11 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { useEffect, useMemo, useState } from "react";
+import { Bar, BoneCard, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import { GROUPS, type GroupKey, groupOf, isSensitive } from "../export-groups.ts";
 import { metricName, resultText, sourceName } from "../names.ts";
-import { Confirm, Failed, TopBar, Waiting } from "../parts.tsx";
+import { Confirm, Failed, TopBar } from "../parts.tsx";
 import { type CsvLabels, csvHead, csvRows, type ExportCount } from "./export-csv.ts";
 
 const t = domain("health");
@@ -194,7 +195,12 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
       {failed ? (
         <Failed title={t("Can’t read the data.")} retry={() => setTries((n) => n + 1)} />
       ) : all === null ? (
-        <Waiting title={t("Opening…")} soon />
+        <Placeholder title={t("Opening…")}>
+          <BoneCard h={275} />
+          <BoneCard h={145} />
+          <Bar h={44} />
+          <Bar h={44} />
+        </Placeholder>
       ) : null}
       {all !== null && !inRange.length ? <p className="h-note">{t("No data in this period")}</p> : null}
 

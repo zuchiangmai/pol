@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import dynamoPlus from "./dynamo-plus.webp";
 import forcedecks from "./forcedecks.webp";
 import kickrBike from "./kickr-bike.webp";
@@ -12,7 +13,16 @@ const PHOTOS = {
 
 export function DevicePhoto({ kind, mark }: { kind: keyof typeof PHOTOS; mark?: "power" | undefined }) {
   const p = PHOTOS[kind];
-  const img = <img src={p.src} alt={p.alt} width={p.width} height={p.height} decoding="async" />;
+  const img = (
+    <img
+      src={p.src}
+      alt={p.alt}
+      width={p.width}
+      height={p.height}
+      decoding="async"
+      style={{ "--ar": p.width / p.height } as CSSProperties}
+    />
+  );
   return (
     <figure className="h-dev-photo" data-kind={kind}>
       {mark ? (

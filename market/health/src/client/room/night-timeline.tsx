@@ -1,5 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { type KeyboardEvent, type PointerEvent, useId, useMemo, useRef, useState } from "react";
+import { Bar, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import type { RoomBucket } from "../lib/health/db/room.ts";
 import type { NightWindow, RoomStage, StageSpan } from "../lib/health/score/room/report.ts";
@@ -99,7 +100,16 @@ export function NightTimeline({
         .filter((l) => l.buckets.length),
     [series, side],
   );
-  if (!lanes.length && !stages.length) return failed ? <Failed title={t("Can’t read the data.")} /> : null;
+  if (!lanes.length && !stages.length)
+    return failed ? (
+      <Failed title={t("Can’t read the data.")} />
+    ) : series ? null : (
+      <Placeholder>
+        <Bar h={72} />
+        <Bar h={56} />
+        <Bar h={56} />
+      </Placeholder>
+    );
   const flagged = new Set(marks.map((m) => m.code));
   const key = lanes.filter((l) => l.code === HEART || flagged.has(l.code));
   const brief = key.length + (stages.length ? 1 : 0) >= 2 ? new Set(key.map((l) => l.code)) : null;

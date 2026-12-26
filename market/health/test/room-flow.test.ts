@@ -539,6 +539,33 @@ describe("room flow", () => {
   });
 });
 
+describe("whether a stay's data really failed to arrive", () => {
+  const IN_OK = { ...IN, ended: null };
+
+  it("isn't said before a download was tried, is said once it fails, and is taken back when it works", async () => {
+    const w = scripted([IN_OK, { err: "network" }, page({ next: 3, win_to: IN.from + 1000, ended: null })]);
+    let told = 0;
+    w.room.subscribe(() => {
+      told += 1;
+    });
+    await w.room.checkIn("e1-east", PLACE);
+    expect(w.room.missed(S1)).toBe(false);
+    const before = told;
+    await w.room.pull(S1);
+    expect(w.room.missed(S1)).toBe(true);
+    expect(told).toBe(before + 1);
+    expect(await w.room.pull(S1)).toMatchObject({ ok: true });
+    expect(w.room.missed(S1)).toBe(false);
+  });
+
+  it("is also said when the check before the download can't reach the server", async () => {
+    const w = scripted([IN_OK, { err: "network" }]);
+    await w.room.checkIn("e1-east", PLACE);
+    await w.room.sync();
+    expect(w.room.missed(S1)).toBe(true);
+  });
+});
+
 describe("two tabs", () => {
   const busy = () => {
     const held = new Set<string>();

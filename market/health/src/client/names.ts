@@ -308,6 +308,11 @@ export function termTag(m: MetricTerm): string | null {
   return m.abbr;
 }
 
+export function standardName(m: MetricTerm): string | null {
+  const parts = [m.abbr, m.en].filter((p, i, all): p is string => !!p && !same(p, m.local) && !(i && all[0] && same(p, all[0])));
+  return parts.length ? parts.join(" · ") : null;
+}
+
 export function termLine(m: MetricTerm): string {
   const parts: string[] = [];
   for (const p of [m.local, m.abbr, m.en]) if (p && !parts.some((q) => same(q, p))) parts.push(p);

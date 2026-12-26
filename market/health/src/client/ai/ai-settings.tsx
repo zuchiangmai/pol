@@ -3,8 +3,9 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { BookOpen, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Bar, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
-import { Confirm, Failed, RowButton, TopBar, Waiting } from "../parts.tsx";
+import { Confirm, Failed, RowButton, TopBar } from "../parts.tsx";
 import type { AiUsage, VerifyResult, VerifyStep } from "./ai-flow.ts";
 import { checkLabel, failLabel } from "./ai-trust.tsx";
 
@@ -35,7 +36,7 @@ export const aiPrivacy = (): string[] => [
 export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: () => void }) {
   const [has, setHas] = useState<{ model: string } | null | undefined>(undefined);
   const [lost, setLost] = useState(false);
-  const [shared, setShared] = useState(false);
+  const [shared, setShared] = useState<boolean | null>(null);
   const [usage, setUsage] = useState<AiUsage | null>(null);
   const [lib, setLib] = useState<{ docs: number; packs: number } | null>(null);
   const [draft, setDraft] = useState("");
@@ -121,7 +122,11 @@ export function AiSettings({ deps, db, back }: { deps: Deps; db: boolean; back: 
         {lost ? (
           <Failed title={t("Can’t read the data.")} retry={() => void load()} />
         ) : has === undefined ? (
-          <Waiting soon title={t("Opening…")} />
+          <Placeholder title={t("Opening…")}>
+            <Bar w="92%" h={40} />
+            {shared === false ? null : <Bar w="96%" h={59} />}
+            <Bar h={230} />
+          </Placeholder>
         ) : showForm ? (
           <>
             <details className="h-ai-how" open={!has}>

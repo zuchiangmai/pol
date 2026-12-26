@@ -35,4 +35,5 @@ test("the question about the bed side comes before the report it changes, whatev
 
 test("until the report is read the page waits for it instead of guessing", () => {
   expect(planOf({ ...base, slept: null })).toEqual(["hello", "loading", "room", "data"]);
+  expect(planOf({ ...base, greeting: "evening", slept: null })).toEqual(["hello", "room", "loading", "data"]);
 });

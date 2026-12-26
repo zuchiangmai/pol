@@ -2,14 +2,14 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { CircleCheck, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BoneCard, Placeholder } from "./bones.tsx";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { ResultCandidates } from "./lib/health/db/ingest.ts";
-import type { OcrCandidates } from "./lib/health/db/ocr.ts";
 import { unitLabel } from "./model.ts";
 import { lineCode, metricName } from "./names.ts";
 import { OcrCard } from "./ocr/review-ocr.tsx";
-import { Confirm, Failed, MetricPicker, TopBar, UnitChoice, useLive, Waiting } from "./parts.tsx";
+import { Confirm, Failed, MetricPicker, TopBar, UnitChoice, useLive } from "./parts.tsx";
 import { duplicateLines, initLines, isNumeric, isOcr, type LineState, lineName, reviewReady, reviewRows, unitOf } from "./review-form.ts";
 
 const t = domain("health");
@@ -191,7 +191,9 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
       {failed ? (
         <Failed title={t("Can’t read the data.")} retry={reload} />
       ) : items === null ? (
-        <Waiting title={t("Opening…")} soon />
+        <Placeholder title={t("Opening…")}>
+          <BoneCard h={220} />
+        </Placeholder>
       ) : null}
       {items?.length ? <p className="h-help">{t("Data appears on the dashboard after you confirm it.")}</p> : null}
       {items && !items.length ? (

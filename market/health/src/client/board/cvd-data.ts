@@ -85,7 +85,7 @@ export function useCvd(
 ): { view: CvdView | null; failed: boolean; reload: () => void } {
   const now = useToday();
   const [base, setBase] = useState<{ record: CvdRecord; profile: Profile; now: number } | null>(null);
-  const [rides, setRides] = useState<FitRide[]>([]);
+  const [rides, setRides] = useState<FitRide[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -104,12 +104,15 @@ export function useCvd(
     if (fitness)
       void deps.db.rpc.fitRides({ now }).then(
         (r) => live && setRides(r),
-        () => {},
+        () => live && setRides((had) => had ?? []),
       );
     return () => {
       live = false;
     };
   }, [deps, now, stamp, tick, on, fitness]);
-  const view = useMemo(() => base && viewOf(base.record, base.profile, base.now, rides), [base, rides]);
+  const view = useMemo(
+    () => (base && (rides || !fitness) ? viewOf(base.record, base.profile, base.now, rides ?? []) : null),
+    [base, rides, fitness],
+  );
   return { view, failed, reload: () => setTick((n) => n + 1) };
 }

@@ -29,6 +29,8 @@ const TICK_MS = 15 * 60_000;
 export interface ReportView {
   report: RoomReport | null;
   failed: boolean;
+  asking: boolean;
+  unheard: boolean;
   older: (() => void) | null;
 }
 
@@ -39,15 +41,18 @@ export function useOnline(deps: Deps): boolean {
 }
 
 export function useRoomReport(deps: Deps, stay: RoomSpan | null, key: string, limit?: number): ReportView {
-  const [got, setGot] = useState<{ id: string; report: RoomReport | null; failed: boolean } | null>(null);
+  const [got, setGot] = useState<{ id: string; asked: string; heard: number | null; report: RoomReport | null; failed: boolean } | null>(
+    null,
+  );
   const [before, setBefore] = useState<{ id: string; day: string } | null>(null);
   const span = useRef(stay);
   span.current = stay;
   const id = stay ? `${stay.room} ${stay.from}` : "";
   const heard = stay?.winTo ?? null;
   const round = stay?.to ?? `${Math.floor((heard ?? 0) / TICK_MS)} ${Math.floor(Date.now() / (2 * TICK_MS))}`;
+  const asked = `${round} ${key}`;
   const back = before?.id === id ? before.day : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `round` and `key` change when a night may have new data, to ask again
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` changes when a night may have new data, to ask again
   useEffect(() => {
     const s = span.current;
     if (!s || !id) return;
@@ -72,18 +77,20 @@ export function useRoomReport(deps: Deps, stay: RoomSpan | null, key: string, li
       }
       return r;
     })().then(
-      (report) => live && setGot({ id, report, failed: false }),
-      () => live && setGot((g) => ({ id, report: g?.id === id ? g.report : null, failed: true })),
+      (report) => live && setGot({ id, asked, heard: s.winTo ?? null, report, failed: false }),
+      () => live && setGot((g) => ({ id, asked, heard: s.winTo ?? null, report: g?.id === id ? g.report : null, failed: true })),
     );
     return () => {
       live = false;
     };
-  }, [deps, id, round, key, limit, back]);
+  }, [deps, id, asked, limit, back]);
   const here = got?.id === id ? got : null;
   const first = here?.report?.nights[0]?.day;
   return {
     report: here?.report ?? null,
     failed: here?.failed ?? false,
+    asking: here?.asked !== asked,
+    unheard: here?.heard === null && heard !== null,
     older: here?.report?.more && first ? () => setBefore({ id, day: first }) : null,
   };
 }

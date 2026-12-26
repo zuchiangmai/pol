@@ -2,6 +2,7 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { BookOpen, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Bar, Placeholder } from "../bones.tsx";
 import type { LibDoc } from "../lib/health/db/library.ts";
 import { Banner, Confirm } from "../parts.tsx";
 import { addToLibrary, type LibraryAdded, type LibraryFail, type LibraryRpc } from "./library-flow.ts";
@@ -146,7 +147,12 @@ export function MineSection({
             ))}
           </div>
         ) : null}
-        {docs === null ? null : docs === "off" ? (
+        {docs === null ? (
+          <Placeholder>
+            <Bar w="24%" h={20} />
+            <Bar w="70%" h={20} />
+          </Placeholder>
+        ) : docs === "off" ? (
           <p className="h-warn" role="alert">
             {t(
               "The library can't be opened on this device right now. Reload the page; if it keeps failing, free up storage on this device.",

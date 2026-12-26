@@ -1,5 +1,6 @@
 import { domain } from "@pol/locale/words";
 import { type CSSProperties, useEffect, useState } from "react";
+import { Bar } from "../bones.tsx";
 import { type DEVICE_MODEL, deviceTitle } from "./device-names.ts";
 
 const t = domain("health");
@@ -20,8 +21,6 @@ function joinWait(): number {
   wait.seen = now;
   return wait.began;
 }
-
-const Bar = ({ w, h = 14 }: { w: string; h?: number }) => <i style={{ inlineSize: w, blockSize: h }} />;
 
 function First({ kind }: { kind: ReportKind }) {
   if (kind === "dynamo")
@@ -91,7 +90,7 @@ export function ReportWait({ kind, silent = false }: { kind: ReportKind; silent?
         <span className="visually-hidden">{t("Opening {name}", { name: deviceTitle(kind) })}</span>
         {long ? <span className="h-rw-long">{t("Taking a little longer than usual.")}</span> : null}
       </p>
-      <div className="h-rw-b" aria-hidden="true" style={{ "--at": `${-(age % 2400)}ms` } as CSSProperties}>
+      <div className="h-rw-b h-bones-b" aria-hidden="true" style={{ "--at": `${-(age % 2400)}ms` } as CSSProperties}>
         <div className="h-card">
           <Bar w="34%" />
           <Bar w="56%" h={20} />

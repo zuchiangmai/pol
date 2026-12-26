@@ -2,6 +2,7 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Check, Footprints, Ruler } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { BoneTicket, Placeholder } from "../../bones.tsx";
 import type { Deps } from "../../deps.ts";
 import { Confirm, TopBar, Waiting } from "../../parts.tsx";
 import { birthLabel, ethnicityLabel, sexLabel } from "../../personal.tsx";
@@ -211,7 +212,11 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
     <div className="h-page h-self">
       <TopBar title={deviceTitle("seca")} sub={DEVICE_MODEL.seca} back="page" onBack={back} />
       {st.s === "finished" ? <Finish deps={deps} test={{ kind: "seca", device, at: st.at }} /> : null}
-      {st.s === "loading" ? <Waiting soon title={t("Opening…")} /> : null}
+      {st.s === "loading" ? (
+        <Placeholder title={t("Opening…")}>
+          <BoneTicket />
+        </Placeholder>
+      ) : null}
       {st.s === "registering" ? (
         <Waiting
           title={t("Registering, please wait…")}

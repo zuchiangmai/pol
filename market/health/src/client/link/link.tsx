@@ -135,7 +135,11 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
   return (
     <div className="h-page h-id">
       <TopBar title={t("Show Connection Code")} back="page" onBack={back} />
-      {st.s === "starting" ? <Waiting title={t("Preparing…")} soon /> : null}
+      {st.s === "starting" ? (
+        <div className="h-qr h-qr-wait">
+          <Waiting title={t("Preparing…")} soon />
+        </div>
+      ) : null}
       {st.s === "showing" ? (
         <>
           <QrBox svg={st.svg} label={t("Connection code")} />

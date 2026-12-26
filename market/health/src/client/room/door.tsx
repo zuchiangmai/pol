@@ -11,6 +11,8 @@ export function markLeft(stay: string): void {
   left = stay;
 }
 
+export const isLeaving = (stay: string): boolean => left === stay;
+
 export function takeLeft(stay: string): boolean {
   const here = left === stay;
   left = null;

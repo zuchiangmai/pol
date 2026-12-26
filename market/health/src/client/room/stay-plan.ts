@@ -19,7 +19,9 @@ export function planOf({
   const side: Block[] = asks ? ["side"] : [];
   const blocks: Block[] =
     slept === null
-      ? ["hello", "loading", "room"]
+      ? greeting === "morning" || greeting === null
+        ? ["hello", "loading", "room"]
+        : ["hello", "room", "loading"]
       : slept && !late && (greeting === "morning" || greeting === null)
         ? [...side, "night", "room"]
         : ["hello", ...side, "room", "folded", ...(slept || greeting === "morning" ? [] : (["first"] as const))];

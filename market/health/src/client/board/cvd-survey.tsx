@@ -1,12 +1,13 @@
 import { domain, lang } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Bar, BoneCard, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import type { CvdRecord, SurveyAnswers } from "../lib/health/db/cvd.ts";
 import { modelFor, needs, type Question, WAIST_MAX_AGE } from "../lib/health/score/cvd/assess.ts";
 import type { Answers } from "../lib/health/score/cvd/facts.ts";
 import { COUNTRIES } from "../lib/health/score/cvd/regions.ts";
-import { Failed, TopBar, Waiting } from "../parts.tsx";
+import { Failed, TopBar } from "../parts.tsx";
 import { ageOf, type Profile } from "../profile.ts";
 import { countryName } from "./cvd-words.ts";
 import { useToday } from "./sleep-today.ts";
@@ -446,7 +447,11 @@ export function CvdSurvey({
       ) : failed ? (
         <Failed title={t("Can’t read the data.")} retry={() => setTick((n) => n + 1)} />
       ) : (
-        <Waiting title={t("Loading…")} soon />
+        <Placeholder>
+          <Bar h={43} />
+          <BoneCard h={142} />
+          <Bar h={48} />
+        </Placeholder>
       )}
     </div>
   );

@@ -149,6 +149,7 @@ function fakeRoom(d: Deps, stays: RoomStay[], moved: RoomStay[] = []) {
       if (s) Object.assign(s, { to: Date.now(), reason: "left", endShown: true });
       return { ok: true };
     },
+    missed: () => false,
     refresh: async () => ({ ok: true, current: null }),
     pull: async (stay) => {
       calls.push(`pull ${stay}`);
@@ -222,7 +223,7 @@ test("scanning a room's code shows what the room records and checks in, then sho
   await click(button(box, "Check In"));
   expect(calls.filter((c) => c !== "sync")).toEqual(["in e1-east", "pull AAAAAAAAAAAAAAAAAAAAAQ"]);
   expect(button(box, "Leave Room")).toBeTruthy();
-  expect(box.textContent).toContain("This room’s sensors aren’t sending data right now.");
+  expect(box.textContent).toContain("The first data since you checked in hasn’t arrived yet.");
   expect(box.querySelector(".h-air")).toBeNull();
 });
 
@@ -274,11 +275,16 @@ test("right after check-in the room's current air readings are on the page, with
 
 test("a stay whose data couldn't be fetched says so instead of blaming the sensors", async () => {
   vi.setSystemTime(NOW);
+  let calls: string[] = [];
   const { box } = await open("s/e1-east", (d) => {
     d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
-    fakeRoom(d, [stayOf({ from: NOW - 1000, pulled: null, winTo: null })]);
+    calls = fakeRoom(d, [stayOf({ from: NOW - 1000, pulled: null, winTo: null })]);
+    d.room.missed = () => true;
   });
-  expect(box.textContent).toContain("Couldn’t load this room’s data. Connect to the internet and try again.");
+  expect(box.textContent).toContain("Couldn’t load this room’s data. Check your connection and try again.");
+  calls.length = 0;
+  await click(button(box, "Try Again"));
+  expect(calls).toContain("pull AAAAAAAAAAAAAAAAAAAAAQ");
   expect(box.textContent).not.toContain("aren’t sending data");
 });
 
@@ -1758,4 +1764,46 @@ test("room data still being read is never reported as sensors sending nothing", 
   await act(async () => answer());
   await flush(0);
   expect(box.textContent).toContain("aren’t sending data");
+});
+
+test("while the first download after check-in runs, the page says loading and never that it failed", async () => {
+  vi.setSystemTime(NOW);
+  const stays: RoomStay[] = [];
+  let arrive = () => {};
+  const { box } = await open("s/e1-east", (d) => {
+    d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] });
+    fakeRoom(d, stays);
+    d.room.checkIn = async (room) => {
+      const s = stayOf({ room, from: Date.now(), pulled: null, winTo: null });
+      stays.push(s);
+      return { ok: true, stay: s, again: false };
+    };
+    d.room.pull = async () => {
+      await new Promise<void>((ok) => {
+        arrive = ok;
+      });
+      for (const s of stays) Object.assign(s, { pulled: Date.now(), winTo: Date.now() });
+      return { ok: true, written: 0, finished: false, more: false };
+    };
+  });
+  await click(button(box, "Check In"));
+  expect(box.textContent).not.toContain("Couldn’t load");
+  expect(box.textContent).not.toContain("aren’t sending data");
+  await act(async () => arrive());
+  await flush(0);
+  expect(box.textContent).toContain("The first data since you checked in hasn’t arrived yet.");
+});
+
+test("a stay not downloaded yet shows loading, not a first-night note or a failure", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("sleep-room/stay", (d) => {
+    fakeRoom(d, [stayOf({ from: NOW - 40 * H, pulled: null, winTo: null })]);
+    d.room.sync = () => new Promise(() => {});
+    const { rpc } = d.db;
+    d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (k === "roomLatest" ? async () => [] : Reflect.get(o, k)) }) };
+  });
+  expect(box.textContent).toContain("Loading this room’s data…");
+  expect(box.textContent).not.toContain("Couldn’t load");
+  expect(box.textContent).not.toContain("Your first night report");
+  expect(box.querySelector(".h-stay .h-spin")).toBeNull();
 });

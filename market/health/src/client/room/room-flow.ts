@@ -92,6 +92,7 @@ export interface RoomSelf {
   refresh(): Promise<{ ok: true; current: string | null } | Failure>;
   pull(stay: string): Promise<RoomPull>;
   sync(): Promise<{ ok: true; written: number } | Failure>;
+  missed(stay: string): boolean;
   stays(): Promise<RoomStay[]>;
   moves(): Promise<RoomStay[]>;
   ack(stay: string, what: "gap" | "end"): Promise<void>;
@@ -190,6 +191,19 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
   const opened = () => kept((e) => Promise.reject(e));
   const load = () => kept(() => null);
   const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const l of listeners)
+      try {
+        l();
+      } catch {}
+  };
+  const misses = new Set<string>();
+  const mark = (stay: string, missed: boolean) => {
+    if (misses.has(stay) === missed) return;
+    if (missed) misses.add(stay);
+    else misses.delete(stay);
+    notify();
+  };
   const update = <T>(fn: (k: Kept) => T, from = opened): Promise<T> => {
     const change = async () => {
       const k = await from();
@@ -199,10 +213,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
     };
     const run = chain.then(async () => {
       const out = await (d.locks ? d.locks.request("physimind:room", {}, change) : change());
-      for (const l of listeners)
-        try {
-          l();
-        } catch {}
+      notify();
       return out;
     });
     chain = run.catch(() => {});
@@ -533,11 +544,27 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
         }
         return { ok: true, written, finished: false, more: true };
       };
-      const run = d.locks
+      const elsewhere = async () => {
+        await d.locks?.request("physimind:room-pull", {}, async () => {});
+        const s = (await read()).stays[stay];
+        if (s) mark(stay, s.pulled === null);
+      };
+      const asking = d.locks
         ? d.locks.request("physimind:room-pull", { ifAvailable: true }, (got) =>
             got ? fetchAll() : Promise.resolve<RoomPull>({ ok: true, written: 0, finished: false, more: false, skipped: true }),
           )
         : fetchAll();
+      const run = asking.then(
+        (r) => {
+          if (r.ok && r.skipped) void elsewhere().catch(() => {});
+          else mark(stay, !r.ok);
+          return r;
+        },
+        (e: unknown) => {
+          mark(stay, true);
+          throw e;
+        },
+      );
       flights.set(stay, run);
       void run.finally(() => flights.delete(stay)).catch(() => {});
       return run;
@@ -545,6 +572,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
 
     async sync() {
       const now = await self.refresh();
+      if (!now.ok) for (const s of Object.values((await read()).stays)) if (s.pulled === null && !flights.has(s.stay)) mark(s.stay, true);
       if (!now.ok && now.code !== "network") {
         await settleVoids();
         return now;
@@ -579,6 +607,8 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       return now.ok ? { ok: true, written } : now;
     },
 
+    missed: (stay) => misses.has(stay),
+
     async stays() {
       return Object.values((await read()).stays)
         .filter((s) => !s.voided)
@@ -607,6 +637,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
 
     async forget() {
       voidIds.clear();
+      misses.clear();
       await update((k) => {
         k.gen += 1;
         k.stays = {};

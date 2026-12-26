@@ -9,6 +9,7 @@ import {
   Bike,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Ellipsis,
   Gauge,
   History,
@@ -18,6 +19,7 @@ import {
   PersonStanding,
 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { BoneTicket, Placeholder } from "./bones.tsx";
 import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import { deviceTitle } from "./devices/device-names.ts";
@@ -55,7 +57,7 @@ export function TopBar({
 }: {
   title: string | null;
   wide?: string | undefined;
-  sub?: string | undefined;
+  sub?: string | null | undefined;
   back?: "desk" | "page";
   right?: ReactNode;
   onBack?: () => void;
@@ -92,7 +94,13 @@ export function TopBar({
             )}
           </h1>
         )}
-        {sub ? <p>{sub}</p> : null}
+        {sub ? (
+          <p>{sub}</p>
+        ) : sub === null ? (
+          <p aria-hidden="true">
+            <span className="h-top-wait" data-sub="" />
+          </p>
+        ) : null}
       </div>
       <div className="h-top-r">{right}</div>
     </header>
@@ -151,7 +159,9 @@ export function Waiting({ title, note, soon = false, children }: { title: string
 export const Opening = ({ title = null, back }: { title?: string | null; back: () => void }) => (
   <div className="h-page h-self">
     <TopBar title={title} back="page" onBack={back} />
-    <Waiting title={t("Opening…")} soon />
+    <Placeholder title={t("Opening…")}>
+      <BoneTicket />
+    </Placeholder>
   </div>
 );
 
@@ -391,25 +401,25 @@ export function QrBox({ svg, label, className = "h-qr" }: { svg: string; label: 
 
 export function MetricName({ term, copy }: { term: MetricTerm; copy?: ((line: string) => void) | undefined }) {
   const tag = termTag(term);
-  const full = term.en && term.en !== tag ? term.en : tag;
+  const full = term.en && term.en !== tag ? term.en : (tag ?? term.local);
   return (
     <span className="h-mn">
       {term.local}
-      {tag && copy ? (
+      {copy && (tag || term.en) ? (
         <button
           type="button"
           className="h-mn-x"
           data-tip={`${full}\n${t("Click to copy all its names")}`}
-          aria-label={t("{tag}: {full}. Copy all its names", { tag, full })}
+          aria-label={tag ? t("{tag}: {full}. Copy all its names", { tag, full }) : t("{name}. Copy all its names", { name: full })}
           onClick={(e) => {
             e.stopPropagation();
             copy(termLine(term));
           }}
         >
-          {tag}
+          {tag ?? <Copy aria-hidden="true" />}
         </button>
       ) : tag ? (
-        <span className="h-mn-x" title={full ?? undefined}>
+        <span className="h-mn-x" title={full}>
           {tag}
         </span>
       ) : null}

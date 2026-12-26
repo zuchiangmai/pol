@@ -2,6 +2,7 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ChevronsUp, UserCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BoneTicket, Placeholder } from "../../bones.tsx";
 import type { Deps } from "../../deps.ts";
 import { Failed, TopBar, Waiting } from "../../parts.tsx";
 import { holdScreen } from "../bike/room-live.ts";
@@ -236,7 +237,11 @@ export function FdSelf({
           }
         />
       ) : null}
-      {st.s === "loading" ? <Waiting soon title={t("Opening…")} /> : null}
+      {st.s === "loading" ? (
+        <Placeholder title={t("Opening…")}>
+          <BoneTicket />
+        </Placeholder>
+      ) : null}
       {offline && busyHere ? (
         <p className="h-notice-t" role="alert">
           {t("The device is offline. Ask a staff member for help.")}

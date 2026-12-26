@@ -4,7 +4,7 @@ import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
 import { AllData, CategoryCard } from "./all-data.tsx";
 import { BikePage } from "./board/bike-page.tsx";
-import { Board, HeartCard, RiskRow } from "./board/board.tsx";
+import { Board, RiskRow, WithHeart } from "./board/board.tsx";
 import { CheckInGuide, guideOf } from "./board/check-in-guide.tsx";
 import { dueStamps, type Stamped } from "./board/check-ins.tsx";
 import { CvdPage, hasBoardCard } from "./board/cvd-page.tsx";
@@ -33,6 +33,8 @@ import { Share } from "./export/share.tsx";
 import type { Live } from "./face.ts";
 import { DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
+import { LabPages } from "./lab/lab.tsx";
+import { latestGroups } from "./latest-groups.ts";
 import { LibraryPage } from "./library/library-page.tsx";
 import { packOfHash } from "./library/library-view.ts";
 import { Licenses } from "./licenses.tsx";
@@ -40,7 +42,7 @@ import { LinkGive, LinkHub, LinkJoin } from "./link/link.tsx";
 import { LinkRecords } from "./link/link-records.tsx";
 import { type DbShut, dbView, groupLatest } from "./model.ts";
 import { More } from "./more.tsx";
-import { copier, Failed, Opening, SheetHost, SideNav, Tabs, TopBar, Waiting } from "./parts.tsx";
+import { copier, Failed, Opening, SheetHost, SideNav, Tabs, TopBar } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
 import { createPoller, type Poller } from "./poll.ts";
 import { Privacy } from "./privacy.tsx";
@@ -48,6 +50,7 @@ import { Progress, progressOf } from "./progress.tsx";
 import { EditRecord } from "./record.tsx";
 import { References } from "./references.tsx";
 import { Review } from "./review.tsx";
+import { isLeaving } from "./room/door.tsx";
 import { PastStayPage, RoomHistory, RoomPastCard } from "./room/room-history.tsx";
 import { liveStayOf, RoomCard, RoomIntro, RoomNotices, useRoom, useStayList } from "./room/room-self.tsx";
 import { StayPage } from "./room/stay-page.tsx";
@@ -63,7 +66,7 @@ const t = domain("health");
 type Tab = "home" | "chat" | "more";
 const CLOUD_PULL_MS = 15 * 60_000;
 const NEEDS_DB =
-  /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync)$/;
+  /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lab|lab\/.*|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync)$/;
 const TAB_PATH: Record<Tab, string> = { home: "health", chat: "health/chat", more: "health/more" };
 
 export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; live: Live; take: () => void }) {
@@ -239,6 +242,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const fromHistory = useRef(false);
   if (sub === "sleep-room/history") fromHistory.current = true;
   else if (!sub.startsWith("sleep-room/history/")) fromHistory.current = false;
+  const fromLab = useRef(false);
+  if (sub === "lab/history") fromLab.current = true;
+  else if (!sub.startsWith("sources/ocr")) fromLab.current = false;
   const toMore = useCallback(() => shell.go("health/more"), [shell]);
   const toLink = useCallback(() => shell.go("health/link"), [shell]);
   const cloud = useMemo(() => cloudOf(deps, sub), [deps, sub]);
@@ -378,22 +384,47 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   } else if (sub === "all")
     page = (
       <>
-        <AllData
-          rows={rows}
-          scans={scans}
-          fd={fd}
-          rides={rides}
-          dynamo={dyn}
-          lab={counts?.lab ?? null}
-          ready={ready}
+        <WithHeart deps={deps} go={go} stamp={version} on={ready}>
+          {(heart) => (
+            <AllData
+              rows={rows}
+              scans={scans}
+              fd={fd}
+              rides={rides}
+              dynamo={dyn}
+              ready={ready}
+              failed={readFailed}
+              retry={refresh}
+              heart={heart}
+              upload={upload}
+              copy={copier(deps)}
+              nameOf={nameOf}
+              open={setEditing}
+              back={home}
+              go={go}
+            />
+          )}
+        </WithHeart>
+        <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
+      </>
+    );
+  else if (sub === "lab" || sub.startsWith("lab/"))
+    page = (
+      <>
+        <LabPages
+          deps={deps}
+          sub={sub}
+          codes={
+            ready && rows
+              ? (latestGroups({ rows, scans, fd, dynamo: dyn }).find((g) => g.category === "lab")?.rows ?? []).map((r) => r.code)
+              : null
+          }
+          stamp={version}
           failed={readFailed}
           retry={refresh}
-          heart={<HeartCard deps={deps} go={go} stamp={version} on={ready} />}
           upload={upload}
-          copy={copier(deps)}
-          nameOf={nameOf}
-          open={setEditing}
-          back={home}
+          edit={setEditing}
+          back={up}
           go={go}
         />
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
@@ -441,7 +472,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       <PastStayPage
         deps={deps}
         retry={stayRetry}
-        stay={pastStays === null ? undefined : (pastStays.find((s) => s.stay === id) ?? null)}
+        stay={pastStays === null ? undefined : (pastStays.find((s) => s.stay === id) ?? (isLeaving(id) ? undefined : null))}
         back={() => go(fromHistory.current ? "health/sleep-room/history" : "health")}
         history={() => go("health/sleep-room/history")}
       />
@@ -485,7 +516,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         ready={ready}
         connector={decodeURIComponent(connector)}
         focus={focus}
-        back={() => (focus === undefined ? shell.go("health/sources") : home())}
+        back={() => (fromLab.current ? shell.go("health/lab/history") : focus === undefined ? shell.go("health/sources") : home())}
         changed={refresh}
       />
     );
@@ -540,6 +571,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             upload={upload}
             apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
             keepStart={appleSheet}
+            pastKnown={!ready || pastStays !== null || stayList.failed}
             room={<RoomNotices deps={deps} room={room} />}
             roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
             roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
