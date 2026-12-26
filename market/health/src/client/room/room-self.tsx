@@ -1,8 +1,23 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { BedDouble, CircleAlert, CircleCheck, Droplets, Haze, History, ScanLine, Thermometer, Wind } from "lucide-react";
+import {
+  BedDouble,
+  CircleAlert,
+  CircleCheck,
+  DoorOpen,
+  Droplets,
+  Haze,
+  History,
+  LockKeyhole,
+  Moon,
+  ScanLine,
+  Thermometer,
+  Wind,
+} from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
+import { Need } from "../devices/visit/ticket.tsx";
+import { Fold } from "../fold.tsx";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import type { AirLevel } from "../lib/health/score/room/bands.ts";
 import { metricName } from "../names.ts";
@@ -622,6 +637,14 @@ export function RoomNotices({ deps, room }: { deps: Deps; room: RoomView }) {
   );
 }
 
+const senses = (): [ReactNode, string][] => [
+  [ICONS["x:room_temperature"], t("Temperature")],
+  [ICONS["x:room_humidity"], t("Humidity")],
+  [ICONS["x:room_co2"], "CO₂"],
+  [ICONS["x:room_pm25"], "PM2.5"],
+  [<BedDouble key="bed" />, t("Sleep")],
+];
+
 export function RoomSelf({
   deps,
   device,
@@ -675,63 +698,92 @@ export function RoomSelf({
       ) : (
         <>
           <RoomNotices deps={deps} room={room} />
-          <div className="h-room-in">
-            <section className="h-room-hero">
-              <span className="h-room-mark" aria-hidden="true">
-                <BedDouble />
-              </span>
-              <h2>{t("Sleep Room")}</h2>
+          <div className="h-room-join">
+            <RoomScene label={t("Sleep Room")} name={place.name} />
+            <section className="h-card">
+              <ul className="h-senses">
+                {senses().map(([icon, name]) => (
+                  <li key={name}>
+                    <span className="h-air-i" aria-hidden="true">
+                      {icon}
+                    </span>
+                    {name}
+                  </li>
+                ))}
+              </ul>
+              <p className="h-note">{t("Recorded all night. Your report is ready in the morning.")}</p>
+            </section>
+            <section className="h-card">
+              <ul className="h-needs">
+                <Need
+                  icon={<LockKeyhole />}
+                  title={t("The room’s data goes only to you while you’re checked in")}
+                  note={t("If you ask the Health Assistant about your stay, it can be sent to the AI service.")}
+                />
+                <Need
+                  icon={<Moon />}
+                  title={t("It joins your sleep record")}
+                  note={t("Heart rate, HRV, breathing and sleep from the Eight Sleep.")}
+                />
+                <Need
+                  icon={<DoorOpen />}
+                  title={t("Tap “Leave Room” when you go")}
+                  note={t("Otherwise the next guest’s data is recorded as yours.")}
+                />
+              </ul>
+            </section>
+            <Fold title={t("Learn more")}>
               <p>
                 {t("This room’s sensors record around the clock. While you’re checked in, PhysiMind shows the readings from your stay.")}
               </p>
-            </section>
-            <section className="h-room-what" aria-labelledby="h-room-what-h">
-              <h3 id="h-room-what-h">{t("This room’s data")}</h3>
-              <ul>
-                {AIR_CODES.map((code) => (
-                  <li key={code}>
+              <section className="h-room-what" aria-labelledby="h-room-what-h">
+                <h3 id="h-room-what-h">{t("This room’s data")}</h3>
+                <ul>
+                  {AIR_CODES.map((code) => (
+                    <li key={code}>
+                      <span className="h-air-i" aria-hidden="true">
+                        {ICONS[code]}
+                      </span>
+                      <span>{metricName(code, code)}</span>
+                    </li>
+                  ))}
+                  <li>
                     <span className="h-air-i" aria-hidden="true">
-                      {ICONS[code]}
+                      <BedDouble />
                     </span>
-                    <span>{metricName(code, code)}</span>
+                    <span>
+                      Eight Sleep
+                      <small>
+                        {place.sides.length === 2
+                          ? t("Heart rate, HRV, breathing and sleep, for each side of the bed, once it’s turned on")
+                          : t("Heart rate, HRV, breathing and sleep, once it’s turned on")}
+                      </small>
+                    </span>
                   </li>
-                ))}
-                <li>
-                  <span className="h-air-i" aria-hidden="true">
-                    <BedDouble />
-                  </span>
-                  <span>
-                    Eight Sleep
-                    <small>
-                      {place.sides.length === 2
-                        ? t("Heart rate, HRV, breathing and sleep, for each side of the bed, once it’s turned on")
-                        : t("Heart rate, HRV, breathing and sleep, once it’s turned on")}
-                    </small>
-                  </span>
-                </li>
-              </ul>
-            </section>
-            <section className="h-room-what h-room-how" aria-labelledby="h-room-know-h">
-              <h3 id="h-room-know-h">{t("Before you check in")}</h3>
-              <ul className="h-room-know">
-                <li>
-                  {t(
-                    "One person at a time can be checked in to a room. Data from the room’s sensors goes only to the account that is checked in.",
-                  )}
-                </li>
-                <li>
-                  {t(
-                    "Your stay doesn’t end by itself. Tap “Leave Room” when you leave, or data from whoever sleeps here next is recorded as yours.",
-                  )}
-                </li>
-                <li>
-                  {t(
-                    "While you’re checked in, your heart rate, HRV, breathing and sleep from the Eight Sleep are also added to your Dashboard and Sleep page.",
-                  )}
-                </li>
-                <li>{t("If you ask the Health Assistant about your stay, data from the room can be sent to the AI service.")}</li>
-              </ul>
-            </section>
+                </ul>
+              </section>
+              <section className="h-room-what h-room-how" aria-labelledby="h-room-know-h">
+                <h3 id="h-room-know-h">{t("Before you check in")}</h3>
+                <ul className="h-room-know">
+                  <li>
+                    {t(
+                      "One person at a time can be checked in to a room. Data from the room’s sensors goes only to the account that is checked in.",
+                    )}
+                  </li>
+                  <li>
+                    {t(
+                      "Your stay doesn’t end by itself. Tap “Leave Room” when you leave, or data from whoever sleeps here next is recorded as yours.",
+                    )}
+                  </li>
+                  <li>
+                    {t(
+                      "While you’re checked in, your heart rate, HRV, breathing and sleep from the Eight Sleep are also added to your Dashboard and Sleep page.",
+                    )}
+                  </li>
+                  <li>{t("If you ask the Health Assistant about your stay, data from the room can be sent to the AI service.")}</li>
+                </ul>
+              </section>
+            </Fold>
           </div>
           <div className="h-room-go h-room-dock">
             {cur ? (

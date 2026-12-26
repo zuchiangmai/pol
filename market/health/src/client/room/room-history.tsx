@@ -1,7 +1,9 @@
 import { domain, fmt } from "@pol/locale/words";
 import { BedDouble, ChevronRight, Info } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { roomNightData } from "../chat/chat-room.ts";
 import type { Deps } from "../deps.ts";
+import { Fold } from "../fold.tsx";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import type { RoomReport } from "../lib/health/db/room-report.ts";
 import { clockNights } from "../lib/health/score/room/report.ts";
@@ -9,10 +11,11 @@ import { metricName } from "../names.ts";
 import { Failed, RowButton, TopBar, Waiting } from "../parts.tsx";
 import { Farewell, takeLeft } from "./door.tsx";
 import { Mattress } from "./mattress.tsx";
-import { NightReport, StaySummary, useRoomReport } from "./night-report.tsx";
+import { AskAssistant, StaySummary, useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, summaryOf, withUnit, zoneOf } from "./room-chart.tsx";
 import { HistoryButton, RoomCardFrame, RoomScene } from "./room-scene.tsx";
 import { AirRows, Beds, Now, type RoomSpan, sizeFor, Trend } from "./room-self.tsx";
+import { StayNights } from "./stay-flowers.tsx";
 
 const t = domain("health");
 
@@ -266,25 +269,34 @@ export function PastStayPage({
           <Farewell name={stay.name} nights={days.length} report={view.report} time={stayedFor(stay.to - stay.from)} />
         ) : null}
         {view.failed || noAverages || noNights ? <Failed title={t("Can’t read the data.")} /> : null}
+        <StayNights deps={deps} stay={span} name={stay.name} view={view} now={Date.now()} />
         {view.report?.nights.length ? (
           <>
+            <AskAssistant
+              deps={deps}
+              label={t("Sleep Room · {day}", { day: datesOf(stay) })}
+              text={() => (view.report?.nights ?? []).map((n) => roomNightData(n, stay.name)).join("\n")}
+            />
             <StaySummary report={view.report} nights={days.length} ms={stay.to - stay.from} />
-            <NightReport deps={deps} stay={span} name={stay.name} view={view} first={[]} setFirst={null} past />
           </>
         ) : null}
-        {readings.length ? (
-          <section className="h-past-avg" aria-labelledby="h-past-avg-h">
-            <h2 id="h-past-avg-h">{t("Averages for this stay")}</h2>
-            <Now readings={readings} pick={setCode} picked={shown} />
-          </section>
-        ) : avg && !stay.bed ? (
+        {readings.length || stay.bed ? (
+          <Fold title={t("Room data")} lazy>
+            {readings.length ? (
+              <section className="h-past-avg" aria-labelledby="h-past-avg-h">
+                <h2 id="h-past-avg-h">{t("Averages for this stay")}</h2>
+                <Now readings={readings} pick={setCode} picked={shown} />
+              </section>
+            ) : null}
+            {readings.length ? <Trend key={stay.stay} deps={deps} stay={span} code={shown} readings={readings} past /> : null}
+            {stay.bed ? <Beds deps={deps} stay={span} readings={readings} first={[]} setFirst={null} past /> : null}
+            {stay.bed ? <Mattress deps={deps} stay={span} readings={nights} past /> : null}
+          </Fold>
+        ) : avg ? (
           <p className="h-help">{t("No data in this period yet.")}</p>
-        ) : avg || noAverages ? null : (
+        ) : noAverages ? null : (
           <Waiting title={t("Loading…")} soon />
         )}
-        {readings.length ? <Trend key={stay.stay} deps={deps} stay={span} code={shown} readings={readings} past /> : null}
-        {stay.bed ? <Beds deps={deps} stay={span} readings={readings} first={[]} setFirst={null} past /> : null}
-        {stay.bed ? <Mattress deps={deps} stay={span} readings={nights} past /> : null}
       </div>
     </div>
   );

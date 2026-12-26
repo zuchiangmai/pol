@@ -1,18 +1,23 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, MessageCircle } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Flower2, HeartPulse, MessageCircle, Wind } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Stat } from "../board/sleep-page.tsx";
 import { roomNightData } from "../chat/chat-room.ts";
 import type { Deps } from "../deps.ts";
+import { Fold } from "../fold.tsx";
 import type { RoomReport } from "../lib/health/db/room-report.ts";
 import { type AirNight, type Finding, isGood, type RoomNight, type Vital } from "../lib/health/score/room/report.ts";
 import { metricName } from "../names.ts";
 import { Duration } from "../value.tsx";
+import { morningOf, paceOf } from "./greeting-when.ts";
+import type { Told } from "./night-heading.ts";
+import { NightRhythm } from "./night-rhythm.tsx";
+import { NightSky } from "./night-sky.tsx";
 import { type Mark, NightTimeline } from "./night-timeline.tsx";
 import { num, withUnit } from "./room-chart.tsx";
 import type { RoomSpan, Side } from "./room-self.tsx";
-import { dayText, findingText, spanClock, stageName, together, vitalName, vitalValue, zoneOfNight } from "./room-words.ts";
+import { dayText, findingText, stageName, together, vitalName, vitalValue, zoneOfNight } from "./room-words.ts";
 
 const t = domain("health");
 
@@ -257,202 +262,260 @@ function Card({ title, about, children }: { title: string; about?: string | unde
 
 const marksOf = (n: RoomNight): Mark[] => n.findings.flatMap((f) => ("code" in f ? [{ code: f.code, from: f.from, to: f.to }] : []));
 
+const toNote = (n: number): string => t("{n, plural, one {# thing to note} other {# things to note}}", { n });
+
+function vitalsNote(n: RoomNight): string {
+  const worse = n.vitals.filter((v) => v.worse).length;
+  if (worse) return toNote(worse);
+  const known = n.vitals.filter((v) => v.usual !== null);
+  if (known.length) return known.some((v) => v.off) ? t("Nothing to flag") : t("As usual");
+  const nights = Math.max(...n.vitals.map((v) => v.nights));
+  return n.brief
+    ? ""
+    : t("{n, plural, one {Compared after # more night} other {Compared after # more nights}}", { n: USUAL_AFTER - nights });
+}
+
+function airNote(n: RoomNight): string {
+  const off = n.findings.filter((f) => "code" in f).length;
+  return off ? toNote(off) : n.air.some((a) => a.enough) ? t("Nothing to flag") : t("Not enough data to judge");
+}
+
+export function AskAssistant({ deps, label, text }: { deps: Deps; label: string; text: () => string }) {
+  const online = useOnline(deps);
+  const ask = () => {
+    deps.draft.put({ text: t("Explain this Sleep Room report."), data: { label, text: text() } });
+    deps.shell.go("health/chat/new");
+  };
+  return (
+    <div className="h-nr-ask">
+      <Button variant="secondary" disabled={!online} onClick={ask}>
+        <MessageCircle aria-hidden="true" />
+        {t("Ask the Health Assistant about this")}
+      </Button>
+      <small>
+        {online
+          ? t("Puts the numbers shown here in a new chat. They go to the AI service once you send it.")
+          : t("Needs an internet connection.")}
+      </small>
+    </div>
+  );
+}
+
+export function SideAsk({ setFirst }: { setFirst: (side: Side) => void }) {
+  return (
+    <div className="h-nr-side">
+      <p>{t("Someone slept on each side of the bed. Which side is yours?")}</p>
+      <div>
+        <Button variant="secondary" onClick={() => setFirst("left")}>
+          {t("Left side")}
+        </Button>
+        <Button variant="secondary" onClick={() => setFirst("right")}>
+          {t("Right side")}
+        </Button>
+      </div>
+      <small>{t("Your Dashboard and Sleep page will use that side too. You can change it below.")}</small>
+    </div>
+  );
+}
+
+function SleepCard({ n, past }: { n: RoomNight; past: boolean }) {
+  const { sleep } = n;
+  if (!sleep) return null;
+  return (
+    <Card
+      title={t("Sleep")}
+      about={n.basis === "own" && n.source ? t("From {source}", { source: n.source }) : n.basis === "bed" ? "Eight Sleep" : undefined}
+    >
+      <div className="h-slp-key">
+        <Stat label={sleep.asleepMs === null ? t("In bed") : t("Asleep")}>
+          <Duration ms={sleep.asleepMs ?? sleep.bedMs} />
+        </Stat>
+        {sleep.efficiency !== null ? (
+          <Stat label={t("Efficiency")}>
+            {num(Math.round(sleep.efficiency))}
+            <small>%</small>
+          </Stat>
+        ) : null}
+        {n.wakes !== null ? <Stat label={t("Times awake")}>{num(n.wakes)}</Stat> : null}
+      </div>
+      <Stages n={n} />
+      {n.bedAsleepMs !== null ? (
+        <p className="h-nr-also">
+          {t("Eight Sleep recorded")} <Duration ms={n.bedAsleepMs} />
+        </p>
+      ) : null}
+      {n.cut && sleep.efficiency === null ? (
+        <p className="h-nr-also">
+          {t("Eight Sleep lost its connection for part of this night. Time in bed may be incomplete, so no efficiency is shown.")}
+        </p>
+      ) : sleep.efficiency !== null && n.basis === "bed" && !n.stages.length ? (
+        <p className="h-nr-also">{t("Eight Sleep notices you leaving bed 10–30 minutes late, so efficiency can read a little low.")}</p>
+      ) : null}
+      {n.early ? (
+        <p className="h-nr-also">
+          {past
+            ? t("The stay ended before Eight Sleep finished this night’s result, so the sleep time may be too low.")
+            : t("This may still change until Eight Sleep sends the night’s result, usually within an hour of getting up.")}
+        </p>
+      ) : null}
+    </Card>
+  );
+}
+
+function Vitals({ n }: { n: RoomNight }) {
+  const young = n.vitals.some((v) => v.usual !== null && v.nights < SETTLED_AFTER);
+  const plain = t("Measured from whoever slept in this bed. Not a diagnosis.");
+  return (
+    <Fold icon={<HeartPulse />} title={t("Heart and breathing")} sub={vitalsNote(n)}>
+      <ul className="h-nr-m">
+        {n.vitals.map((v) => (
+          <VitalRow key={v.key} v={v} plain={n.brief} />
+        ))}
+      </ul>
+      <p className="h-nr-also">{young ? together(plain, t("Your usual is still taking shape: it settles after 14 nights.")) : plain}</p>
+    </Fold>
+  );
+}
+
+function Air({ n }: { n: RoomNight }) {
+  const thin = n.air.every((a) => !a.enough);
+  return (
+    <Fold
+      icon={<Wind />}
+      title={
+        n.kind === "stay"
+          ? t("The room in this time")
+          : n.sleep && (n.kind === "nap" || !n.brief)
+            ? t("The room while you slept")
+            : t("The room overnight")
+      }
+      sub={airNote(n)}
+    >
+      <ul className="h-nr-m">
+        {n.air.map((a) => (
+          <AirRow key={a.code} a={a} hush={thin} />
+        ))}
+      </ul>
+      {thin ? <p className="h-nr-also">{t("Too little data to judge yet. It takes at least 2 hours.")}</p> : null}
+    </Fold>
+  );
+}
+
+export function NightView({
+  deps,
+  stay,
+  name,
+  report,
+  n,
+  told,
+  id,
+}: {
+  deps: Deps;
+  stay: RoomSpan;
+  name: string;
+  report: RoomReport;
+  n: RoomNight;
+  told: Told & { morning: boolean };
+  id?: string;
+}) {
+  const zone = zoneOfNight(n.window);
+  const { past } = told;
+  const pace = paceOf(n);
+  const state = morningOf(n, false, told.now);
+  const lead =
+    n.kind === "night" && !n.sleep && !report.unsure
+      ? past
+        ? t("There’s no sleep record for this night, so this covers 22:00–07:00.")
+        : t("There’s no sleep record for this night, so this covers 22:00–07:00. Turn on the Eight Sleep to see your sleep here too.")
+      : n.findings.some((f) => f.id === "vitals")
+        ? t("Some of your body data was different from your usual. Please look below first.")
+        : told.morning && state === "calm" && !report.unsure
+          ? t("Notice how your body feels today.")
+          : null;
+  return (
+    <div className="h-nr">
+      <NightSky n={n} told={told} asking={report.unsure} {...(id ? { id } : {})}>
+        {lead ? <p>{lead}</p> : null}
+      </NightSky>
+      {n.findings.length ? (
+        <Card title={t("What stood out")}>
+          <Findings list={n.findings} zone={zone} />
+        </Card>
+      ) : null}
+      {n.vitals.length || n.air.length ? (
+        <div className="h-folds">
+          {n.vitals.length ? <Vitals n={n} /> : null}
+          {n.air.length ? <Air n={n} /> : null}
+          {pace !== null ? (
+            <Fold icon={<Flower2 />} title={t("Breathing rhythm")} sub={vitalValue("breath", pace)} lazy>
+              <NightRhythm pace={pace} />
+            </Fold>
+          ) : null}
+        </div>
+      ) : null}
+      <Fold title={n.kind === "night" ? t("The whole night") : t("The whole time")} lazy>
+        <SleepCard n={n} past={past} />
+        <NightTimeline
+          deps={deps}
+          room={stay.room}
+          window={n.window}
+          stages={n.stages}
+          marks={marksOf(n)}
+          side={report.side}
+          heard={stay.winTo ?? null}
+          zone={zone}
+          fresh={n}
+          title={t("Moment by moment")}
+        />
+      </Fold>
+      <AskAssistant deps={deps} label={t("Sleep Room · {day}", { day: dayText(n.day) })} text={() => roomNightData(n, name)} />
+    </div>
+  );
+}
+
 export function NightReport({
   deps,
   stay,
   name,
   view,
-  first,
-  setFirst,
-  past = false,
+  now,
+  morning,
 }: {
   deps: Deps;
   stay: RoomSpan;
   name: string;
   view: ReportView;
-  first: Side[];
-  setFirst: ((side: Side) => void) | null;
-  past?: boolean;
+  now: number;
+  morning: boolean;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
-  const online = useOnline(deps);
   const id = useId();
   const nights = view.report?.nights ?? [];
-  const n = nights.find((x) => x.day === picked) ?? nights.at(-1);
+  const last = nights.at(-1);
+  const n = nights.find((x) => x.day === picked) ?? last;
   if (!n || !view.report) return null;
-  const zone = zoneOfNight(n.window);
-  const { sleep } = n;
-  const latest = n === nights.at(-1) && !past;
-  const thin = n.air.every((a) => !a.enough);
-  const heading =
-    n.kind === "stay"
-      ? n.window.start - stay.from >= TICK_MS
-        ? t("Last 24 hours")
-        : past
-          ? t("This stay")
-          : t("Since you checked in")
-      : n.kind === "nap"
-        ? t("Nap")
-        : latest
-          ? t("Latest night")
-          : dayText(n.day);
-  const span = spanClock(n.window.start, n.window.end, zone);
-  const young = n.vitals.some((v) => v.usual !== null && v.nights < SETTLED_AFTER);
-  const ask = () => {
-    deps.draft.put({
-      text: t("Explain this Sleep Room report."),
-      data: { label: t("Sleep Room · {day}", { day: dayText(n.day) }), text: roomNightData(n, name) },
-    });
-    deps.shell.go("health/chat/new");
+  const pick = (day: string) => {
+    setPicked(day);
+    document.getElementById(id)?.scrollIntoView?.({ block: "center" });
   };
   return (
-    <section className="h-nr" aria-labelledby={id}>
-      <header className="h-nr-h">
-        <h2 id={id}>{heading}</h2>
-        <p>
-          {latest || n.kind !== "night" ? `${dayText(n.day)} · ` : ""}
-          {span}
-        </p>
-        {n.early ? <span className="h-tag">{t("Early result")}</span> : null}
-      </header>
-      {nights.length > 1 || view.older ? <Days nights={nights} day={n.day} pick={setPicked} older={view.older} /> : null}
-      {view.report.unsure && setFirst && !first.length ? (
-        <div className="h-nr-side">
-          <p>{t("Someone slept on each side of the bed. Which side is yours?")}</p>
-          <div>
-            <Button variant="secondary" onClick={() => setFirst("left")}>
-              {t("Left side")}
-            </Button>
-            <Button variant="secondary" onClick={() => setFirst("right")}>
-              {t("Right side")}
-            </Button>
-          </div>
-          <small>{t("Your Dashboard and Sleep page will use that side too. You can change it below.")}</small>
-        </div>
-      ) : null}
-      <div className="h-nr-g">
-        <div className="h-nr-c">
-          {sleep ? (
-            <Card
-              title={t("Sleep")}
-              about={
-                n.basis === "own" && n.source ? t("From {source}", { source: n.source }) : n.basis === "bed" ? "Eight Sleep" : undefined
-              }
-            >
-              <div className="h-slp-key">
-                <Stat label={sleep.asleepMs === null ? t("In bed") : t("Asleep")}>
-                  <Duration ms={sleep.asleepMs ?? sleep.bedMs} />
-                </Stat>
-                {sleep.efficiency !== null ? (
-                  <Stat label={t("Efficiency")}>
-                    {num(Math.round(sleep.efficiency))}
-                    <small>%</small>
-                  </Stat>
-                ) : null}
-                {n.wakes !== null ? <Stat label={t("Times awake")}>{num(n.wakes)}</Stat> : null}
-              </div>
-              <Stages n={n} />
-              {n.bedAsleepMs !== null ? (
-                <p className="h-nr-also">
-                  {t("Eight Sleep recorded")} <Duration ms={n.bedAsleepMs} />
-                </p>
-              ) : null}
-              {n.cut && sleep.efficiency === null ? (
-                <p className="h-nr-also">
-                  {t("Eight Sleep lost its connection for part of this night. Time in bed may be incomplete, so no efficiency is shown.")}
-                </p>
-              ) : sleep.efficiency !== null && n.basis === "bed" && !n.stages.length ? (
-                <p className="h-nr-also">
-                  {t("Eight Sleep notices you leaving bed 10–30 minutes late, so efficiency can read a little low.")}
-                </p>
-              ) : null}
-              {n.early ? (
-                <p className="h-nr-also">
-                  {past
-                    ? t("The stay ended before Eight Sleep finished this night’s result, so the sleep time may be too low.")
-                    : t("This may still change until Eight Sleep sends the night’s result, usually within an hour of getting up.")}
-                </p>
-              ) : null}
-            </Card>
-          ) : null}
-          {n.findings.length ? (
-            <Card title={t("What stood out")}>
-              <Findings key={n.day} list={n.findings} zone={zone} />
-            </Card>
-          ) : null}
-        </div>
-        <div className="h-nr-c">
-          {n.vitals.length ? (
-            <Card title={t("Heart and breathing")} about="Eight Sleep">
-              <ul className="h-nr-m">
-                {n.vitals.map((v) => (
-                  <VitalRow key={v.key} v={v} plain={n.brief} />
-                ))}
-              </ul>
-              <p className="h-nr-also">
-                {young
-                  ? together(
-                      t("Measured from whoever slept in this bed. Not a diagnosis."),
-                      t("Your usual is still taking shape: it settles after 14 nights."),
-                    )
-                  : t("Measured from whoever slept in this bed. Not a diagnosis.")}
-              </p>
-            </Card>
-          ) : null}
-          {n.air.length ? (
-            <Card
-              title={
-                n.kind === "stay"
-                  ? t("The room in this time")
-                  : sleep && (n.kind === "nap" || !n.brief)
-                    ? t("The room while you slept")
-                    : t("The room overnight")
-              }
-            >
-              <ul className="h-nr-m">
-                {n.air.map((a) => (
-                  <AirRow key={a.code} a={a} hush={thin} />
-                ))}
-              </ul>
-              {thin ? <p className="h-nr-also">{t("Too little data to judge yet. It takes at least 2 hours.")}</p> : null}
-              {sleep || view.report.unsure || n.kind === "stay" ? null : (
-                <p className="h-nr-also">
-                  {past
-                    ? t("There’s no sleep record for this night, so this covers 22:00–07:00.")
-                    : t(
-                        "There’s no sleep record for this night, so this covers 22:00–07:00. Turn on the Eight Sleep to see your sleep here too.",
-                      )}
-                </p>
-              )}
-            </Card>
-          ) : null}
-        </div>
-      </div>
-      <NightTimeline
+    <>
+      <NightView
         key={n.day}
         deps={deps}
-        room={stay.room}
-        window={n.window}
-        stages={n.stages}
-        marks={marksOf(n)}
-        side={view.report.side}
-        heard={stay.winTo ?? null}
-        zone={zone}
-        fresh={n}
-        title={n.kind === "night" ? t("The whole night") : t("The whole time")}
+        stay={stay}
+        name={name}
+        report={view.report}
+        n={n}
+        told={{ now, from: stay.from, past: false, morning: morning && n === last }}
+        id={id}
       />
-      <div className="h-nr-ask">
-        <Button variant="secondary" disabled={!online} onClick={ask}>
-          <MessageCircle aria-hidden="true" />
-          {t("Ask the Health Assistant about this")}
-        </Button>
-        <small>
-          {online
-            ? t("Puts the numbers shown here in a new chat. They go to the AI service once you send it.")
-            : t("Needs an internet connection.")}
-        </small>
-      </div>
-    </section>
+      {nights.length > 1 || view.older ? (
+        <Fold title={t("Earlier nights")}>
+          <Days nights={nights} day={n.day} pick={pick} older={view.older} />
+        </Fold>
+      ) : null}
+    </>
   );
 }
 
@@ -465,7 +528,7 @@ export function StaySummary({ report, nights, ms }: { report: RoomReport; nights
   const best = slept.reduce<(typeof slept)[number] | null>((a, b) => (a && a.ms >= b.ms ? a : b), null);
   const noted = notedOf(report);
   return (
-    <Card title={t("Your stay at a glance")}>
+    <Fold title={t("Your stay at a glance")}>
       <div className="h-slp-key">
         {nights ? (
           <Stat label={t("Nights")}>{num(nights)}</Stat>
@@ -495,6 +558,6 @@ export function StaySummary({ report, nights, ms }: { report: RoomReport; nights
         ) : null}
       </div>
       {report.more ? <p className="h-nr-also">{t("Sleep and notes cover the last {n, number} nights.", { n: full.length })}</p> : null}
-    </Card>
+    </Fold>
   );
 }

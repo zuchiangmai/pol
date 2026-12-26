@@ -3,22 +3,35 @@ import { type ReactNode, useState } from "react";
 
 export function Fold({
   title,
+  icon,
+  sub,
   note,
   open = false,
   lazy = false,
   children,
 }: {
-  title: string;
+  title: ReactNode;
+  icon?: ReactNode;
+  sub?: ReactNode;
   note?: ReactNode;
   open?: boolean;
   lazy?: boolean;
   children: ReactNode;
 }) {
   const [seen, setSeen] = useState(open || !lazy);
+  const [start] = useState(open);
   return (
-    <details className="h-unfold" open={open || undefined} onToggle={(e) => e.currentTarget.open && setSeen(true)}>
+    <details className="h-unfold" open={start || undefined} onToggle={(e) => e.currentTarget.open && setSeen(true)}>
       <summary>
-        <span className="h-unfold-t">{title}</span>
+        {icon ? (
+          <span className="h-ico" aria-hidden="true">
+            {icon}
+          </span>
+        ) : null}
+        <span className="h-unfold-t">
+          {title}
+          {sub ? <small>{sub}</small> : null}
+        </span>
         {note ? <span className="h-unfold-n">{note}</span> : null}
         <ChevronDown aria-hidden="true" />
       </summary>

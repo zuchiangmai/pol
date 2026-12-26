@@ -1,0 +1,127 @@
+import { domain, fmt } from "@pol/locale/words";
+import { type ReactNode, useId } from "react";
+import type { RoomNight, RoomStage } from "../lib/health/score/room/report.ts";
+import { metricName } from "../names.ts";
+import { Duration } from "../value.tsx";
+import { leadOf, type Told } from "./night-heading.ts";
+import { dayText, spanClock, stageName, zoneOfNight } from "./room-words.ts";
+
+const t = domain("health");
+
+const ROWS: readonly RoomStage[] = ["awake", "rem", "light", "deep"];
+const EDGE = 16;
+const STEPS_H = [1, 2, 3, 4, 6, 12];
+const HOUR_MS = 3_600_000;
+
+const airName = (code: string): string => (code === "x:room_co2" ? "CO₂" : code === "x:room_pm25" ? "PM2.5" : metricName(code, code));
+
+function hoursIn({ start, end, tz }: RoomNight["window"]): number[] {
+  const step = (STEPS_H.find((h) => (end - start) / (h * HOUR_MS) <= 4) ?? 24) * HOUR_MS;
+  const off = tz * 60_000;
+  const out: number[] = [];
+  for (let at = Math.ceil((start + off) / step) * step - off; at < end; at += step) out.push(at);
+  return out;
+}
+
+function Track({ n, zone }: { n: RoomNight; zone: string }) {
+  const { start, end } = n.window;
+  const pct = (at: number) => ((Math.min(Math.max(at, start), end) - start) / (end - start)) * 100;
+  const box = (from: number, to: number) => ({ insetInlineStart: `${pct(from)}%`, inlineSize: `${pct(to) - pct(from)}%` });
+  const off = n.findings.flatMap((f) => ("code" in f ? [f] : []));
+  const used = ROWS.filter((s) => n.stages.some((x) => x.stage === s));
+  if (!used.length && !n.sleep && !off.length) return null;
+  return (
+    <>
+      <div className="h-sky-c">
+        {n.stages.length ? (
+          <div className="h-sky-s" aria-hidden="true">
+            {n.stages.map((s) => (
+              <span
+                key={s.start}
+                data-stage={s.stage}
+                style={{ ...box(s.start, s.end), insetBlockStart: `${ROWS.indexOf(s.stage) * 25}%` }}
+              />
+            ))}
+          </div>
+        ) : n.sleep ? (
+          <div className="h-sky-s" data-bed="" aria-hidden="true">
+            <span style={box(n.sleep.start, n.sleep.end)} />
+          </div>
+        ) : null}
+        {off.map((f) => {
+          const vals = { name: airName(f.code), span: spanClock(f.from, f.to, zone) };
+          return (
+            <div key={f.id} className="h-sky-a">
+              <p>{f.way === "over" ? t("{name} high, {span}", vals) : t("{name} low, {span}", vals)}</p>
+              <div aria-hidden="true">
+                <span style={box(f.from, f.to)} />
+              </div>
+            </div>
+          );
+        })}
+        <div className="h-sky-x" aria-hidden="true">
+          <span data-at="start">{fmt.clock(start, zone)}</span>
+          {hoursIn(n.window)
+            .filter((at) => pct(at) > EDGE && pct(at) < 100 - EDGE)
+            .map((at) => (
+              <span key={at} style={{ insetInlineStart: `${pct(at)}%` }}>
+                {fmt.clock(at, zone)}
+              </span>
+            ))}
+          <span data-at="end">{fmt.clock(end, zone)}</span>
+        </div>
+      </div>
+      <ul className="h-sky-k">
+        {used.map((s) => (
+          <li key={s} data-stage={s}>
+            {stageName(s)}
+            <span className="visually-hidden">
+              {" "}
+              <Duration ms={n.stages.filter((x) => x.stage === s).reduce((a, x) => a + x.end - x.start, 0)} />
+            </span>
+          </li>
+        ))}
+        {!used.length && n.sleep ? <li data-stage="bed">{t("In bed")}</li> : null}
+        {off.length ? <li data-stage="air">{t("Longest time out of range")}</li> : null}
+      </ul>
+    </>
+  );
+}
+
+export function NightSky({
+  n,
+  told,
+  asking,
+  id,
+  children,
+}: {
+  n: RoomNight;
+  told: Told & { morning: boolean };
+  asking: boolean;
+  id?: string;
+  children?: ReactNode;
+}) {
+  const own = useId();
+  const zone = zoneOfNight(n.window);
+  const day = dayText(n.day);
+  const lead = asking && n.kind === "night" && !n.sleep ? day : leadOf(n, told);
+  const span = spanClock(n.window.start, n.window.end, zone);
+  return (
+    <section className="h-sky" aria-labelledby={id ?? own}>
+      <header>
+        <h2 id={id ?? own}>{lead}</h2>
+        {n.sleep ? (
+          <p className="h-sky-v">
+            <Duration ms={n.sleep.asleepMs ?? n.sleep.bedMs} />
+          </p>
+        ) : null}
+        <p className="h-sky-d">
+          {lead.includes(day) ? span : `${day} · ${span}`}
+          {n.early ? <span className="h-sky-e">{t("Early result")}</span> : null}
+        </p>
+        {children}
+      </header>
+      <Track n={n} zone={zone} />
+    </section>
+  );
+}

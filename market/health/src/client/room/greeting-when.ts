@@ -8,7 +8,7 @@ const NOON = 12 * 60;
 const EVENING = 21 * 60;
 const PACE: readonly [number, number] = [6, 30];
 
-type GreetingKind = "arrive" | "morning" | "evening" | "late" | null;
+export type GreetingKind = "arrive" | "morning" | "evening" | "late" | null;
 
 export function greetingOf({ from, now, minute }: { from: number; now: number; minute: number }): GreetingKind {
   if (now - from < ARRIVED_MS) return "arrive";
@@ -17,11 +17,13 @@ export function greetingOf({ from, now, minute }: { from: number; now: number; m
   return minute < NOON && from < now - (minute - DAWN) * MIN ? "morning" : null;
 }
 
+export const isRecent = (n: Pick<RoomNight, "window">, now: number): boolean => now - n.window.end <= RECENT_MS;
+
 export type Morning = "side" | "wait" | "note" | "early" | "air" | "calm";
 
 export function morningOf(night: RoomNight | undefined, unsure: boolean, now: number): Morning {
   if (unsure) return "side";
-  if (!night || now - night.window.end > RECENT_MS) return "wait";
+  if (!night || !isRecent(night, now)) return "wait";
   if (night.findings.some((f) => f.id === "vitals")) return "note";
   if (night.early) return "early";
   return night.findings.some((f) => f.id.startsWith("air:")) ? "air" : "calm";

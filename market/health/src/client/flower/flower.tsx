@@ -13,7 +13,6 @@ export function Flower({
   onEnd,
   beat = null,
   dim = false,
-  ring = null,
   children,
 }: {
   size: number | string;
@@ -22,7 +21,6 @@ export function Flower({
   onEnd?: () => void;
   beat?: number | null;
   dim?: boolean;
-  ring?: number | null;
   children?: ReactNode;
 }) {
   const glow = useRef<HTMLDivElement>(null);
@@ -94,14 +92,8 @@ export function Flower({
   }, [beats, beat]);
 
   return (
-    <div className="h-fl" style={{ inlineSize: size }} data-dim={dim ? "" : undefined} data-ring={ring === null ? undefined : ""}>
+    <div className="h-fl" style={{ inlineSize: size }} data-dim={dim ? "" : undefined}>
       <div className="h-fl-all" aria-hidden="true">
-        {ring === null ? null : (
-          <svg viewBox="0 0 100 100" aria-hidden="true">
-            <circle cx="50" cy="50" r="48" />
-            {ring > 0 ? <circle cx="50" cy="50" r="48" pathLength={1} strokeDasharray={`${Math.min(1, ring)} 1`} data-on="" /> : null}
-          </svg>
-        )}
         <div className="h-fl-glow" ref={glow}>
           <div className="h-fl-p h-fl-trail" ref={trail}>
             <Petals />
