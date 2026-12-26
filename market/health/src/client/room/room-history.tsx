@@ -6,6 +6,7 @@ import type { Deps } from "../deps.ts";
 import { Fold } from "../fold.tsx";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import type { RoomReport } from "../lib/health/db/room-report.ts";
+import type { RoomNight } from "../lib/health/score/room/report.ts";
 import { clockNights } from "../lib/health/score/room/report.ts";
 import { metricName } from "../names.ts";
 import { Failed, RowButton, TopBar, Waiting } from "../parts.tsx";
@@ -15,6 +16,7 @@ import { AskAssistant, StaySummary, useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, summaryOf, withUnit, zoneOf } from "./room-chart.tsx";
 import { HistoryButton, RoomCardFrame, RoomScene } from "./room-scene.tsx";
 import { AirRows, Beds, Now, type RoomSpan, sizeFor, Trend } from "./room-self.tsx";
+import { dayText } from "./room-words.ts";
 import { StayNights } from "./stay-flowers.tsx";
 
 const t = domain("health");
@@ -42,6 +44,11 @@ function datesOf(s: RoomPastStay): string {
   const b = day(s.to);
   return a === b ? a : t("{from} – {to}", { from: a, to: b });
 }
+
+const shownDates = (nights: RoomNight[]): string => {
+  const [a, b] = [nights[0], nights.at(-1)];
+  return a && b ? (a.day === b.day ? dayText(a.day) : t("{from} – {to}", { from: dayText(a.day), to: dayText(b.day) })) : "";
+};
 
 const stayedFor = (ms: number): string => {
   const m = Math.max(1, Math.round(ms / MINUTE));
@@ -246,7 +253,7 @@ export function PastStayPage({
   if (stay === undefined)
     return (
       <div className="h-page h-room-page">
-        <TopBar title={t("Sleep Room")} back="page" onBack={back} right={<HistoryButton open={history} />} />
+        <TopBar title={retry ? t("Sleep Room") : null} back="page" onBack={back} right={<HistoryButton open={history} />} />
         {retry ? <Failed title={t("Can’t read the data.")} retry={retry} /> : <Waiting title={t("Loading…")} soon />}
       </div>
     );
@@ -275,7 +282,7 @@ export function PastStayPage({
             <AskAssistant
               stay
               deps={deps}
-              label={t("Sleep Room · {day}", { day: datesOf(stay) })}
+              label={t("Sleep Room · {day}", { day: view.older ? shownDates(view.report.nights) : datesOf(stay) })}
               text={() => (view.report?.nights ?? []).map((n) => roomNightData(n, stay.name)).join("\n")}
             />
             <StaySummary report={view.report} nights={days.length} ms={stay.to - stay.from} />

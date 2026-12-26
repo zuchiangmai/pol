@@ -48,7 +48,7 @@ export function TopBar({
   onBack,
   wide,
 }: {
-  title: string;
+  title: string | null;
   wide?: string | undefined;
   sub?: string | undefined;
   back?: "desk" | "page";
@@ -86,7 +86,11 @@ export function TopBar({
           </h1>
         ) : (
           <h1 ref={head} tabIndex={-1} className={switched ? "visually-hidden" : undefined}>
-            {title}
+            {title ?? (
+              <span className="h-top-wait">
+                <span className="visually-hidden">{t("Opening…")}</span>
+              </span>
+            )}
           </h1>
         )}
         {sub ? <p>{sub}</p> : null}
@@ -144,6 +148,13 @@ export function Waiting({ title, note, soon = false, children }: { title: string
     </div>
   );
 }
+
+export const Opening = ({ title = null, back }: { title?: string | null; back: () => void }) => (
+  <div className="h-page h-self">
+    <TopBar title={title} back="page" onBack={back} />
+    <Waiting title={t("Opening…")} soon />
+  </div>
+);
 
 export function Failed({ title, retry }: { title: string; retry?: () => void }) {
   return (

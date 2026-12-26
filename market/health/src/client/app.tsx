@@ -40,7 +40,7 @@ import { LinkGive, LinkHub, LinkJoin } from "./link/link.tsx";
 import { LinkRecords } from "./link/link-records.tsx";
 import { type DbShut, dbView, groupLatest } from "./model.ts";
 import { More } from "./more.tsx";
-import { copier, Failed, SheetHost, SideNav, Tabs, TopBar, Waiting } from "./parts.tsx";
+import { copier, Failed, Opening, SheetHost, SideNav, Tabs, TopBar, Waiting } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
 import { createPoller, type Poller } from "./poll.ts";
 import { Privacy } from "./privacy.tsx";
@@ -347,13 +347,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             : { back: onCloudPage ? leaveCloud : up, ...(report ? { title: deviceTitle(report) } : {}) })}
         />
       );
-  } else if ((device || secaDevice) && !ready)
-    page = (
-      <div className="h-page">
-        <TopBar title={t("PhysiMind")} back="page" onBack={up} />
-        <Waiting title={t("Opening…")} soon />
-      </div>
-    );
+  } else if ((device || secaDevice) && !ready) page = <Opening title={device ? t("Self-Service Test") : null} back={up} />;
   else if (cloud) page = <CloudReturn key={sub} deps={deps} cloud={cloud} ready={ready} done={cloudDone} back={toMore} />;
   else if (sub === "sleep") {
     const sleepRows = groupLatest(rows ?? []).find((g) => g.category === "sleep")?.rows ?? [];

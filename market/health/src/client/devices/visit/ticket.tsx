@@ -16,14 +16,26 @@ const Plate = ({ kind }: { kind: Kind }) => (
 export const dayWord = (day: string): string =>
   fmt.dateTime(new Date(`${day}T12:00`), { month: "short", day: "numeric", weekday: "short" });
 
-export function Ticket({ kind, nth, day, children, foot }: { kind: Kind; nth: number; day: string; children: ReactNode; foot: ReactNode }) {
+export function Ticket({
+  kind,
+  nth,
+  day,
+  children,
+  foot,
+}: {
+  kind: Kind;
+  nth: number | null;
+  day: string;
+  children: ReactNode;
+  foot: ReactNode;
+}) {
   return (
     <section className="h-tk">
       <div className="h-tk-a">
         <header className="h-tk-h">
           <Plate kind={kind} />
           <h2>
-            {t("Visit {n, number}", { n: nth })}
+            {nth === null ? "\u00a0" : t("Visit {n, number}", { n: nth })}
             <small>{dayWord(day)}</small>
           </h2>
         </header>
@@ -50,10 +62,13 @@ export function Need({ icon, title, note }: { icon: ReactNode; title: ReactNode;
 
 const PHOTO: Record<Kind, Parameters<typeof DevicePhoto>[0]["kind"]> = { seca: "seca", dynamo: "dynamo", fd: "forcedecks", bike: "bike" };
 
+const LIST = { seca: "scans", dynamo: "dynamo", fd: "fd", bike: "rides" } as const;
+
 export function Prepare({ kind, now, needs, mark }: { kind: Kind; now: number; needs: ReactNode; mark?: "power" | undefined }) {
-  const { day, nth } = entryOf(useStampBook(), kind, now, now);
+  const book = useStampBook();
+  const { day, nth } = entryOf(book, kind, now, now);
   return (
-    <Ticket kind={kind} nth={nth} day={day} foot={<ul className="h-needs">{needs}</ul>}>
+    <Ticket kind={kind} nth={book.results[LIST[kind]] ? nth : null} day={day} foot={<ul className="h-needs">{needs}</ul>}>
       <DevicePhoto kind={PHOTO[kind]} mark={mark} />
     </Ticket>
   );

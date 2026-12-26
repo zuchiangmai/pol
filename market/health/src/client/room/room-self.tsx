@@ -2,16 +2,20 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import {
   BedDouble,
+  CalendarClock,
   CircleAlert,
   CircleCheck,
+  Clock,
   DoorOpen,
   Droplets,
   Haze,
   History,
+  LayoutDashboard,
   LockKeyhole,
   Moon,
   ScanLine,
   Thermometer,
+  UserRound,
   Wind,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -70,6 +74,7 @@ export const failText = (code: string): string => {
 
 export interface RoomView {
   loaded: boolean;
+  read: boolean;
   stays: RoomStay[];
   moves: RoomStay[];
   shown: RoomStay | null;
@@ -85,6 +90,7 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
   const [stays, setStays] = useState<RoomStay[]>([]);
   const [moves, setMoves] = useState<RoomStay[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [read, setRead] = useState(false);
   const [readings, setReadings] = useState<RoomReading[]>([]);
   const [first, setFirstSides] = useState<Side[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -105,6 +111,7 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
     setStays(all);
     setMoves(moved);
     setLoaded(true);
+    setRead(ready);
     setReadings((kept) => (got ?? kept).filter((r) => r.at >= (cur?.from ?? 0)));
     setFirstSides(fs);
   }, [deps, ready]);
@@ -153,7 +160,7 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
     },
     [deps, changed, reload],
   );
-  return { loaded, stays, moves, shown: lastStay(stays), readings, first, setFirst, syncing, sync, reload };
+  return { loaded, read, stays, moves, shown: lastStay(stays), readings, first, setFirst, syncing, sync, reload };
 }
 
 export function useSeries(
@@ -548,7 +555,13 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
       ) : null}
       <LastNight view={view} />
       <div className="h-sroom-b">
-        {values.length ? <AirRows rows={values} /> : emptyNote(stay, room.syncing, "h-cat-none")}
+        {values.length ? (
+          <AirRows rows={values} />
+        ) : room.read ? (
+          emptyNote(stay, room.syncing, "h-cat-none")
+        ) : (
+          <Waiting title={t("Loading…")} soon />
+        )}
         {tempSum && trendy ? (
           <div className="h-sroom-trend">
             <p>
@@ -691,7 +704,7 @@ export function RoomSelf({
     }
   };
   return (
-    <div className={`h-page h-self h-room-page${here ? " h-stay-page" : ""}`}>
+    <div className="h-page h-self h-room-page h-stay-page">
       <TopBar title={place.name} back="page" onBack={back} />
       {here ? (
         <StayBody deps={deps} room={room} stay={here} left={(kept) => deps.shell.go(afterStay(here.stay, kept))} changed={changed} />
@@ -733,56 +746,37 @@ export function RoomSelf({
               </ul>
             </section>
             <Fold title={t("Learn more")}>
-              <p>
-                {t("This room’s sensors record around the clock. While you’re checked in, PhysiMind shows the readings from your stay.")}
-              </p>
-              <section className="h-room-what" aria-labelledby="h-room-what-h">
-                <h3 id="h-room-what-h">{t("This room’s data")}</h3>
-                <ul>
-                  {AIR_CODES.map((code) => (
-                    <li key={code}>
-                      <span className="h-air-i" aria-hidden="true">
-                        {ICONS[code]}
-                      </span>
-                      <span>{metricName(code, code)}</span>
-                    </li>
-                  ))}
-                  <li>
-                    <span className="h-air-i" aria-hidden="true">
-                      <BedDouble />
-                    </span>
-                    <span>
-                      Eight Sleep
-                      <small>
-                        {place.sides.length === 2
-                          ? t("Heart rate, HRV, breathing and sleep, for each side of the bed, once it’s turned on")
-                          : t("Heart rate, HRV, breathing and sleep, once it’s turned on")}
-                      </small>
-                    </span>
-                  </li>
-                </ul>
-              </section>
-              <section className="h-room-what h-room-how" aria-labelledby="h-room-know-h">
-                <h3 id="h-room-know-h">{t("Before you check in")}</h3>
-                <ul className="h-room-know">
-                  <li>
-                    {t(
-                      "One person at a time can be checked in to a room. Data from the room’s sensors goes only to the account that is checked in.",
-                    )}
-                  </li>
-                  <li>
-                    {t(
-                      "Your stay doesn’t end by itself. Tap “Leave Room” when you leave, or data from whoever sleeps here next is recorded as yours.",
-                    )}
-                  </li>
-                  <li>
-                    {t(
-                      "While you’re checked in, your heart rate, HRV, breathing and sleep from the Eight Sleep are also added to your Dashboard and Sleep page.",
-                    )}
-                  </li>
-                  <li>{t("If you ask the Health Assistant about your stay, data from the room can be sent to the AI service.")}</li>
-                </ul>
-              </section>
+              <ul className="h-needs">
+                <Need
+                  icon={<Clock />}
+                  title={t("The sensors record around the clock")}
+                  note={t("PhysiMind shows the data from the time you’re checked in.")}
+                />
+                <Need
+                  icon={<BedDouble />}
+                  title="Eight Sleep"
+                  note={
+                    place.sides.length === 2
+                      ? t("Heart rate, HRV, breathing and sleep for each side of the bed, once it’s turned on.")
+                      : t("Heart rate, HRV, breathing and sleep, once it’s turned on.")
+                  }
+                />
+                <Need
+                  icon={<UserRound />}
+                  title={t("One person at a time")}
+                  note={t("The room’s sensor data goes only to the account that is checked in.")}
+                />
+                <Need
+                  icon={<LayoutDashboard />}
+                  title={t("Also on your Dashboard and Sleep page")}
+                  note={t("Data from the Eight Sleep is added there while you’re checked in.")}
+                />
+                <Need
+                  icon={<CalendarClock />}
+                  title={t("Your stay doesn’t end by itself")}
+                  note={t("It goes on until you tap “Leave Room”.")}
+                />
+              </ul>
             </Fold>
           </div>
           <div className="h-room-go h-room-dock">

@@ -33,8 +33,7 @@ export function SelfService({ deps, device, onGot, back }: { deps: Deps; device:
   const expired = st.s === "ok" && left < 0;
   return (
     <div className="h-page h-self">
-      <TopBar title={t("Self-Service Test")} back="page" onBack={back} />
-      <p className="h-dev">{device}</p>
+      <TopBar title={t("Self-Service Test")} sub={device} back="page" onBack={back} />
       {st.s === "working" ? <Waiting soon title={t("Getting a short code…")} /> : null}
       {st.s === "fail" ? (
         st.code === "gone" || st.code === "unconfigured" ? (

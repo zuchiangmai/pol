@@ -99,7 +99,7 @@ function LiveFigures({ sample }: { sample: BikeSample | null }) {
 
 function NoRest() {
   return (
-    <p className="h-notice-t">
+    <p className="h-help">
       {t(
         "There’s no resting heart rate from the last 30 days, so the result will be less precise. The ride is still about 4 minutes. Syncing a watch or ring that measures resting heart rate makes it more accurate.",
       )}

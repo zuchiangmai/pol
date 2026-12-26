@@ -62,6 +62,11 @@ function scanned(scans: readonly BodyScan[], test: Test & { kind: "seca" }): Out
   return { kind: "seca", at: s.start_ms, figures, arcs: evenly(PARTS.map((p) => (parts.includes(p) ? 1 : 0))), parts };
 }
 
+export const measuredBefore = (sessions: readonly FdSession[], uid: string, since: number): boolean => {
+  const trials = sessions.flatMap((s) => s.trials).filter((x) => x.uid === uid);
+  return trials.length > 0 && trials.every((x) => x.start_ms < since - CLOCKS_MS);
+};
+
 function jumped(sessions: readonly FdSession[], test: Test & { kind: "fd" }): Outcome | null {
   const { ids, since } = test;
   const mine = sessions

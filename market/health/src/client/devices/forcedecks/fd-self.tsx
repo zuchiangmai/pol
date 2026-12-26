@@ -10,7 +10,7 @@ import { BirthFields, birthFrom, birthParts, failText, NO_BIRTH, NotSaved, SexFi
 import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";
 import { Finish } from "../visit/finish.tsx";
-import { outcomeOf } from "../visit/outcome.ts";
+import { measuredBefore, outcomeOf } from "../visit/outcome.ts";
 import { PhoneDown } from "../visit/phone-down.tsx";
 import { Need, Prepare } from "../visit/ticket.tsx";
 import type { FdProfile, FdView, FetchResult } from "./fd-self-flow.ts";
@@ -151,15 +151,17 @@ export function FdSelf({
     });
   }, [busyHere, deps, device]);
 
+  const { results } = useStampBook();
+  const fresh = lease === null ? ids : ids.filter((id) => !measuredBefore(results.fd ?? [], id, lease));
+  const late = earlier || fresh.length < ids.length;
   const test = {
     kind: "fd" as const,
     device,
-    ids,
+    ids: fresh,
     since:
       !mine.current && (earlier || st.s === "closed") && lease !== null && lease !== aside && deps.now() - lease < SHOWN_MS ? lease : null,
   };
-  const { results } = useStampBook();
-  const ended = (st.s === "open" || st.s === "closed") && (ids.length > 0 || outcomeOf(results, test) !== null);
+  const ended = (st.s === "open" || st.s === "closed") && (fresh.length > 0 || outcomeOf(results, test) !== null);
   const [pending, once] = useOnce();
   const testing = pending || unsaved || st.s === "opening" || st.s === "open";
   useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
@@ -322,7 +324,7 @@ export function FdSelf({
       ) : null}
       {unsaved ? <NotSaved /> : null}
       {bad ? <Unreadable /> : null}
-      {earlier && !ended ? (
+      {late && !ended ? (
         <div className="h-notice" role="status">
           <p className="h-notice-t">{t("Results from an earlier test have arrived.")}</p>
           <Button variant="secondary" onClick={() => deps.shell.go("health/fd")}>

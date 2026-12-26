@@ -185,7 +185,7 @@ function Everyday({ view, go }: { view: CvdView; go: (path: string) => void }) {
         <>
           <HeartNotes bpMed={bpMed} pregnant={facts.answers.pregnant === "yes"} />
           <Vo2About bpMed={bpMed} />
-          <Button variant="ghost" onClick={() => go("health/bike")}>
+          <Button variant="secondary" onClick={() => go("health/bike")}>
             {t("See your rides")}
           </Button>
         </>
@@ -409,7 +409,7 @@ function ModelAbout({ model, go }: { model: ModelId; go: (path: string) => void 
           <span className="h-cvd-m">{m.source}</span>
         </li>
       </ul>
-      <Button variant="ghost" onClick={() => go("health/references")}>
+      <Button variant="secondary" onClick={() => go("health/references")}>
         {t("References")}
       </Button>
     </Section>

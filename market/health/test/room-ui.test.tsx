@@ -210,9 +210,13 @@ test("scanning a room's code shows what the room records and checks in, then sho
     d.fd.kind = async () => ({ ok: true, kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] });
     calls = fakeRoom(d, stays);
   });
-  expect(box.textContent).toContain(
-    "This room’s sensors record around the clock. While you’re checked in, PhysiMind shows the readings from your stay.",
-  );
+  expect([...box.querySelectorAll(".h-unfold .h-need b")].map((b) => b.textContent)).toEqual([
+    "The sensors record around the clock",
+    "Eight Sleep",
+    "One person at a time",
+    "Also on your Dashboard and Sleep page",
+    "Your stay doesn’t end by itself",
+  ]);
   expect(box.textContent).not.toContain("Sensor data from rooms isn’t encrypted");
   expect(button(box, "Check In")?.closest(".h-room-page > .h-room-dock")).toBeTruthy();
   await click(button(box, "Check In"));
@@ -285,7 +289,7 @@ test("a room someone else is checked in to says so, without saying who or until 
     fakeRoom(d, []);
     d.room.checkIn = async () => ({ ok: false, code: "busy", status: 409 });
   });
-  expect(box.textContent).toContain("One person at a time can be checked in to a room.");
+  expect(box.textContent).toContain("One person at a time");
   await click(button(box, "Check In"));
   expect(box.textContent).toContain("Someone is already checked in to E1 East. If this is your room, ask the staff to free it.");
   expect(button(box, "Check In")).toBeTruthy();
@@ -1734,4 +1738,24 @@ test("a long past stay lists every night with its length, draws seven flowers at
   expect(asks.map((b) => b.textContent)).toEqual(["Ask the Health Assistant about this stay"]);
   const two = await open(at, page(true));
   expect(two.box.textContent).not.toContain("No sleep record");
+});
+
+test("room data still being read is never reported as sensors sending nothing", async () => {
+  vi.setSystemTime(NOW);
+  let answer = () => {};
+  const { box } = await open("sleep-room/stay", (d) => {
+    fakeRoom(d, [stayOf({ from: NOW - 30 * H })]);
+    rpcWith(d, {
+      roomLatest: async () => {
+        await new Promise<void>((ok) => {
+          answer = ok;
+        });
+        return [];
+      },
+    });
+  });
+  expect(box.textContent).not.toContain("aren’t sending data");
+  await act(async () => answer());
+  await flush(0);
+  expect(box.textContent).toContain("aren’t sending data");
 });

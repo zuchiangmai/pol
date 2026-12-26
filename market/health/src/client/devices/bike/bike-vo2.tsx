@@ -141,7 +141,7 @@ export function RideVo2({
             <p className="h-note">{t("A resting heart rate from a watch or ring makes this result more reliable.")}</p>
           ) : null}
           <Vo2About bpMed={rider.bpMed} />
-          <Button variant="ghost" onClick={() => go("health/references")}>
+          <Button variant="secondary" className="h-vo2-ref" onClick={() => go("health/references")}>
             {t("References")}
           </Button>
         </>

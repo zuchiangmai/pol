@@ -125,6 +125,7 @@
 
   .h-note { margin: 4px 4px; font-size: 13px; line-height: 1.55; color: var(--h-muted); }
   .h-help { margin: 0; font-size: 14px; line-height: 1.55; color: var(--h-muted); }
+  .h-page > .h-help { margin-inline: 4px; }
   .h-ext { align-self: flex-start; font-size: 14px; font-weight: 600; color: var(--h-accent); text-decoration: none; }
   @media (hover: hover) { .h-ext:hover { text-decoration: underline; } }
   .h-copy { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 14px; border-radius: 14px; background: var(--h-inset); }
@@ -134,7 +135,7 @@
   .h-ok { margin: 8px 0 0; font-size: 13px; color: var(--h-accent); }
   .h-notice { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 24px 4px; }
   .h-notice-t { margin: 0; font-size: 17px; line-height: 1.4; font-weight: 600; overflow-wrap: anywhere; }
-  .h-notice .h-note { margin-inline: 0; }
+  .h-notice .h-note, .h-card > .h-note { margin-inline: 0; }
   
   .h-birth { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
@@ -456,8 +457,6 @@
   .h-tag[data-tone="fair"] { background: var(--h-warn-soft); color: var(--h-warn); }
   .h-tag[data-tone="poor"] { background: color-mix(in srgb, var(--h-bad) 14%, var(--h-card)); color: var(--h-bad); }
 
-  .h-room-know { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 8px; list-style: disc; font-size: 14px; color: var(--h-muted2); }
-  .h-room-know li { display: list-item; }
   .h-matt { display: flex; flex-direction: column; gap: 12px; }
   .h-bedsleep { container-type: inline-size; display: flex; flex-direction: column; gap: 12px; }
   .h-matt h3 { margin: 6px 0 0; font-size: 17px; line-height: 1.35; font-weight: 600; }
@@ -530,8 +529,8 @@
   .h-room-join > * { min-inline-size: 0; }
   .h-room-join .h-scene { min-block-size: 156px; }
   .h-room-join .h-scene-t b { font-size: 30px; }
-  .h-room-join .h-room-what { padding: 0; background: none; box-shadow: none; }
   .h-senses { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; font-size: 12px; line-height: 1.35; text-align: center; color: var(--h-muted2); }
+  .h-senses + .h-note { text-align: center; }
   .h-senses .h-air-i { grid-area: auto; }
   .h-senses li { display: grid; justify-items: center; align-content: start; gap: 6px; overflow-wrap: anywhere; }
   .h-room-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 28px 22px 24px; border-radius: 24px; background: linear-gradient(170deg, color-mix(in srgb, #8fa6cf 30%, var(--h-card)), var(--h-card) 70%); box-shadow: var(--h-card-shadow); }
@@ -578,9 +577,8 @@
   .h-scan-in::placeholder { color: var(--h-muted); }
   .h-scan-in:focus-visible { outline: 2px solid var(--h-accent); outline-offset: -1px; }
   .h-check { font-size: 2rem; font-weight: 700; letter-spacing: 0.08em; text-align: center; font-variant-numeric: tabular-nums; margin-block: 8px; }
-  .h-dev { margin: 0; text-align: center; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
   .h-big { margin: 8px 0 0; text-align: center; font-size: 44px; line-height: 1.1; font-weight: 600; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
-  .h-self .h-note { text-align: center; }
+  .h-dev { margin: 0; text-align: center; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
   .h-self form .h-note { margin: 0; text-align: start; }
 
   .h-find { position: relative; }
@@ -968,7 +966,6 @@
   .h-sec-vrow { display: flex; align-items: center; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; }
   
   .h-sec-d { display: inline-flex; align-items: center; gap: 2px; padding: 3px 9px 3px 8px; border-radius: 999px; background: var(--h-inset); color: var(--h-ink); font-size: 12px; font-weight: 500; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .h-cvd-page .h-sec { margin-block-start: 12px; }
   .h-cvd-risk { display: flex; flex-direction: column; gap: 4px; }
   .h-cvd-num { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; }
   .h-cvd-num b { font-size: 34px; line-height: 1.1; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -1123,6 +1120,7 @@
   .h-tk > div { padding: 18px 20px; background: var(--h-card); }
   .h-tk-a { display: grid; gap: 12px; border-radius: 22px 22px 0 0; mask: radial-gradient(circle 11px at 0 100%, #0000 98%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle 11px at 100% 100%, #0000 98%, #000) 100% 0 / 51% 100% no-repeat; }
   .h-tk-z { border-radius: 0 0 22px 22px; border-block-start: 2px dashed color-mix(in srgb, var(--h-ink) 16%, transparent); mask: radial-gradient(circle 11px at 0 0, #0000 98%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle 11px at 100% 0, #0000 98%, #000) 100% 0 / 51% 100% no-repeat; }
+  .h-top-wait { display: inline-block; inline-size: 112px; block-size: 20px; border-radius: 8px; background: var(--h-line); vertical-align: middle; }
   .h-tk-h { display: flex; align-items: center; gap: 12px; }
   .h-tk-h h2 { margin: 0; font-size: 19px; line-height: 1.3; font-weight: 600; }
   .h-tk-h small { display: block; font-size: 13px; font-weight: 400; color: var(--h-muted); }
@@ -1212,7 +1210,7 @@
   .h-dyn-count { margin: 0; text-align: center; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .h-dyn-say { margin: 0; text-align: center; font-size: 24px; line-height: 1.35; font-weight: 600; text-wrap: balance; }
   .h-unfold { border-radius: 16px; background: var(--h-card); box-shadow: var(--h-card-shadow); }
-  .h-unfold > summary { list-style: none; display: flex; align-items: center; gap: 10px; min-block-size: 52px; padding: 8px 16px; border-radius: 16px; font-size: 15px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .h-unfold > summary { list-style: none; display: flex; align-items: center; gap: 10px; min-block-size: 52px; padding: 8px 18px; border-radius: 16px; font-size: 15px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .h-unfold > summary::-webkit-details-marker { display: none; }
   .h-unfold > summary:focus-visible { outline: 2px solid var(--h-accent); outline-offset: 2px; }
   @media (hover: hover) { .h-unfold > summary:hover { background: color-mix(in srgb, var(--h-card), var(--h-ink) 3%); } }
@@ -1229,7 +1227,7 @@
   .h-unfold > summary > svg { flex: none; inline-size: 18px; block-size: 18px; color: var(--h-muted); transition: rotate .2s ease-out; }
   .h-unfold[open] > summary > svg { rotate: 180deg; }
   @media (prefers-reduced-motion: reduce) { .h-unfold > summary > svg { transition: none; } }
-  .h-unfold-b { display: grid; gap: 12px; padding: 4px 16px 16px; }
+  .h-unfold-b { display: grid; gap: 12px; padding: 4px 18px 18px; }
   .h-unfold-b > * { min-inline-size: 0; }
   .h-unfold > .h-unfold-b :is(.h-sec, .h-trend, .h-beds, .h-card) { background: var(--h-inset); box-shadow: none; }
   .h-unfold > .h-unfold-b :is(.h-sec, .h-trend, .h-beds, .h-card)::before { content: none; }
@@ -1563,7 +1561,7 @@
   .h-ride-more { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .h-vo2 .h-bike-figs { align-self: stretch; }
   .h-vo2 > .h-sec-h { align-self: stretch; }
-  .h-vo2.h-sec > .ui-button[data-variant="ghost"] { margin-inline-start: -16px; }
+  .h-vo2-ref { align-self: flex-start; }
   .h-vo2-top { display: flex; align-items: center; gap: 16px; }
   .h-vo2-top .h-fl { flex: none; margin-inline: 0; }
   .h-vo2-v { color: var(--h-muted); font-size: 14px; }
@@ -1653,7 +1651,6 @@
     .h-get-shot { margin-block-end: 0; -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent 100%); mask-image: linear-gradient(180deg, #000 70%, transparent 100%); }
   }
   .h-ai { display: flex; flex-direction: column; gap: 12px; }
-  .h-ai-intro { padding-inline: 2px; }
   .h-ai-key { margin: 0; font-size: 15px; color: var(--h-muted2); }
   .h-ai-key[data-on] { color: var(--h-accent); font-weight: 500; }
   .h-ai-list { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--h-muted2); }

@@ -340,7 +340,7 @@ export function StayBody({
             fold={!attention && greeting === "morning" && plan.includes("night")}
             now={now}
             zone={zone}
-            empty={emptyNote(stay, working, "h-help")}
+            empty={room.read ? emptyNote(stay, working, "h-help") : <Waiting title={t("Loading…")} soon />}
           />
         );
       case "night":
@@ -426,7 +426,7 @@ export function StayBody({
 
 export const afterStay = (stay: string, kept: boolean): string => (kept ? `health/sleep-room/history/${stay}` : "health");
 
-const Page = ({ title, back, right, children }: { title: string; back: () => void; right?: ReactNode; children: ReactNode }) => (
+const Page = ({ title, back, right, children }: { title: string | null; back: () => void; right?: ReactNode; children: ReactNode }) => (
   <div className="h-page h-self h-room-page h-stay-page">
     <TopBar title={title} back="page" onBack={back} right={right} />
     {children}
@@ -462,7 +462,7 @@ export function StayPage({
     );
   if (!room.loaded)
     return (
-      <Page title={t("Sleep Room")} back={back}>
+      <Page title={null} back={back}>
         <Waiting title={t("Loading…")} soon />
       </Page>
     );

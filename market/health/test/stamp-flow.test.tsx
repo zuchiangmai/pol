@@ -121,8 +121,8 @@ function decks(d: Deps, from: Lease | null = null) {
     lease = { state: "open", since: Date.now(), code: null };
     return { ok: true };
   };
-  return async (id: string, hs: number[], end = true) => {
-    await save(d, id, "forcedecks-01", Date.now(), jumps(Date.now(), hs));
+  return async (id: string, hs: number[], end = true, at = Date.now()) => {
+    await save(d, id, "forcedecks-01", at, jumps(at, hs));
     if (lease && end) lease = { ...lease, state: "closed" };
     await act(async () => say([id]));
     await flush();
@@ -149,6 +149,47 @@ test("ForceDecks: jumps open by themselves, and testing again shows the steps, n
   await flush(3_000);
   expect(page.box.querySelector(".h-tk-n")?.textContent).toContain("30.1");
   expect(page.box.textContent).toContain("这次到访已经盖过章");
+});
+
+test("ForceDecks: a late result from before this test keeps the steps, and says it is an earlier one", async () => {
+  let land: ReturnType<typeof decks> | undefined;
+  const page = await openApp("s/forcedecks-01", (d) => {
+    person(d);
+    land = decks(d);
+  });
+  await tap(page.box, "开始");
+  await land?.("old", [28.2], false, Date.now() - 10 * 60_000);
+  await flush(3_000);
+  expect(page.box.textContent).toContain("放下手机");
+  expect(page.box.querySelector(".h-fin")).toBeNull();
+  expect(page.box.textContent).toContain("之前");
+  await land?.("jump-1", [37.5]);
+  await flush(3_000);
+  expect(page.box.querySelector(".h-tk-n")?.textContent).toContain("37.5");
+});
+
+test("a scanned device or room never shows another name while it opens", async () => {
+  for (const [kind, name] of [
+    [{ kind: "room", name: "E1 East", tz: "Asia/Bangkok", sides: [] }, "E1 East"],
+    [{ kind: "seca", name: "SECA mBCA Pro" }, "体脂与肌肉"],
+  ] as const) {
+    let answer = () => {};
+    const page = await openApp("s/any-01", (d) => {
+      const asked = new Promise<void>((ok) => {
+        answer = ok;
+      });
+      d.fd.kind = async () => {
+        await asked;
+        return { ok: true, ...kind } as never;
+      };
+    });
+    const title = () => page.box.querySelector(".h-top h1")?.textContent;
+    expect(title()).toBe("正在打开…");
+    expect(page.box.querySelector(".h-top-wait")).toBeTruthy();
+    await act(async () => answer());
+    await flush(1_000);
+    expect(title()).toBe(name);
+  }
 });
 
 test("ForceDecks: a page reloaded during the test opens its result, even while the test is still running", async () => {

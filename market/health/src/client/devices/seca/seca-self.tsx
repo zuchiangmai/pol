@@ -44,7 +44,7 @@ function Facts({ p, edit }: { p: Saved; edit: () => void }) {
   return (
     <div className="h-seca-facts">
       <p className="h-note">{parts.join(" · ")}</p>
-      <Button variant="ghost" onClick={edit}>
+      <Button variant="secondary" onClick={edit}>
         {t("Edit details")}
       </Button>
     </div>

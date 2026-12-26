@@ -2,7 +2,7 @@ import { domain } from "@pol/locale/words";
 import { useEffect, useState } from "react";
 import type { Deps } from "../deps.ts";
 import { packLink } from "../library/library-view.ts";
-import { Failed, TopBar, Waiting } from "../parts.tsx";
+import { Failed, Opening, TopBar } from "../parts.tsx";
 import { RoomSelf } from "../room/room-self.tsx";
 import { BikeSelf } from "./bike/bike-self.tsx";
 import { DynamoSelf } from "./dynamo/dynamo-self.tsx";
@@ -54,14 +54,15 @@ export function SelfDevice({ deps, device, back, changed }: { deps: Deps; device
       <RoomSelf deps={deps} device={device} place={{ name: kind.name, tz: kind.tz, sides: kind.sides }} back={back} changed={changed} />
     );
   if (kind?.ok && kind.kind === "forcedecks") return <FdSelf deps={deps} device={device} name={kind.name} back={back} changed={changed} />;
+  if (kind === null) return <Opening back={back} />;
   return (
     <div className="h-page h-self">
-      <TopBar title={t("Self-Service Test")} back="page" onBack={back} />
-      {kind === null ? <Waiting soon title={t("Opening…")} /> : null}
-      {kind?.ok && kind.kind === "lab" ? <p className="h-notice-t">{t("This device doesn’t support self-service tests.")}</p> : null}
-      {kind && !kind.ok ? (
+      <TopBar title={kind.ok ? t("Self-Service Test") : t("PhysiMind")} back="page" onBack={back} />
+      {kind.ok ? (
+        <Failed title={t("This device doesn’t support self-service tests.")} />
+      ) : (
         <Failed title={failText(kind.code)} {...(kind.code === "gone" ? {} : { retry: () => setRound((n) => n + 1) })} />
-      ) : null}
+      )}
     </div>
   );
 }
