@@ -186,7 +186,7 @@ export function useSleepBoard(
     void stamp;
     void deps.profile.get().then(
       (p) => live && setBirth({ birth: p.birth }),
-      () => live && setBirth({ birth: undefined }),
+      () => live && setFailed(true),
     );
     return () => {
       live = false;

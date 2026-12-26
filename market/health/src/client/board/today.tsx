@@ -3,7 +3,7 @@ import { Activity, Footprints, HeartPulse } from "lucide-react";
 import type { ReactNode } from "react";
 import type { LatestRow } from "../db/handlers.ts";
 import { localDay } from "../lib/health/score/sleep/clock.ts";
-import { shownOf } from "../model.ts";
+import { rowDay, shownOf } from "../model.ts";
 import { metricName } from "../names.ts";
 import { Value } from "../value.tsx";
 import { localToday } from "./sleep-today.ts";
@@ -34,7 +34,7 @@ export function Today({ tiles, now }: { tiles: ReturnType<typeof tilesOf>; now: 
             <Value s={shownOf(row)} />
           </b>
           <span>{metricName(code, row.name)}</span>
-          <small>{localDay(row.start_ms, row.tz_min) === localToday(now) ? t("Today") : fmt.date(row.start_ms, "short")}</small>
+          <small>{localDay(row.start_ms, row.tz_min) === localToday(now) ? t("Today") : rowDay(row)}</small>
         </li>
       ))}
     </ul>

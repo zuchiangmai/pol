@@ -9,7 +9,7 @@ import type { Assessment, Flag, InputKey, ModelId, Question, Used } from "../lib
 import type { Measure } from "../lib/health/score/cvd/facts.ts";
 import { guideOf, type LabRow } from "../lib/health/score/cvd/labs.ts";
 import { MODELS } from "../lib/health/score/cvd/registry.ts";
-import { unitLabel } from "../model.ts";
+import { recordedOn, unitLabel } from "../model.ts";
 import { Failed, TopBar } from "../parts.tsx";
 import { srcName } from "../source-name.ts";
 import { RiskLine, RiskNumber } from "./cvd-card.tsx";
@@ -44,7 +44,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const day = (ms: number) => fmt.date(ms, "medium");
+const day = (ms: number, tz?: number) => (tz === undefined ? fmt.date(ms, "medium") : recordedOn(ms, tz, "medium"));
 const num = (v: number, d = 1) => fmt.number(v, { maximumFractionDigits: d });
 
 function flagText(f: Flag): string {
@@ -72,7 +72,7 @@ function usedMeta(u: Used): string {
   const parts: string[] = [];
   if (u.key === "sbp" && u.n !== undefined && u.days !== undefined) parts.push(readingsText(u.n, u.days));
   if (u.derived) parts.push(t("calculated from creatinine (CKD-EPI 2021)"));
-  if (u.at !== undefined) parts.push(day(u.at));
+  if (u.at !== undefined) parts.push(day(u.at, u.tz_min));
   if (u.connector !== undefined && u.source !== undefined)
     parts.push(u.connector ? srcName({ connector: u.connector, sourceName: u.source }) : u.source);
   return parts.join(" · ");
@@ -152,7 +152,10 @@ function vo2Rows(view: CvdView) {
             t("VO2 max"),
             facts.vo2max,
             `${num(facts.vo2max.value)} mL/kg/min`,
-            [srcName({ connector: facts.vo2max.connector, sourceName: facts.vo2max.source }), day(facts.vo2max.at)].join(" · "),
+            [
+              srcName({ connector: facts.vo2max.connector, sourceName: facts.vo2max.source }),
+              day(facts.vo2max.at, facts.vo2max.tz_min),
+            ].join(" · "),
           )
         : null}
     </>
@@ -300,7 +303,7 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
                   <span className="h-cvd-m">
                     {[
                       ...(r.derived ? [t("Calculated from creatinine")] : []),
-                      day(r.at),
+                      day(r.at, r.tz_min),
                       srcName({ connector: r.connector, sourceName: r.source }),
                     ].join(" · ")}
                     {r.stale ? <span className="h-tag">{t("Over a year old")}</span> : null}

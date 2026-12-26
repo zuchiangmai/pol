@@ -16,6 +16,7 @@ export interface Used {
   value: number;
   unit: string;
   at?: number;
+  tz_min?: number;
   source?: string;
   connector?: string;
   derived?: boolean;
@@ -103,6 +104,7 @@ export function egfrOf(f: Facts, now: number, bounded = false): (Measure & { der
     value: ckdEpi2021(c.value, f.age, f.sex),
     unit: EGFR_UNIT,
     at: c.at,
+    ...(c.tz_min === undefined ? {} : { tz_min: c.tz_min }),
     source: c.source,
     connector: c.connector,
     derived: true,
@@ -114,6 +116,7 @@ const used = (key: InputKey, m: Measure, now: number, unit = m.unit, value = m.v
   value,
   unit,
   at: m.at,
+  ...(m.tz_min === undefined ? {} : { tz_min: m.tz_min }),
   source: m.source,
   connector: m.connector,
   ...(now - m.at > LAB_STALE ? { stale: true } : {}),

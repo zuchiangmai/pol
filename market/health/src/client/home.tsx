@@ -16,7 +16,7 @@ import { visitsOf } from "./devices/visit/book.ts";
 import { latestGroups } from "./latest-groups.ts";
 import { Bones } from "./loading/dots.tsx";
 import { useMasonry } from "./masonry.ts";
-import { type DbShut, type DbView, when } from "./model.ts";
+import { type DbShut, type DbView, newestDay, when } from "./model.ts";
 import { Banner, Failed, RowButton, TopBar } from "./parts.tsx";
 import { useUpload } from "./upload.tsx";
 
@@ -54,7 +54,7 @@ interface HomeProps {
   roomPast?: ReactNode;
   board?: { key: string; node: ReactNode; full?: boolean }[] | undefined;
   risk?: ReactNode;
-  vo2?: number | null;
+  vo2?: number | null | undefined;
   roomLive?: ReactNode;
   award?: Award | undefined;
 }
@@ -113,7 +113,7 @@ function LabRow({ rows, upload, go }: { rows: readonly LatestRow[]; upload: ((fi
         label={t("Lab Tests")}
         value={t("{n, plural, one {# item} other {# items}} · newest {date}", {
           n: rows.length,
-          date: day(Math.max(...rows.map(when))),
+          date: newestDay(rows),
         })}
         onClick={() => go("health/lab")}
       />
@@ -232,7 +232,7 @@ export function Home(p: HomeProps) {
       ) : null}
 
       {view === "ready" && p.rows ? (
-        <CheckIns go={p.go} visits={visitsOf(results)} heads={headlinesOf(results, p.vo2 ?? null)} award={p.award} />
+        <CheckIns go={p.go} visits={visitsOf(results)} heads={headlinesOf(results, p.vo2)} award={p.award} />
       ) : null}
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 

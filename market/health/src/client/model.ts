@@ -1,3 +1,4 @@
+import { fmt } from "@pol/locale/words";
 import type { LatestRow } from "./db/handlers.ts";
 import { LAB_CODES } from "./lib/health/metrics/lab.ts";
 
@@ -180,3 +181,11 @@ export function dbView(s: { state: string; code?: string }): DbView {
 
 export const when = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms">): number =>
   r.agg === "interval" && r.end_ms !== null ? r.end_ms : r.start_ms;
+
+export const recordedOn = (at: number, tz_min: number, style: "short" | "medium" = "short"): string =>
+  fmt.dateTime(at + tz_min * 60_000, { dateStyle: style, timeZone: "UTC" });
+export const rowDay = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms" | "tz_min">): string => recordedOn(when(r), r.tz_min);
+export const newestDay = (rows: readonly LatestRow[]): string => {
+  const last = rows.reduce<LatestRow | null>((a, r) => (a && when(a) >= when(r) ? a : r), null);
+  return last ? rowDay(last) : "";
+};

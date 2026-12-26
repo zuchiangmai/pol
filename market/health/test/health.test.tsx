@@ -516,7 +516,9 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
 
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);
-  expect(id.textContent).toContain("在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫描。两部手机会使用同一个身份码");
+  expect(id.textContent).toContain(
+    "在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫描。两部手机会使用同一个身份码",
+  );
 
   const link = [...(more.querySelector('[aria-labelledby="h-more-link"]')?.querySelectorAll(".h-rowbtn-l") ?? [])].map(
     (r) => r.textContent,

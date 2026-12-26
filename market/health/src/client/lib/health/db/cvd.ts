@@ -58,7 +58,10 @@ const LABS: Record<LabKey, readonly [code: string, factor: number][]> = {
   ],
   lpaMass: [["loinc:10835-7", 1]],
   lpaMol: [["loinc:43583-4", 1]],
-  hba1c: [["loinc:4548-4", 1]],
+  hba1c: [
+    ["loinc:4548-4", 1],
+    ["loinc:17856-6", 1],
+  ],
   egfr: [
     ["loinc:98979-8", 1],
     ["loinc:62238-1", 1],
@@ -111,6 +114,7 @@ function recent(db: Db, codes: readonly (readonly [string, number])[], since: nu
         value: Number(r.value) * factor,
         unit: factor === 1 ? r.unit : "mg/dL",
         at: Number(r.start_ms),
+        tz_min: Number(r.tz_min),
         source: r.source,
         connector: r.connector,
         ...printed(r),
@@ -142,6 +146,7 @@ function latest(db: Db, codes: readonly (readonly [string, number])[], now: numb
       value: Number(r.value) * factor,
       unit: factor === 1 ? r.unit : "mg/dL",
       at: Number(r.start_ms),
+      tz_min: Number(r.tz_min),
       source: r.source,
       connector: r.connector,
       ...printed(r),
@@ -161,6 +166,7 @@ function mean(db: Db, code: string, from: number, to: number): Measure | null {
     value: rows.reduce((s, r) => s + Number(r.value), 0) / rows.length,
     unit: last.unit,
     at: Number(last.start_ms),
+    tz_min: Number(last.tz_min),
     source: last.source,
     connector: last.connector,
   };
@@ -202,6 +208,7 @@ function bpWindow(db: Db, now: number): BpWindow | null {
     value: rows.reduce((s, r) => s + Number(r.value), 0) / rows.length,
     unit: last.unit,
     at: to,
+    tz_min: Number(last.tz_min),
     from: Number(rows[0]?.start_ms ?? to),
     source: sources.join(", "),
     connector: rows.every((r) => r.connector === last.connector) ? last.connector : "",

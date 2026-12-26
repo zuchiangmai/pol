@@ -47,13 +47,14 @@ function grip({ dynamo }: Results): Figure | null {
   return { label, value: fixed(top.best, 0), unit: top.mode === "force" ? "N" : "°" };
 }
 
-function ride({ rides }: Results, vo2: number | null): Figure | null {
+function ride({ rides }: Results, vo2: number | null | undefined): Figure | null {
+  if (vo2 === undefined) return null;
   if (vo2 !== null) return { label: t("Recent VO2 max, estimated"), value: fixed(vo2, 0), unit: "mL/kg/min" };
   const power = newest(rides, (r) => typeof r.values["x:bike/power_avg"] === "number")?.values["x:bike/power_avg"];
   return typeof power === "number" ? { label: t("Average power"), value: fixed(power, 0), unit: "W" } : null;
 }
 
-export const headlinesOf = (results: Results, vo2: number | null): Record<Kind, Figure | null> => ({
+export const headlinesOf = (results: Results, vo2: number | null | undefined): Record<Kind, Figure | null> => ({
   seca: muscle(results),
   dynamo: grip(results),
   fd: jump(results),

@@ -93,7 +93,7 @@ export function useCvd(
     let live = true;
     void stamp;
     void tick;
-    void Promise.all([deps.db.rpc.cvdRecord({ now }), deps.profile.get().catch(() => ({}))]).then(
+    void Promise.all([deps.db.rpc.cvdRecord({ now }), deps.profile.get()]).then(
       ([r, p]) => {
         if (!live) return;
         setBase({ record: r, profile: p, now });

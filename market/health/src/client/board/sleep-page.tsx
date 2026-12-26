@@ -7,7 +7,7 @@ import { sleepData } from "../chat/chat-sleep.ts";
 import type { Deps } from "../deps.ts";
 import type { SleepPage as PageData, SleepSource } from "../lib/health/db/sleep-night.ts";
 import { goalFor } from "../lib/health/score/sleep/baseline.ts";
-import { addDays, circMean, localMinute } from "../lib/health/score/sleep/clock.ts";
+import { addDays, circMean, DEFAULT_WORKDAYS, localMinute } from "../lib/health/score/sleep/clock.ts";
 import type { Night } from "../lib/health/score/sleep/night.ts";
 import { shiftedDays } from "../lib/health/score/sleep/timing.ts";
 import { Failed, TopBar } from "../parts.tsx";
@@ -22,7 +22,6 @@ const t = domain("health");
 const RANGES = [7, 30, 90, 365] as const;
 type Range = (typeof RANGES)[number];
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
-const DEFAULT_WORKDAYS = 0b0011111;
 
 const mean = (xs: readonly number[]): number | null => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const min = (ms: number): number => ms / 60_000;
@@ -745,7 +744,7 @@ export function SleepDetail({
     void tick;
     void stamp;
     void (async () => {
-      const p = await deps.profile.get().catch(() => ({ birth: undefined }));
+      const p = await deps.profile.get();
       const years = p.birth ? ageOf(p.birth, now) : null;
       const data = await deps.db.rpc.sleepPage({ today, age: years, days: picked });
       if (live) {

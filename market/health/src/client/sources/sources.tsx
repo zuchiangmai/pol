@@ -131,6 +131,7 @@ export function SourcePage({
   focus,
   back,
   changed,
+  stamp,
 }: {
   deps: Deps;
   ready: boolean;
@@ -138,6 +139,7 @@ export function SourcePage({
   focus?: number | undefined;
   back: () => void;
   changed: () => void;
+  stamp?: number;
 }) {
   const host = useSheetHost();
   const [list, setList] = useState<BatchRow[] | null>(null);
@@ -154,6 +156,7 @@ export function SourcePage({
   const load = useCallback(() => {
     if (!ready) return;
     let live = true;
+    void stamp;
     setFailed(false);
     deps.db.rpc.batches({ connector }).then(
       (b) => {
@@ -168,7 +171,7 @@ export function SourcePage({
     return () => {
       live = false;
     };
-  }, [deps, ready, connector, focus]);
+  }, [deps, ready, connector, focus, stamp]);
 
   useEffect(load, [load]);
   const copy = copier(deps);

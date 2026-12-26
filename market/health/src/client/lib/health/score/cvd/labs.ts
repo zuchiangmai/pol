@@ -11,6 +11,7 @@ export interface LabRow {
   value: number;
   unit: string;
   at: number;
+  tz_min?: number;
   source: string;
   connector: string;
   level: Level | null;
@@ -66,6 +67,7 @@ export function labRows(f: Facts, now: number): { rows: LabRow[]; missing: Tile[
       tile,
       ...r,
       at: m.at,
+      ...(m.tz_min === undefined ? {} : { tz_min: m.tz_min }),
       source: m.source,
       connector: m.connector,
       stale: now - m.at > LAB_STALE,

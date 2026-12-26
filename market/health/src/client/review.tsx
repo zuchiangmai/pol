@@ -6,7 +6,7 @@ import { BoneCard, Placeholder } from "./bones.tsx";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { ResultCandidates } from "./lib/health/db/ingest.ts";
-import { unitLabel } from "./model.ts";
+import { recordedOn, unitLabel } from "./model.ts";
 import { lineCode, metricName } from "./names.ts";
 import { OcrCard } from "./ocr/review-ocr.tsx";
 import { Confirm, Failed, MetricPicker, TopBar, UnitChoice, useLive } from "./parts.tsx";
@@ -50,7 +50,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
     <article className="h-card">
       <h2>
         {item.connector === "lab" ? t("Testing room") : item.connector === "staff" ? t("Manual entry") : t("Sleep Room")} {item.externalId}{" "}
-        · {fmt.date(c.at)}
+        · {recordedOn(c.at, c.tz, "medium")}
       </h2>
       <ul className="h-lines">
         {c.lines.map((l, i) => {
@@ -143,7 +143,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
   );
 }
 
-export function Review({ deps, back, changed }: { deps: Deps; back: () => void; changed: () => void }) {
+export function Review({ deps, back, changed, stamp = 0 }: { deps: Deps; back: () => void; changed: () => void; stamp?: number }) {
   const [items, setItems] = useState<ReviewItem[] | null>(null);
   const [known, setKnown] = useState<Map<string, MetricHit>>(new Map());
   const [failed, setFailed] = useState(false);
@@ -182,8 +182,9 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
     );
   }, [load]);
   useEffect(() => {
+    void stamp;
     if (ready) reload();
-  }, [reload, ready]);
+  }, [reload, ready, stamp]);
 
   return (
     <div className="h-page h-review">

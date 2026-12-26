@@ -44,7 +44,7 @@ export function Board({
         node: noSleep || (cvd.failed && !cvd.view) ? <Failed title={t("Can’t read the data.")} retry={reload} /> : null,
       },
     ],
-    cvd.view ?? null,
+    cvd.view ?? (cvd.failed ? null : undefined),
   );
 }
 

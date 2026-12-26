@@ -410,7 +410,7 @@ export function CvdSurvey({
     if (!on) return;
     let live = true;
     void tick;
-    void Promise.all([deps.db.rpc.cvdRecord({ now }), deps.profile.get().catch(() => ({}))]).then(
+    void Promise.all([deps.db.rpc.cvdRecord({ now }), deps.profile.get()]).then(
       ([record, profile]) => {
         if (!live) return;
         setData({ record, profile });

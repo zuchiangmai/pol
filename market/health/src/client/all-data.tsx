@@ -24,7 +24,7 @@ import { FdReportRow } from "./devices/forcedecks/fd-report.tsx";
 import { SecaReportRow } from "./devices/seca/seca.tsx";
 import { type Kept, latestGroups } from "./latest-groups.ts";
 import { useMasonry } from "./masonry.ts";
-import { type Category, type Group, shownOf, sourceKind, when } from "./model.ts";
+import { type Category, type Group, newestDay, recordedOn, rowDay, shownOf, sourceKind } from "./model.ts";
 import { metricName, metricTerm } from "./names.ts";
 import { Failed, MetricName, RowButton, TopBar } from "./parts.tsx";
 import { SourceFold } from "./source-fold.tsx";
@@ -66,7 +66,6 @@ const ICON: Record<Category, ReactNode> = {
   other: <Shapes />,
 };
 
-const day = (ms: number) => fmt.date(ms, "short");
 function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string }) {
   const kind = sourceKind(r);
   return (
@@ -76,7 +75,7 @@ function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string })
           <span className="h-tag" data-kind="lab">
             {t("Testing room")}
           </span>
-          {r.externalId} · {day(when(r))}
+          {r.externalId} · {rowDay(r)}
         </>
       ) : kind === "staff" ? (
         <>
@@ -84,27 +83,27 @@ function Source({ r, nameOf }: { r: LatestRow; nameOf: (id: string) => string })
             {t("Manual entry")}
           </span>
           {r.by ? `${t("Entered by {name}", { name: nameOf(r.by) })} · ` : ""}
-          {day(when(r))}
+          {rowDay(r)}
         </>
       ) : kind === "manual" ? (
         <>
           <span className="h-tag">{t("Manual")}</span>
-          {day(when(r))}
+          {rowDay(r)}
         </>
       ) : kind === "room" ? (
         <>
           <span className="h-tag">{isBed(r) ? "Eight Sleep" : t("Sleep Room")}</span>
-          {r.sourceName || r.externalId} · {day(when(r))}
+          {r.sourceName || r.externalId} · {rowDay(r)}
         </>
       ) : r.connector === "ocr" ? (
         <>
           <span className="h-tag">{t("Lab report photo")}</span>
-          {day(when(r))}
+          {rowDay(r)}
         </>
       ) : (
         <>
           <span className="h-tag">{r.sourceName}</span>
-          {day(when(r))}
+          {rowDay(r)}
         </>
       )}
       {r.corrected ? <span className="h-tag">{t("Corrected")}</span> : null}
@@ -140,7 +139,7 @@ export function CategoryCard({
   open?: ((r: LatestRow) => void) | undefined;
 }) {
   const [all, setAll] = useState(false);
-  const newest = rows.length ? day(Math.max(...rows.map(when))) : report ? day(report.start_ms) : "";
+  const newest = rows.length ? newestDay(rows) : report ? recordedOn(report.start_ms, report.tz_min) : "";
   const top = rows.slice(0, 3);
   const rest = rows.slice(3);
   const folds = rest.length > SHOWN + 1;
@@ -185,7 +184,7 @@ export function CategoryCard({
                   <span className="h-val-n">
                     {category === "lab" ? <MetricName term={metricTerm(r.code, r.name)} copy={copy} /> : metricName(r.code, r.name)}
                   </span>
-                  {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
+                  {rowDay(r) !== newest ? <small className="h-val-d">{rowDay(r)}</small> : null}
                 </>,
               )}
             </li>
@@ -205,7 +204,7 @@ export function CategoryCard({
                 <>
                   <span className="h-n">
                     {category === "lab" ? <MetricName term={metricTerm(r.code, r.name)} copy={copy} /> : metricName(r.code, r.name)}
-                    {day(when(r)) !== newest ? <small className="h-val-d">{day(when(r))}</small> : null}
+                    {rowDay(r) !== newest ? <small className="h-val-d">{rowDay(r)}</small> : null}
                   </span>
                   <span className="h-v">
                     <Value s={shownOf(r)} lab={lab} />

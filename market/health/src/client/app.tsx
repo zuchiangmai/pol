@@ -40,7 +40,7 @@ import { packOfHash } from "./library/library-view.ts";
 import { Licenses } from "./licenses.tsx";
 import { LinkGive, LinkHub, LinkJoin } from "./link/link.tsx";
 import { LinkRecords } from "./link/link-records.tsx";
-import { type DbShut, dbView, groupLatest } from "./model.ts";
+import { type DbShut, dbView } from "./model.ts";
 import { More } from "./more.tsx";
 import { copier, Failed, Opening, SheetHost, SideNav, Tabs, TopBar } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
@@ -153,10 +153,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
 
   const takeState = live.useTake((x) => x);
 
-  const refresh = useCallback(() => {
-    setVersion((n) => n + 1);
-    deps.lan.changed();
-  }, [deps]);
+  const refresh = useCallback(() => setVersion((n) => n + 1), []);
   useEffect(() => deps.onLanSynced(() => setVersion((n) => n + 1)), [deps]);
   useEffect(() => deps.db.onChanged(() => setVersion((n) => n + 1)), [deps]);
   const room = useRoom(deps, ready, refresh);
@@ -356,7 +353,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   } else if ((device || secaDevice) && !ready) page = <Opening title={device ? t("Self-Service Test") : null} back={up} />;
   else if (cloud) page = <CloudReturn key={sub} deps={deps} cloud={cloud} ready={ready} done={cloudDone} back={toMore} />;
   else if (sub === "sleep") {
-    const sleepRows = groupLatest(rows ?? []).find((g) => g.category === "sleep")?.rows ?? [];
+    const sleepRows = latestGroups({ rows, scans, fd, dynamo: dyn }).find((g) => g.category === "sleep")?.rows ?? [];
     page = (
       <>
         <SleepDetail
@@ -518,10 +515,11 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         focus={focus}
         back={() => (fromLab.current ? shell.go("health/lab/history") : focus === undefined ? shell.go("health/sources") : home())}
         changed={refresh}
+        stamp={version}
       />
     );
   } else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} />;
-  else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
+  else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} stamp={version} />;
   else if (
     ready &&
     readFailed &&
@@ -577,7 +575,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
             board={board}
             risk={heart && hasBoardCard(heart) ? <RiskRow view={heart} go={go} /> : null}
-            vo2={heart?.bikeVo2?.value ?? null}
+            vo2={heart === undefined ? undefined : (heart?.bikeVo2?.value ?? null)}
             award={{
               due,
               hold: asking || !!scanAsk || !!shown || appleSheet || !!editing,
