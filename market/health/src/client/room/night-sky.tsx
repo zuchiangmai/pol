@@ -92,24 +92,22 @@ export function NightSky({
   n,
   told,
   asking,
-  id,
   children,
 }: {
   n: RoomNight;
   told: Told & { morning: boolean };
   asking: boolean;
-  id?: string;
   children?: ReactNode;
 }) {
-  const own = useId();
+  const id = useId();
   const zone = zoneOfNight(n.window);
   const day = dayText(n.day);
   const lead = asking && n.kind === "night" && !n.sleep ? { text: day, dated: true } : leadOf(n, told);
   const span = spanClock(n.window.start, n.window.end, zone);
   return (
-    <section className="h-sky" aria-labelledby={id ?? own}>
+    <section className="h-sky" aria-labelledby={id}>
       <header>
-        <h2 id={id ?? own}>{lead.text}</h2>
+        <h2 id={id}>{lead.text}</h2>
         {n.sleep ? (
           <p className="h-sky-v">
             <Duration ms={n.sleep.asleepMs ?? n.sleep.bedMs} />

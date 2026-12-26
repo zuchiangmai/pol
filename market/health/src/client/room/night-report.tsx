@@ -1,7 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ChevronLeft, ChevronRight, CircleAlert, CircleCheck, Flower2, HeartPulse, MessageCircle, Wind } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 import { Stat } from "../board/sleep-page.tsx";
 import { roomNightData } from "../chat/chat-room.ts";
 import type { Deps } from "../deps.ts";
@@ -408,7 +408,7 @@ export function NightView({
   report,
   n,
   told,
-  id,
+  top,
 }: {
   deps: Deps;
   stay: RoomSpan;
@@ -416,7 +416,7 @@ export function NightView({
   report: RoomReport;
   n: RoomNight;
   told: Told & { morning: boolean };
-  id?: string;
+  top?: Ref<HTMLDivElement>;
 }) {
   const zone = zoneOfNight(n.window);
   const { past } = told;
@@ -433,8 +433,8 @@ export function NightView({
           ? t("Notice how your body feels today.")
           : null;
   return (
-    <div className="h-nr">
-      <NightSky n={n} told={told} asking={report.unsure} {...(id ? { id } : {})}>
+    <div className="h-nr" ref={top}>
+      <NightSky n={n} told={told} asking={report.unsure}>
         {lead ? <p>{lead}</p> : null}
       </NightSky>
       {n.findings.length ? (
@@ -489,14 +489,14 @@ export function NightReport({
   morning: boolean;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
-  const id = useId();
+  const top = useRef<HTMLDivElement>(null);
   const nights = view.report?.nights ?? [];
   const last = mainNight(nights);
   const n = nights.find((x) => x.day === picked) ?? last;
   if (!n || !view.report) return null;
   const pick = (day: string) => {
     setPicked(day);
-    document.getElementById(id)?.scrollIntoView?.({ block: "center" });
+    top.current?.scrollIntoView?.({ block: "start" });
   };
   return (
     <>
@@ -508,7 +508,7 @@ export function NightReport({
         report={view.report}
         n={n}
         told={{ now, from: stay.from, past: false, morning: morning && n === last }}
-        id={id}
+        top={top}
       />
       {nights.length > 1 || view.older ? (
         <Fold title={t("Earlier nights")}>
