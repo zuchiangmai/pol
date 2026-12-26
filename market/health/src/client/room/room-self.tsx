@@ -26,6 +26,7 @@ import { Fold } from "../fold.tsx";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import type { AirLevel } from "../lib/health/score/room/bands.ts";
 import { localDay } from "../lib/health/score/sleep/clock.ts";
+import { offsetIn } from "../lib/health/withings/decode.ts";
 import { Bones } from "../loading/dots.tsx";
 import { metricName } from "../names.ts";
 import { Banner, Failed, RowButton, TopBar, useLive } from "../parts.tsx";
@@ -107,13 +108,15 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
       live.current = false;
     };
   }, []);
+  const known = useRef<RoomStay[]>([]);
   const reload = useCallback(async () => {
-    const all = await deps.room.stays().catch((): RoomStay[] => []);
+    const all = await deps.room.stays().catch(() => known.current);
     const moved = await deps.room.moves().catch((): RoomStay[] => []);
     const cur = lastStay(all);
     const got = cur && ready ? await deps.db.rpc.roomLatest({ room: cur.room }).catch(() => null) : [];
     const fs = cur && ready ? await deps.db.rpc.roomFirst({ room: cur.room }).catch((): Side[] => []) : [];
     if (!live.current) return;
+    known.current = all;
     setStays(all);
     setMoves(moved);
     setLoaded(true);
@@ -554,7 +557,7 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
   if (!stay) return null;
   const said = now - (stay.winTo ?? stay.from) <= STALE_MS ? nowText(levelsOf(current, {})) : null;
   const idle = now - (stay.pulled ?? stay.from);
-  const zoneMin = -new Date(now).getTimezoneOffset();
+  const zoneMin = offsetIn(stay.tz, now) ?? -new Date(now).getTimezoneOffset();
   const stale = staleText(stay, now);
   const temp = bucketsOf(series, "x:room_temperature");
   const tempSum = summaryOf(temp);

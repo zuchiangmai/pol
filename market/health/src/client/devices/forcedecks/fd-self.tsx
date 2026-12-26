@@ -159,8 +159,7 @@ export function FdSelf({
     kind: "fd" as const,
     device,
     ids: fresh,
-    since:
-      !mine.current && (earlier || st.s === "closed") && lease !== null && lease !== aside && deps.now() - lease < SHOWN_MS ? lease : null,
+    since: (earlier || st.s === "closed") && lease !== null && lease !== aside && deps.now() - lease < SHOWN_MS ? lease : null,
   };
   const ended = (st.s === "open" || st.s === "closed") && (fresh.length > 0 || outcomeOf(results, test) !== null);
   const [pending, once] = useOnce();

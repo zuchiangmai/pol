@@ -10,8 +10,10 @@ import { isComplete, type Profile as Saved } from "../../profile.ts";
 import { holdScreen } from "../bike/room-live.ts";
 import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
 import { BirthFields, birthFrom, birthParts, Choice, failText, NO_BIRTH, NotSaved, SexField, useOnce } from "../station-parts.tsx";
+import { useStampBook } from "../visit/book.ts";
 import { useChime } from "../visit/chime.ts";
 import { Finish } from "../visit/finish.tsx";
+import { CLOCKS_MS } from "../visit/outcome.ts";
 import { PhoneDown } from "../visit/phone-down.tsx";
 import { Need, Prepare } from "../visit/ticket.tsx";
 import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./seca-self-flow.ts";
@@ -56,13 +58,17 @@ type State =
   | { s: "loading" }
   | { s: "form"; err?: string; edit?: boolean }
   | { s: "registering" }
-  | { s: "ready"; note?: "timeout" | "replaced" | "failed" | "error"; err?: string }
+  | { s: "ready"; note?: "timeout" | "replaced" | "failed" | "error"; err?: string; since?: number }
   | { s: "confirm"; queue: number }
   | { s: "waiting"; since: number; unsaved?: boolean }
-  | { s: "finished"; at: number };
+  | { s: "finished"; at: number; device: string };
 
 export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: string; back: () => void; changed: () => void }) {
-  const [st, setSt] = useState<State>({ s: "loading" });
+  const [kept, setSt] = useState<State>({ s: "loading" });
+  const { scans } = useStampBook().results;
+  const since = kept.s === "ready" ? kept.since : undefined;
+  const taken = since === undefined ? undefined : scans?.find((x) => x.start_ms >= since - CLOCKS_MS);
+  const st: State = taken ? { s: "finished", at: taken.start_ms, device: taken.device } : kept;
   const [born, setBorn] = useState(NO_BIRTH);
   const [gender, setGender] = useState<Profile["gender"] | null>(null);
   const [eth, setEth] = useState<Ethnicity | null>(null);
@@ -123,7 +129,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       setNow(deps.now());
       if (r.state === "ready") {
         changed();
-        return setSt({ s: "finished", at: r.at });
+        return setSt({ s: "finished", at: r.at, device: r.device });
       }
       if (r.state === "unsaved") {
         got = true;
@@ -137,7 +143,8 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         return;
       }
       if (r.state === "none") changed();
-      setSt(r.state === "cancelled" || r.state === "none" ? { s: "ready" } : { s: "ready", note: r.state });
+      if (r.state === "none") return setSt({ s: "ready", since: waiting });
+      setSt(r.state === "cancelled" ? { s: "ready" } : { s: "ready", note: r.state });
     };
     void once();
     const off = deps.onVisible(() => {
@@ -211,7 +218,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
   return (
     <div className="h-page h-self">
       <TopBar title={deviceTitle("seca")} sub={DEVICE_MODEL.seca} back="page" onBack={back} />
-      {st.s === "finished" ? <Finish deps={deps} test={{ kind: "seca", device, at: st.at }} /> : null}
+      {st.s === "finished" ? <Finish deps={deps} test={{ kind: "seca", device: st.device, at: st.at }} /> : null}
       {st.s === "loading" ? (
         <Placeholder title={t("Opening…")}>
           <BoneTicket />

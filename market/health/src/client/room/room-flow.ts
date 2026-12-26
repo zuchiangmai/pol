@@ -229,7 +229,10 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
   const voidIds = new Set<string>();
   const settleVoids = async () => {
     const ids = new Set(voidIds);
-    for (const s of Object.values((await read()).stays)) if (s.voided) ids.add(s.stay);
+    for (const s of Object.values((await read()).stays)) {
+      if (s.erased) ids.delete(s.stay);
+      else if (s.voided) ids.add(s.stay);
+    }
     if (!ids.size) return 0;
     const run = async () => {
       let erased = 0;
@@ -432,7 +435,8 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
         if (first && first.tz === null && !asked.has(first.room)) {
           asked.add(first.room);
           const p = await self.place(first.room);
-          if (p.ok)
+          if (!p.ok) asked.delete(first.room);
+          else
             await update((k) => {
               const cur = k.stays[stay];
               if (cur && cur.tz === null && k.gen === gen) {

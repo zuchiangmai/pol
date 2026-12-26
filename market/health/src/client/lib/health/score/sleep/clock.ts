@@ -44,3 +44,5 @@ export function circDiff(a: number, b: number): number {
   const d = (((a - b) % DAY_MIN) + DAY_MIN) % DAY_MIN;
   return d > DAY_MIN / 2 ? d - DAY_MIN : d;
 }
+
+export const DEFAULT_WORKDAYS = 0b0011111;

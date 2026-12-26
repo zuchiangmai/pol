@@ -12,7 +12,7 @@ import { type Arc, evenly, handArcs, jumpArcs, PARTS, rideArcs } from "./ring.ts
 
 const t = domain("health");
 
-const CLOCKS_MS = 2 * 60_000;
+export const CLOCKS_MS = 2 * 60_000;
 const VISIT_MS = 30 * 60_000;
 const LISTED = 3;
 
@@ -27,7 +27,7 @@ export type Test =
   | { kind: "seca"; device: string; at: number }
   | { kind: "fd"; device: string; ids: readonly string[]; since: number | null }
   | { kind: "dynamo"; device: string; uid: string; movement: string; mode: DynamoMode; at: number }
-  | { kind: "bike"; uid: string; rider: Rider | null };
+  | { kind: "bike"; uid: string; rider: Rider | null | undefined };
 
 export interface Figure {
   label: string;
@@ -134,12 +134,12 @@ function gripped(tests: readonly DynamoTest[], test: Test & { kind: "dynamo" }):
 
 function rode(rides: readonly BikeRide[], test: Test & { kind: "bike" }): Outcome | null {
   const ride = rides.find((r) => r.uid === test.uid);
-  if (!ride || !test.rider) return null;
-  const r = rideVo2(ride, rides, test.rider);
+  if (!ride || test.rider === undefined) return null;
   const figure = (label: string, v: number | null | undefined, unit: string): Figure[] =>
     v == null ? [] : [{ label, value: fixed(v, 0), unit }];
-  const base = { kind: "bike" as const, at: ride.start_ms, arcs: rideArcs(1, r.ok ? 1 : 0) };
-  if (r.ok)
+  const r = test.rider && rideVo2(ride, rides, test.rider);
+  const base = { kind: "bike" as const, at: ride.start_ms, arcs: rideArcs(1, r?.ok ? 1 : 0) };
+  if (r?.ok)
     return {
       ...base,
       figures: [
@@ -153,7 +153,7 @@ function rode(rides: readonly BikeRide[], test: Test & { kind: "bike" }): Outcom
       ...figure(t("Average power"), ride.values["x:bike/power_avg"], "W"),
       { label: t("Time"), value: clockOf(ride.end_ms - ride.start_ms), unit: "" },
     ],
-    note: whyText(r.why),
+    ...(r ? { note: whyText(r.why) } : {}),
   };
 }
 

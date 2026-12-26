@@ -312,7 +312,7 @@ export function BikeSelf({
           <Finish
             key={own.id}
             deps={deps}
-            test={{ kind: "bike", uid: own.id, rider }}
+            test={{ kind: "bike", uid: own.id, rider: rider ?? (failed ? null : undefined) }}
             again={
               <Button variant="ghost" onClick={() => setAside(own.id)}>
                 {t("Ride again")}

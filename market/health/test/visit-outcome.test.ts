@@ -156,7 +156,8 @@ describe("bike", () => {
 
   test("waits for the rider before saying there is no VO2 max", () => {
     const lists = { ...none, rides: [ride("b", AT)] };
-    expect(outcomeOf(lists, { kind: "bike", uid: "b", rider: null })).toBeNull();
+    expect(outcomeOf(lists, { kind: "bike", uid: "b", rider: undefined })).toBeNull();
+    expect(outcomeOf(lists, { kind: "bike", uid: "b", rider: null })?.note).toBeUndefined();
     const o = outcomeOf(lists, { kind: "bike", uid: "b", rider });
     expect(figures(o)).toEqual([
       ["Average power", "118", "W"],

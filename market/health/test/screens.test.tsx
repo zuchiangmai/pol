@@ -284,7 +284,7 @@ test("the report the self-service page opens shows the measurement it has just t
     poll: async () => {
       await measured;
       await deps.db.rpc.ingest({ doc: scan("new", newer) });
-      return { state: "ready", at: newer };
+      return { state: "ready", at: newer, device: "seca-mbca-01" };
     },
     pdfFor: async () => null,
   } as Deps["seca"];

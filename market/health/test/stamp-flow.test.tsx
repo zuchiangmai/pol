@@ -78,7 +78,7 @@ test("SECA: one tap starts, the scan opens by itself, and the stamp is given onc
     d.seca.pending = async () => null;
     d.seca.shouldWarn = async () => ({ warn: false, queue: 0 });
     d.seca.start = async () => ({ ok: true });
-    d.seca.poll = async () => (ready === null ? { state: "waiting" } : { state: "ready", at: ready });
+    d.seca.poll = async () => (ready === null ? { state: "waiting" } : { state: "ready", at: ready, device: "seca-mbca-01" });
   });
   await tap(page.box, "开始");
   expect(page.box.textContent).toContain("放下手机");
@@ -89,6 +89,27 @@ test("SECA: one tap starts, the scan opens by itself, and the stamp is given onc
     { code: "x:seca/zsmi", v: 0.4, u: "{#}" },
   ]);
   ready = at;
+  await flush(5_000);
+  await stampThenHome(page, "体脂与肌肉", "24.6");
+});
+
+test("SECA: a second window that lost the result to the first still shows the scan", async () => {
+  let gone = false;
+  const page = await openApp("s/seca-mbca-01", async (d) => {
+    person(d);
+    d.fd.kind = async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" });
+    d.seca.idp = async () => "1234567890";
+    d.seca.pending = async () => null;
+    d.seca.shouldWarn = async () => ({ warn: false, queue: 0 });
+    d.seca.start = async () => ({ ok: true });
+    d.seca.poll = async () => ({ state: gone ? "none" : "waiting" });
+  });
+  await tap(page.box, "开始");
+  await save(page.deps, "scan-2", "seca-mbca-01", Date.now(), [
+    { code: "x:body_skeletal_muscle_mass", v: 24.6, u: "kg" },
+    { code: "x:seca/zsmi", v: 0.4, u: "{#}" },
+  ]);
+  gone = true;
   await flush(5_000);
   await stampThenHome(page, "体脂与肌肉", "24.6");
 });

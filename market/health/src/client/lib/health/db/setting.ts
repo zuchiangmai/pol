@@ -44,6 +44,8 @@ const KEYS: Record<string, (v: SettingValue) => boolean> = {
   "stamp.bike": stamp,
 };
 
+const rises = (key: string): boolean => key.startsWith("stamp.");
+
 const learned = (key: string): boolean => /^alias\.[0-9a-f]{64}$/.test(key);
 const metricCode = (v: SettingValue): boolean => typeof v === "string" && v.length > 0 && v.length <= 200;
 
@@ -67,7 +69,7 @@ export function setSetting(db: Db, key: string, value: SettingValue, at: bigint)
   if (!fits(key, value)) throw new RangeError("value");
   db.exec(
     `INSERT INTO setting (key, at, value) VALUES (?, CAST(? AS INTEGER), ?)
-     ON CONFLICT (key) DO UPDATE SET at = excluded.at, value = excluded.value`,
+     ON CONFLICT (key) DO UPDATE SET at = excluded.at, value = excluded.value ${rises(key) ? "WHERE excluded.value > setting.value" : ""}`,
     [key, at.toString(), value],
   );
 }
@@ -89,8 +91,9 @@ export function mergeSetting(db: Db, schema: string, maxAt: string): void {
     `INSERT INTO setting (key, at, value)
      SELECT key, at, value FROM ${schema}.setting WHERE at <= CAST(? AS INTEGER) AND ${VALID} ${skip}
      ON CONFLICT (key) DO UPDATE SET at = excluded.at, value = excluded.value
-      WHERE (excluded.at, excluded.value IS NOT NULL, typeof(excluded.value), coalesce(CAST(excluded.value AS TEXT), ''))
-          > (setting.at, setting.value IS NOT NULL, typeof(setting.value), coalesce(CAST(setting.value AS TEXT), ''))`,
+      WHERE CASE WHEN setting.key GLOB 'stamp.*' AND excluded.value <> setting.value THEN excluded.value > setting.value
+        ELSE (excluded.at, excluded.value IS NOT NULL, typeof(excluded.value), coalesce(CAST(excluded.value AS TEXT), ''))
+          > (setting.at, setting.value IS NOT NULL, typeof(setting.value), coalesce(CAST(setting.value AS TEXT), '')) END`,
     [maxAt, ...refused],
   );
 }

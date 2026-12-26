@@ -24,7 +24,7 @@ test("the seca mBCA Pro page opened again during a measurement goes back to wait
     d.seca.pending = async () => Date.now() - 60_000;
     d.seca.poll = async () => {
       const s = answers[Math.min(asked++, answers.length - 1)];
-      return s === "ready" ? { state: "ready", at: Date.now() } : { state: "waiting" };
+      return s === "ready" ? { state: "ready", at: Date.now(), device: "seca-mbca-01" } : { state: "waiting" };
     };
   });
   expect(box.textContent).toContain("正在等待结果");
@@ -63,7 +63,7 @@ test("a seca mBCA Pro measurement in progress is asked about from the dashboard 
     d.seca.pending = async () => (asked < 2 ? Date.now() - 60_000 : null);
     d.seca.poll = async () => {
       const s = answers[Math.min(asked++, answers.length - 1)];
-      return s === "ready" ? { state: "ready", at: Date.now() } : { state: "waiting" };
+      return s === "ready" ? { state: "ready", at: Date.now(), device: "seca-mbca-01" } : { state: "waiting" };
     };
   });
   expect(asked).toBe(1);
