@@ -423,6 +423,23 @@ test.each(CONFIGS)("release metadata and missing chunks never fall through to th
   expect(pluginsFallback?.body, path).toContain("try_files /plugins/index.json =404;");
 });
 
+test.each(CONFIGS)("%s serves event upload links without sending them through the city page fallback", (path) => {
+  const blocks = parseLocations(readFileSync(join(ROOT, path), "utf8"));
+  for (const uri of ["/events/sample-event_k1/upload", "/events/k1/upload/"]) {
+    const route = resolveLocation(blocks, uri);
+    expect(route?.body, uri).toContain("try_files /event-upload.html =503;");
+    expect(route?.body, uri).not.toMatch(/proxy_pass|\/index\.html|@page_as_built/);
+    expect(route?.body, uri).toContain('add_header Cache-Control "no-cache" always;');
+    expect(route?.body, uri).toContain('add_header X-Robots-Tag "noindex" always;');
+    expect(route?.body, uri).toContain("add_header Content-Security-Policy \"frame-ancestors 'none'\" always;");
+    expect(route?.body, uri).toContain('add_header X-Frame-Options "DENY" always;');
+  }
+  for (const uri of ["/events/sample", "/events/sample/upload/extra", "/events/not.a.slug/upload", "/archive/sample/upload"]) {
+    expect(resolveLocation(blocks, uri)?.pattern, uri).toBe("/");
+  }
+  expect(resolveLocation(blocks, "/.well-known/zu-svc/eventinbox/resolve")?.body).toContain("proxy_pass");
+});
+
 test("only the production server may read the previously active site's hashed assets on rollback", () => {
   const blocks = parseLocations(readFileSync(join(ROOT, "deploy/zuchiangmai.com/locations.inc"), "utf8"));
   const previous = blocks.find((block) => block.pattern === "@previous_asset");
