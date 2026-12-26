@@ -16,8 +16,8 @@ beforeAll(async () => {
   await applyLanguages(["en"]);
 });
 
-const MEASURE = "Before you start, measure your waist with a tape";
-const ENTER = "select the cm field with the waist icon (the lower one, not the one above it) and enter your waist";
+const MEASURE = "Measure your waist and remember the number";
+const ENTER = "enter your waist in the lower cm field";
 
 async function page(o: { pending?: number | null } = {}) {
   const { deps } = await openDeps();
@@ -54,7 +54,7 @@ test("the start page has no waist field and says to measure the waist first for 
 
 test("starting sends only the device, and the steps say where to enter the waist on the seca screen", async () => {
   const { box, starts } = await page();
-  await act(async () => button(box, "Start Test")?.click());
+  await act(async () => button(box, "Start, then put your phone down")?.click());
   await settle(6);
   expect(starts).toEqual([["seca-mbca-01"]]);
   expect(box.textContent).toContain(ENTER);
@@ -80,5 +80,5 @@ test("the saved details show on the page and can be edited there", async () => {
   expect(box.querySelector(".h-seca-form select")).not.toBeNull();
   await click(button(box, "Cancel"));
   expect(box.querySelector(".h-seca-form")).toBeNull();
-  expect(button(box, "Start Test")).toBeDefined();
+  expect(button(box, "Start, then put your phone down")).toBeDefined();
 });

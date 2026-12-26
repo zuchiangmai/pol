@@ -136,7 +136,7 @@ describe("measuring", () => {
     const at = T0 + 30_000;
     const ct = await sealed(payload(at));
     r.gets[`/h/1/seca/result/${T}`] = () => ({ state: "ready", ct });
-    expect(await r.s.poll()).toEqual({ state: "ready", at });
+    expect(await r.s.poll()).toEqual({ state: "ready", at, device: "seca-mbca-01" });
     expect(r.ingested).toEqual([
       {
         v: 1,
@@ -167,7 +167,7 @@ describe("measuring", () => {
     expect(await r.s.pending()).toBeTypeOf("number");
     expect(r.ingested).toEqual([]);
     r.db.shut = false;
-    expect(await r.s.poll()).toEqual({ state: "ready", at });
+    expect(await r.s.poll()).toEqual({ state: "ready", at, device: "seca-mbca-01" });
     expect(r.ingested).toHaveLength(1);
     expect(await r.s.pending()).toBeNull();
   });

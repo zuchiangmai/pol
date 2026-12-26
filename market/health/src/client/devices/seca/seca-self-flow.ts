@@ -25,7 +25,7 @@ const TICKET = /^[A-Za-z0-9_-]{43}$/;
 
 type PollState =
   | { state: "none" | "waiting" | "timeout" | "replaced" | "cancelled" | "failed" | "error" | "unsaved" }
-  | { state: "ready"; at: number };
+  | { state: "ready"; at: number; device: string };
 
 export interface SecaSelf {
   idp(): Promise<string | null>;
@@ -139,7 +139,7 @@ export function createSecaSelf(d: StationDeps): SecaSelf {
         if (typeof pdf === "string" && PDF.test(pdf) && typeof pdfUntil === "number")
           await d.scratch.set(kPdf(t.device, at), { url: `${d.net.base}${pdf}`, until: pdfUntil });
         await clear(t);
-        return { state: "ready", at };
+        return { state: "ready", at, device: t.device };
       }
       await clear(t);
       return r.state === "timeout" || r.state === "replaced" || r.state === "cancelled" ? { state: r.state } : { state: "failed" };

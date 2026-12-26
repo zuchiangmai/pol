@@ -1,7 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { Bell, BellOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { holdScreen, onHidden } from "../devices/bike/room-live.ts";
+import { holdScreen, onHidden } from "../devices/live.ts";
 import { Flower } from "../flower/flower.tsx";
 import { guidedMoves } from "../flower/frames.ts";
 import { useCalm } from "../still.ts";

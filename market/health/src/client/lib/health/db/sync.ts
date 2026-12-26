@@ -1,4 +1,5 @@
 import { sha256 } from "@noble/hashes/sha2.js";
+import { isObj } from "../guards.ts";
 import { BIRTH, ETHNICITIES } from "../profile-values.ts";
 import type { Db } from "./engine.ts";
 import { HLC_SHIFT } from "./hlc.ts";
@@ -521,7 +522,6 @@ function stampOk(s: Stamp, now: number): boolean | null {
   return at <= BigInt(Math.max(0, Math.floor(now)) + MAX_SKEW_MS) << HLC_SHIFT;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const onlyKeys = (o: Record<string, unknown>, keys: readonly string[]) => Object.keys(o).every((k) => keys.includes(k));
 
 export function readSettings(v: unknown): Settings {

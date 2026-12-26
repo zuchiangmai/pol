@@ -1,5 +1,6 @@
+import { dayStart, ms, num, offsetOf, rec, secs } from "../cloud/parse.ts";
 import type { ObsRow } from "../db/write.ts";
-import { tzMin } from "../whoop/decode.ts";
+import { DAY_MS } from "../time.ts";
 
 type Rec = Record<string, unknown>;
 interface OuraData {
@@ -12,26 +13,7 @@ interface OuraData {
   tz?: number;
 }
 
-const DAY = 86_400_000;
 const ACTIVITY_DAY_STARTS_H = 4;
-const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const ms = (s: unknown): number | null => {
-  if (typeof s !== "string") return null;
-  const t = Date.parse(s);
-  return Number.isFinite(t) ? t : null;
-};
-const offsetOf = (s: unknown): number | null => {
-  const m = typeof s === "string" ? /(Z|[+-]\d{2}:\d{2})$/.exec(s) : null;
-  return m ? tzMin(m[1]) : null;
-};
-const dayStart = (day: unknown, tz: number): number | null => {
-  const m = typeof day === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) : null;
-  if (!m) return null;
-  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Number.isFinite(t) ? t - tz * 60_000 : null;
-};
-const rec = (v: unknown): Rec => (v && typeof v === "object" ? (v as Rec) : {});
-const secs = (v: unknown): number | undefined => (num(v) ? v * 1000 : undefined);
 
 export function decode(d: OuraData, now?: number): ObsRow[] {
   const out: ObsRow[] = [];
@@ -88,7 +70,7 @@ export function decode(d: OuraData, now?: number): ObsRow[] {
     const midnight = dayStart(a?.day, tz);
     if (midnight === null) continue;
     const start = midnight + ACTIVITY_DAY_STARTS_H * 3_600_000;
-    const end = now !== undefined ? Math.min(start + DAY, Math.max(start, now)) : start + DAY;
+    const end = now !== undefined ? Math.min(start + DAY_MS, Math.max(start, now)) : start + DAY_MS;
     const detail = { oura: String(a.id) };
     const put = (metric: string, value: unknown, unit?: string) => {
       if (num(value))
@@ -115,9 +97,9 @@ export function decode(d: OuraData, now?: number): ObsRow[] {
 
   if (d.personal && now !== undefined) {
     const tz = d.tz ?? 0;
-    const day = Math.floor((now + tz * 60_000) / DAY) * DAY - tz * 60_000;
+    const day = Math.floor((now + tz * 60_000) / DAY_MS) * DAY_MS - tz * 60_000;
     const put = (metric: string, value: unknown, unit: string) => {
-      if (num(value) && value > 0) out.push({ metric, start_ms: day, tz_min: tz, value, unit });
+      if (num(value) && value > 0) out.push({ metric, start_ms: day, tz_min: tz, value, unit, undated: true });
     };
     if (num(d.personal.height) && d.personal.height < 3) put("loinc:8302-2", d.personal.height, "m");
     put("loinc:29463-7", d.personal.weight, "kg");

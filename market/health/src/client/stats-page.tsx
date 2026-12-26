@@ -2,17 +2,23 @@ import { domain } from "@pol/locale/words";
 import { Switch } from "@pol/ui-kit/switch";
 import { ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
+import { Bar, Placeholder } from "./bones.tsx";
 import { type CountState, countOn } from "./count.ts";
 import type { Deps } from "./deps.ts";
 import { privacyControl } from "./env.ts";
-import { RowButton, TopBar } from "./parts.tsx";
+import { Failed, RowButton, TopBar } from "./parts.tsx";
 
 const t = domain("health");
 
 export function StatsPage({ deps, back, gpc = privacyControl() }: { deps: Deps; back: () => void; gpc?: boolean }) {
   const id = useId();
   const [st, setSt] = useState<CountState | null>(null);
-  const load = useCallback(async () => setSt(await deps.count.state()), [deps]);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    const s = await deps.count.state().catch(() => null);
+    setFailed(!s);
+    if (s) setSt(s);
+  }, [deps]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -59,8 +65,14 @@ export function StatsPage({ deps, back, gpc = privacyControl() }: { deps: Deps; 
             )}
           </p>
         </>
-      ) : (
+      ) : st ? (
         <p className="h-note">{t("Nothing has been sent yet.")}</p>
+      ) : failed ? (
+        <Failed title={t("Can’t read the data.")} retry={() => void load()} />
+      ) : (
+        <Placeholder>
+          <Bar w="46%" h={20} />
+        </Placeholder>
       )}
       <ul className="h-rows" aria-label={t("About")}>
         <li>

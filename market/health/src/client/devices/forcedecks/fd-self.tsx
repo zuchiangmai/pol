@@ -1,14 +1,25 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
+import { ChevronsUp, UserCheck } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BoneTicket, Placeholder } from "../../bones.tsx";
 import type { Deps } from "../../deps.ts";
 import { Failed, TopBar, Waiting } from "../../parts.tsx";
-import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
-import { DevicePhoto } from "../device-photo.tsx";
+import { holdScreen } from "../live.ts";
+import { DEVICES, deviceTitle } from "../registry.ts";
 import { BirthFields, birthFrom, birthParts, failText, NO_BIRTH, NotSaved, SexField, Unreadable, useOnce } from "../station-parts.tsx";
+import { useStampBook } from "../visit/book.ts";
+import { useChime } from "../visit/chime.ts";
+import { Finish } from "../visit/finish.tsx";
+import { useLeave } from "../visit/leave.tsx";
+import { measuredBefore, outcomeOf } from "../visit/outcome.ts";
+import { PhoneDown } from "../visit/phone-down.tsx";
+import { Need, Prepare } from "../visit/ticket.tsx";
 import type { FdProfile, FdView, FetchResult } from "./fd-self-flow.ts";
 
 const t = domain("health");
+
+const SHOWN_MS = 30 * 60_000;
 
 type State =
   | { s: "loading" }
@@ -48,8 +59,11 @@ export function FdSelf({
   changed: () => void;
 }) {
   const [st, setSt] = useState<State>({ s: "loading" });
-  const [got, setGot] = useState(0);
-  const [earlier, setEarlier] = useState(0);
+  const [lease, setLease] = useState<number | null>(null);
+  const [aside, setAside] = useState<number | null>(null);
+  const [ids, setIds] = useState<readonly string[]>([]);
+  const [label, setLabel] = useState<string | null>(null);
+  const [earlier, setEarlier] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
   const mine = useRef(false);
   const dismissed = useRef<number | null>(null);
@@ -69,6 +83,7 @@ export function FdSelf({
         setKnown({ birth: false, gender: false });
         return setSt({ s: "form", err: r.code });
       }
+      setLabel(r.label);
       setSt(r.state === "ready" ? { s: "ready" } : { s: "creating" });
       if (r.state === "creating") setWatch((n) => n + 1);
     },
@@ -94,10 +109,12 @@ export function FdSelf({
         return setSt({ s: "error", code: r.code });
       }
       setUnsaved(r.unsaved);
+      setLabel(r.view.profile.label);
+      setLease(r.view.lease?.since ?? null);
       if (r.bad > 0) setBad(true);
       if (r.taken > 0) {
-        if (mine.current) setGot((n) => n + r.taken);
-        else setEarlier((n) => n + r.taken);
+        if (mine.current) setIds((was) => [...was, ...r.ids]);
+        else setEarlier(true);
         changed();
       }
       setSt(stateOf(r.view, dismissed.current));
@@ -136,13 +153,28 @@ export function FdSelf({
     });
   }, [busyHere, deps, device]);
 
-  useEffect(() => {
-    if (st.s === "closed" && got > 0 && mine.current) deps.shell.go("health/fd");
-  }, [st.s, got, deps]);
-
+  const { results } = useStampBook();
+  const fresh = lease === null ? ids : ids.filter((id) => !measuredBefore(results.fd ?? [], id, lease));
+  const late = earlier || fresh.length < ids.length;
+  const test = {
+    kind: "fd" as const,
+    device,
+    ids: fresh,
+    since: (earlier || st.s === "closed") && lease !== null && lease !== aside && deps.now() - lease < SHOWN_MS ? lease : null,
+  };
+  const ended = (st.s === "open" || st.s === "closed") && (fresh.length > 0 || outcomeOf(results, test) !== null);
   const [pending, once] = useOnce();
   const testing = pending || unsaved || st.s === "opening" || st.s === "open";
   useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
+  const using = (st.s === "opening" || st.s === "open") && !ended;
+  useEffect(() => (using ? holdScreen() : undefined), [using]);
+  const leave = useLeave(using, back);
+  const chime = useChime();
+  const more = () => {
+    setAside(lease);
+    setIds([]);
+    if (st.s === "closed") setSt({ s: "ready" });
+  };
   const save = useCallback(async () => {
     const birth = birthFrom(born, deps.now());
     if ((!known.birth && !birth) || (!known.gender && !gender)) return;
@@ -155,7 +187,8 @@ export function FdSelf({
   }, [deps, born, gender, known, fromProfile]);
 
   const begin = useCallback(async () => {
-    const k = await deps.fd.kind(device);
+    chime();
+    const k = await deps.deviceKind(device);
     if (!alive.current) return;
     if (!k.ok) return setSt({ s: "ready", err: k.code === "network" ? "network" : "server" });
     if (k.kind === "forcedecks" && k.state === "in_use") return setSt({ s: "busy" });
@@ -165,6 +198,9 @@ export function FdSelf({
     if (r.ok) {
       setBad(false);
       mine.current = true;
+      setAside(lease);
+      setIds([]);
+      setEarlier(false);
       setSt({ s: "opening" });
       return setWatch((n) => n + 1);
     }
@@ -172,7 +208,7 @@ export function FdSelf({
     if (r.code === "busy") return setSt({ s: "busy" });
     if (r.code === "upstream") return setSt({ s: "down" });
     setSt({ s: "ready", err: r.code });
-  }, [deps, device, fromProfile]);
+  }, [deps, device, fromProfile, chime, lease]);
 
   const retry = () => {
     if (st.s === "error" && st.lease !== undefined) {
@@ -189,10 +225,24 @@ export function FdSelf({
 
   return (
     <div className="h-page h-self">
-      <TopBar title={deviceTitle("fd")} sub={DEVICE_MODEL.fd} back="page" onBack={back} />
-      {name === DEVICE_MODEL.fd ? null : <p className="h-dev">{name}</p>}
-      <DevicePhoto kind="forcedecks" />
-      {st.s === "loading" ? <Waiting soon title={t("Opening…")} /> : null}
+      <TopBar title={deviceTitle("fd")} sub={DEVICES.fd.model} back="page" onBack={leave.back} />
+      {name === DEVICES.fd.model ? null : <p className="h-dev">{name}</p>}
+      {ended ? (
+        <Finish
+          deps={deps}
+          test={test}
+          again={
+            <Button variant="secondary" onClick={more}>
+              {t("Test again")}
+            </Button>
+          }
+        />
+      ) : null}
+      {st.s === "loading" ? (
+        <Placeholder title={t("Opening…")}>
+          <BoneTicket />
+        </Placeholder>
+      ) : null}
       {offline && busyHere ? (
         <p className="h-notice-t" role="alert">
           {t("The device is offline. Ask a staff member for help.")}
@@ -222,51 +272,67 @@ export function FdSelf({
       {st.s === "profile_failed" ? (
         <Failed title={t("The profile wasn’t created. Try again.")} retry={() => void once(fromProfile)} />
       ) : null}
-      {st.s === "ready" || st.s === "busy" || st.s === "down" || st.s === "closed" ? (
+      {!ended && (st.s === "ready" || st.s === "busy" || st.s === "down" || st.s === "closed") ? (
         <>
+          <Prepare
+            kind="fd"
+            now={deps.now()}
+            needs={
+              <>
+                <Need
+                  icon={<ChevronsUp />}
+                  title={t("Jump straight up as high as you can, 3 times")}
+                  note={t("Land and stand still before the next one. You can also choose another test on the device’s screen.")}
+                />
+                {label ? (
+                  <Need
+                    icon={<UserCheck />}
+                    title={t("After you start, the name at the top of the device’s screen should end in {label}", { label })}
+                    note={t("If it doesn’t, stay off the plates and ask the staff.")}
+                  />
+                ) : null}
+              </>
+            }
+          />
           {st.s === "busy" ? <p className="h-notice-t">{t("The device is in use. Try again later.")}</p> : null}
           {st.s === "down" ? <p className="h-notice-t">{t("The device isn’t available right now. Ask a staff member.")}</p> : null}
           {st.s === "closed" ? <p className="h-notice-t">{t("The test has ended.", { $ctx: "device check closed" })}</p> : null}
           {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
-          {st.s === "ready" && !st.err ? <p className="h-note">{t("You can start the test now.")}</p> : null}
           <Button variant="primary" disabled={pending} onClick={() => void once(begin)}>
-            {pending ? t("Starting…") : st.s === "busy" || st.s === "down" ? t("Try Again") : t("Start Test")}
+            {pending ? t("Starting…") : st.s === "busy" || st.s === "down" ? t("Try Again") : t("Start, then put your phone down")}
           </Button>
         </>
       ) : null}
       {st.s === "opening" ? <Waiting title={t("Opening the test screen…")} /> : null}
-      {st.s === "open" ? (
-        <section className="h-card">
-          <h2>{t("Use the device’s screen.")}</h2>
-          <ol className="h-steps">
-            <li>{t("Stay off VALD ForceDecks and select Zero Platforms.")}</li>
-            <li>{t("Step onto VALD ForceDecks and stand still.")}</li>
-            <li>{t("Select Start Recording, do your test movement, then stand still.")}</li>
-            <li>{t("Select Stop Recording, then Analyse & Save.")}</li>
-          </ol>
-          {st.name ? <p className="h-notice-t">{t("Check that the name at the top of the screen is {name}.", { name: st.name })}</p> : null}
-          <p className="h-note">
-            {t("You choose which test to do. Choose it on the device’s screen, or leave Auto Detect on and the device detects it.")}
-          </p>
-          <p className="h-note">{t("After you save, the result appears here automatically.")}</p>
-        </section>
+      {st.s === "open" && !ended ? (
+        <PhoneDown
+          check={
+            label ? (
+              <p className="h-down-c">
+                <small>{t("The name at the top of the screen should end in")}</small>
+                <b>{label}</b>
+                {st.name ? <small>{st.name}</small> : null}
+                <small>{t("If it doesn’t, stay off the plates and ask the staff.")}</small>
+              </p>
+            ) : null
+          }
+          steps={[
+            { text: t("Stay off the plates and tap this"), keys: [{ name: "Zero Platforms" }] },
+            { text: t("Step on, stand still and tap this"), keys: [{ name: "Start Recording" }] },
+            { text: t("Jump as high as you can 3 times, standing still after each") },
+            { text: t("Tap these two in order"), keys: [{ name: "Stop Recording" }, { name: "Analyse & Save" }] },
+          ]}
+        >
+          {leave.button}
+        </PhoneDown>
       ) : null}
+      {leave.dialog}
       {unsaved ? <NotSaved /> : null}
       {bad ? <Unreadable /> : null}
-      {earlier > 0 && got === 0 ? (
+      {late && !ended ? (
         <div className="h-notice" role="status">
           <p className="h-notice-t">{t("Results from an earlier test have arrived.")}</p>
           <Button variant="secondary" onClick={() => deps.shell.go("health/fd")}>
-            {t("View Results")}
-          </Button>
-        </div>
-      ) : null}
-      {got > 0 ? (
-        <div className="h-notice" role="status">
-          <p className="h-notice-t">
-            {got === 1 ? t("The result of this test has arrived.") : t("Results of {n, number} tests have arrived.", { n: got })}
-          </p>
-          <Button variant="primary" onClick={() => deps.shell.go("health/fd")}>
             {t("View Results")}
           </Button>
         </div>

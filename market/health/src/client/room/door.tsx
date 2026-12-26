@@ -1,6 +1,7 @@
 import { domain } from "@pol/locale/words";
 import type { RoomReport } from "../lib/health/db/room-report.ts";
 import { notedOf } from "./night-report.tsx";
+import { StayFlowers } from "./stay-flowers.tsx";
 
 const t = domain("health");
 
@@ -9,6 +10,8 @@ let left: string | null = null;
 export function markLeft(stay: string): void {
   left = stay;
 }
+
+export const isLeaving = (stay: string): boolean => left === stay;
 
 export function takeLeft(stay: string): boolean {
   const here = left === stay;
@@ -20,6 +23,7 @@ export function Farewell({ name, nights, report, time }: { name: string; nights:
   const noted = report ? notedOf(report) : 0;
   return (
     <section className="h-sec h-greet" aria-labelledby="h-bye">
+      <StayFlowers nights={nights} />
       <h2 id="h-bye">
         {nights
           ? t("{n, plural, one {We spent # night together.} other {We spent # nights together.}}", { n: nights })

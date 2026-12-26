@@ -1,3 +1,4 @@
+import { int, isObj, oneOf } from "../../lib/health/guards.ts";
 import type { Failure, Net } from "../../lib/health/proto/request.ts";
 import {
   createLabSelf,
@@ -9,7 +10,7 @@ import {
   openLabLive,
   readLabSession,
 } from "../lab-session-flow.ts";
-import { int, isObj, oneOf, reading, type StationDeps } from "../station-flow.ts";
+import { reading, type StationDeps } from "../station-flow.ts";
 
 export type { EventSourceLike };
 

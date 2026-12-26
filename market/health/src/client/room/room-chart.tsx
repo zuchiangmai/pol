@@ -2,6 +2,7 @@ import { clockOpts, domain, fmt } from "@pol/locale/words";
 import type { RoomBucket } from "../lib/health/db/room.ts";
 import { BED_CODES } from "../lib/health/metrics/bed.ts";
 import { AIR_BANDS, type AirLevel, airLevel } from "../lib/health/score/room/bands.ts";
+import { HOUR_MS } from "../lib/health/time.ts";
 import { digits, unitLabel } from "../model.ts";
 
 const t = domain("health");
@@ -79,7 +80,6 @@ export function summaryOf(buckets: readonly RoomBucket[]): { avg: number; min: n
 
 const NIGHT_FROM = 22;
 const NIGHT_TO = 7;
-const HOUR = 3_600_000;
 
 const usable = (zone: string): boolean => {
   try {
@@ -103,7 +103,7 @@ export const zoneOf = (tzMin: number | undefined): string => {
 export const stampIn = (ms: number, zone: string | null): string =>
   fmt.dateTime(ms, { month: "numeric", day: "numeric", ...clockOpts(), timeZone: zone ?? zoneOf(undefined) });
 
-export const showsNights = (from: number, to: number): boolean => to - from >= 6 * HOUR;
+export const showsNights = (from: number, to: number): boolean => to - from >= 6 * HOUR_MS;
 
 const STEP = 15 * 60_000;
 
@@ -173,7 +173,7 @@ export function RoomChart({
     ].join(" ");
   const bandTop = band ? y(Math.min(band[1], hi)) : 0;
   const bandBottom = band ? y(Math.max(band[0], lo)) : 0;
-  const long = to - from > 36 * HOUR;
+  const long = to - from > 36 * HOUR_MS;
   const tick = (ms: number): string =>
     long ? fmt.dateTime(ms, { month: "numeric", day: "numeric", timeZone: zone }) : fmt.clock(ms, zone);
   const label = t("{name}: average {avg}, low {low}, high {high}", {

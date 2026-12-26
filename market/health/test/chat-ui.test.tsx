@@ -611,7 +611,7 @@ test("a dated report whose every result matches an indicator is saved straight i
   const card = box.querySelector(".h-saved");
   expect(card?.textContent).toContain("已存进你的记录");
   expect(card?.textContent).toContain("看板化验最近上传的化验单");
-  expect(card?.textContent).toContain("已保存 2 项到你的记录");
+  expect(card?.textContent).toContain("已保存全部 2 项");
   expect([...(card?.querySelectorAll("button") ?? [])].map((b) => b.textContent)).toEqual(["查看这份报告"]);
   await act(async () => button(box, "查看这份报告")?.click());
   expect(went.at(-1)).toMatch(/^health\/sources\/ocr\/\d+$/);
@@ -693,7 +693,7 @@ test("saving a file already kept from another card says so, without opening an e
   await tick(10);
   expect(went).not.toContain("health/review");
   expect([...box.querySelectorAll(".h-saved")].map((x) => x.textContent)).toEqual([
-    expect.stringContaining("已保存 1 项到你的记录"),
+    expect.stringContaining("已保存全部 1 项"),
     expect.stringContaining("之前已经存进你的记录了"),
   ]);
 });
@@ -724,8 +724,7 @@ test("saving a report opens the review page, and home shows it waiting without a
   expect(box.textContent).toContain("1 份待确认");
 });
 
-test("home's lab card links the newest saved report even when its test day is older than the values shown", async () => {
-  let id = 0;
+test("home's lab card opens the summary of every lab item, not one report", async () => {
   const seed = async (deps: Deps) => {
     const at = (d: number) => new Date(2026, 2, d, 12).getTime();
     const save = async (sha: string, day: number, v: number) => {
@@ -744,20 +743,18 @@ test("home's lab card links the newest saved report even when its test day is ol
         strict: true,
         noOverwrite: true,
       });
-      return (await deps.db.rpc.counts()).lab?.importId ?? -1;
     };
     await save("cd".repeat(32), 20, 110);
-    id = await save("ef".repeat(32), 3, 97);
+    await save("ef".repeat(32), 3, 97);
   };
   const { box, went, draw } = await open("", seed);
   await draw("");
   await tick();
-  const row = [...box.querySelectorAll<HTMLButtonElement>(".h-cat[data-cat='lab'] .h-report")].find((b) =>
-    b.textContent?.includes("最近上传的化验单"),
-  );
+  const row = [...box.querySelectorAll<HTMLButtonElement>(".h-cards .h-rowbtn")].find((b) => b.textContent?.includes("化验"));
   expect(row?.textContent).toContain("1 项");
+  expect(row?.textContent).toContain("2026/3/20");
   await act(async () => row?.click());
-  expect(went.at(-1)).toBe(`health/sources/ocr/${id}`);
+  expect(went.at(-1)).toBe("health/lab");
 });
 
 test("while an answer runs, another conversation offers no retry, and erasing the running conversation stops its answer", async () => {
@@ -1095,12 +1092,12 @@ test("AI settings wait for the key before offering to change it, and a removal t
     d.ai.removeKey = () => Promise.reject(new Error("busy"));
     d.shell.toast = (x: string) => void said.push(x);
   });
-  expect(box.querySelector(".h-card .h-wait")).not.toBeNull();
+  expect(box.querySelector(".h-card .h-bones")).not.toBeNull();
   expect(box.querySelector(".h-card .h-actions")).toBeNull();
   deps.ai.key = async () => ({ key: "k", model: "m" });
   await act(async () => give?.({ key: "k", model: "m" }));
   await tick();
-  expect(box.querySelector(".h-card .h-wait")).toBeNull();
+  expect(box.querySelector(".h-card .h-bones")).toBeNull();
   await act(async () => [...box.querySelectorAll<HTMLButtonElement>(".h-card .h-actions button")].at(-1)?.click());
   await pressDelete();
   expect(said).toEqual(["没能删除，请重试；仍失败时请刷新页面"]);

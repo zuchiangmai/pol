@@ -1,15 +1,15 @@
+import "./health.css";
 import { domain } from "@pol/locale/words";
 import { Button, ButtonLink } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { ChevronLeft } from "lucide-react";
 import { Component, type ComponentType, lazy, type ReactNode, Suspense, useMemo, useState } from "react";
+import { DEVICES, deviceTitle, type Kind, kindOf } from "./devices/registry.ts";
+import { ReportWait } from "./devices/report-wait.tsx";
+import { roomDeviceOf } from "./devices/self-flow.ts";
 import { envHere, isStandalone } from "./env.ts";
 import type { HealthProps } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
-import "./health.css";
-import { DEVICE_MODEL, deviceTitle } from "./devices/device-names.ts";
-import { type ReportKind, ReportWait, reportOf } from "./devices/report-wait.tsx";
-import { roomDeviceOf } from "./devices/self-flow.ts";
 import { writeClip } from "./lib/clip.ts";
 
 const t = domain("health");
@@ -23,7 +23,7 @@ export const citySwitcher = (p: HealthProps): ReactNode =>
         named: false,
       });
 
-function ReportOpening({ kind }: { readonly kind: ReportKind }): ReactNode {
+function ReportOpening({ kind }: { readonly kind: Kind }): ReactNode {
   return (
     <div className="ui-root v02">
       <div className="frame health">
@@ -35,7 +35,7 @@ function ReportOpening({ kind }: { readonly kind: ReportKind }): ReactNode {
               </ButtonLink>
               <div className="h-top-t">
                 <h1>{deviceTitle(kind)}</h1>
-                <p>{DEVICE_MODEL[kind]}</p>
+                <p>{DEVICES[kind].model}</p>
               </div>
               <div className="h-top-r" />
             </header>
@@ -48,7 +48,7 @@ function ReportOpening({ kind }: { readonly kind: ReportKind }): ReactNode {
 }
 
 export function HealthOpeningFallback({ switcher, sub = "" }: { readonly switcher?: ReactNode; readonly sub?: string }): ReactNode {
-  const kind = reportOf(sub);
+  const kind = kindOf(sub);
   if (kind) return <ReportOpening kind={kind} />;
   const switched = Boolean(switcher);
   return (

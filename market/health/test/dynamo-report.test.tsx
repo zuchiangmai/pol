@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
-
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { DynamoTest } from "../src/client/devices/dynamo/dynamo-model.ts";
 import { DynamoReport } from "../src/client/devices/dynamo/dynamo-report.tsx";
+import type { DynamoTest } from "../src/client/lib/health/lab/dynamo.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -24,6 +23,7 @@ const test1 = (
   best: number,
   bad_s = 0,
 ): DynamoTest => ({
+  uid: "t",
   source_id: n,
   device: "dynamo-01",
   start_ms: at,
@@ -133,6 +133,6 @@ test("one side alone asks for the other side, and no test says how to start one"
   expect(one.querySelector(".h-dyn-verdict")?.textContent).toBe("再测另一侧，就能看到左右不对称。");
   expect(one.querySelector('.h-dyn-bar[data-side="right"] small')?.textContent).toBe("还没测");
   const none = await mount([]);
-  expect(none.textContent).toContain("还没有握力的检测记录。");
+  expect(none.textContent).toContain("暂无握力检测记录");
   expect(none.textContent).toContain("在检测室扫描设备上的二维码");
 });

@@ -1,10 +1,10 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useId } from "react";
+import type { BikeRide } from "../../lib/health/lab/bike.ts";
 import type { Reading } from "../../lib/health/score/change.ts";
 import { type Vo2Result, type Vo2Why, vo2Of, vo2Upto } from "../../lib/health/score/fitness/vo2max.ts";
 import { ageOf } from "../../profile.ts";
-import type { BikeRide } from "./bike-model.ts";
 
 const t = domain("health");
 
@@ -141,7 +141,7 @@ export function RideVo2({
             <p className="h-note">{t("A resting heart rate from a watch or ring makes this result more reliable.")}</p>
           ) : null}
           <Vo2About bpMed={rider.bpMed} />
-          <Button variant="ghost" onClick={() => go("health/references")}>
+          <Button variant="secondary" className="h-vo2-ref" onClick={() => go("health/references")}>
             {t("References")}
           </Button>
         </>

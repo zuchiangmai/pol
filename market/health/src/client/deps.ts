@@ -15,6 +15,7 @@ import { type BikeSelf, createBikeSelf, type LiveHandlers, openLive } from "./de
 import { createDynamoSelf, type DynamoLive, type DynamoSelf, openDynamoLive } from "./devices/dynamo/dynamo-flow.ts";
 import { createFdSelf, type FdSelf } from "./devices/forcedecks/fd-self-flow.ts";
 import { createSecaSelf, type SecaSelf } from "./devices/seca/seca-self-flow.ts";
+import { type DeviceKind, deviceKind } from "./devices/self-flow.ts";
 import { isStandalone, privacyControl } from "./env.ts";
 import { type BackupNotes, backupNotes } from "./export/backup-reminder.ts";
 import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts";
@@ -93,6 +94,7 @@ export interface Deps {
   draft: { put(draft: Draft): void; take(): Draft | null };
   chatOpen: { session: string | null };
   seca: SecaSelf;
+  deviceKind(device: string): Promise<DeviceKind>;
   fd: FdSelf;
   bike: BikeSelf;
   dynamo: DynamoSelf;
@@ -236,8 +238,8 @@ export function createDeps(
     changed: async () => {
       await seca.forget();
       await fd.forget();
-      await room.forget();
     },
+    kept: () => lan.changed(),
     stamp: () => sync.stamp(),
   });
   const sync: SyncStore = createSyncStore({
@@ -264,6 +266,7 @@ export function createDeps(
       for (const f of lanSynced) f();
     },
   });
+  db.onWritten(() => lan.changed());
   const lanSynced = new Set<() => void>();
   const wipeHeard = new Set<(m: WipeMsg) => void>();
   let wipeCh: Channel | null | undefined;
@@ -400,6 +403,7 @@ export function createDeps(
     },
     lock,
     seca,
+    deviceKind: (device) => deviceKind(backend, device),
     fd,
     bike,
     dynamo,
@@ -451,7 +455,7 @@ export function createDeps(
     },
     devicePrefix: publicUrl("/health/d/"),
     chatOpen: { session: null },
-    ai: createAiService({ client: createAiClient(), scratch: own, db: db.rpc, now: () => Date.now(), shared: sharedLimit }),
+    ai: createAiService({ client: createAiClient(), scratch: own, db: db.rpc, now: () => Date.now(), lock, shared: sharedLimit }),
     whoop: { ...whoop.link, disconnect: () => sync.stopWhoop() },
     whoopRedirect: whoop.redirect,
     oura: oura.link,
@@ -473,6 +477,7 @@ export function createDeps(
       runLan({
         lan,
         ready: () => db.status().state === "ready" && db.leading(),
+        held: () => db.status().state === "ready" && !db.leading(),
         onReady: (fn) => db.subscribe(fn),
         visible: () => document.visibilityState !== "hidden",
         onVisibility(fn) {

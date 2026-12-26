@@ -3,7 +3,7 @@ import { ingestResult } from "../src/client/lib/health/db/ingest.ts";
 import { MAX_SKEW_MS } from "../src/client/lib/health/db/merge.ts";
 import { begin, newUid } from "../src/client/lib/health/db/write.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
-import { tzMin } from "../src/client/lib/health/whoop/decode.ts";
+import { tzMin } from "../src/client/lib/health/time.ts";
 import { freshDb } from "./sqlite.ts";
 
 const NOW = Date.UTC(2026, 10, 28, 12);

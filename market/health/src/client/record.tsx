@@ -3,12 +3,14 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useEffect, useState } from "react";
-import type { LatestRow, MetricHit } from "./db/handlers.ts";
+import type { MetricHit } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
+import type { LatestRow } from "./lib/health/db/latest.ts";
 import { checkManual, localInput, needsUnit, unitsOf } from "./manual-form.ts";
+import { UnitChoice } from "./metric-picker.tsx";
 import { unitLabel } from "./model.ts";
 import { metricName } from "./names.ts";
-import { Confirm, UnitChoice, useSheetHost } from "./parts.tsx";
+import { Confirm, useSheetHost } from "./parts.tsx";
 
 const t = domain("health");
 

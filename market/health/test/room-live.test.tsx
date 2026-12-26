@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
-
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { BikeSample, BikeState, LiveHandlers } from "../src/client/devices/bike/bike-flow.ts";
 import { BikeRoom, RoomGuard } from "../src/client/devices/bike/bike-room.tsx";
-import { DOWN_MS, dueForRestart, keepLive, QUIET_MS, reloadWhenReachable, type Wake } from "../src/client/devices/bike/room-live.ts";
 import { otherSpeed, speedIn, speedLabel, speedUnitOf } from "../src/client/devices/bike/speed.ts";
+import { DOWN_MS, dueForRestart, keepLive, QUIET_MS, reloadWhenReachable, type Wake } from "../src/client/devices/live.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

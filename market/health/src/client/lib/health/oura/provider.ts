@@ -1,8 +1,8 @@
 import type { Get, Maybe, Provider } from "../cloud/link.ts";
 import { localDay } from "../score/sleep/clock.ts";
+import { DAY_MS } from "../time.ts";
 import { decode } from "./decode.ts";
 
-const DAY = 86_400_000;
 const MAX_PAGES = 40;
 
 async function all(get: Get | Maybe, path: string, start: string, end: string): Promise<Record<string, unknown>[]> {
@@ -38,7 +38,7 @@ export const OURA: Provider = {
   }),
   readToken: (j) =>
     typeof j.access_token === "string" && typeof j.refresh_token === "string"
-      ? { access: j.access_token, refresh: j.refresh_token, ttl: typeof j.expires_in === "number" ? j.expires_in * 1000 : DAY }
+      ? { access: j.access_token, refresh: j.refresh_token, ttl: typeof j.expires_in === "number" ? j.expires_in * 1000 : DAY_MS }
       : null,
   api: (base, access, path, q) => ({
     url: `${base}/h/1/oura/${path}${q ? `?${q}` : ""}`,
@@ -50,8 +50,8 @@ export const OURA: Provider = {
   },
   async pull(get, { from, now, tz }, maybe) {
     const start = localDay(from, tz);
-    const end = localDay(now + DAY, tz);
-    const sleeps = await all(get, "v2/usercollection/sleep", localDay(from - DAY, tz), end);
+    const end = localDay(now + DAY_MS, tz);
+    const sleeps = await all(get, "v2/usercollection/sleep", localDay(from - DAY_MS, tz), end);
     return decode(
       {
         sleeps,

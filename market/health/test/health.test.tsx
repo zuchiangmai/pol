@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 import { type Cell, cell } from "@pol/app-kit";
 import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
@@ -14,8 +13,9 @@ import { createDbClient } from "../src/client/db/client.ts";
 import { createHandoff, type Handoff } from "../src/client/db/handoff.ts";
 import { createDeps, type Deps, type HealthShell } from "../src/client/deps.ts";
 import type { HealthProps, Live } from "../src/client/face.ts";
+import { SideNav } from "../src/client/nav.tsx";
 import { HealthPage } from "../src/client/page.tsx";
-import { LiveCtx, SideNav } from "../src/client/parts.tsx";
+import { LiveCtx } from "../src/client/parts.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { AppleState } from "../src/client/sources/apple-state.ts";
 import type { HealthModel } from "../src/model.ts";
@@ -126,7 +126,7 @@ test("in an app's built-in browser the gate asks the person to open it in a brow
   const page = mount(<HealthPage {...props} />);
   await settle();
   expect(page.textContent).toContain("请在浏览器中打开");
-  expect(page.textContent).toContain("健康数据只保存在打开它的浏览器里，在这里打开会另存一份");
+  expect(page.textContent).toContain("健康数据只保存在各个浏览器里，在这里打开会另存一份");
   expect(page.textContent).toContain("复制链接");
   expect(asked).toEqual([]);
   expect(kept.size).toBe(0);
@@ -162,8 +162,10 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
 
   const home = mount(<App deps={deps} sub="" />);
   await settle(5);
-  expect(home.textContent).toContain("体重");
-  expect(home.textContent).toContain("111 kg体重数据来源：手动");
+  expect(home.querySelector(".h-cards")?.textContent).toContain("全部数据");
+  const all = mount(<App deps={deps} sub="all" />);
+  await settle(5);
+  expect(all.textContent).toContain("111 kg体重数据来源：手动");
 
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);
@@ -349,7 +351,7 @@ test("an Apple import finished from the getting-started card shows its result: t
   await vi.waitFor(
     async () => {
       await settle(1);
-      expect(home.querySelector(".h-cat")).not.toBeNull();
+      expect(home.querySelector(".h-cards")?.textContent).toContain("全部数据");
       expect(sheet()?.textContent).toContain("导入完成：新增 1 条数据");
     },
     { timeout: 10_000 },
@@ -397,20 +399,21 @@ test("the wide screen's side panel keeps to the pages, offers the Sleep Room to 
   expect(none.textContent).not.toContain(h("Reports"));
   expect(none.textContent).not.toContain(h("Local Network Sync"));
   expect(none.textContent).not.toContain(h("Identity code"));
-  expect(labels(none)).toEqual([h("Dashboard"), h("Assistant"), h("About the Sleep Room"), h("More")]);
-  const both = mount(
-    <SideNav
-      here="fd"
-      go={(p) => went.push(p)}
-      room={{ room: "e1-west", name: "E1 West" }}
-      reports={{ seca: true, fd: true, bike: false }}
-    />,
-  );
-  expect(labels(both)).toEqual([h("Dashboard"), h("Assistant"), "E1 West", h("Body Fat & Muscle"), h("Jump & Power"), h("More")]);
+  expect(labels(none)).toEqual([h("Dashboard"), h("Assistant"), h("All Data"), h("About the Sleep Room"), h("More")]);
+  const both = mount(<SideNav here="fd" go={(p) => went.push(p)} room={{ room: "e1-west", name: "E1 West" }} reports={["seca", "fd"]} />);
+  expect(labels(both)).toEqual([
+    h("Dashboard"),
+    h("Assistant"),
+    h("All Data"),
+    "E1 West",
+    h("Body Fat & Muscle"),
+    h("Jump & Power"),
+    h("More"),
+  ]);
   expect(both.querySelector(".h-side-n")?.textContent).toBe(`, ${h("Checked in")}`);
   expect(both.querySelector('[aria-current="page"] .h-side-l')?.textContent).toBe(h("Jump & Power"));
   for (const b of both.querySelectorAll<HTMLButtonElement>(".h-side-i")) act(() => b.click());
-  expect(went).toEqual(["health", "health/chat", "health/sleep-room/stay", "health/seca", "health/fd", "health/more"]);
+  expect(went).toEqual(["health", "health/chat", "health/all", "health/sleep-room/stay", "health/seca", "health/fd", "health/more"]);
   const before = [...went];
   const left = mount(<SideNav here="room" go={(p) => went.push(p)} roomPast />);
   expect(left.querySelector(".h-side-n")).toBeNull();
@@ -422,7 +425,7 @@ test("the wide screen's side panel keeps to the pages, offers the Sleep Room to 
   expect(loading.textContent).not.toContain(h("About the Sleep Room"));
 });
 
-test("a DynaMo test reaches the dashboard as a report card that opens its report, without its raw rows", async () => {
+test("a DynaMo test shows its best on the dashboard, and all data has a card that opens its report, without its raw rows", async () => {
   const { deps, went } = await openDeps();
   const dyn = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "ingest", "dynamo-result.json"), "utf8")) as {
     device: string;
@@ -433,7 +436,10 @@ test("a DynaMo test reaches the dashboard as a report card that opens its report
   await deps.db.rpc.ingest({
     doc: { v: 1, id: "dyn-1", uid: "did:zu:test-person", src: `lab:${dyn.device}`, at: dyn.at, tz: dyn.tz, obs: dyn.obs },
   });
-  const home = mount(<App deps={deps} sub="" />);
+  const board = mount(<App deps={deps} sub="" />);
+  await settle(8);
+  expect(board.querySelector(".h-ci-h")?.textContent).toMatch(/\d+/);
+  const home = mount(<App deps={deps} sub="all" />);
   await settle(8);
   const card = [...home.querySelectorAll<HTMLButtonElement>(".h-report")].find(
     (b) => b.querySelector("b")?.textContent === domain("health")("Shoulder flexion"),
@@ -503,7 +509,9 @@ test("更多 lists every way in with how far each has come; 身份码 says how t
 
   const id = mount(<App deps={deps} sub="id" />);
   await settle(8);
-  expect(id.textContent).toContain("在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫，新手机就会用同一个身份码");
+  expect(id.textContent).toContain(
+    "在新手机上打开 PhysiMind → 更多 → 连接其他设备 → 出示连接码，再用旧手机扫描。两部手机会使用同一个身份码",
+  );
 
   const link = [...(more.querySelector('[aria-labelledby="h-more-link"]')?.querySelectorAll(".h-rowbtn-l") ?? [])].map(
     (r) => r.textContent,
@@ -588,7 +596,7 @@ test("局域网同步 shows each device as it stands, asks before a first sync, 
   expect(page.textContent).not.toContain("Mac 版 Health");
 });
 
-test("a value entered by hand opens from the board, and is changed or deleted; another source's value does not open", async () => {
+test("a value entered by hand opens from all data, and is changed or deleted; another source's value does not open", async () => {
   const { deps } = await openDeps();
   await deps.db.rpc.enterManual({
     entries: [{ metric: "loinc:29463-7", value: 111, unit: "kg", at: { ms: Date.UTC(2026, 10, 18, 4), tz_min: 480 } }],
@@ -598,7 +606,7 @@ test("a value entered by hand opens from the board, and is changed or deleted; a
     userId: "w-1",
     rows: [{ metric: "loinc:8867-4", start_ms: Date.UTC(2026, 10, 18, 3), tz_min: 480, value: 61 }],
   });
-  const home = mount(<App deps={deps} sub="" />);
+  const home = mount(<App deps={deps} sub="all" />);
   await settle(5);
   const opens = () => [...home.querySelectorAll(".h-open")];
   expect(opens().map((b) => b.textContent)).toEqual(["111 kg体重"]);
@@ -634,6 +642,49 @@ test("a value entered by hand opens from the board, and is changed or deleted; a
   expect((await deps.db.rpc.latest()).map((r) => r.code)).toEqual(["loinc:8867-4"]);
 });
 
+test("a day's total made of several entries can't be edited as if it were one of them", async () => {
+  const { deps } = await openDeps();
+  const at = (h: number) => ({ ms: Date.UTC(2026, 10, 18, h), tz_min: 480 });
+  await deps.db.rpc.enterManual({ entries: [{ metric: "loinc:55423-8", value: 3000, unit: "{#}", at: at(2) }] });
+  const page = mount(<App deps={deps} sub="all" />);
+  await settle(5);
+  expect([...page.querySelectorAll(".h-open")].map((b) => b.textContent)).toEqual(["3,000步数"]);
+  await deps.db.rpc.enterManual({ entries: [{ metric: "loinc:55423-8", value: 2000, unit: "{#}", at: at(6) }] });
+  expect((await deps.db.rpc.latest())[0]).toMatchObject({ value: 5000, summed: true });
+  const again = mount(<App deps={deps} sub="all" />);
+  await settle(5);
+  expect(again.textContent).toContain("5,000步数");
+  expect(again.querySelector(".h-open")).toBeNull();
+});
+
+test("a report opened from all data goes back to all data, and from the dashboard back to the dashboard", async () => {
+  const { deps, went } = await openDeps();
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  const show = async (sub: string) => {
+    act(() => root.render(<App deps={deps} sub={sub} />));
+    await settle(3);
+  };
+  const back = () => act(() => box.querySelector<HTMLButtonElement>(".h-top button")?.click());
+  await show("all");
+  await show("seca");
+  back();
+  expect(went.at(-1)).toBe("health/all");
+  await show("all");
+  back();
+  expect(went.at(-1)).toBe("health");
+  await show("");
+  await show("seca");
+  back();
+  expect(went.at(-1)).toBe("health");
+  await show("all");
+  act(() => [...box.querySelectorAll<HTMLButtonElement>(".h-side-i")].find((b) => b.textContent?.includes("睡眠房"))?.click());
+  await show("sleep-room");
+  back();
+  expect(went.at(-1)).toBe("health");
+});
+
 test("隐私说明 says where the data lives and to back it up, and goes back to 更多", async () => {
   const { deps, went } = await openDeps();
   const page = mount(<App deps={deps} sub="privacy" />);
@@ -660,7 +711,7 @@ test("a database that fails its check is not opened: the page says so, offers no
   const home = mount(<App deps={deps} sub="" />);
   await settle(5);
   expect(home.textContent).toContain("本机数据库可能已损坏");
-  expect(home.textContent).toContain("数据也没有改动");
+  expect(home.textContent).toContain("数据没有改动");
   expect(home.textContent).not.toContain("重试");
   expect(log.filter((m) => !(m && typeof m === "object" && "init" in m))).toEqual([]);
   const more = mount(<App deps={deps} sub="more" />);

@@ -1,10 +1,10 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useId, useRef, useState } from "react";
-import { DEVICE_MODEL, deviceTitle } from "../devices/device-names.ts";
+import { DEVICES, deviceTitle, type Kind } from "../devices/registry.ts";
+import { Stamp } from "../devices/visit/stamp.tsx";
 import { useCalm } from "../still.ts";
-import type { Kind, Row } from "./check-ins.tsx";
-import { Stamp } from "./stamp.tsx";
+import type { Row } from "./check-ins.tsx";
 
 const t = domain("health");
 
@@ -107,14 +107,14 @@ export function StampAward({
               >
                 <i aria-hidden="true" style={{ animationDelay: `${FIRST_MS + i * NEXT_MS + FALL_MS * 0.8}ms` }} />
                 <span style={{ animationDelay: `${FIRST_MS + i * NEXT_MS}ms` }}>
-                  <Stamp day={r.last} />
+                  <Stamp kind={r.kind} day={r.last} />
                 </span>
               </span>
               <span className="visually-hidden">
                 {t("Checked in", { $ctx: "body check-in" })} {fmt.dateTime(new Date(`${r.last}T12:00`), { month: "short", day: "numeric" })}
               </span>
               <b>{deviceTitle(r.kind)}</b>
-              <small>{DEVICE_MODEL[r.kind]}</small>
+              <small>{DEVICES[r.kind].model}</small>
               <span className="h-aw-n">{t("Stamp {n}", { n: r.visits })}</span>
             </li>
           ))}

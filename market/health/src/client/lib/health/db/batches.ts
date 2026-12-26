@@ -21,7 +21,9 @@ interface BatchItem {
   code: string;
   name: string;
   unit: string;
+  agg: string;
   start_ms: number;
+  end_ms: number | null;
   value: number | string | null;
 }
 
@@ -125,7 +127,7 @@ export function previewBatch(db: Db, importId: number, limit = 50): BatchPreview
     );
     items.push(
       ...db.all<BatchItem>(
-        `SELECT m.code, m.name, m.unit, o.start_ms, o.value FROM v_observation o JOIN metric m ON m.id = o.metric_id
+        `SELECT m.code, m.name, m.unit, m.agg, o.start_ms, o.end_ms, o.value FROM v_observation o JOIN metric m ON m.id = o.metric_id
           WHERE o.metric_id = ? AND o.start_ms BETWEEN ? AND ? AND o.import_id = ? ORDER BY o.start_ms DESC LIMIT ?`,
         [...args, limit],
       ),
@@ -133,7 +135,15 @@ export function previewBatch(db: Db, importId: number, limit = 50): BatchPreview
   }
   items.sort((a, b) => Number(b.start_ms) - Number(a.start_ms) || a.code.localeCompare(b.code));
   const text = db.all("SELECT 1 FROM report_text WHERE rowid = ?", [importId]).length > 0;
-  return { rows, items: items.slice(0, limit).map((i) => ({ ...i, start_ms: Number(i.start_ms) })), text };
+  return {
+    rows,
+    items: items.slice(0, limit).map((i) => ({
+      ...i,
+      start_ms: Number(i.start_ms),
+      end_ms: i.end_ms === null ? null : Number(i.end_ms),
+    })),
+    text,
+  };
 }
 
 export function eraseBatch(db: Db, importId: number, opts: { now?: number } = {}): { deleted: number } {

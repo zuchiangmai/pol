@@ -11,6 +11,15 @@ function pctText(pct: number): string {
   return pct < 0.05 ? "<0.1" : fmt.number(pct, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
+export function riskText({ result, nudges }: CvdView): string | null {
+  if (result.kind === "risk") {
+    const pct = t("{pct}%", { pct: pctText(result.pct) });
+    return result.band ? `${pct} · ${bandLabel(result.band)}` : pct;
+  }
+  if (result.kind === "group" && result.why !== "pregnant") return t("Higher risk");
+  return nudges[0] ? nudgeShort(nudges[0]) : null;
+}
+
 export const RiskNumber = ({ risk }: { risk: Extract<Assessment, { kind: "risk" }> }) => (
   <p className="h-cvd-num">
     <b>

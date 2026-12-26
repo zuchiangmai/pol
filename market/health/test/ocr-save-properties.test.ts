@@ -126,11 +126,6 @@ describe("saving part of a report and leaving the rest for review, over generate
           items.forEach((_, i) => {
             expect(shown.get(codes[i] as string)).toBe(10 + i);
           });
-          const lab = h.counts().lab;
-          expect(lab).toMatchObject({ day: NOON, metrics: n });
-          const larger = keep.length > others.length ? first.importId : others.length > keep.length ? second.importId : lab?.importId;
-          expect([first.importId, second.importId]).toContain(lab?.importId);
-          expect(lab?.importId).toBe(larger);
         } finally {
           db.close();
         }

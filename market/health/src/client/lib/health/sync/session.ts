@@ -2,6 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import type { MergeReport } from "../db/merge.ts";
 import type { Cursor } from "../db/subset.ts";
 import {
+  digest as digestOf,
   type Inventory,
   inventoryText,
   MAX_LINES,
@@ -17,6 +18,7 @@ import {
 } from "../db/sync.ts";
 import type { Job, PackCheck } from "../db/sync-pack.ts";
 import { MAX_TIME_MS } from "../db/write.ts";
+import { isObj } from "../guards.ts";
 
 const PROTO = 2;
 const MAX_FRAME = 16 * 1024;
@@ -139,7 +141,6 @@ const rowsOf = (fp: string | null | undefined): number => {
   const n = fp ? Number(fp.slice(0, fp.indexOf(":"))) : 0;
   return Number.isFinite(n) ? n : 0;
 };
-const digestOf = (inv: Inventory): string => hex(sha256(utf8.encode(inventoryText(inv))));
 
 class Keys {
   readonly erased: number;
@@ -170,7 +171,6 @@ class Keys {
   }
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const u64 = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const only = (o: Record<string, unknown>, keys: readonly string[]) => Object.keys(o).every((k) => keys.includes(k));
 const strs = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");

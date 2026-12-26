@@ -1,37 +1,42 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Footprints, Ruler } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { BoneTicket, Placeholder } from "../../bones.tsx";
 import type { Deps } from "../../deps.ts";
 import { Confirm, TopBar, Waiting } from "../../parts.tsx";
 import { birthLabel, ethnicityLabel, sexLabel } from "../../personal.tsx";
 import { isComplete, type Profile as Saved } from "../../profile.ts";
-import { DEVICE_MODEL, deviceTitle } from "../device-names.ts";
-import { DevicePhoto } from "../device-photo.tsx";
+import { holdScreen } from "../live.ts";
+import { DEVICES, deviceTitle } from "../registry.ts";
 import { BirthFields, birthFrom, birthParts, Choice, failText, NO_BIRTH, NotSaved, SexField, useOnce } from "../station-parts.tsx";
+import { useStampBook } from "../visit/book.ts";
+import { useChime } from "../visit/chime.ts";
+import { Finish } from "../visit/finish.tsx";
+import { useLeave } from "../visit/leave.tsx";
+import { CLOCKS_MS } from "../visit/outcome.ts";
+import { PhoneDown } from "../visit/phone-down.tsx";
+import { Need, Prepare } from "../visit/ticket.tsx";
 import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./seca-self-flow.ts";
 
 const t = domain("health");
 
-function SecaSteps() {
+function SecaDown({ children }: { children: ReactNode }) {
+  const tick = { name: t("Check mark"), icon: <Check aria-hidden="true" />, bare: true };
   return (
-    <>
-      <p className="h-notice-t">{t("Take off your socks before measuring. Stand on the device barefoot.")}</p>
-      <ol className="h-steps">
-        <li>{t("Choose Start Test, then step onto the device.")}</li>
-        <li>
-          {t(
-            "When your weight appears, select the cm field with the waist icon (the lower one, not the one above it) and enter your waist. After about 10 to 20 seconds, “BIA” appears. Then select the check mark at the bottom right.",
-          )}
-        </li>
-        <li>{t("When the screen says “Authorized personnel only,” select the check mark at the bottom right.")}</li>
-        <li>
-          {t(
-            "On the “Date of birth” screen, enter your date of birth and select the check mark below. The device then submits the data (Submitting data).",
-          )}
-        </li>
-        <li>{t("The report appears here within about 30 seconds after the data is submitted. If it doesn’t, refresh the page.")}</li>
-      </ol>
-    </>
+    <PhoneDown
+      steps={[
+        {
+          text: t("Tap Start Test and step on. When your weight shows, enter your waist in the lower cm field"),
+          keys: [{ name: "Start Test" }, { name: "cm", icon: <Ruler aria-hidden="true" /> }],
+        },
+        { text: t("When “BIA” shows, about 10 to 20 seconds later, tap the check mark"), keys: [tick] },
+        { text: t("When “Authorized personnel only” shows, tap the check mark"), keys: [tick] },
+        { text: t("On “Date of birth”, enter yours and tap the check mark"), keys: [tick] },
+      ]}
+    >
+      {children}
+    </PhoneDown>
   );
 }
 
@@ -43,7 +48,7 @@ function Facts({ p, edit }: { p: Saved; edit: () => void }) {
   return (
     <div className="h-seca-facts">
       <p className="h-note">{parts.join(" · ")}</p>
-      <Button variant="ghost" onClick={edit}>
+      <Button variant="secondary" onClick={edit}>
         {t("Edit details")}
       </Button>
     </div>
@@ -54,12 +59,17 @@ type State =
   | { s: "loading" }
   | { s: "form"; err?: string; edit?: boolean }
   | { s: "registering" }
-  | { s: "ready"; note?: "timeout" | "replaced" | "failed" | "error"; err?: string }
+  | { s: "ready"; note?: "timeout" | "replaced" | "failed" | "error"; err?: string; since?: number }
   | { s: "confirm"; queue: number }
-  | { s: "waiting"; since: number; unsaved?: boolean };
+  | { s: "waiting"; since: number; unsaved?: boolean }
+  | { s: "finished"; at: number; device: string };
 
 export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: string; back: () => void; changed: () => void }) {
-  const [st, setSt] = useState<State>({ s: "loading" });
+  const [kept, setSt] = useState<State>({ s: "loading" });
+  const { scans } = useStampBook().results;
+  const since = kept.s === "ready" ? kept.since : undefined;
+  const taken = since === undefined ? undefined : scans?.find((x) => x.start_ms >= since - CLOCKS_MS);
+  const st: State = taken ? { s: "finished", at: taken.start_ms, device: taken.device } : kept;
   const [born, setBorn] = useState(NO_BIRTH);
   const [gender, setGender] = useState<Profile["gender"] | null>(null);
   const [eth, setEth] = useState<Ethnicity | null>(null);
@@ -120,7 +130,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       setNow(deps.now());
       if (r.state === "ready") {
         changed();
-        return deps.shell.go("health/seca");
+        return setSt({ s: "finished", at: r.at, device: r.device });
       }
       if (r.state === "unsaved") {
         got = true;
@@ -134,7 +144,8 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         return;
       }
       if (r.state === "none") changed();
-      setSt(r.state === "cancelled" || r.state === "none" ? { s: "ready" } : { s: "ready", note: r.state });
+      if (r.state === "none") return setSt({ s: "ready", since: waiting });
+      setSt(r.state === "cancelled" ? { s: "ready" } : { s: "ready", note: r.state });
     };
     void once();
     const off = deps.onVisible(() => {
@@ -175,8 +186,12 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
   }, [saved]);
 
   const [pending, once] = useOnce();
-  const testing = pending || st.s === "waiting";
+  const waits = st.s === "waiting";
+  const testing = pending || waits;
   useEffect(() => (testing ? deps.db.pin() : undefined), [testing, deps]);
+  useEffect(() => (waits ? holdScreen() : undefined), [waits]);
+  const chime = useChime();
+  const [asked, setAsked] = useState(false);
   const go = useCallback(async () => {
     const r = await deps.seca.start(device);
     if (!alive.current) return;
@@ -185,13 +200,16 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
   }, [deps, device]);
 
   const begin = useCallback(async () => {
+    chime();
     const w = await deps.seca.shouldWarn();
     if (!alive.current) return;
     if (w.warn) setSt({ s: "confirm", queue: w.queue });
     else await go();
-  }, [deps, go]);
+  }, [deps, go, chime]);
 
+  const leave = useLeave(waits, back);
   const cancel = useCallback(async () => {
+    setAsked(false);
     setSt({ s: "ready" });
     await deps.seca.cancel();
   }, [deps]);
@@ -201,9 +219,13 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
 
   return (
     <div className="h-page h-self">
-      <TopBar title={deviceTitle("seca")} sub={DEVICE_MODEL.seca} back="page" onBack={back} />
-      <DevicePhoto kind="seca" />
-      {st.s === "loading" ? <Waiting soon title={t("Opening…")} /> : null}
+      <TopBar title={deviceTitle("seca")} sub={DEVICES.seca.model} back="page" onBack={leave.back} />
+      {st.s === "finished" ? <Finish deps={deps} test={{ kind: "seca", device: st.device, at: st.at }} /> : null}
+      {st.s === "loading" ? (
+        <Placeholder title={t("Opening…")}>
+          <BoneTicket />
+        </Placeholder>
+      ) : null}
       {st.s === "registering" ? (
         <Waiting
           title={t("Registering, please wait…")}
@@ -234,12 +256,25 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       ) : null}
       {st.s === "ready" || st.s === "confirm" ? (
         <>
+          <Prepare
+            kind="seca"
+            now={deps.now()}
+            needs={
+              <>
+                <Need
+                  icon={<Footprints />}
+                  title={t("Take off your shoes and socks")}
+                  note={t("Stand on the device barefoot. Your hands and feet touch the metal.")}
+                />
+                <Need
+                  icon={<Ruler />}
+                  title={t("Measure your waist and remember the number")}
+                  note={t("1 cm above the navel, after a normal breath out. You’ll enter it on the seca screen.")}
+                />
+              </>
+            }
+          />
           <Facts p={saved} edit={edit} />
-          <p className="h-note">
-            {t(
-              "Before you start, measure your waist with a tape: 1 cm above the navel, after a normal breath out. You’ll enter it on the seca screen.",
-            )}
-          </p>
           {st.s === "ready" && st.note === "timeout" ? <p className="h-notice-t">{t("No new measurement came in.")}</p> : null}
           {st.s === "ready" && st.note === "replaced" ? (
             <p className="h-notice-t">{t("You started a new test elsewhere, so this wait has ended.")}</p>
@@ -249,7 +284,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
           ) : null}
           {st.s === "ready" && st.err ? <p className="h-notice-t">{failText(st.err)}</p> : null}
           <Button variant="primary" disabled={pending} onClick={() => void once(begin)}>
-            {pending ? t("Starting…") : t("Start Test")}
+            {pending ? t("Starting…") : t("Start, then put your phone down")}
           </Button>
         </>
       ) : null}
@@ -259,7 +294,10 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
         title={t("Start the test?")}
         description={
           st.s === "confirm" && st.queue > 0
-            ? `${t("The previous person may still be measuring. Make sure no one is on the device before you start.")} ${t("{n, plural, one {# person is} other {# people are}} still waiting ahead of you. Wait your turn to measure.", { n: st.queue })}`
+            ? t(
+                "The previous person may still be measuring. Make sure no one is on the device before you start. {n, plural, one {# person is} other {# people are}} still waiting ahead of you. Wait your turn to measure.",
+                { n: st.queue },
+              )
             : t("The previous person may still be measuring. Make sure no one is on the device before you start.")
         }
         cancelLabel={t("Cancel")}
@@ -268,15 +306,24 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
       />
       {st.s === "waiting" && st.unsaved ? <NotSaved /> : null}
       {st.s === "waiting" && !st.unsaved ? (
-        <div className="h-notice">
-          <p className="h-notice-t">{t("Step onto the device and follow these steps.")}</p>
-          <SecaSteps />
+        <SecaDown>
           <p className="h-note">{t("Waiting for the result… {n, number} min so far (up to 10 min)", { n: mins })}</p>
-          <Button variant="secondary" onClick={() => void cancel()}>
-            {t("Stop Waiting")}
+          <Button variant="secondary" className="h-down-x" onClick={() => setAsked(true)}>
+            {t("Cancel this test")}
           </Button>
-        </div>
+        </SecaDown>
       ) : null}
+      <Confirm
+        open={asked && st.s === "waiting"}
+        onOpenChange={setAsked}
+        title={t("Cancel this test?")}
+        description={t("The result of this measurement won’t be saved.")}
+        cancelLabel={t("Keep waiting")}
+        actionLabel={t("Cancel this test")}
+        danger
+        onAction={() => void cancel()}
+      />
+      {leave.dialog}
     </div>
   );
 }

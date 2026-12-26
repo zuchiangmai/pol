@@ -1,13 +1,13 @@
 import { domain } from "@pol/locale/words";
-import { type CSSProperties, useEffect, useState } from "react";
-import { type DEVICE_MODEL, deviceTitle } from "./device-names.ts";
+import { useEffect, useState } from "react";
+import { Bar } from "../bones.tsx";
+import { Bones } from "../loading/dots.tsx";
+import type { Shape } from "../loading/shapes.ts";
+import { deviceTitle, type Kind } from "./registry.ts";
 
 const t = domain("health");
 
-export type ReportKind = keyof typeof DEVICE_MODEL;
-
-const KINDS: Readonly<Record<string, ReportKind>> = { seca: "seca", fd: "fd", bike: "bike", dynamo: "dynamo" };
-export const reportOf = (sub: string): ReportKind | null => (Object.hasOwn(KINDS, sub) ? (KINDS[sub] as ReportKind) : null);
+const FIGURE: Readonly<Record<Kind, Shape>> = { seca: "body", fd: "jump", bike: "wheel", dynamo: "grip" };
 
 const SAME_WAIT_MS = 500;
 const LONG_MS = 8_000;
@@ -21,9 +21,7 @@ function joinWait(): number {
   return wait.began;
 }
 
-const Bar = ({ w, h = 14 }: { w: string; h?: number }) => <i style={{ inlineSize: w, blockSize: h }} />;
-
-function First({ kind }: { kind: ReportKind }) {
+function First({ kind }: { kind: Kind }) {
   if (kind === "dynamo")
     return (
       <div className="h-card">
@@ -73,7 +71,7 @@ function First({ kind }: { kind: ReportKind }) {
   );
 }
 
-export function ReportWait({ kind, silent = false }: { kind: ReportKind; silent?: boolean }) {
+export function ReportWait({ kind, silent = false }: { kind: Kind; silent?: boolean }) {
   const [began] = useState(joinWait);
   const [age] = useState(() => Date.now() - began);
   const [long, setLong] = useState(age >= LONG_MS);
@@ -91,16 +89,14 @@ export function ReportWait({ kind, silent = false }: { kind: ReportKind; silent?
         <span className="visually-hidden">{t("Opening {name}", { name: deviceTitle(kind) })}</span>
         {long ? <span className="h-rw-long">{t("Taking a little longer than usual.")}</span> : null}
       </p>
-      <div className="h-rw-b" aria-hidden="true" style={{ "--at": `${-(age % 2400)}ms` } as CSSProperties}>
+      <Bones shape={FIGURE[kind]}>
         <div className="h-card">
           <Bar w="34%" />
           <Bar w="56%" h={20} />
-          <svg className="h-rw-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M2 50 C 14 38, 22 38, 34 50 S 54 62, 66 50 S 86 38, 98 50" />
-          </svg>
+          <Bar h={120} />
         </div>
         <First kind={kind} />
-      </div>
+      </Bones>
     </div>
   );
 }

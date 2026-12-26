@@ -1,4 +1,5 @@
-import type { BodyScan, LatestRow } from "../../db/handlers.ts";
+import type { BodyScan } from "../../lib/health/db/lab-results.ts";
+import type { LatestRow } from "../../lib/health/db/latest.ts";
 import { BIRTH } from "../../lib/health/profile-values.ts";
 import type { Reading } from "../../lib/health/score/change.ts";
 import { ageOf } from "../../profile.ts";

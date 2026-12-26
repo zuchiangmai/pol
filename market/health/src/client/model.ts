@@ -1,4 +1,5 @@
-import type { LatestRow } from "./db/handlers.ts";
+import { fmt } from "@pol/locale/words";
+import type { LatestRow } from "./lib/health/db/latest.ts";
 import { LAB_CODES } from "./lib/health/metrics/lab.ts";
 
 export type Category = "body" | "cardio" | "sleep" | "activity" | "force" | "bike" | "lab" | "other";
@@ -72,7 +73,7 @@ export function categoryOf(m: { code: string; name: string; unit: string }): Cat
   return "other";
 }
 
-interface Group {
+export interface Group {
   category: Category;
   rows: LatestRow[];
 }
@@ -177,3 +178,14 @@ export function dbView(s: { state: string; code?: string }): DbView {
     return s.code === "busy" ? "busy" : s.code === "nostore" ? "nostore" : s.code === "damaged" ? "damaged" : "broken";
   return "opening";
 }
+
+export const when = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms">): number =>
+  r.agg === "interval" && r.end_ms !== null ? r.end_ms : r.start_ms;
+
+export const recordedOn = (at: number, tz_min: number, style: "short" | "medium" = "short"): string =>
+  fmt.dateTime(at + tz_min * 60_000, { dateStyle: style, timeZone: "UTC" });
+export const rowDay = (r: Pick<LatestRow, "agg" | "start_ms" | "end_ms" | "tz_min">): string => recordedOn(when(r), r.tz_min);
+export const newestDay = (rows: readonly LatestRow[]): string => {
+  const last = rows.reduce<LatestRow | null>((a, r) => (a && when(a) >= when(r) ? a : r), null);
+  return last ? rowDay(last) : "";
+};

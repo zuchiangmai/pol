@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DAY_MS } from "./lib/health/time.ts";
 
 export const localToday = (now: number): string => {
   const d = new Date(now);
@@ -23,3 +24,6 @@ export function useToday(): number {
   }, []);
   return now;
 }
+
+export const daysBetween = (a: string, b: string): number =>
+  Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);

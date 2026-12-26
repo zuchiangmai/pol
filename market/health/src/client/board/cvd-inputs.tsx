@@ -3,14 +3,15 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useId, useState } from "react";
-import { srcName } from "../home.tsx";
 import type { ManualEntry } from "../lib/health/db/manual.ts";
 import { EGFR_UNIT, egfrOf, type ModelId } from "../lib/health/score/cvd/assess.ts";
 import { type Measure, MG_PER_MMOL } from "../lib/health/score/cvd/facts.ts";
 import { guideOf } from "../lib/health/score/cvd/labs.ts";
 import { localInput, parseLocal, parseNumber } from "../manual-form.ts";
-import { unitLabel } from "../model.ts";
-import { UnitChoice, useSheetHost } from "../parts.tsx";
+import { UnitChoice } from "../metric-picker.tsx";
+import { recordedOn, unitLabel } from "../model.ts";
+import { useSheetHost } from "../parts.tsx";
+import { srcName } from "../source-name.ts";
 import type { CvdView } from "./cvd-data.ts";
 import { inputLabel, readingsText } from "./cvd-words.ts";
 
@@ -25,7 +26,7 @@ const MMOL = "mmol/L";
 const MGDL = "mg/dL";
 
 const num = (v: number, d = 1) => fmt.number(v, { maximumFractionDigits: d });
-const day = (ms: number) => fmt.date(ms, "medium");
+const day = (ms: number, tz?: number) => (tz === undefined ? fmt.date(ms, "medium") : recordedOn(ms, tz, "medium"));
 
 const groupsOf = (model: ModelId): Group[] => [
   "bp",
@@ -116,7 +117,7 @@ const shown = (m: Measure, g: Guide): string => `${m.cmp ?? ""}${lipidText(m.val
 function meta(m: Measure & { derived?: true }): string {
   return [
     ...(m.derived ? [t("Calculated from creatinine")] : []),
-    day(m.at),
+    day(m.at, m.tz_min),
     m.connector ? srcName({ connector: m.connector, sourceName: m.source }) : m.source,
   ].join(" · ");
 }
@@ -137,7 +138,7 @@ function rowsOf(view: CvdView, group: Group): Row[] {
         {
           key: "sbp",
           value: bp ? `${num(bp.value, 0)}/${bp.dbp === null ? "–" : num(bp.dbp, 0)} mmHg` : null,
-          meta: bp ? [readingsText(bp.n, bp.days), day(bp.at)].join(" · ") : null,
+          meta: bp ? [readingsText(bp.n, bp.days), day(bp.at, bp.tz_min)].join(" · ") : null,
         },
       ];
     }

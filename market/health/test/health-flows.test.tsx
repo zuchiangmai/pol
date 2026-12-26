@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-
 import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,6 +6,8 @@ import { expect, test, vi } from "vitest";
 import { createDbClient } from "../src/client/db/client.ts";
 import { createHandoff } from "../src/client/db/handoff.ts";
 import type { Deps } from "../src/client/deps.ts";
+import { deviceKind } from "../src/client/devices/self-flow.ts";
+import type { Net } from "../src/client/lib/health/proto/request.ts";
 import { App, ME, mount, openDeps, quietBackend, roots, settle, setupHealthTestEnv, standInApi, wired } from "./health-harness.tsx";
 import { loopback } from "./loopback.ts";
 
@@ -32,6 +33,24 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
     const ingested: string[] = [];
     let shut = false;
+    const net: Pick<Net, "fetch" | "base"> = {
+      base: "https://api.example",
+      fetch: async (url) => {
+        const path = String(url).replace("https://api.example", "");
+        if (path === `/h/1/dev/${DEV}`) return json({ kind: "forcedecks", name: "ForceDecks", state: devState, since: 0 });
+        if (path.startsWith(`/h/1/fd/${FEED}`)) {
+          const after = Number(new URL(String(url)).searchParams.get("after"));
+          return json({
+            profile: { state: "ready", label: "K7Q2", name: "20261124200002 K7Q2" },
+            lease,
+            items: items.filter((i) => i.seq > after),
+            more: false,
+          });
+        }
+        throw new TypeError("offline");
+      },
+    };
+    deps.deviceKind = (device) => deviceKind(net, device);
     deps.fd = createFdSelf({
       scratch: (() => {
         const m = new Map<string, unknown>();
@@ -49,23 +68,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
           return { ok: true, body: { state: "opening" } as T };
         },
       },
-      net: {
-        base: "https://api.example",
-        fetch: async (url) => {
-          const path = String(url).replace("https://api.example", "");
-          if (path === `/h/1/dev/${DEV}`) return json({ kind: "forcedecks", name: "ForceDecks", state: devState, since: 0 });
-          if (path.startsWith(`/h/1/fd/${FEED}`)) {
-            const after = Number(new URL(String(url)).searchParams.get("after"));
-            return json({
-              profile: { state: "ready", label: "K7Q2", name: "20261124200002 K7Q2" },
-              lease,
-              items: items.filter((i) => i.seq > after),
-              more: false,
-            });
-          }
-          throw new TypeError("offline");
-        },
-      },
+      net,
       ingest: async (doc) => {
         if (shut) throw new Error("closed");
         ingested.push(String(doc.id));
@@ -80,11 +83,11 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     expect(posts[0]).toMatchObject({ op: "profile", device: DEV, birth: "1990-05", gender: "Female" });
     expect(posts[0]).not.toHaveProperty("ethnicity");
     expect(page.querySelector("h1")?.textContent).toBe("弹跳与爆发力");
-    expect(page.textContent).toContain("可以开始检测了");
+    expect(page.textContent).toContain("末尾应该是 K7Q2");
     expect(deps.db.working()).toBe(false);
     devState = "in_use";
     const press = (label: string) => act(() => [...page.querySelectorAll("button")].find((b) => b.textContent === label)?.click());
-    press("开始检测");
+    press("开始，然后放下手机");
     await settle(5);
     expect(page.textContent).toContain("设备正在使用中，请稍后再试");
     expect(posts.length).toBe(1);
@@ -93,8 +96,13 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     await settle(8);
     expect(posts[1]).toMatchObject({ op: "start", device: DEV });
     expect(posts[1]).not.toHaveProperty("testType");
-    expect(page.textContent).toContain("请确认屏幕上方的名字是 20261124200002 K7Q2");
-    expect(page.textContent).toContain("点 Stop Recording，再点 Analyse & Save");
+    expect(page.textContent).toContain("20261124200002 K7Q2");
+    expect([...page.querySelectorAll(".h-key")].map((k) => k.textContent)).toEqual([
+      "Zero Platforms",
+      "Start Recording",
+      "Stop Recording",
+      "Analyse & Save",
+    ]);
     expect(deps.db.working()).toBe(true);
     const wait = () =>
       act(async () => {
@@ -114,24 +122,25 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     await settle(3);
     expect(ingested).toEqual([]);
     expect(page.textContent).toContain("数据已收到，还没存入本机，正在重试…");
-    expect(page.textContent).not.toContain("已收到这次检测的结果");
+    expect(page.textContent).toContain("放下手机");
     shut = false;
     await wait();
     await settle(3);
     expect(ingested).toEqual(["r-1"]);
     expect(page.textContent).not.toContain("还没存入本机");
-    expect(page.textContent).toContain("已收到这次检测的结果");
-    press("查看测试结果");
-    expect(went).toContain("health/fd");
+    expect(page.textContent).not.toContain("放下手机");
+    expect(page.textContent).toContain("正在整理数据…");
+    press("查看报告");
+    expect(went).toEqual(["health/fd"]);
     went.length = 0;
     lease = { state: "closed", device: DEV, since: Date.now() };
     await wait();
     await settle(3);
-    expect(went).toEqual(["health/fd"]);
+    expect(went).toEqual([]);
     lease = null;
     const again = mount(<App deps={deps} sub={`s/${DEV}`} />);
     await settle(8);
-    expect(again.textContent).toContain("可以开始检测了");
+    expect(again.textContent).toContain("开始，然后放下手机");
     expect(again.textContent).not.toContain("已收到");
     const late = { ...payload, id: "r-2" };
     const sealedLate = await hpkeSeal(x25519.getPublicKey(sk), new TextEncoder().encode(JSON.stringify(late)), { info: FD_INFO });
@@ -143,7 +152,7 @@ test("pol: a ForceDecks device's page: the backend names it, the profile is made
     await settle(8);
     expect(ingested).toEqual(["r-1", "r-2"]);
     expect(third.textContent).toContain("已收到之前检测的结果");
-    expect(third.textContent).not.toContain("已收到这次检测的结果");
+    expect(third.textContent).toContain("开始，然后放下手机");
   } finally {
     vi.useRealTimers();
   }
@@ -160,12 +169,9 @@ test("pol: held in another tab, the self-service pages (seca mBCA Pro, ForceDeck
     hold: () => () => {},
   });
   let asked = 0;
-  deps.fd = {
-    ...deps.fd,
-    kind: async () => {
-      asked++;
-      return { ok: true, kind: "bike", name: "KICKR BIKE SHIFT" };
-    },
+  deps.deviceKind = async () => {
+    asked++;
+    return { ok: true, kind: "bike", name: "KICKR BIKE SHIFT" };
   };
   for (const sub of ["s/seca-mbca-01", "s/forcedecks-01", "s/kickr-01", "d/kickr-01"]) {
     const page = mount(<App deps={deps} sub={sub} />);
@@ -179,8 +185,8 @@ test("pol: held in another tab, the self-service pages (seca mBCA Pro, ForceDeck
 
 test("pol: the self-service address says what it can't do: not a self-service device, not found, can't reach the server", async () => {
   const { deps } = await openDeps();
-  const say = async (k: Awaited<ReturnType<Deps["fd"]["kind"]>>) => {
-    deps.fd = { ...deps.fd, kind: async () => k };
+  const say = async (k: Awaited<ReturnType<Deps["deviceKind"]>>) => {
+    deps.deviceKind = async () => k;
     const page = mount(<App deps={deps} sub="s/room-1" />);
     await settle(5);
     return page.textContent ?? "";
@@ -249,7 +255,7 @@ test("pol: when the tab holding the database doesn't answer, the page says so pl
     await new Promise((r) => setTimeout(r, 60));
   });
   expect(home.querySelector("[role=alert]")?.textContent).toBe("另一个标签页没有回应");
-  expect(home.textContent).toContain("这里每隔几秒会自动再试");
+  expect(home.textContent).toContain("这里每隔几秒会自动重试");
   expect([...home.querySelectorAll("button")].some((b) => b.textContent === "在这里使用")).toBe(true);
 });
 
@@ -338,7 +344,7 @@ test("while a backup exports, the sheet shows a wait panel with the time so far 
   await settle(2);
   const wait = sheet().querySelector('[role="status"]');
   expect(wait?.textContent).toContain("正在导出备份…");
-  expect(wait?.textContent).toContain("不要刷新");
+  expect(wait?.textContent).toContain("刷新会中断导出");
   expect(wait?.textContent).toContain("已用 0 秒");
   expect(sheet().querySelector('input[type="password"]')).toBeNull();
   expect(button(sheet(), "导出")).toBeUndefined();
@@ -347,7 +353,7 @@ test("while a backup exports, the sheet shows a wait panel with the time so far 
   open();
   await settle(10);
   expect(sheet().textContent).toContain("已导出");
-  expect(sheet().querySelector('[role="status"] .h-spin')).toBeNull();
+  expect(sheet().querySelector('[role="status"] .h-dot-mark')).toBeNull();
   expect(leave()).toBe(false);
 });
 
@@ -379,7 +385,7 @@ test("Privacy and Statistics in More shows the anonymous count on by default; it
   expect(went).toContain("health/stats");
   const page = mount(<App deps={deps} sub="stats" />);
   await settle(5);
-  expect(page.textContent).toContain("每天发送一次不含任何身份信息的计数");
+  expect(page.textContent).toContain("每天发送一次匿名计数");
   expect(page.textContent).toContain("还没有发送过任何内容。");
   const sw = page.querySelector('[role="switch"]') as HTMLButtonElement;
   expect(sw.getAttribute("aria-checked")).toBe("true");
@@ -411,7 +417,7 @@ test("a device with records and no backup for days asks to back up; Back Up Now 
   await settle(5);
   const ask = () => document.querySelector('[role="alertdialog"]') as HTMLElement | null;
   const button = (at: Element, text: string) => [...at.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement;
-  expect(ask()?.textContent).toContain("你还没有进行过备份，目前已有 4 次记录。数据会因为浏览器清空缓存而丢失，建议现在备份。");
+  expect(ask()?.textContent).toContain("4 次记录还没有备份。清空浏览器缓存会丢失数据，建议现在备份。");
   expect(ask()?.textContent).not.toContain("天");
   act(() => button(ask() as HTMLElement, "去备份").click());
   await settle(2);
@@ -473,7 +479,7 @@ test("the reminder asks at most once every 7 days, whether you answer Later or B
   mount(<App deps={deps} sub="" />);
   await settle(5);
   const ask = document.querySelector('[role="alertdialog"]') as HTMLElement;
-  expect(ask.textContent).toContain("你还没有进行过备份");
+  expect(ask.textContent).toContain("次记录还没有备份");
   act(() => ([...ask.querySelectorAll("button")].find((b) => b.textContent === "稍后") as HTMLButtonElement).click());
   await settle(2);
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
@@ -488,7 +494,7 @@ test("the reminder asks at most once every 7 days, whether you answer Later or B
   mount(<App deps={deps} sub="" />);
   await settle(5);
   const again = document.querySelector('[role="alertdialog"]') as HTMLElement;
-  expect(again.textContent).toContain("目前已有 4 次记录");
+  expect(again.textContent).toContain("4 次记录还没有备份");
   act(() => ([...again.querySelectorAll("button")].find((b) => b.textContent === "去备份") as HTMLButtonElement).click());
   await settle(2);
   expect((await deps.backups.read()).later).toBe(now);
@@ -511,6 +517,6 @@ test("after an earlier backup the reminder says how many days ago it was and how
   mount(<App deps={deps} sub="" />);
   await settle(5);
   expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
-    "你已经 6 天没有备份了，期间新增了 4 次记录。数据仅存储于当前浏览器中，建议现在备份。",
+    "已 6 天没有备份，期间新增 4 次记录。数据只存在这个浏览器里，建议现在备份。",
   );
 });

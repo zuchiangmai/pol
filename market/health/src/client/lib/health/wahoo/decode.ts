@@ -1,9 +1,9 @@
+import { rec } from "../cloud/parse.ts";
 import type { ObsRow } from "../db/write.ts";
-import { offsetIn } from "../withings/decode.ts";
+import { offsetIn } from "../time.ts";
 
 type Rec = Record<string, unknown>;
 
-const rec = (v: unknown): Rec => (v && typeof v === "object" ? (v as Rec) : {});
 const amount = (v: unknown): number | undefined => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : Number.NaN;
   return Number.isFinite(n) ? n : undefined;

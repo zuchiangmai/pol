@@ -1,9 +1,9 @@
 import { BLOCK_S, effortsOf, type FitRide, type Point, peakOf, type RideFitness, WARM_S } from "../score/fitness/vo2max.ts";
+import { DAY_MS } from "../time.ts";
 import type { Db } from "./engine.ts";
 
-const DAY = 86_400_000;
 const SHORTEST_MS = (WARM_S + BLOCK_S) * 1000;
-const LONGEST_MS = DAY;
+const LONGEST_MS = DAY_MS;
 
 interface Ride {
   source_id: number;
@@ -38,7 +38,7 @@ function weightNear(db: Db, at: number): RideFitness["kg"] {
   const r = db.all<{ v: number; at: number }>(
     `SELECT o.value AS v, o.start_ms AS at ${VALUES} AND o.start_ms BETWEEN ? AND ? AND o.value BETWEEN 20 AND 300
       ORDER BY abs(o.start_ms - ?), o.start_ms DESC LIMIT 1`,
-    ["loinc:29463-7", at - 90 * DAY, at + 90 * DAY, at],
+    ["loinc:29463-7", at - 90 * DAY_MS, at + 90 * DAY_MS, at],
   )[0];
   return r ? { value: Number(r.v), at: Number(r.at) } : null;
 }
@@ -46,7 +46,7 @@ function weightNear(db: Db, at: number): RideFitness["kg"] {
 function restBefore(db: Db, at: number): number | null {
   const r = db.all<{ v: number | null }>(`SELECT avg(o.value) AS v ${VALUES} AND o.start_ms BETWEEN ? AND ?`, [
     "loinc:40443-4",
-    at - 30 * DAY,
+    at - 30 * DAY_MS,
     at,
   ])[0];
   return r?.v === null || r?.v === undefined ? null : Number(r.v);
@@ -79,7 +79,7 @@ export function fitRides(db: Db, now: number): FitRide[] {
          JOIN metric m ON m.id = o.metric_id JOIN source s ON s.id = o.source_id
         WHERE s.connector = 'lab' AND m.code = 'x:bike/session' AND o.end_ms IS NOT NULL AND o.start_ms > ?
         ORDER BY o.start_ms DESC`,
-      [now - 455 * DAY],
+      [now - 455 * DAY_MS],
     )
     .map((r) => {
       const ride = { source_id: Number(r.source_id), start_ms: Number(r.start_ms), end_ms: Number(r.end_ms) };

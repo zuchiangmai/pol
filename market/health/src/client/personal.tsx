@@ -4,10 +4,12 @@ import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { ChevronRight, UserRound } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { BoneRows, Placeholder } from "./bones.tsx";
 import type { Deps } from "./deps.ts";
 import type { Ethnicity } from "./devices/seca/seca-self-flow.ts";
+import { ValueWait } from "./loading/dots.tsx";
 import { parseNumber } from "./manual-form.ts";
-import { Failed, RowButton, TopBar, useSheetHost, Waiting } from "./parts.tsx";
+import { Failed, RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { ageOf, type Profile } from "./profile.ts";
 
 const t = domain("health");
@@ -37,7 +39,7 @@ interface Facts {
   failed: boolean;
 }
 
-function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
+function useProfileFacts(deps: Deps, stamp = 0): [Facts | null, () => Promise<void>] {
   const [f, setF] = useState<Facts | null>(null);
   const load = useCallback(async () => {
     let p: Profile = {};
@@ -65,15 +67,16 @@ function useProfileFacts(deps: Deps): [Facts | null, () => Promise<void>] {
     setF({ p, height, weight, failed });
   }, [deps]);
   useEffect(() => {
+    void stamp;
     void load();
-  }, [load]);
+  }, [load, stamp]);
   return [f, load];
 }
 
 const cm = (v: number) => `${fmt.number(v, { maximumFractionDigits: 1 })} cm`;
 
-export function AboutRow({ deps }: { deps: Deps }) {
-  const [f] = useProfileFacts(deps);
+export function AboutRow({ deps, stamp }: { deps: Deps; stamp: number }) {
+  const [f] = useProfileFacts(deps, stamp);
   const parts = f
     ? [
         f.p.birth ? t("{n, plural, one {# year} other {# years}} old", { n: ageOf(f.p.birth, deps.now()) }) : null,
@@ -85,7 +88,7 @@ export function AboutRow({ deps }: { deps: Deps }) {
     <RowButton
       icon={<UserRound />}
       label={t("Personal Details")}
-      value={f ? (parts.length ? parts.join(" · ") : t("Not entered")) : null}
+      value={f ? parts.length ? parts.join(" · ") : t("Not entered") : <ValueWait />}
       onClick={() => deps.shell.go("health/profile")}
     />
   );
@@ -179,11 +182,16 @@ export function ProfilePage({ deps, back, changed }: { deps: Deps; back: () => v
   return (
     <div className="h-page">
       <TopBar title={t("Personal Details")} back="page" onBack={back} />
-      {f ? null : <Waiting title={t("Loading…")} soon />}
-      <h2 className="h-group-t" id="h-profile-basic" hidden={!f}>
+
+      <h2 className="h-group-t" id="h-profile-basic">
         {t("Basic Info")}
       </h2>
-      <ul className="h-rows" aria-labelledby="h-profile-basic">
+      {f ? null : (
+        <Placeholder shape="body">
+          <BoneRows n={4} />
+        </Placeholder>
+      )}
+      <ul className="h-rows" aria-labelledby="h-profile-basic" hidden={!f}>
         {rows.map((r) => (
           <li key={r.k}>
             <button type="button" className="h-rowbtn" onClick={() => edit(r.k)}>

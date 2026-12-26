@@ -1,19 +1,21 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Activity, BedDouble, Gauge as Dial, HeartPulse, Hourglass, Moon, Power, Star, Thermometer, Wind } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
+import { BoneCard, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
-import { Duration } from "../home.tsx";
 import type { RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import type { BedNights } from "../lib/health/db/sleep-night.ts";
 import { BED_LIVE, BED_NIGHT } from "../lib/health/metrics/bed.ts";
+import { DAY_MS } from "../lib/health/time.ts";
 import { metricName } from "../names.ts";
+import { Duration } from "../value.tsx";
 import { BedSleep, useBedNights } from "./bed-sleep.tsx";
 import { num, stampIn, summaryOf, unitOf } from "./room-chart.tsx";
-import { bucketsOf, quantize, type RoomSpan, type Side, sizeFor, Trend, useSeries } from "./room-self.tsx";
+import { bucketsOf, quantize, type RoomSpan, type Side, sizeFor, useSeries } from "./room-data.ts";
+import { Trend } from "./room-parts.tsx";
 
 const t = domain("health");
 
-const DAY_MS = 86_400_000;
 const SAME_NIGHT_MS = DAY_MS / 2;
 const CHARTED: ReadonlySet<string> = new Set(["loinc:8867-4", "x:bed_target_temperature", "x:bed_level", "x:bed_level_temperature"]);
 const STATES: ReadonlySet<string> = new Set(["x:bed_occupied", "x:bed_sleep_stage", "x:bed_mode"]);
@@ -216,9 +218,7 @@ function Panel({
               </Tile>
             ))}
           </ul>
-          <p className="h-note">
-            {t("Eight Sleep works these out from the whole night. They belong to whoever slept in the bed, and aren’t a diagnosis.")}
-          </p>
+          <p className="h-note">{t("Worked out by Eight Sleep from the whole night, for whoever slept in the bed.")}</p>
         </>
       ) : null}
       {bed ? <BedSleep bed={bed} /> : null}
@@ -236,12 +236,17 @@ function Panels({ deps, stay, until, readings, past = false }: MattressProps) {
   const now = quantize(stay.to ?? Date.now());
   const end = until ? Math.min(now, quantize(until)) : now;
   const from = past ? stay.from : Math.max(stay.from, end - DAY_MS);
-  const { series } = useSeries(deps, stay.room, from, end, sizeFor(end - from), readings, stay.winTo);
+  const { series, failed: lost } = useSeries(deps, stay.room, from, end, sizeFor(end - from), readings, stay.winTo);
   const { nights, failed } = useBedNights(deps, stay, readings);
   const mine = readings.filter((r) => r.at >= stay.from && (stay.to === null || r.at <= stay.to));
   return (
     <>
       {failed ? <p className="h-note">{t("Can’t read the sleep data for this bed.")}</p> : null}
+      {end > from && !series && !lost ? (
+        <Placeholder night>
+          <BoneCard h={260} />
+        </Placeholder>
+      ) : null}
       {([null, "left", "right"] as const).map((side) => (
         <Panel
           key={side ?? "bed"}

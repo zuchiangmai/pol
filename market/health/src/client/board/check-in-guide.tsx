@@ -2,10 +2,9 @@ import { domain } from "@pol/locale/words";
 import { lens } from "@pol/qr";
 import { useCallback, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
-import { deviceTitle } from "../devices/device-names.ts";
+import { DEVICES, deviceTitle, type Kind, kindOf } from "../devices/registry.ts";
 import { openCode } from "../devices/self-device.tsx";
 import { TopBar } from "../parts.tsx";
-import type { Kind } from "./check-ins.tsx";
 import bike from "./guide-bike.svg";
 import dynamo from "./guide-dynamo.svg";
 import fd from "./guide-fd.svg";
@@ -13,16 +12,10 @@ import seca from "./guide-seca.svg";
 
 const t = domain("health");
 
-const SPOTS: Record<Kind, { n: number; art: string }> = {
-  seca: { n: 1, art: seca },
-  dynamo: { n: 2, art: dynamo },
-  fd: { n: 3, art: fd },
-  bike: { n: 4, art: bike },
-};
+const ART: Record<Kind, string> = { seca, dynamo, fd, bike };
 
 export function guideOf(sub: string): Kind | null {
-  const kind = /^check-in\/(seca|dynamo|fd|bike)$/.exec(sub)?.[1];
-  return (kind as Kind | undefined) ?? null;
+  return sub.startsWith("check-in/") ? kindOf(sub.slice("check-in/".length)) : null;
 }
 
 export function CheckInGuide({
@@ -36,7 +29,7 @@ export function CheckInGuide({
 }) {
   const [err, setErr] = useState("");
   const done = useRef(false);
-  const { n, art } = SPOTS[kind];
+  const n = DEVICES[kind].checkpoint;
   const cam = useCallback(
     (box: HTMLDivElement | null) =>
       box
@@ -58,7 +51,7 @@ export function CheckInGuide({
             {n}
           </span>
           <p>{t("Go to #{n, number} checkpoint and scan the QR code on the wall.", { n })}</p>
-          <img src={art} alt={t("The device and the QR code of #{n, number} checkpoint", { n })} width="480" height="480" />
+          <img src={ART[kind]} alt={t("The device and the QR code of #{n, number} checkpoint", { n })} width="480" height="480" />
         </section>
         <div className="h-guide-s">
           <div ref={cam} />

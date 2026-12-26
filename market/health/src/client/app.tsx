@@ -2,42 +2,49 @@ import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
+import { AllData, CategoryCard } from "./all-data.tsx";
 import { BikePage } from "./board/bike-page.tsx";
-import { Board } from "./board/board.tsx";
+import { Board, RiskRow, WithHeart } from "./board/board.tsx";
 import { CheckInGuide, guideOf } from "./board/check-in-guide.tsx";
-import { dueStamps, type Stamped } from "./board/check-ins.tsx";
-import { CvdPage } from "./board/cvd-page.tsx";
+import { dueStamps } from "./board/check-ins.tsx";
+import { CvdPage, hasBoardCard } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
-import { keepStamped, latestOf, readStamped } from "./board/stamped.ts";
 import { Chat } from "./chat/chat.tsx";
-import type { BodyScan, Counts, LatestRow } from "./db/handlers.ts";
+import type { Counts } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
-import type { BikeRide } from "./devices/bike/bike-model.ts";
-import { deviceTitle } from "./devices/device-names.ts";
-import type { DynamoMode, DynamoTest } from "./devices/dynamo/dynamo-model.ts";
 import { DynamoReport } from "./devices/dynamo/dynamo-report.tsx";
 import { type FdSession, sessionsOf } from "./devices/forcedecks/fd-model.ts";
 import { FdReport } from "./devices/forcedecks/fd-report.tsx";
-import { reportOf } from "./devices/report-wait.tsx";
+import { DEVICES, deviceTitle, KINDS, type Kind, kindOf } from "./devices/registry.ts";
 import { SecaReport } from "./devices/seca/seca.tsx";
 import { SelfService } from "./devices/self.tsx";
 import { SelfDevice, scanDevice } from "./devices/self-device.tsx";
 import { deviceOf, secaDeviceOf } from "./devices/self-flow.ts";
 import { watchTests } from "./devices/self-watch.ts";
+import { StampBookProvider, visitsOf } from "./devices/visit/book.ts";
+import { keepStamped, latestOf, readStamped } from "./devices/visit/stamped.ts";
+import type { Stamped } from "./devices/visit/visits.ts";
 import { BackupAsk } from "./export/backup-ask.tsx";
 import { Share } from "./export/share.tsx";
 import type { Live } from "./face.ts";
-import { CategoryCard, DbNotice, DbPage, Home, TakeCtx, visitsOf } from "./home.tsx";
+import { DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
+import { LabPages } from "./lab/lab.tsx";
+import { latestGroups } from "./latest-groups.ts";
+import type { BodyScan } from "./lib/health/db/lab-results.ts";
+import type { LatestRow } from "./lib/health/db/latest.ts";
+import type { BikeRide } from "./lib/health/lab/bike.ts";
+import type { DynamoMode, DynamoTest } from "./lib/health/lab/dynamo.ts";
 import { LibraryPage } from "./library/library-page.tsx";
 import { packOfHash } from "./library/library-view.ts";
 import { Licenses } from "./licenses.tsx";
 import { LinkGive, LinkHub, LinkJoin } from "./link/link.tsx";
 import { LinkRecords } from "./link/link-records.tsx";
-import { type DbShut, dbView, groupLatest } from "./model.ts";
+import { type DbShut, dbView } from "./model.ts";
 import { More } from "./more.tsx";
-import { copier, Failed, SheetHost, SideNav, Tabs, TopBar, Waiting } from "./parts.tsx";
+import { SideNav, Tabs } from "./nav.tsx";
+import { copier, Failed, Opening, SheetHost, TopBar } from "./parts.tsx";
 import { ProfilePage } from "./personal.tsx";
 import { createPoller, type Poller } from "./poll.ts";
 import { Privacy } from "./privacy.tsx";
@@ -45,8 +52,11 @@ import { Progress, progressOf } from "./progress.tsx";
 import { EditRecord } from "./record.tsx";
 import { References } from "./references.tsx";
 import { Review } from "./review.tsx";
+import { isLeaving } from "./room/door.tsx";
+import { liveStayOf, useRoom, useStayList } from "./room/room-data.ts";
+import { RoomCard, RoomNotices } from "./room/room-entry.tsx";
 import { PastStayPage, RoomHistory, RoomPastCard } from "./room/room-history.tsx";
-import { liveStayOf, RoomCard, RoomIntro, RoomNotices, useRoom, useStayList } from "./room/room-self.tsx";
+import { RoomIntro } from "./room/room-intro.tsx";
 import { StayPage } from "./room/stay-page.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
 import { AppleRow } from "./sources/apple-import.tsx";
@@ -60,7 +70,7 @@ const t = domain("health");
 type Tab = "home" | "chat" | "more";
 const CLOUD_PULL_MS = 15 * 60_000;
 const NEEDS_DB =
-  /^(?:ai|ai\/library|chat|chat\/.*|cvd|cvd\/survey|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync)$/;
+  /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lab|lab\/.*|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync)$/;
 const TAB_PATH: Record<Tab, string> = { home: "health", chat: "health/chat", more: "health/more" };
 
 export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; live: Live; take: () => void }) {
@@ -147,10 +157,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
 
   const takeState = live.useTake((x) => x);
 
-  const refresh = useCallback(() => {
-    setVersion((n) => n + 1);
-    deps.lan.changed();
-  }, [deps]);
+  const refresh = useCallback(() => setVersion((n) => n + 1), []);
   useEffect(() => deps.onLanSynced(() => setVersion((n) => n + 1)), [deps]);
   useEffect(() => deps.db.onChanged(() => setVersion((n) => n + 1)), [deps]);
   const room = useRoom(deps, ready, refresh);
@@ -181,7 +188,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         setFd(sessionsOf(f));
         setRides(k);
         setDyn(y);
-        setStamped(s);
+        setStamped((was) => s ?? was);
       })
       .catch(() => {
         if (live) setReadFailed(true);
@@ -220,15 +227,25 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   }, []);
 
   const go = useCallback((path: string) => shell.go(path), [shell]);
+  const upload = (file: File) => {
+    deps.report.put(file);
+    go("health/chat/new");
+  };
   const home = useCallback(() => shell.go("health"), [shell]);
   const tab = useRef<Tab>("home");
   const pane = useRef<HTMLDivElement>(null);
   const spots = useRef(new Map<string, number>());
   const spot = useRef(sub);
-  const up = useCallback(() => shell.go(TAB_PATH[tab.current]), [shell]);
+  const fromAll = useRef(false);
+  if (sub === "all") fromAll.current = true;
+  else if (sub === "" || sub === "more" || sub.startsWith("chat")) fromAll.current = false;
+  const up = useCallback(() => shell.go(fromAll.current ? "health/all" : TAB_PATH[tab.current]), [shell]);
   const fromHistory = useRef(false);
   if (sub === "sleep-room/history") fromHistory.current = true;
   else if (!sub.startsWith("sleep-room/history/")) fromHistory.current = false;
+  const fromLab = useRef(false);
+  if (sub === "lab/history") fromLab.current = true;
+  else if (!sub.startsWith("sources/ocr")) fromLab.current = false;
   const toMore = useCallback(() => shell.go("health/more"), [shell]);
   const toLink = useCallback(() => shell.go("health/link"), [shell]);
   const cloud = useMemo(() => cloudOf(deps, sub), [deps, sub]);
@@ -289,11 +306,23 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   );
 
   const first = status.state === "ready" && status.first && tip;
-  const due = ready && stamped ? dueStamps(visitsOf({ scans, fd, rides, dynamo: dyn }), latestOf(stamped, played), Date.now()) : {};
+  const given = useMemo(() => stamped && latestOf(stamped, played), [stamped, played]);
+  const keep = useCallback(
+    (kind: Kind, at: number) => {
+      setPlayed((p) => ({ ...p, [kind]: at }));
+      keepStamped(deps, { [kind]: at });
+    },
+    [deps],
+  );
+  const book = useMemo(
+    () => ({ results: { scans, fd, rides, dynamo: dyn }, stamped: given, reviews: counts?.reviews ?? 0, keep }),
+    [scans, fd, rides, dyn, given, counts, keep],
+  );
+  const due = ready && given ? dueStamps(visitsOf(book.results), given, Date.now()) : {};
 
   const shown = deps.receiving && ready ? progressOf(inbox) : null;
   const held = ready || view === "opening";
-  const report = reportOf(sub);
+  const report = kindOf(sub);
   let page: React.ReactNode;
   let at: Tab | null = null;
   const needsDb = NEEDS_DB.test(sub) || report !== null || onCloudPage || device !== null || secaDevice !== null;
@@ -325,16 +354,10 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             : { back: onCloudPage ? leaveCloud : up, ...(report ? { title: deviceTitle(report) } : {}) })}
         />
       );
-  } else if ((device || secaDevice) && !ready)
-    page = (
-      <div className="h-page">
-        <TopBar title={t("PhysiMind")} back="page" onBack={up} />
-        <Waiting title={t("Opening…")} soon />
-      </div>
-    );
+  } else if ((device || secaDevice) && !ready) page = <Opening title={device ? t("Self-Service Test") : null} back={up} />;
   else if (cloud) page = <CloudReturn key={sub} deps={deps} cloud={cloud} ready={ready} done={cloudDone} back={toMore} />;
   else if (sub === "sleep") {
-    const sleepRows = groupLatest(rows ?? []).find((g) => g.category === "sleep")?.rows ?? [];
+    const sleepRows = latestGroups({ rows, scans, fd, dynamo: dyn }).find((g) => g.category === "sleep")?.rows ?? [];
     page = (
       <>
         <SleepDetail
@@ -359,7 +382,56 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>
     );
-  } else if (sub === "cvd") page = <CvdPage deps={deps} back={up} go={go} stamp={version} on={ready} changed={refresh} />;
+  } else if (sub === "all")
+    page = (
+      <>
+        <WithHeart deps={deps} go={go} stamp={version} on={ready}>
+          {(heart) => (
+            <AllData
+              rows={rows}
+              scans={scans}
+              fd={fd}
+              rides={rides}
+              dynamo={dyn}
+              ready={ready}
+              failed={readFailed}
+              retry={refresh}
+              heart={heart}
+              upload={upload}
+              copy={copier(deps)}
+              nameOf={nameOf}
+              open={setEditing}
+              back={home}
+              go={go}
+            />
+          )}
+        </WithHeart>
+        <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
+      </>
+    );
+  else if (sub === "lab" || sub.startsWith("lab/"))
+    page = (
+      <>
+        <LabPages
+          deps={deps}
+          sub={sub}
+          codes={
+            ready && rows
+              ? (latestGroups({ rows, scans, fd, dynamo: dyn }).find((g) => g.category === "lab")?.rows ?? []).map((r) => r.code)
+              : null
+          }
+          stamp={version}
+          failed={readFailed}
+          retry={refresh}
+          upload={upload}
+          edit={setEditing}
+          back={up}
+          go={go}
+        />
+        <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
+      </>
+    );
+  else if (sub === "cvd") page = <CvdPage deps={deps} back={up} go={go} stamp={version} on={ready} changed={refresh} />;
   else if (sub === "cvd/survey")
     page = (
       <CvdSurvey
@@ -401,7 +473,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       <PastStayPage
         deps={deps}
         retry={stayRetry}
-        stay={pastStays === null ? undefined : (pastStays.find((s) => s.stay === id) ?? null)}
+        stay={pastStays === null ? undefined : (pastStays.find((s) => s.stay === id) ?? (isLeaving(id) ? undefined : null))}
         back={() => go(fromHistory.current ? "health/sleep-room/history" : "health")}
         history={() => go("health/sleep-room/history")}
       />
@@ -445,84 +517,75 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         ready={ready}
         connector={decodeURIComponent(connector)}
         focus={focus}
-        back={() => (focus === undefined ? shell.go("health/sources") : home())}
+        back={() => (fromLab.current ? shell.go("health/lab/history") : focus === undefined ? shell.go("health/sources") : home())}
         changed={refresh}
+        stamp={version}
       />
     );
   } else if (sub === "profile") page = <ProfilePage deps={deps} back={toMore} changed={refresh} />;
-  else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} />;
-  else if (
-    ready &&
-    readFailed &&
-    ((sub === "seca" && !scans) || (sub === "fd" && !fd) || (sub === "bike" && !rides) || (sub === "dynamo" && !dyn))
-  )
+  else if (sub === "review") page = <Review deps={deps} back={up} changed={refresh} stamp={version} />;
+  else if (ready && readFailed && report && !book.results[DEVICES[report].results])
     page = (
       <div className="h-page">
-        <TopBar title={report ? deviceTitle(report) : t("PhysiMind")} back="page" onBack={up} />
+        <TopBar title={deviceTitle(report)} back="page" onBack={up} />
         <Failed title={t("Can’t read the data.")} retry={refresh} />
       </div>
     );
-  else if (sub === "seca") page = <SecaReport scans={held ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
-  else if (sub === "fd") page = <FdReport sessions={held ? fd : null} back={up} />;
-  else if (sub === "bike")
+  else if (report === "seca") page = <SecaReport scans={held ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
+  else if (report === "fd") page = <FdReport sessions={held ? fd : null} back={up} />;
+  else if (report === "bike")
     page = <BikePage deps={deps} rides={held ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={up} />;
-  else if (sub === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={up} />;
+  else if (report === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={up} />;
   else if (sub === "more") {
     at = "more";
     page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} flash={flash} onFlashed={unflash} />;
   } else {
     at = "home";
     page = (
-      <>
-        <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh}>
-          {(board) => (
-            <Home
-              view={view}
-              rows={rows}
-              scans={scans}
-              fd={fd}
-              rides={rides}
-              dynamo={dyn}
-              counts={counts}
-              fresh={fresh}
-              dropped={dropped}
-              first={first}
-              onDismissFirst={() => setTip(false)}
-              onDismissFresh={() => setFresh(0)}
-              onDismissDropped={() => setDropped(0)}
-              onRetry={retryNow}
-              onClear={clearDamaged}
-              trying={trying}
-              readFailed={readFailed}
-              dbDetail={dbDetail}
-              onReload={refresh}
-              go={go}
-              scan={() => scanDevice(deps)}
-              upload={(file) => {
-                deps.report.put(file);
-                go("health/chat/new");
-              }}
-              copy={copier(deps)}
-              nameOf={nameOf}
-              open={setEditing}
-              apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
-              keepStart={appleSheet}
-              room={<RoomNotices deps={deps} room={room} />}
-              roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
-              roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
-              board={board}
-              award={{
-                due,
-                hold: asking || !!scanAsk || !!shown || appleSheet || !!editing,
-                opened: (d) => setPlayed((p) => ({ ...p, ...d })),
-                landed: (d) => keepStamped(deps, d),
-                showing: setAwarding,
-              }}
-            />
-          )}
-        </Board>
-        <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
-      </>
+      <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh}>
+        {(board, heart) => (
+          <Home
+            view={view}
+            rows={rows}
+            scans={scans}
+            fd={fd}
+            rides={rides}
+            dynamo={dyn}
+            counts={counts}
+            fresh={fresh}
+            dropped={dropped}
+            first={first}
+            onDismissFirst={() => setTip(false)}
+            onDismissFresh={() => setFresh(0)}
+            onDismissDropped={() => setDropped(0)}
+            onRetry={retryNow}
+            onClear={clearDamaged}
+            trying={trying}
+            readFailed={readFailed}
+            dbDetail={dbDetail}
+            onReload={refresh}
+            go={go}
+            scan={() => scanDevice(deps)}
+            upload={upload}
+            apple={<AppleRow deps={deps} changed={refresh} dbReady={ready} onOpen={setAppleSheet} />}
+            keepStart={appleSheet}
+            pastKnown={!ready || pastStays !== null || stayList.failed}
+            room={<RoomNotices deps={deps} room={room} />}
+            roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
+            roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
+            board={board}
+            risk={heart && hasBoardCard(heart) ? <RiskRow view={heart} go={go} /> : null}
+            vo2={heart === undefined ? undefined : (heart?.bikeVo2?.value ?? null)}
+            award={{
+              due,
+              hold: asking || !!scanAsk || !!shown || appleSheet || !!editing,
+              opened: (d) => setPlayed((p) => ({ ...p, ...d })),
+              landed: (d) => keepStamped(deps, d),
+              showing: setAwarding,
+            }}
+          />
+        )}
+      </Board>
     );
   }
 
@@ -543,26 +606,19 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         <TakeCtx.Provider value={{ state: takeState, take }}>
           <div className="h-shell" ref={pane} onScroll={(e) => spots.current.set(spot.current, e.currentTarget.scrollTop)}>
             <SideNav
-              here={
-                at ??
-                (sub === "seca" || sub === "fd" || sub === "bike" || sub === "dynamo"
-                  ? sub
-                  : inRoom || sub === "sleep-room" || sub.startsWith("sleep-room/")
-                    ? "room"
-                    : null)
-              }
-              go={go}
+              here={at ?? report ?? (sub === "all" ? sub : inRoom || sub === "sleep-room" || sub.startsWith("sleep-room/") ? "room" : null)}
+              go={(path) => {
+                fromAll.current = false;
+                go(path);
+              }}
               room={navRoom}
               roomPast={!!pastStays?.length}
               roomKnown={room.loaded && (pastStays !== null || stayList.failed || (!ready && view !== "opening"))}
-              reports={{
-                seca: ready && !!scans?.length,
-                fd: ready && !!fd?.length,
-                bike: ready && !!rides?.length,
-                dynamo: ready && !!dyn?.length,
-              }}
+              reports={ready ? KINDS.filter((kind) => book.results[DEVICES[kind].results]?.length) : []}
             />
-            <div className="h-body">{page}</div>
+            <StampBookProvider value={book}>
+              <div className="h-body">{page}</div>
+            </StampBookProvider>
           </div>
           {scanAsk ? <ScanSheet key={scanAsk.title} ask={scanAsk} close={deps.closeScan} /> : null}
           {at && (view !== "opening" || at !== "home") ? <Tabs at={at} go={go} /> : null}

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Cell, cell } from "@pol/app-kit";
@@ -14,6 +13,7 @@ import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import { createDbClient } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
 import type { FdView } from "../src/client/devices/forcedecks/fd-self-flow.ts";
+import { readStamped } from "../src/client/devices/visit/stamped.ts";
 import type { HealthProps, Live, Wiring } from "../src/client/face.ts";
 import { HealthPage } from "../src/client/page.tsx";
 import { LiveCtx } from "../src/client/parts.tsx";
@@ -31,7 +31,8 @@ vi.hoisted(() => {
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const reduced = window.matchMedia.bind(window);
-window.matchMedia = (q: string) => (q.includes("prefers-reduced-motion") ? { ...reduced(q), matches: true } : reduced(q));
+window.matchMedia = (q: string) =>
+  q.includes("prefers-reduced-motion") ? Object.defineProperty(reduced(q), "matches", { value: true }) : reduced(q);
 
 const WECHAT =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.40";
@@ -183,7 +184,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
   "fd-open": () => app("s/forcedecks-01", fdAs({ state: "open", since: 0, code: null })),
   "fd-lab": () =>
     app("s/room-1", async (deps) => {
-      deps.fd = { ...deps.fd, kind: async () => ({ ok: true, kind: "lab", name: "Room" }) };
+      deps.deviceKind = async () => ({ ok: true, kind: "lab", name: "Room" });
     }),
   home: () => app(""),
   "home-data": () =>
@@ -196,13 +197,14 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
 
 function fdAs(lease: FdView["lease"] | null) {
   return async (deps: Deps) => {
+    deps.now = () => Date.UTC(2026, 10, 24, 4);
     const view: FdView = { profile: { state: "ready", label: "K7Q2", name: "20261124200002 K7Q2", code: null }, lease };
+    deps.deviceKind = async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 });
     deps.fd = {
       ...deps.fd,
-      kind: async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 }),
       saved: async () => (lease ? { ext: "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", feed: "F".repeat(43), label: "K7Q2" } : null),
       follow: (_, o) => {
-        o.onResult({ ok: true, view, taken: 0, bad: 0, unsaved: false });
+        o.onResult({ ok: true, view, taken: 0, ids: [], bad: 0, unsaved: false });
         return () => {};
       },
     };
@@ -281,11 +283,11 @@ test("the report the self-service page opens shows the measurement it has just t
     poll: async () => {
       await measured;
       await deps.db.rpc.ingest({ doc: scan("new", newer) });
-      return { state: "ready", at: newer };
+      return { state: "ready", at: newer, device: "seca-mbca-01" };
     },
     pdfFor: async () => null,
   } as Deps["seca"];
-  deps.fd = { ...deps.fd, kind: async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" }) };
+  deps.deviceKind = async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" });
   const db = cell(deps.db.status());
   deps.db.subscribe(() => db.set(deps.db.status()));
   const live = {
@@ -312,23 +314,31 @@ test("the report the self-service page opens shows the measurement it has just t
   );
   await settle();
   expect(box.querySelector(".h-dev-photo img")?.getAttribute("alt")).toBe("SECA mBCA Pro");
-  expect(box.querySelector(".h-steps")).toBeNull();
-  const start = [...box.querySelectorAll("button")].find((b) => b.textContent?.includes("开始检测"));
-  if (!start) throw new Error(box.innerHTML);
-  await act(async () => start.click());
-  await settle();
-  const steps = [...box.querySelectorAll(".h-steps li")].map((li) => li.textContent ?? "");
-  expect(steps).toHaveLength(5);
+  expect(box.querySelector(".h-down-l")).toBeNull();
+  expect(box.textContent).toContain("脱掉鞋子和袜子");
+  const press = async (name: string) => {
+    const b = [...box.querySelectorAll("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent)?.includes(name));
+    if (!b) throw new Error(box.innerHTML);
+    await act(async () => b.click());
+    await settle();
+  };
+  await press("开始，然后放下手机");
+  const steps = [...box.querySelectorAll(".h-down-l li")].map((li) => li.textContent ?? "");
+  expect(steps).toHaveLength(4);
   expect(steps[1]).toContain("BIA");
-  expect(box.textContent).toContain("脱掉袜子");
   expect(steps[2]).toContain("Authorized personnel only");
   expect(steps[3]).toContain("Date of birth");
-  expect(steps[4]).toContain("刷新页面");
   measure();
   await settle(10);
+  expect(sub.getSnapshot()).toBe("s/seca-mbca-01");
+  await vi.waitFor(() => expect(box.querySelector('button[aria-label="盖章"]')).not.toBeNull(), 4_000);
+  expect(box.textContent).toContain("第 2 次到访");
+  await press("盖章");
+  await press("查看报告");
   expect(sub.getSnapshot()).toBe("seca");
   const top = box.querySelector(".h-top, header")?.textContent ?? box.textContent ?? "";
   expect(top).toContain(fmt.dateTime(newer, { dateStyle: "medium" }));
+  expect(await readStamped(deps)).toEqual({ seca: newer });
   act(() => root.unmount());
   deps.db.close();
 });

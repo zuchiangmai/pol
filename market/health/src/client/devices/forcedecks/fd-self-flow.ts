@@ -1,20 +1,7 @@
+import { int, isObj, oneOf, str } from "../../lib/health/guards.ts";
 import { type Failure, readReply } from "../../lib/health/proto/request.ts";
-import { DEVICE } from "../self-flow.ts";
-import {
-  type CaughtUp,
-  FEED,
-  int,
-  isObj,
-  KEEP_MS,
-  keepAsking,
-  keptIn,
-  oneOf,
-  publicKey,
-  type StationDeps,
-  str,
-  takePage,
-  type Watching,
-} from "../station-flow.ts";
+import { DEVICE, type DeviceKind, deviceKind } from "../self-flow.ts";
+import { type CaughtUp, FEED, KEEP_MS, keepAsking, keptIn, publicKey, type StationDeps, takePage, type Watching } from "../station-flow.ts";
 
 export const FD_INFO = new TextEncoder().encode("zu-health-fd-1");
 export const GRACE_MS = 5 * 60_000;
@@ -30,12 +17,6 @@ export interface FdProfile {
   birth: string;
   gender: "Male" | "Female";
 }
-
-export type DeviceKind =
-  | { ok: true; kind: "seca" | "lab" | "bike" | "dynamo"; name: string }
-  | { ok: true; kind: "room"; name: string; tz: string | null; sides: ("left" | "right")[] }
-  | { ok: true; kind: "forcedecks"; name: string; state: "available" | "in_use" | "unavailable" | null; since: number | null }
-  | { ok: false; code: "gone" | "network" | "server" | "slow" };
 
 export interface FdView {
   profile: { state: (typeof PROFILES)[number]; label: string; name: string | null; code: string | null };
@@ -61,7 +42,7 @@ export interface FdSelfDeps extends StationDeps {
 }
 
 export type FetchResult =
-  | { ok: true; view: FdView; taken: number; bad: number; unsaved: boolean }
+  | { ok: true; view: FdView; taken: number; ids: readonly string[]; bad: number; unsaved: boolean }
   | { ok: false; code: "noprofile" | "network" | "server" | "slow" | "gone" | "unknown" };
 
 interface FollowOptions extends Watching {
@@ -73,7 +54,6 @@ interface DeviceFollowOptions extends Watching {
 }
 
 export interface FdSelf {
-  kind(device: string): Promise<DeviceKind>;
   saved(device: string): Promise<{ ext: string; feed: string; label: string } | null>;
   register(device: string, p: FdProfile): Promise<{ ok: true; label: string; state: "creating" | "ready" } | Failure>;
   start(device: string): Promise<{ ok: true } | Failure | { ok: false; code: "noprofile" }>;
@@ -124,34 +104,6 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
   const ended = new Map<string, number>();
 
   const self: FdSelf = {
-    async kind(device) {
-      if (!DEVICE.test(device)) return { ok: false, code: "gone" };
-      let r: Awaited<ReturnType<typeof readReply<Record<string, unknown>>>>;
-      try {
-        r = await readReply<Record<string, unknown>>(await d.net.fetch(`${d.net.base}/h/1/dev/${device}`));
-      } catch {
-        return { ok: false, code: "network" };
-      }
-      if (!r.ok) return { ok: false, code: r.code === "gone" || r.code === "bad" ? "gone" : r.code === "slow" ? "slow" : "server" };
-      const name = str(r.body.name) ?? device;
-      const kind = r.body.kind;
-      if (kind === "seca" || kind === "lab" || kind === "bike" || kind === "dynamo") return { ok: true, kind, name };
-      if (kind === "room") {
-        const raw = r.body.sides;
-        const sides = Array.isArray(raw) ? (["left", "right"] as const).filter((s) => raw.includes(s)) : [];
-        return { ok: true, kind, name, tz: str(r.body.tz), sides };
-      }
-      if (kind === "forcedecks")
-        return {
-          ok: true,
-          kind,
-          name,
-          state: oneOf(["available", "in_use", "unavailable"] as const, r.body.state),
-          since: int(r.body.since),
-        };
-      return { ok: false, code: "server" };
-    },
-
     async saved(device) {
       const k = await read();
       const e = k.devices[device];
@@ -209,7 +161,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       const h = await self.saved(device);
       if (!h) return { ok: false, code: "noprofile" };
       let feed = h.feed;
-      let taken = 0;
+      const ids: string[] = [];
       let renewed = false;
       for (let page = 0; page < 50; page++) {
         const cursor = (await read()).devices[device]?.cursor ?? 0;
@@ -234,7 +186,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
         const view = readView(r.body);
         if (!view) return { ok: false, code: "server" };
         const got = await takePage(d, FD_INFO, device, cursor, r.body.items);
-        taken += got.taken;
+        ids.push(...got.ids);
         const now = d.now();
         if (view.lease && view.lease.state !== "opening" && view.lease.state !== "open") {
           if (!ended.has(device)) ended.set(device, now);
@@ -249,7 +201,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
           if (view.lease) e.lastLease = Math.max(e.lastLease ?? 0, view.lease.since);
           return e.bad;
         });
-        if (got.stuck || r.body.more !== true) return { ok: true, view, taken, bad, unsaved: got.stuck };
+        if (got.stuck || r.body.more !== true) return { ok: true, view, taken: ids.length, ids, bad, unsaved: got.stuck };
       }
       return { ok: false, code: "server" };
     },
@@ -278,7 +230,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
 
     followDevice(device, o) {
       return keepAsking(
-        () => self.kind(device).catch((): DeviceKind => ({ ok: false, code: "network" })),
+        () => deviceKind(d.net, device).catch((): DeviceKind => ({ ok: false, code: "network" })),
         (k) => {
           if (!k.ok || k.kind !== "forcedecks") return "later";
           o.onState(k.state);

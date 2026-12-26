@@ -29,6 +29,71 @@ const ready = async (p: Promise<unknown>) => {
 };
 
 describe("two tabs open at once", () => {
+  it("hands the database to the tab in use when the one holding it is hidden and the browser would keep it awake", async () => {
+    const w = world({ freezes: true });
+    const a = w.tab();
+    const b = w.tab();
+    const opened = [a.db.open()];
+    await tick(3_000);
+    opened.push(b.db.open());
+    await tick(3_000);
+    await Promise.all(opened);
+    expect(a.db.leading()).toBe(true);
+    b.show(false);
+    a.show(false);
+    b.show(true);
+    await tick(5_000);
+    expect(b.db.leading()).toBe(true);
+    const counts = b.db.rpc.counts();
+    await tick(1_000);
+    await expect(counts).resolves.toBeTruthy();
+  });
+
+  it("answers a new tab when the hidden one holding the database is busy, then hands it over", async () => {
+    const w = world({ freezes: true });
+    const a = w.tab();
+    const b = w.tab();
+    const opened = a.db.open();
+    await tick(3_000);
+    await opened;
+    const unpin = a.db.pin();
+    a.show(false);
+    b.show(true);
+    const second = b.db.open();
+    await tick(3_000);
+    await second;
+    expect(b.db.status()).toMatchObject({ state: "ready" });
+    expect(a.db.leading()).toBe(true);
+    unpin();
+    await tick(5_000);
+    expect(b.db.leading()).toBe(true);
+  });
+
+  it("tells the tab that holds the database about writes from any tab, and not about reads", async () => {
+    const w = world();
+    const a = w.tab();
+    const b = w.tab();
+    const opened = [a.db.open()];
+    await tick(3_000);
+    opened.push(b.db.open());
+    await tick(3_000);
+    await Promise.all(opened);
+    const wrote = vi.fn();
+    a.db.onWritten(wrote);
+    const read = b.db.rpc.counts();
+    await tick(500);
+    await read;
+    expect(wrote).not.toHaveBeenCalled();
+    const dump = a.db.rpc.libMine({ cap: 1 });
+    await tick(500);
+    await dump;
+    expect(wrote).not.toHaveBeenCalled();
+    const set = b.db.rpc.setSettings({ values: { "sleep.goal.min": 420 } });
+    await tick(500);
+    await set;
+    expect(wrote).toHaveBeenCalledTimes(1);
+  });
+
   it("both read and write; the one that holds the database answers the other, and each sees the other's writes", async () => {
     const w = world();
     const a = w.tab();

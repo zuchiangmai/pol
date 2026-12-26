@@ -26,7 +26,7 @@ export function LibraryAbout({ notices, back }: { notices: readonly string[]; ba
               "When the Health Assistant answers, it sends the relevant passages, your question and the health data it needs, encrypted, to an AI model in a verified confidential computing environment. Neither PhysiMind nor the cloud provider can see them.",
             )}
           </li>
-          <li>{t("Note: no library replaces a doctor's diagnosis or treatment advice.")}</li>
+          <li>{t("Note: for diagnosis and treatment, follow your doctor’s advice.")}</li>
         </ul>
       </section>
       {notices.length ? (

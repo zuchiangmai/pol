@@ -1,8 +1,8 @@
 import { domain, fmt } from "@pol/locale/words";
 import { CircleHelp } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { Duration } from "../home.tsx";
 import type { NightScore, ScorePart } from "../lib/health/score/sleep/score.ts";
+import { Duration } from "../value.tsx";
 
 const t = domain("health");
 
@@ -139,7 +139,7 @@ export function SleepScore({
       </div>
       <p id={id} className="h-slp-about h-ss-about" hidden={!open}>
         {t(
-          "The score covers the latest night: time asleep against your sleep goal, or 7–9 hours if your age isn’t set (50 points); sleep efficiency as recorded by the source (25 points, full at 85% or more); and how close bedtime was to your usual time over the last 4 weeks (25 points, full within 30 minutes). It’s Good at 80 points or more, Fair at 60 to 79, and Poor below 60. Parts without data are left out. It isn’t a medical assessment.",
+          "The score covers the latest night, out of 100 points. Time asleep (50 points): against your sleep goal, or 7–9 hours if your age isn’t set. Sleep efficiency (25 points): full at 85% or more. Bedtime (25 points): full within 30 minutes of your usual time over the last 4 weeks. 80 or more is Good, 60 to 79 is Fair, below 60 is Poor. Parts without data are left out.",
         )}
       </p>
     </div>

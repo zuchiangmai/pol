@@ -3,7 +3,8 @@ import { createHandlers } from "../src/client/db/handlers.ts";
 import { createLink } from "../src/client/lib/health/cloud/link.ts";
 import type { ObsRow } from "../src/client/lib/health/db/write.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
-import { decode, offsetIn } from "../src/client/lib/health/withings/decode.ts";
+import { offsetIn } from "../src/client/lib/health/time.ts";
+import { decode } from "../src/client/lib/health/withings/decode.ts";
 import { WITHINGS } from "../src/client/lib/health/withings/provider.ts";
 import { freshDb } from "./sqlite.ts";
 

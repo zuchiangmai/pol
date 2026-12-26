@@ -2,7 +2,7 @@ import { hold } from "@pol/ui/fresh";
 import type { HealthOs } from "../lib/health/os.ts";
 import type { Handlers } from "./handlers.ts";
 import { dirOf, getDbKey, opfsHasDb } from "./key.ts";
-import { opSpec } from "./ops.ts";
+import { opSpec, writes } from "./ops.ts";
 import { type Client, clientOf, createCaller, type FailCode, isEvent, isReply, type Reply, RpcError, type Wire } from "./rpc.ts";
 import { type Peer, type TabEnv, type TabMsg, tabBus } from "./tabs.ts";
 
@@ -44,6 +44,7 @@ export interface DbClient {
   yieldTo(): Promise<void>;
   onProgress(fn: (p: { op: string; done: number; total: number }) => void): () => void;
   onChanged(fn: () => void): () => void;
+  onWritten(fn: () => void): () => void;
   shared(): boolean;
   leading(): boolean;
   stuck(): "waiting" | "silent" | null;
@@ -132,6 +133,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   const subs = new Set<(s: DbStatus) => void>();
   const progressSubs = new Set<(p: { op: string; done: number; total: number }) => void>();
   const changedSubs = new Set<() => void>();
+  const writtenSubs = new Set<() => void>();
   const set = (s: DbStatus) => {
     status = s;
     for (const fn of [...subs]) fn(s);
@@ -271,7 +273,9 @@ export function createDbClient(deps: DbDeps): DbClient {
   };
 
   const changedBy = (op: string, by: string) => {
-    if (!tabs || opSpec(op)?.kind === "read") return;
+    if (!writes(op)) return;
+    if (op !== "syncMerge") for (const fn of [...writtenSubs]) fn();
+    if (!tabs) return;
     bus?.post({ t: "changed", by });
     if (by !== tabs.id) changedHere();
   };
@@ -292,7 +296,7 @@ export function createDbClient(deps: DbDeps): DbClient {
       return settled();
     }
     const s = own.get(r.id);
-    if (tabs && s && r.ok) changedBy(s.m.op, tabs.id);
+    if (s && r.ok) changedBy(s.m.op, tabs?.id ?? "");
     if (tabs) reply(r);
     else caller.onReply(r);
     settled();
@@ -397,6 +401,11 @@ export function createDbClient(deps: DbDeps): DbClient {
     const me = tabs.id;
     switch (msg.t) {
       case "hello":
+        if (role === "leader" && serving && msg.shown && !tabs.visible()) {
+          wanted = true;
+          maybeYield();
+          if (yielding) return;
+        }
         if (role === "leader") bus?.post(serving ? { t: "leader", tab: me, ...ver } : { t: "starting", tab: me, ...ver });
         if (claiming) bus?.post({ t: "claim", tab: me, claimId: claiming.id, at: claiming.at });
         if (taking) bus?.post({ t: "claim", tab: me, claimId: taking.id, at: taking.at, soft: true });
@@ -485,6 +494,10 @@ export function createDbClient(deps: DbDeps): DbClient {
   };
 
   let armed = false;
+  const hello = () => {
+    if (tabs) bus?.post({ t: "hello", tab: tabs.id, ...(tabs.visible() ? { shown: true as const } : {}), ...ver });
+  };
+
   const heard = (ms = QUIET_MS) => {
     clearTimeout(quietTimer);
     clearTimeout(helloTimer);
@@ -499,7 +512,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   const silent = () => {
     armed = false;
     if (role !== "follower" || stopped || !tabs) return;
-    bus?.post({ t: "hello", tab: tabs.id, ...ver });
+    hello();
     clearTimeout(helloTimer);
     helloTimer = setTimeout(() => {
       if (role === "follower" && !stopped) set({ state: "fail", code: "busy" });
@@ -633,7 +646,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   const granted = async (done: () => void) => {
     if (!tabs) return done();
     if (!wantLock()) return done();
-    bus?.post({ t: "hello", tab: tabs.id, ...ver });
+    hello();
     await sleep(GATHER_MS);
     const top = validClaims().filter(([, c]) => !c.soft)[0];
     if (top && top[1].tab !== tabs.id && !passed.has(top[0])) {
@@ -650,6 +663,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     if (!tabs) return done();
     const mine = ++term;
     role = "leader";
+    wanted = false;
     held = done;
     serving = false;
     bus?.post({ t: "starting", tab: tabs.id, ...ver });
@@ -730,10 +744,11 @@ export function createDbClient(deps: DbDeps): DbClient {
   };
 
   let yielding = false;
+  let wanted = false;
   const maybeYield = () => {
     if (!tabs || role !== "leader" || !serving || yielding || busy()) return;
     const top = validClaims().filter(([, c]) => !(c.soft && c.at < servedAt))[0];
-    const hiddenLet = !tabs.visible() && !tabs.freezes;
+    const hiddenLet = !tabs.visible() && (!tabs.freezes || wanted);
     if (!(top && top[1].tab !== tabs.id) && !hiddenLet) return;
     yielding = true;
     void stepDown({ keep: true }).then(() => {
@@ -752,7 +767,8 @@ export function createDbClient(deps: DbDeps): DbClient {
       if (shown) {
         versionTake();
         ensureQueue();
-        if (role !== "leader") bus?.post({ t: "hello", tab: tabs.id, ...ver });
+        wanted = false;
+        if (role !== "leader") hello();
       } else {
         if (taking?.why === "version") untake();
         if (role === "follower" && !wantLock()) dropQueue();
@@ -783,7 +799,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     ensureQueue();
     leaderSeen = false;
     startingSeen = false;
-    bus?.post({ t: "hello", tab: tabs.id, ...ver });
+    hello();
     const waited = await new Promise<"leader" | "starting" | "none">((resolve) => {
       const started = Date.now();
       const tick = () => {
@@ -812,6 +828,10 @@ export function createDbClient(deps: DbDeps): DbClient {
     onChanged(fn) {
       changedSubs.add(fn);
       return () => void changedSubs.delete(fn);
+    },
+    onWritten(fn) {
+      writtenSubs.add(fn);
+      return () => void writtenSubs.delete(fn);
     },
     shared: () => tabs !== null,
     leading: () => (tabs ? role === "leader" && serving : status.state === "ready"),

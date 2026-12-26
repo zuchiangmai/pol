@@ -1,17 +1,17 @@
 // @vitest-environment happy-dom
-
 import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Assessments, sleepTile, Tiles } from "../src/client/board/assessments.tsx";
+import { RiskRow } from "../src/client/board/board.tsx";
 import { cvdTile, RiskLine, type TileModel } from "../src/client/board/cvd-card.tsx";
 import { riderOf, viewOf } from "../src/client/board/cvd-data.ts";
 import type { Enter } from "../src/client/board/cvd-inputs.tsx";
 import { CvdBoardCard, CvdPage, CvdPageView } from "../src/client/board/cvd-page.tsx";
 import { type SurveyResult, SurveyView, shownQuestions } from "../src/client/board/cvd-survey.tsx";
 import type { SleepBoard } from "../src/client/board/sleep-card.tsx";
-import { localToday } from "../src/client/board/sleep-today.ts";
+import { localToday } from "../src/client/day.ts";
 import type { Deps } from "../src/client/deps.ts";
 import type { CvdRecord } from "../src/client/lib/health/db/cvd.ts";
 import type { Profile } from "../src/client/profile.ts";
@@ -188,6 +188,17 @@ describe("health assessments", () => {
 });
 
 describe("dashboard card", () => {
+  it("is one line on the dashboard: the number is always labelled as an estimate", async () => {
+    const go = vi.fn();
+    const host = await draw(<RiskRow view={viewOf(record(), PROFILE, NOW)} go={go} />);
+    expect(host.textContent).toMatch(/Cardiovascular risk10-year risk estimate\d+\.\d%/);
+    host.querySelector("button")?.click();
+    expect(go).toHaveBeenCalledWith("health/cvd");
+    const known = record();
+    known.answers = { ...known.answers, known: "yes" };
+    expect((await draw(<RiskRow view={viewOf(known, PROFILE, NOW)} go={go} />)).textContent).toBe("Cardiovascular riskHigher risk");
+  });
+
   it("shows the estimate, its level on the guideline scale, the inputs and the reminder", async () => {
     const go = vi.fn();
     const host = await draw(<CvdBoardCard view={viewOf(record(), PROFILE, NOW)} go={go} />);
@@ -196,7 +207,7 @@ describe("dashboard card", () => {
     expect(host.querySelector(".h-cvd-ticks")?.textContent).toBe("Low to moderate <5%High ≥5%Very high ≥10%");
     const text = host.textContent ?? "";
     expect(text).toContain("SCORE2");
-    expect(text).toContain("10-year estimate, not a diagnosis");
+    expect(text).toContain("10-year risk estimate");
     expect(text).toContain("Systolic blood pressure140 mmHg");
     expect(text).toContain("lipoprotein(a) result is in the range guidelines treat as raised");
     expect(text).toContain("3 of 8 heart-related lab tests on file");

@@ -286,6 +286,56 @@ export function buildNights(rows: readonly SleepRow[]): Night[] {
   return out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.sourceId - b.sourceId));
 }
 
+const addStages = (a: Stages | null, b: Stages | null): Stages | null =>
+  a && b
+    ? {
+        core: a.core + b.core,
+        deep: a.deep + b.deep,
+        rem: a.rem + b.rem,
+        unspecified: a.unspecified + b.unspecified,
+        awake: a.awake + b.awake,
+      }
+    : null;
+
+function joined(a: Night, b: Night): Night {
+  const bedMs = a.bedMs + b.bedMs;
+  return {
+    ...a,
+    sourceId: b.bedMs > a.bedMs ? b.sourceId : a.sourceId,
+    end: b.end,
+    tz: b.tz,
+    asleepMs: a.asleepMs === null || b.asleepMs === null ? null : a.asleepMs + b.asleepMs,
+    bedMs,
+    naps: [...a.naps, ...b.naps],
+    napMs: a.napMs + b.napMs,
+    stages: addStages(a.stages, b.stages),
+    efficiency:
+      a.efficiency === null || b.efficiency === null || bedMs <= 0 ? null : (a.efficiency * a.bedMs + b.efficiency * b.bedMs) / bedMs,
+  };
+}
+
+export function joinRooms(nights: readonly Night[], roomOf: (sourceId: number) => string | null): Night[] {
+  const out: Night[] = [];
+  const last = new Map<string, { at: number; room: string }>();
+  for (const n of [...nights].sort((a, b) => a.start - b.start)) {
+    const room = roomOf(n.sourceId);
+    if (room === null) {
+      out.push(n);
+      continue;
+    }
+    const before = last.get(n.day);
+    const prev = before && out[before.at];
+    if (before && prev && before.room !== room && prev.kind === n.kind && n.start >= prev.end && n.start - prev.end < MERGE_GAP_MS) {
+      out[before.at] = joined(prev, n);
+      last.set(n.day, { at: before.at, room });
+    } else {
+      last.set(n.day, { at: out.length, room });
+      out.push(n);
+    }
+  }
+  return out;
+}
+
 export function better(a: Night, b: Night): number {
   return RANK[a.kind] - RANK[b.kind] || b.end - b.start - (a.end - a.start) || a.sourceId - b.sourceId;
 }

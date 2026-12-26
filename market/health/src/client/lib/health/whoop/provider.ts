@@ -1,7 +1,7 @@
 import type { Get, Provider } from "../cloud/link.ts";
+import { DAY_MS } from "../time.ts";
 import { decode } from "./decode.ts";
 
-const DAY = 86_400_000;
 const MAX_PAGES = 40;
 const SCOPE = "offline read:recovery read:sleep read:cycles read:workout read:body_measurement read:profile";
 
@@ -50,7 +50,7 @@ export const WHOOP: Provider = {
     return decode(
       {
         cycles: await all(get, "v2/cycle", from, now),
-        sleeps: await all(get, "v2/activity/sleep", from - DAY, now),
+        sleeps: await all(get, "v2/activity/sleep", from - DAY_MS, now),
         recoveries: await all(get, "v2/recovery", from, now),
         workouts: await all(get, "v2/activity/workout", from, now),
         body: await get("v2/user/measurement/body"),

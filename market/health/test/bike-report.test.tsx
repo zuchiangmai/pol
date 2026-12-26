@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
-
 import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { BikeRide } from "../src/client/devices/bike/bike-model.ts";
 import { BikeReport, BikeReportRow } from "../src/client/devices/bike/bike-report.tsx";
+import type { BikeRide } from "../src/client/lib/health/lab/bike.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -16,6 +15,7 @@ afterEach(() => document.body.replaceChildren());
 
 const T0 = Date.UTC(2026, 10, 20, 9, 0);
 const ride: BikeRide = {
+  uid: "t",
   source_id: 1,
   device: "kickr-bike-01",
   start_ms: T0,

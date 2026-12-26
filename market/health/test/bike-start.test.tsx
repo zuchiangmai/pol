@@ -108,7 +108,7 @@ const WEIGHT = "loinc:29463-7";
 
 function bike(d: Deps, o: { open?: boolean; check?: () => Promise<unknown> } = {}) {
   const started: string[] = [];
-  d.fd.kind = async () => ({ ok: true, kind: "bike", name: "KICKR" }) as Awaited<ReturnType<Deps["fd"]["kind"]>>;
+  d.deviceKind = async () => ({ ok: true, kind: "bike", name: "KICKR" }) as Awaited<ReturnType<Deps["deviceKind"]>>;
   d.bikeLive = (_, on) => {
     on.state({ state: "available", detail: "idle", since: null, open: 0 });
     on.sample({ at: NOW, power: 0, cadence: 0, speed: 0, distance: 0, hr: 70 });
@@ -272,9 +272,7 @@ test("while riding, the page keeps the screen on and shows the VO2 max building 
   expect(request).toHaveBeenCalledWith("screen");
   expect(box.querySelector(".h-bike-goal")?.textContent).toBe("Ride easy first. 01:00 of warm-up left.");
   expect(box.querySelector(".h-bike-zone")?.textContent).toMatch(/^Target heart rate 1\d\d–1\d\d \/min$/);
-  expect(box.querySelector(".h-vo2")?.textContent).toContain(
-    "There’s no resting heart rate from the last 30 days, so the result will be less precise.",
-  );
+  expect(box.textContent).not.toContain("There’s no resting heart rate");
   expect(box.querySelector(".h-dev-photo")).toBeNull();
   let beat = 80;
   const ride = async (from: number, to: number) => {
@@ -339,6 +337,45 @@ test("a bike someone else is on, one resetting after a ride, and a ride the desk
     await known(d);
   });
   await settle(() => !!ended.box.textContent?.includes("The desk ended this ride."));
+});
+
+test("a saved ride without a VO2 max still gets its ticket, saying why, and the bike can be ridden again", async () => {
+  vi.setSystemTime(NOW);
+  const from = NOW - 180_000;
+  const { box } = await open(`s/${DEV}`, async (d) => {
+    bike(d, { open: true });
+    const session = { id: "ride-1", state: "closed" as const, from, to: NOW, reason: "idle" as const, result: "ready" as const };
+    d.bike = {
+      ...d.bike,
+      check: async () => ({ ok: true, session, taken: 0, bad: 0, unsaved: false }) as Awaited<ReturnType<Deps["bike"]["check"]>>,
+    };
+    await d.db.rpc.ingest({
+      doc: {
+        v: 1,
+        id: "ride-1",
+        uid: "did:zu:test-person",
+        device: DEV,
+        src: `lab:${DEV}`,
+        at: from,
+        tz: 0,
+        obs: [
+          { code: "x:bike/session", v: null, u: "", t: from, end: NOW },
+          { code: "x:bike/power_avg", v: 118, u: "W", t: from },
+          { code: "x:bike/hr_avg", v: 129, u: "/min", t: from },
+        ],
+      },
+    });
+    await d.profile.set({ birth: "1986-05" });
+    await weigh(d, 80, NOW - 86_400_000);
+  });
+  await flush(2_500);
+  await settle(() => !!box.querySelector('button[aria-label="Stamp"]'));
+  expect(box.textContent).toContain("No pedalling for 60 seconds, so the test ended.");
+  expect([...box.querySelectorAll("dl > div")].map((x) => x.textContent)).toEqual(["Average power118W", "Time03:00"]);
+  expect(box.querySelector(".h-tk-w")?.textContent).toBeTruthy();
+  await click(box.querySelector('button[aria-label="Stamp"]'));
+  await click(button(box, "Ride again"));
+  await settle(() => button(box, "Start Test")?.hasAttribute("disabled") === false);
 });
 
 test("a bike in use can't be started, but the rider can continue their own ride from another phone", async () => {
@@ -476,8 +513,8 @@ test("ending a ride without a connection says why, next to the button", async ()
     d.bike.stop = async () => ({ ok: false, code: "network" });
     await known(d);
   });
-  await settle(() => !!button(box, "End Test"));
-  await click(button(box, "End Test"));
+  await settle(() => !!button(box, "End early"));
+  await click(button(box, "End early"));
   await settle(() => !!box.querySelector(".h-bike-ride")?.textContent?.includes("Can’t reach the server."));
 });
 
@@ -494,7 +531,7 @@ test("a phone that loses the live stream isn't told to check the strap", async (
     };
     await known(d);
   });
-  await settle(() => !!button(box, "End Test"));
+  await settle(() => !!button(box, "End early"));
   await act(async () => drop?.());
   vi.setSystemTime(NOW + 20_000);
   await flush(1_000);
@@ -518,7 +555,7 @@ test("an old ride of one's own doesn't hide that someone else is riding", async 
 
 const FD = "forcedecks-01";
 function plates(d: Deps, results: Awaited<ReturnType<Deps["fd"]["check"]>>[], registered: unknown[] = []) {
-  d.fd.kind = async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 });
+  d.deviceKind = async () => ({ ok: true, kind: "forcedecks", name: "VALD ForceDecks", state: "available", since: 0 });
   d.fd.saved = async () => ({ ext: "e", feed: "f", label: "K7Q2" });
   d.fd.follow = (_, w) => {
     const r = results.length > 1 ? results.shift() : results[0];
@@ -538,6 +575,7 @@ const fdView = (profile: "ready" | "failed", lease: "open" | null) => ({
     lease: lease ? { state: lease, since: NOW, code: null } : null,
   },
   taken: 0,
+  ids: [],
   bad: 0,
   unsaved: false,
 });
@@ -553,14 +591,14 @@ test("a profile the plates failed to make is made again from the kept details", 
   await click(button(box, "Try Again"));
   await settle(() => registered.length === 1);
   expect(registered).toEqual([{ birth: "1986-05", gender: "Female" }]);
-  await settle(() => !!button(box, "Start Test"));
+  await settle(() => !!button(box, "Start, then put your phone down"));
 });
 
 test("opened offline, the plates' page finds the person's own running test once it can ask", async () => {
   vi.setSystemTime(NOW);
   const { box } = await open(`s/${FD}`, (d) => plates(d, [{ ok: false, code: "network" }, fdView("ready", "open")]));
   await settle(() => !!box.textContent?.includes("Can’t reach the server."));
-  expect(button(box, "Start Test")).toBeUndefined();
+  expect(button(box, "Start, then put your phone down")).toBeUndefined();
   await click(button(box, "Try Again"));
-  await settle(() => !!box.textContent?.includes("Use the device’s screen."));
+  await settle(() => !!box.textContent?.includes("Put your phone down"));
 });

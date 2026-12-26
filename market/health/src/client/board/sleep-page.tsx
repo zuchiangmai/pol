@@ -2,18 +2,19 @@ import { domain, fmt, lang as locale } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ArrowDown, ArrowUp, Check, CircleAlert, CircleHelp, MessageCircle, Minus } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { BoneCard, Placeholder } from "../bones.tsx";
 import { sleepData } from "../chat/chat-sleep.ts";
+import { localToday, useToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
-import { Duration } from "../home.tsx";
 import type { SleepPage as PageData, SleepSource } from "../lib/health/db/sleep-night.ts";
 import { goalFor } from "../lib/health/score/sleep/baseline.ts";
-import { addDays, circMean, localMinute } from "../lib/health/score/sleep/clock.ts";
+import { addDays, circMean, DEFAULT_WORKDAYS, localMinute } from "../lib/health/score/sleep/clock.ts";
 import type { Night } from "../lib/health/score/sleep/night.ts";
 import { shiftedDays } from "../lib/health/score/sleep/timing.ts";
-import { Failed, TopBar, Waiting } from "../parts.tsx";
+import { Failed, TopBar } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
+import { Duration } from "../value.tsx";
 import { SleepLine, SleepSpark, SleepTiming } from "./sleep-chart.tsx";
-import { localToday, useToday } from "./sleep-today.ts";
 import { bandLabel, SleepSources } from "./sleep-words.tsx";
 
 const t = domain("health");
@@ -21,7 +22,6 @@ const t = domain("health");
 const RANGES = [7, 30, 90, 365] as const;
 type Range = (typeof RANGES)[number];
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
-const DEFAULT_WORKDAYS = 0b0011111;
 
 const mean = (xs: readonly number[]): number | null => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 const min = (ms: number): number => ms / 60_000;
@@ -444,7 +444,12 @@ export function SleepPageView({
           </Button>
         ) : null}
       </div>
-      {data === null ? <Waiting title={t("Loading…")} soon /> : null}
+      {data === null ? (
+        <Placeholder shape="moon">
+          <BoneCard h={150} />
+          <BoneCard h={480} />
+        </Placeholder>
+      ) : null}
       {data !== null && !nights.length ? <p className="h-note">{t("No data in this period")}</p> : null}
       {nights.length ? (
         <>
@@ -739,7 +744,7 @@ export function SleepDetail({
     void tick;
     void stamp;
     void (async () => {
-      const p = await deps.profile.get().catch(() => ({ birth: undefined }));
+      const p = await deps.profile.get();
       const years = p.birth ? ageOf(p.birth, now) : null;
       const data = await deps.db.rpc.sleepPage({ today, age: years, days: picked });
       if (live) {

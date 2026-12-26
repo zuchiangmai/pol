@@ -49,6 +49,7 @@ interface AiDeps {
     aiSetKey(a: { vendor: string; key: string | null; model: string }): Promise<void>;
   };
   now(): number;
+  lock?: <T>(name: string, fn: () => Promise<T>) => Promise<T>;
   shared?: () => Promise<string | null>;
 }
 
@@ -83,7 +84,7 @@ const PROBE: CallRequest = {
 export function createAiService(d: AiDeps): AiService {
   let counting: Promise<void> = Promise.resolve();
   const count = (u: Turn["usage"]): Promise<void> => {
-    counting = counting.then(() => add(u)).catch(() => {});
+    counting = counting.then(() => (d.lock ? d.lock("health:ai-usage", () => add(u)) : add(u))).catch(() => {});
     return counting;
   };
   const add = async (u: Turn["usage"]) => {

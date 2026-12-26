@@ -1,3 +1,7 @@
+import { useLayoutEffect, useState } from "react";
+
+const SNAP = 48;
+
 interface Slot {
   col: number;
   top: number;
@@ -34,4 +38,48 @@ function startsOf(raw: readonly number[], fixed: readonly (number | null)[], sna
     i = j + 1;
   }
   return starts;
+}
+
+export function useMasonry() {
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const lay = () => {
+      const items = [...box.children].filter((c): c is HTMLElement => c instanceof HTMLElement);
+      const style = getComputedStyle(box);
+      const cols = Number.parseInt(style.getPropertyValue("--h-cols"), 10) || 1;
+      for (const el of items) {
+        el.style.gridColumn = "";
+        el.style.gridRow = "";
+      }
+      if (cols < 2) {
+        delete box.dataset.masonry;
+        return;
+      }
+      box.dataset.masonry = "";
+      const gap = Number.parseFloat(style.columnGap) || 0;
+      const heights = items.map((el) => Math.max(1, el.offsetHeight));
+      const slots = placeCards(heights, cols, gap, SNAP);
+      items.forEach((el, i) => {
+        const slot = slots[i];
+        if (!slot) return;
+        el.style.gridColumn = String(slot.col + 1);
+        el.style.gridRow = `${slot.top + 1} / span ${heights[i]}`;
+      });
+    };
+    const sizes = new ResizeObserver(lay);
+    const watch = () => {
+      sizes.disconnect();
+      for (const el of box.children) sizes.observe(el);
+      lay();
+    };
+    const kids = new MutationObserver(watch);
+    kids.observe(box, { childList: true });
+    watch();
+    return () => {
+      kids.disconnect();
+      sizes.disconnect();
+    };
+  }, [box]);
+  return setBox;
 }

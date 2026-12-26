@@ -5,6 +5,7 @@ import { act } from "react";
 import { beforeAll, expect, test, vi } from "vitest";
 import { SecaReport } from "../src/client/devices/seca/seca.tsx";
 import { adultAt, arcPoint, bandAt, bmiScale } from "../src/client/devices/seca/seca-model.ts";
+import { StampBookProvider } from "../src/client/devices/visit/book.ts";
 import { mount, settle, setupHealthTestEnv } from "./health-harness.tsx";
 
 vi.hoisted(() => {
@@ -22,10 +23,10 @@ const adult = { get: async () => ({ birth: "1990-05" }) };
 
 const KEY = [
   "Skeletal muscle mass",
-  "Body composition chart",
   "Body fat percentage",
   "Visceral adipose tissue",
   "Segmental skeletal muscle mass",
+  "Body composition chart",
   "Body mass index",
 ];
 const MORE = [
@@ -83,15 +84,48 @@ test("the muscle gauge runs from left at -3 through the top at 0 to right at +3"
   expect(arcPoint(9, 50, 60, 60)).toEqual({ x: 110, y: 60 });
 });
 
-test("the six key cards come first in seca's order, then every other card under More measurements", async () => {
+const older = { ...scan({ "x:body_skeletal_muscle_mass": 24 }), start_ms: AT - 30 * 86_400_000 };
+
+test("the six key cards come first, and the other fifteen wait closed under More measurements", async () => {
   const box = mount(<SecaReport scans={[scan({ "loinc:29463-7": 70 })]} back={() => {}} />);
   await settle(2);
-  const titles = [...box.querySelectorAll(".h-sec h3")].map((h) => h.textContent);
-  expect(titles).toEqual([...KEY, ...MORE]);
-  const more = box.querySelector("h2.h-sect");
-  expect(more?.textContent).toBe("More measurements");
+  const titles = (root: Element) => [...root.querySelectorAll(".h-sec h3")].map((h) => h.textContent);
+  expect(titles(box)).toEqual([...KEY, ...MORE]);
+  const more = box.querySelector("details") as HTMLDetailsElement;
+  expect(more.querySelector("summary")?.textContent).toContain("More measurements");
+  expect(more.open).toBe(false);
+  expect(titles(more)).toEqual(MORE);
   const helps = [...box.querySelectorAll(".h-sec-why")].map((b) => b.getAttribute("aria-label"));
   expect(helps).toEqual(KEY.map((k) => `What is ${k}?`));
+});
+
+test("the muscle history sits between the fat tiles and the body figure, for an earlier test too", async () => {
+  const box = mount(<SecaReport scans={[scan({ "x:body_skeletal_muscle_mass": 25 }), older]} back={() => {}} />);
+  await settle(2);
+  const heads = () => [...box.querySelectorAll(".h-sec :is(h2, h3)")].map((h) => h.textContent).slice(0, 5);
+  const order = ["Skeletal muscle mass", "Body fat percentage", "Visceral adipose tissue", "Over time", "Segmental skeletal muscle mass"];
+  expect(heads()).toEqual(order);
+  const press = async (find: (b: HTMLButtonElement) => boolean) =>
+    act(async () => ([...box.querySelectorAll("button")].find(find) as HTMLButtonElement).click());
+  await press((b) => b.getAttribute("aria-label") === "History");
+  await press((b) => b.closest(".h-sec-hist") !== null && b.getAttribute("aria-current") === null);
+  expect(box.textContent).toContain("Back to Latest");
+  expect(heads().slice(0, 3)).toEqual(order.slice(0, 3));
+});
+
+test("the muscle card carries that day's stamp once the visit was stamped, and none before", async () => {
+  const shown = async (stamped: { seca: number } | null) => {
+    const book = { results: { scans: [scan({}), older], fd: null, rides: null, dynamo: null }, stamped, reviews: 0, keep: () => {} };
+    const box = mount(
+      <StampBookProvider value={book}>
+        <SecaReport scans={[scan({ "x:body_skeletal_muscle_mass": 25 }), older]} back={() => {}} />
+      </StampBookProvider>,
+    );
+    await settle(2);
+    return box.querySelector('[aria-label="Skeletal muscle mass"] .h-smm-stamp')?.textContent ?? null;
+  };
+  expect(await shown({ seca: AT })).toContain("Dec 22");
+  expect(await shown({ seca: older.start_ms })).toBeNull();
 });
 
 test("a help button opens and closes its card's explanation", async () => {

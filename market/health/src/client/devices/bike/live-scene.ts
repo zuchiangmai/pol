@@ -1,4 +1,5 @@
 import type { Vo2Why } from "../../lib/health/score/fitness/vo2max.ts";
+import { type Arc, rideArcs } from "../visit/ring.ts";
 import { type LiveVo2, STEADY_S, WARM_MS } from "./live-vo2.ts";
 
 export type Scene = "blocked" | "done" | "nohr" | "warm" | "wait" | "low" | "rise" | "ease" | "settle" | "back" | "hold";
@@ -32,6 +33,9 @@ export function progressOf(scene: Scene, live: LiveVo2 | null, left: number): nu
   if (scene === "done" || scene === "settle") return 1;
   return scene === "low" || scene === "wait" ? 0 : Math.min(1, (live?.steady.seconds ?? 0) / STEADY_S);
 }
+
+export const arcsOf = (scene: Scene, live: LiveVo2 | null, left: number): Arc[] =>
+  scene === "warm" ? rideArcs(progressOf(scene, live, left), 0) : rideArcs(1, progressOf(scene, live, left));
 
 const CALLS_S = [30, 60, 120];
 

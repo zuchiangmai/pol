@@ -3,11 +3,12 @@ import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { BookOpen, Check, ChevronDown, ChevronRight, Info, Link as LinkIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Bar, BoneRows, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import type { LibSub } from "../lib/health/db/lib-sub.ts";
 import type { LibPack } from "../lib/health/db/library.ts";
 import type { Catalog } from "../lib/health/packs.ts";
-import { Banner, TopBar, Waiting } from "../parts.tsx";
+import { Banner, TopBar } from "../parts.tsx";
 import { MineSection } from "./library.tsx";
 import { LibraryAbout } from "./library-about.tsx";
 import { familyFacts, PackPage, reviewText, sizeText } from "./library-pack.tsx";
@@ -353,11 +354,14 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
         </Banner>
       ) : null}
       {offline ? (
-        <p className="h-help" role="status">
+        <p className={cat ? "h-help" : "h-help h-lib-off"} role="status">
           {t("Can't reach the library service right now. It will try again automatically.")}
         </p>
       ) : cat ? null : (
-        <Waiting soon title={t("Loading…")} />
+        <Placeholder shape="book">
+          <Bar w="22%" h={18} />
+          <BoneRows n={3} h={92} />
+        </Placeholder>
       )}
       {stale !== null ? <p className="h-help">{t("Last checked {n, plural, one {# day} other {# days}} ago", { n: stale })}</p> : null}
       {groups.pub.length && st && cat ? (

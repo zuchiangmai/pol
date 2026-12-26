@@ -1,3 +1,4 @@
+import { DAY_MS } from "../../time.ts";
 import { CHINA_PAR_RANGE, chinaPar, chinaParBand } from "./china-par.ts";
 import { ckdEpi2021 } from "./egfr.ts";
 import { type Answers, type Facts, type Measure, MG_PER_MMOL } from "./facts.ts";
@@ -16,6 +17,7 @@ export interface Used {
   value: number;
   unit: string;
   at?: number;
+  tz_min?: number;
   source?: string;
   connector?: string;
   derived?: boolean;
@@ -34,8 +36,7 @@ export type Assessment =
   | { kind: "none"; model: ModelId; why: "range"; input: InputKey; min: number; max: number; unit: string }
   | { kind: "none"; model: ModelId; why: "scoreDiabetes" };
 
-const DAY = 86_400_000;
-const YEAR = 365.25 * DAY;
+const YEAR = 365.25 * DAY_MS;
 const BP_MAX_AGE = YEAR;
 export const LAB_MAX_AGE = 5 * YEAR;
 export const LAB_STALE = YEAR;
@@ -49,10 +50,10 @@ const DIABETES_AGE_CN = 40;
 export const EGFR_UNIT = "mL/min/{1.73_m2}";
 
 const fresh = <M extends Measure>(m: M | null | undefined, now: number, max = LAB_MAX_AGE): M | null =>
-  m && !m.cmp && now - m.at <= max && m.at <= now + DAY ? m : null;
+  m && !m.cmp && now - m.at <= max && m.at <= now + DAY_MS ? m : null;
 
 const dated = (m: Measure | null | undefined, now: number): Measure | null =>
-  m && now - m.at <= LAB_MAX_AGE && m.at <= now + DAY ? m : null;
+  m && now - m.at <= LAB_MAX_AGE && m.at <= now + DAY_MS ? m : null;
 
 function atLeast(m: Measure | null, line: number, strict = false): boolean {
   if (!m) return false;
@@ -103,6 +104,7 @@ export function egfrOf(f: Facts, now: number, bounded = false): (Measure & { der
     value: ckdEpi2021(c.value, f.age, f.sex),
     unit: EGFR_UNIT,
     at: c.at,
+    ...(c.tz_min === undefined ? {} : { tz_min: c.tz_min }),
     source: c.source,
     connector: c.connector,
     derived: true,
@@ -114,6 +116,7 @@ const used = (key: InputKey, m: Measure, now: number, unit = m.unit, value = m.v
   value,
   unit,
   at: m.at,
+  ...(m.tz_min === undefined ? {} : { tz_min: m.tz_min }),
   source: m.source,
   connector: m.connector,
   ...(now - m.at > LAB_STALE ? { stale: true } : {}),

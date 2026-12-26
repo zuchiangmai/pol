@@ -232,3 +232,27 @@ test("deleting all of a provider's data disconnects it first, and names that pro
   await press("Delete");
   expect(order).toEqual(["disconnect", "erase"]);
 });
+
+test("a synced batch shows sleep as hours and minutes, and names every reading", async () => {
+  const { deps } = await openDeps();
+  const at = Date.UTC(2026, 10, 18, 3);
+  await deps.db.rpc.importLink({
+    connector: "whoop",
+    userId: "u-1",
+    rows: [
+      { metric: "x:daily_deep_sleep", start_ms: at, tz_min: 480, value: 5_460_000, unit: "ms" },
+      { metric: "x:hrv_rmssd", start_ms: at, tz_min: 480, value: 41.123456, unit: "ms" },
+      { metric: "x:daily_sleep_avg_hrv", start_ms: at, tz_min: 480, value: 38, unit: "ms" },
+    ],
+  });
+  mount(<SourcePage deps={deps} ready connector="whoop" back={() => {}} changed={() => {}} />);
+  await settle(5);
+  await act(async () => (document.querySelector(".h-rows button") as HTMLButtonElement).click());
+  await settle(5);
+  const rows = [...document.querySelectorAll(".h-batch-i")].map((r) => [...r.children].slice(0, 2).map((c) => c.textContent));
+  expect(rows.sort()).toEqual([
+    ["Average HRV in sleep", "38 ms"],
+    ["Deep sleep", "1 hr 31 min"],
+    ["HRV (RMSSD)", "41.1 ms"],
+  ]);
+});

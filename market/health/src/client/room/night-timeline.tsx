@@ -1,18 +1,19 @@
 import { domain, fmt } from "@pol/locale/words";
 import { type KeyboardEvent, type PointerEvent, useId, useMemo, useRef, useState } from "react";
+import { Bar, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import type { RoomBucket } from "../lib/health/db/room.ts";
 import type { NightWindow, RoomStage, StageSpan } from "../lib/health/score/room/report.ts";
+import { HOUR_MS } from "../lib/health/time.ts";
 import { metricName } from "../names.ts";
 import { Failed } from "../parts.tsx";
 import { AIR_CODES, summaryOf, withUnit } from "./room-chart.tsx";
-import { bucketsOf, type Side, useSeries } from "./room-self.tsx";
+import { bucketsOf, type Side, useSeries } from "./room-data.ts";
 import { spanClock, stageName, vitalValue } from "./room-words.ts";
 
 const t = domain("health");
 
 const SIZE_MS = 5 * 60_000;
-const HOUR_MS = 3_600_000;
 const STEPS_MS = [10, 20, 30, 60, 120, 180, 240, 360, 480].map((min) => min * 60_000);
 const HEART = "loinc:8867-4";
 const BED = "x:bed_temperature";
@@ -99,7 +100,16 @@ export function NightTimeline({
         .filter((l) => l.buckets.length),
     [series, side],
   );
-  if (!lanes.length && !stages.length) return failed ? <Failed title={t("Can’t read the data.")} /> : null;
+  if (!lanes.length && !stages.length)
+    return failed ? (
+      <Failed title={t("Can’t read the data.")} />
+    ) : series ? null : (
+      <Placeholder night>
+        <Bar h={72} />
+        <Bar h={56} />
+        <Bar h={56} />
+      </Placeholder>
+    );
   const flagged = new Set(marks.map((m) => m.code));
   const key = lanes.filter((l) => l.code === HEART || flagged.has(l.code));
   const brief = key.length + (stages.length ? 1 : 0) >= 2 ? new Set(key.map((l) => l.code)) : null;

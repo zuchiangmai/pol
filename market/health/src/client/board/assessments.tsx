@@ -1,7 +1,9 @@
 import { domain } from "@pol/locale/words";
 import { Brain, Droplet, Microscope, Moon } from "lucide-react";
+import { Bar } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
-import { Duration } from "../home.tsx";
+import { Bones } from "../loading/dots.tsx";
+import { Duration } from "../value.tsx";
 import { cvdTile, type TileModel } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
 import { NEED, type SleepBoard, useSleepBoard } from "./sleep-card.tsx";
@@ -38,8 +40,10 @@ function Ring({ value, tone, word }: { value: number; tone: string; word: string
 function Waiting() {
   return (
     <span className="h-tile-wait">
-      <span aria-hidden="true" />
-      <span aria-hidden="true" />
+      <Bones inline>
+        <i data-ring="" />
+        <Bar w="64px" h={10} />
+      </Bones>
       <span className="visually-hidden">{t("Loading…")}</span>
     </span>
   );

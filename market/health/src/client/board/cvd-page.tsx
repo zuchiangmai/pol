@@ -2,15 +2,16 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ChevronRight, HeartPulse, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
+import { BoneCard, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import { HeartNotes, Vo2About } from "../devices/bike/bike-vo2.tsx";
-import { srcName } from "../home.tsx";
 import type { Assessment, Flag, InputKey, ModelId, Question, Used } from "../lib/health/score/cvd/assess.ts";
-import { type Measure, MG_PER_MMOL } from "../lib/health/score/cvd/facts.ts";
+import type { Measure } from "../lib/health/score/cvd/facts.ts";
 import { guideOf, type LabRow } from "../lib/health/score/cvd/labs.ts";
 import { MODELS } from "../lib/health/score/cvd/registry.ts";
-import { unitLabel } from "../model.ts";
-import { Failed, TopBar, Waiting } from "../parts.tsx";
+import { recordedOn, unitLabel } from "../model.ts";
+import { Failed, TopBar } from "../parts.tsx";
+import { srcName } from "../source-name.ts";
 import { RiskLine, RiskNumber } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
 import { CvdInputs, type Enter, lipidText } from "./cvd-inputs.tsx";
@@ -43,7 +44,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const day = (ms: number) => fmt.date(ms, "medium");
+const day = (ms: number, tz?: number) => (tz === undefined ? fmt.date(ms, "medium") : recordedOn(ms, tz, "medium"));
 const num = (v: number, d = 1) => fmt.number(v, { maximumFractionDigits: d });
 
 function flagText(f: Flag): string {
@@ -71,7 +72,7 @@ function usedMeta(u: Used): string {
   const parts: string[] = [];
   if (u.key === "sbp" && u.n !== undefined && u.days !== undefined) parts.push(readingsText(u.n, u.days));
   if (u.derived) parts.push(t("calculated from creatinine (CKD-EPI 2021)"));
-  if (u.at !== undefined) parts.push(day(u.at));
+  if (u.at !== undefined) parts.push(day(u.at, u.tz_min));
   if (u.connector !== undefined && u.source !== undefined)
     parts.push(u.connector ? srcName({ connector: u.connector, sourceName: u.source }) : u.source);
   return parts.join(" · ");
@@ -151,7 +152,10 @@ function vo2Rows(view: CvdView) {
             t("VO2 max"),
             facts.vo2max,
             `${num(facts.vo2max.value)} mL/kg/min`,
-            [srcName({ connector: facts.vo2max.connector, sourceName: facts.vo2max.source }), day(facts.vo2max.at)].join(" · "),
+            [
+              srcName({ connector: facts.vo2max.connector, sourceName: facts.vo2max.source }),
+              day(facts.vo2max.at, facts.vo2max.tz_min),
+            ].join(" · "),
           )
         : null}
     </>
@@ -177,7 +181,12 @@ function Everyday({ view, go }: { view: CvdView; go: (path: string) => void }) {
               ].join(" · "),
             )
           : null}
-        {monitorRow(t("Resting heart rate"), facts.restingHr, `${num(facts.restingHr?.value ?? 0, 0)} bpm`, t("30-day average"))}
+        {monitorRow(
+          t("Resting heart rate"),
+          facts.restingHr,
+          t("{n, number} bpm", { n: Math.round(facts.restingHr?.value ?? 0) }),
+          t("30-day average"),
+        )}
         {monitorRow(t("HRV"), facts.hrv, `${num(facts.hrv?.value ?? 0, 0)} ms`, t("30-day average"))}
         {vo2Rows(view)}
       </ul>
@@ -185,7 +194,7 @@ function Everyday({ view, go }: { view: CvdView; go: (path: string) => void }) {
         <>
           <HeartNotes bpMed={bpMed} pregnant={facts.answers.pregnant === "yes"} />
           <Vo2About bpMed={bpMed} />
-          <Button variant="ghost" onClick={() => go("health/bike")}>
+          <Button variant="secondary" onClick={() => go("health/bike")}>
             {t("See your rides")}
           </Button>
         </>
@@ -219,7 +228,7 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
               "Answer a few questions to start tracking. Guidelines differ by country, so the answers choose the model that fits where you live.",
             )}
           </p>
-          <p className="h-note">{t("The result is an estimate for people with similar results, not a diagnosis.")}</p>
+          <p className="h-note">{t("The result is an estimate from people with similar results.")}</p>
           <Reminders view={view} />
           <Button variant="primary" onClick={() => go("health/cvd/survey")}>
             {t("Start")}
@@ -280,9 +289,7 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
           </ul>
         ) : null}
         <p className="h-note">
-          {t(
-            "This is an estimate for people with similar results, not a diagnosis. Guidelines suggest discussing your heart health with a doctor.",
-          )}
+          {t("An estimate from people with similar results. Guidelines suggest discussing your heart health with a doctor.")}
         </p>
       </Section>
 
@@ -301,7 +308,7 @@ export function CvdPageView({ view, go, enter }: { view: CvdView; go: (path: str
                   <span className="h-cvd-m">
                     {[
                       ...(r.derived ? [t("Calculated from creatinine")] : []),
-                      day(r.at),
+                      day(r.at, r.tz_min),
                       srcName({ connector: r.connector, sourceName: r.source }),
                     ].join(" · ")}
                     {r.stale ? <span className="h-tag">{t("Over a year old")}</span> : null}
@@ -409,7 +416,7 @@ function ModelAbout({ model, go }: { model: ModelId; go: (path: string) => void 
           <span className="h-cvd-m">{m.source}</span>
         </li>
       </ul>
-      <Button variant="ghost" onClick={() => go("health/references")}>
+      <Button variant="secondary" onClick={() => go("health/references")}>
         {t("References")}
       </Button>
     </Section>
@@ -463,7 +470,10 @@ export function CvdPage({
       ) : failed ? (
         <Failed title={t("Can’t read the data.")} retry={reload} />
       ) : (
-        <Waiting title={t("Loading…")} soon />
+        <Placeholder shape="heart">
+          <BoneCard h={210} />
+          <BoneCard h={393} />
+        </Placeholder>
       )}
     </div>
   );
@@ -531,7 +541,7 @@ export function CvdBoardCard({ view, go }: { view: CvdView; go: (path: string) =
       {risk ? (
         <div className="h-cvd-risk">
           <RiskNumber risk={risk} />
-          <p className="h-cvd-sub">{t("10-year estimate, not a diagnosis")}</p>
+          <p className="h-cvd-sub">{t("10-year risk estimate")}</p>
           {facts.age !== null ? <Scale model={risk.model} age={facts.age} pct={risk.pct} /> : null}
         </div>
       ) : null}

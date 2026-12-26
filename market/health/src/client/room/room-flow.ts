@@ -1,8 +1,9 @@
 import type { RoomImport } from "../lib/health/db/room.ts";
+import { isObj, nat, oneOf, str } from "../lib/health/guards.ts";
 import { guestsOwn, showsInBed } from "../lib/health/metrics/bed.ts";
 import { type Failure, type Net, readReply } from "../lib/health/proto/request.ts";
 import type { KeyStore } from "../lib/health/store/keys.ts";
-import { offsetIn } from "../lib/health/withings/decode.ts";
+import { offsetIn } from "../lib/health/time.ts";
 
 const ROOM_KEEP_MS = 30 * 86_400_000;
 const SETTLE_MS = 86_400_000;
@@ -92,6 +93,7 @@ export interface RoomSelf {
   refresh(): Promise<{ ok: true; current: string | null } | Failure>;
   pull(stay: string): Promise<RoomPull>;
   sync(): Promise<{ ok: true; written: number } | Failure>;
+  missed(stay: string): boolean;
   stays(): Promise<RoomStay[]>;
   moves(): Promise<RoomStay[]>;
   ack(stay: string, what: "gap" | "end"): Promise<void>;
@@ -99,10 +101,6 @@ export interface RoomSelf {
   subscribe(fn: () => void): () => void;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
-const int = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
-const oneOf = <T extends string>(all: readonly T[], v: unknown): T | null => all.find((x) => x === v) ?? null;
 const sidesOf = (v: unknown): Side[] => (Array.isArray(v) ? SIDES.filter((s) => v.includes(s)) : []);
 
 function byDesk(v: Record<string, unknown>): { voided: boolean; movedTo: string | null } {
@@ -127,7 +125,7 @@ function readEnded(v: unknown): Ended | null {
   const stay = str(v.stay);
   const room = str(v.room);
   const reason = oneOf(REASONS, v.reason);
-  const to = int(v.to);
+  const to = nat(v.to);
   if (!stay || !STAY.test(stay) || !room || !ROOM.test(room) || !reason || to === null) return null;
   return { stay, room, name: str(v.name) ?? room, reason, to, ...byDesk(v) };
 }
@@ -136,12 +134,12 @@ function readStay(v: unknown): RoomStay | null {
   if (!isObj(v)) return null;
   const stay = str(v.stay);
   const room = str(v.room);
-  const from = int(v.from);
-  const until = int(v.until);
+  const from = nat(v.from);
+  const until = nat(v.until);
   if (!stay || !STAY.test(stay) || !room || !ROOM.test(room) || from === null || until === null) return null;
   const inBed: Record<string, number> = {};
   if (isObj(v.inBed)) for (const [k, t] of Object.entries(v.inBed)) if (typeof t === "number" && Number.isSafeInteger(t)) inBed[k] = t;
-  const gap = Array.isArray(v.gap) && int(v.gap[0]) !== null && int(v.gap[1]) !== null ? ([v.gap[0], v.gap[1]] as [number, number]) : null;
+  const gap = Array.isArray(v.gap) && nat(v.gap[0]) !== null && nat(v.gap[1]) !== null ? ([v.gap[0], v.gap[1]] as [number, number]) : null;
   return {
     stay,
     room,
@@ -150,19 +148,19 @@ function readStay(v: unknown): RoomStay | null {
     sides: sidesOf(v.sides),
     from,
     until,
-    to: int(v.to),
+    to: nat(v.to),
     reason: oneOf(REASONS, v.reason),
-    after: int(v.after) ?? 0,
-    doneTo: int(v.doneTo) ?? from,
-    reach: int(v.reach) ?? from,
-    pulled: int(v.pulled),
-    winTo: int(v.winTo),
-    seen: int(v.seen),
+    after: nat(v.after) ?? 0,
+    doneTo: nat(v.doneTo) ?? from,
+    reach: nat(v.reach) ?? from,
+    pulled: nat(v.pulled),
+    winTo: nat(v.winTo),
+    seen: nat(v.seen),
     gap,
     gapShown: v.gapShown === true,
     endShown: v.endShown === true,
     inBed,
-    settle: int(v.settle),
+    settle: nat(v.settle),
     finished: v.finished === true,
     voided: v.voided === true,
     movedTo: str(v.movedTo),
@@ -171,7 +169,7 @@ function readStay(v: unknown): RoomStay | null {
 }
 
 function readKept(v: unknown): Kept {
-  const gen = isObj(v) ? (int(v.gen) ?? 0) : 0;
+  const gen = isObj(v) ? (nat(v.gen) ?? 0) : 0;
   const stays: Record<string, RoomStay> = {};
   if (isObj(v) && isObj(v.stays))
     for (const e of Object.values(v.stays)) {
@@ -190,6 +188,19 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
   const opened = () => kept((e) => Promise.reject(e));
   const load = () => kept(() => null);
   const listeners = new Set<() => void>();
+  const notify = () => {
+    for (const l of listeners)
+      try {
+        l();
+      } catch {}
+  };
+  const misses = new Set<string>();
+  const mark = (stay: string, missed: boolean) => {
+    if (misses.has(stay) === missed) return;
+    if (missed) misses.add(stay);
+    else misses.delete(stay);
+    notify();
+  };
   const update = <T>(fn: (k: Kept) => T, from = opened): Promise<T> => {
     const change = async () => {
       const k = await from();
@@ -199,10 +210,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
     };
     const run = chain.then(async () => {
       const out = await (d.locks ? d.locks.request("physimind:room", {}, change) : change());
-      for (const l of listeners)
-        try {
-          l();
-        } catch {}
+      notify();
       return out;
     });
     chain = run.catch(() => {});
@@ -218,7 +226,10 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
   const voidIds = new Set<string>();
   const settleVoids = async () => {
     const ids = new Set(voidIds);
-    for (const s of Object.values((await read()).stays)) if (s.voided) ids.add(s.stay);
+    for (const s of Object.values((await read()).stays)) {
+      if (s.erased) ids.delete(s.stay);
+      else if (s.voided) ids.add(s.stay);
+    }
     if (!ids.size) return 0;
     const run = async () => {
       let erased = 0;
@@ -328,8 +339,8 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       const r = await post({ op: "in", room });
       if (!r.ok) return r;
       const stay = str(r.body.stay);
-      const from = int(r.body.from);
-      const until = int(r.body.until);
+      const from = nat(r.body.from);
+      const until = nat(r.body.until);
       if (!stay || !STAY.test(stay) || from === null || until === null || str(r.body.room) !== room) return { ok: false, code: "server" };
       const ended = readEnded(r.body.ended);
       const out = await update((k) => {
@@ -356,7 +367,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       if (!s) return { ok: false, code: "none" };
       const r = await post({ op: "out", stay });
       if (!r.ok) return r;
-      const to = int(r.body.to);
+      const to = nat(r.body.to);
       if (to === null) return { ok: false, code: "server" };
       await update((k) => {
         const cur = k.stays[stay];
@@ -392,8 +403,8 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
         if (!stay || !now) return null;
         const s = k.stays[stay] ?? fresh(now.stay, now.room, now.name, now.from, now.until, null);
         s.until = now.until;
-        s.winTo = int(r.body.win_to) ?? s.winTo;
-        s.seen = int(r.body.seen) ?? s.seen;
+        s.winTo = nat(r.body.win_to) ?? s.winTo;
+        s.seen = nat(r.body.seen) ?? s.seen;
         k.stays[stay] = s;
         if (s.tz === null) needPlace = s.room;
         return stay;
@@ -421,7 +432,8 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
         if (first && first.tz === null && !asked.has(first.room)) {
           asked.add(first.room);
           const p = await self.place(first.room);
-          if (p.ok)
+          if (!p.ok) asked.delete(first.room);
+          else
             await update((k) => {
               const cur = k.stays[stay];
               if (cur && cur.tz === null && k.gen === gen) {
@@ -450,20 +462,20 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
           const b = r.body;
           const desk = isObj(b.ended) ? byDesk(b.ended) : null;
           if (desk?.voided) {
-            const to = int(isObj(b.ended) ? b.ended.to : null) ?? s.from;
+            const to = nat(isObj(b.ended) ? b.ended.to : null) ?? s.from;
             await update((kk) => {
               const cur = kk.stays[stay];
               if (cur && kk.gen === gen) markEnded(kk, { stay, room: cur.room, name: cur.name, reason: "moved", to, ...desk });
             });
             return { ok: true, written, finished: true, more: false };
           }
-          const next = int(b.next);
+          const next = nat(b.next);
           if (next === null || !Array.isArray(b.points)) return { ok: false, code: "server" };
           let reach = s.reach;
           const inBed = { ...s.inBed };
           for (const p of b.points) {
             if (!isObj(p)) continue;
-            const t = int(p.t);
+            const t = nat(p.t);
             const code = str(p.code);
             const bed = oneOf(SIDES, p.side) ?? "";
             if (t !== null && code && showsInBed(code, p.v, t, s.from)) inBed[bed] = Math.min(inBed[bed] ?? t, t);
@@ -472,7 +484,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
           for (const p of b.points) {
             if (!isObj(p)) continue;
             const code = str(p.code);
-            const t = int(p.t);
+            const t = nat(p.t);
             const src = str(p.s);
             const v = p.v === null ? null : typeof p.v === "number" && Number.isFinite(p.v) ? p.v : undefined;
             if (!code || !CODE.test(code) || t === null || !src || v === undefined) continue;
@@ -491,11 +503,11 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
               detail: { s: src },
             });
           }
-          const ended = isObj(b.ended) ? { reason: oneOf(REASONS, b.ended.reason), to: int(b.ended.to) } : null;
+          const ended = isObj(b.ended) ? { reason: oneOf(REASONS, b.ended.reason), to: nat(b.ended.to) } : null;
           const to = ended?.to ?? s.to;
           const more = b.more === true;
-          const winTo = int(b.win_to);
-          const keptFrom = int(b.kept_from);
+          const winTo = nat(b.win_to);
+          const keptFrom = nat(b.kept_from);
           const res = await d.importRoom({
             room: s.room,
             name: s.name,
@@ -511,7 +523,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
             if (more || cur.to !== null || (winTo !== null && winTo >= cur.from)) cur.after = Math.max(cur.after, next);
             cur.inBed = inBed;
             if (winTo !== null) cur.winTo = winTo;
-            const seen = int(b.seen);
+            const seen = nat(b.seen);
             if (seen !== null) cur.seen = seen;
             if (to !== null && cur.to === null) {
               cur.to = to;
@@ -533,11 +545,27 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
         }
         return { ok: true, written, finished: false, more: true };
       };
-      const run = d.locks
+      const elsewhere = async () => {
+        await d.locks?.request("physimind:room-pull", {}, async () => {});
+        const s = (await read()).stays[stay];
+        if (s) mark(stay, s.pulled === null);
+      };
+      const asking = d.locks
         ? d.locks.request("physimind:room-pull", { ifAvailable: true }, (got) =>
             got ? fetchAll() : Promise.resolve<RoomPull>({ ok: true, written: 0, finished: false, more: false, skipped: true }),
           )
         : fetchAll();
+      const run = asking.then(
+        (r) => {
+          if (r.ok && r.skipped) void elsewhere().catch(() => {});
+          else mark(stay, !r.ok);
+          return r;
+        },
+        (e: unknown) => {
+          mark(stay, true);
+          throw e;
+        },
+      );
       flights.set(stay, run);
       void run.finally(() => flights.delete(stay)).catch(() => {});
       return run;
@@ -545,6 +573,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
 
     async sync() {
       const now = await self.refresh();
+      if (!now.ok) for (const s of Object.values((await read()).stays)) if (s.pulled === null && !flights.has(s.stay)) mark(s.stay, true);
       if (!now.ok && now.code !== "network") {
         await settleVoids();
         return now;
@@ -579,6 +608,8 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       return now.ok ? { ok: true, written } : now;
     },
 
+    missed: (stay) => misses.has(stay),
+
     async stays() {
       return Object.values((await read()).stays)
         .filter((s) => !s.voided)
@@ -607,6 +638,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
 
     async forget() {
       voidIds.clear();
+      misses.clear();
       await update((k) => {
         k.gen += 1;
         k.stays = {};

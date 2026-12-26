@@ -3,12 +3,12 @@ import { useEffect, useState } from "react";
 import { SleepSpark, SleepTiming } from "../board/sleep-chart.tsx";
 import { DayEnds, NIGHT_TRENDS, Section, StagesPie, Stat, Trend, usualTimes } from "../board/sleep-page.tsx";
 import type { Deps } from "../deps.ts";
-import { Duration } from "../home.tsx";
 import type { BedNights } from "../lib/health/db/sleep-night.ts";
 import { addDays } from "../lib/health/score/sleep/clock.ts";
 import { metricName } from "../names.ts";
+import { Duration } from "../value.tsx";
 import { num } from "./room-chart.tsx";
-import type { RoomSpan } from "./room-self.tsx";
+import type { RoomSpan } from "./room-data.ts";
 
 const t = domain("health");
 

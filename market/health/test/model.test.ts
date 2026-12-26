@@ -1,6 +1,7 @@
 import { fmt } from "@pol/locale/words";
 import { describe, expect, it, vi } from "vitest";
-import type { LatestRow, MetricHit } from "../src/client/db/handlers.ts";
+import type { MetricHit } from "../src/client/db/handlers.ts";
+import type { LatestRow } from "../src/client/lib/health/db/latest.ts";
 import { CATALOG } from "../src/client/lib/health/metrics/catalog.data.ts";
 import { allowedUnits } from "../src/client/lib/health/metrics/units.ts";
 import { checkManual, localInput, needsUnit, parseLocal, parseNumber, unitsOf } from "../src/client/manual-form.ts";

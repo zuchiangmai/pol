@@ -1,4 +1,5 @@
 import type { LibHit } from "./db/library.ts";
+import { isObj } from "./guards.ts";
 
 const FORMAT = 1;
 const LANGS = ["en", "zh-Hans"] as const;
@@ -134,7 +135,6 @@ export interface Manifest {
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; why: "format" | "bad" };
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const str = (v: unknown, max = MAX_FIELD): string | null => (typeof v === "string" ? cleanLine(v, max) || null : null);
 const nat = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);

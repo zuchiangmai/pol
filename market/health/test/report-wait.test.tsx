@@ -63,6 +63,7 @@ test("a long wait gets one line, and the clock carries over from one outline to 
 test("the bike page waits for what the VO2 max needs, but not for long", async () => {
   const ride = {
     source_id: 1,
+    uid: "t",
     device: "kickr-bike-01",
     start_ms: Date.UTC(2026, 11, 20),
     end_ms: Date.UTC(2026, 11, 20, 0, 20),

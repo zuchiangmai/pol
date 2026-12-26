@@ -1,11 +1,10 @@
 // @vitest-environment happy-dom
-
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import type { FdTrial } from "../src/client/db/handlers.ts";
 import { sessionsOf } from "../src/client/devices/forcedecks/fd-model.ts";
 import { FdReport, FdReportRow } from "../src/client/devices/forcedecks/fd-report.tsx";
+import type { FdTrial } from "../src/client/lib/health/db/lab-results.ts";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -18,6 +17,7 @@ const H = "x:fd/cmj/jump_height_imp_mom";
 const T0 = Date.UTC(2026, 10, 20, 9, 0);
 const DAY = 86_400_000;
 const jump = (at: number, h: number, power: number): FdTrial => ({
+  uid: "t",
   start_ms: at,
   tz_min: 0,
   device: "forcedecks-01",

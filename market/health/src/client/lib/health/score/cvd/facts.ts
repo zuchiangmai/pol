@@ -8,6 +8,7 @@ export interface Measure {
   value: number;
   unit: string;
   at: number;
+  tz_min?: number;
   source: string;
   connector: string;
   flag?: "H" | "L";

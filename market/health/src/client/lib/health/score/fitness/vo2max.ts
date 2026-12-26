@@ -1,3 +1,4 @@
+import { DAY_MS } from "../../time.ts";
 export type Point = readonly [at: number, value: number];
 
 export interface Effort {
@@ -34,7 +35,6 @@ interface Vo2Estimate {
 
 export type Vo2Result = ({ ok: true } & Vo2Estimate) | { ok: false; why: Vo2Why };
 
-const DAY = 86_400_000;
 export const BLOCK_S = 180;
 const BIN_S = 30;
 const SLIDE_S = 5;
@@ -160,7 +160,7 @@ const usualMax = (age: number): number => 208 - 0.7 * age;
 function maxHrOf(ride: FitRide, rides: readonly FitRide[], age: number): Top {
   const usual = usualMax(age);
   const peaks = rides
-    .filter((r) => r.start_ms <= ride.start_ms && r.start_ms > ride.start_ms - 365 * DAY)
+    .filter((r) => r.start_ms <= ride.start_ms && r.start_ms > ride.start_ms - 365 * DAY_MS)
     .map((r) => r.fitness.peak)
     .filter((p): p is number => p !== null && p > usual && p <= usual + 25);
   return peaks.length ? { hrMax: Math.max(...peaks), seen: true } : { hrMax: usual, seen: false };
@@ -252,7 +252,7 @@ export interface Vo2Recent {
 
 export function recentVo2(rides: readonly FitRide[], ageAt: (ms: number) => number | null, now: number): Vo2Recent | null {
   const all = rides
-    .filter((r) => r.start_ms > now - 90 * DAY && r.start_ms <= now + DAY)
+    .filter((r) => r.start_ms > now - 90 * DAY_MS && r.start_ms <= now + DAY_MS)
     .sort((a, b) => b.start_ms - a.start_ms)
     .flatMap((r) => {
       const v = vo2Of(r, rides, ageAt(r.start_ms));

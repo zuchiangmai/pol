@@ -1,15 +1,24 @@
 import { BED_CODES } from "../metrics/bed.ts";
 import { NIGHT_MS } from "../score/room/report.ts";
 import { BED_SLEEP_METRICS, bedSleepRows } from "../score/sleep/bed.ts";
-import { addDays, localDay } from "../score/sleep/clock.ts";
-import { asleepSpans, buildNights, type Night, pickNights, SLEEP_METRICS, type SleepRow, type Span } from "../score/sleep/night.ts";
+import { addDays, DEFAULT_WORKDAYS, localDay } from "../score/sleep/clock.ts";
+import {
+  asleepSpans,
+  buildNights,
+  joinRooms,
+  type Night,
+  pickNights,
+  SLEEP_METRICS,
+  type SleepRow,
+  type Span,
+} from "../score/sleep/night.ts";
 import { type Summary, summarize } from "../score/sleep/summary.ts";
+import { DAY_MS } from "../time.ts";
 import { type BedResult, type BedSide, bedOwner, bedResults, bedSideOf, bedSources } from "./bed-night.ts";
 import type { Db } from "./engine.ts";
 import { getSettings, type SettingValue } from "./setting.ts";
 
 const SLEEP_VERSION = 4;
-const DAY_MS = 86_400_000;
 const PAD_MS = 2 * DAY_MS;
 const TZ_PAD_MS = 14 * 3_600_000;
 
@@ -106,6 +115,7 @@ function loadSleepRows(db: Db, from: number, to: number, sourceId?: number): Sle
 
 interface Mine {
   nights: Night[];
+  whole: Night[];
   bed: BedResult[];
   spare: ReadonlySet<number>;
 }
@@ -113,11 +123,13 @@ interface Mine {
 function mine(db: Db, from: string, to: string): Mine {
   const all = readNights(db, from, to);
   const sources = bedSources(db);
-  if (!sources.size) return { nights: all, bed: [], spare: new Set() };
+  if (!sources.size) return { nights: all, whole: all, bed: [], spare: new Set() };
   const results = bedResults(db, all, from, to);
   const owns = bedOwner(db, all, results);
+  const nights = all.filter((n) => owns(sources.get(n.sourceId) ?? "", n.day));
   return {
-    nights: all.filter((n) => owns(sources.get(n.sourceId) ?? "", n.day)),
+    nights,
+    whole: joinRooms(nights, (id) => sources.get(id)?.split("/")[0] ?? null),
     bed: results.filter((r) => owns(r.externalId, r.day)),
     spare: new Set(sources.keys()),
   };
@@ -227,7 +239,6 @@ export function readNights(db: Db, fromDay: string, toDay: string): Night[] {
 
 const SUMMARY_DAYS = 42;
 const SRI_PAD_DAYS = 16;
-const DEFAULT_WORKDAYS = 0b0011111;
 
 const intOr = (v: SettingValue, d: number | null): number | null => (typeof v === "number" && Number.isInteger(v) ? v : d);
 
@@ -237,7 +248,7 @@ export function sleepSummary(db: Db, today: string, age: number | null): Summary
   const own = mine(db, addDays(today, -SUMMARY_DAYS), today);
   const sriFrom = dayMs(addDays(today, -SRI_PAD_DAYS)) - TZ_PAD_MS;
   return summarize({
-    candidates: own.nights,
+    candidates: own.whole,
     spare: own.spare,
     today,
     age,
@@ -316,7 +327,7 @@ const VITALS = new Set([
 
 export function nightVitals(db: Db, today: string): Daily[] {
   const own = mine(db, addDays(today, -2), today);
-  const day = pickNights(own.nights, own.spare).at(-1)?.day;
+  const day = pickNights(own.whole, own.spare).at(-1)?.day;
   return day
     ? dailyOf(
         db,
@@ -389,7 +400,10 @@ export function roomSleep(db: Db, a: { room: string; from: string; to: string })
   const beds = own.nights.filter(here);
   const owned = new Set(beds.map((n) => n.day));
   return {
-    picks: pickNights(own.nights, own.spare).filter((n) => !sources.has(n.sourceId) || here(n)),
+    picks: pickNights(
+      own.nights.filter((n) => !sources.has(n.sourceId) || here(n)),
+      own.spare,
+    ),
     beds,
     daily: own.bed.map(({ code, day, value, externalId, at }) => ({ code, day, value, room: roomOf(externalId), at })),
     sideOf: (sourceId) => bedSideOf(sources.get(sourceId) ?? ""),
@@ -446,8 +460,8 @@ export function sleepPage(db: Db, today: string, age: number | null, days: numbe
   return {
     summary: sleepSummary(db, today, age),
     sources: sleepSources(db),
-    nights: pickNights(now.nights, now.spare),
-    before: pickNights(prev.nights, prev.spare),
+    nights: pickNights(now.whole, now.spare),
+    before: pickNights(prev.whole, prev.spare),
     settings,
     daily: dailyOf(db, from, today, now.bed),
     dailyBefore: dailyOf(db, prevFrom, prevTo, prev.bed),

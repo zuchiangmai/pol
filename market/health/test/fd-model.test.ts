@@ -2,9 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import type { FdTrial, LatestRow } from "../src/client/db/handlers.ts";
 import { createHandlers } from "../src/client/db/handlers.ts";
 import { bestOf, deltaOf, GAP_MS, readingsOf, sessionsOf, withBestJump } from "../src/client/devices/forcedecks/fd-model.ts";
+import type { FdTrial } from "../src/client/lib/health/db/lab-results.ts";
+import type { LatestRow } from "../src/client/lib/health/db/latest.ts";
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { freshDb } from "./sqlite.ts";
 
@@ -13,6 +14,7 @@ const P = "x:fd/cmj/peak_power";
 const T0 = Date.UTC(2026, 10, 25, 9, 0);
 const MIN = 60_000;
 const jump = (at: number, h: number | null, more: Record<string, number> = {}, device = "forcedecks-01", test = "cmj"): FdTrial => ({
+  uid: "t",
   start_ms: at,
   tz_min: 480,
   device,

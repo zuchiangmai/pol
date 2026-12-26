@@ -135,7 +135,11 @@ export function LinkJoin({ deps, back }: { deps: Deps; back: () => void }) {
   return (
     <div className="h-page h-id">
       <TopBar title={t("Show Connection Code")} back="page" onBack={back} />
-      {st.s === "starting" ? <Waiting title={t("Preparing…")} soon /> : null}
+      {st.s === "starting" ? (
+        <div className="h-qr h-qr-wait">
+          <Waiting title={t("Preparing…")} soon />
+        </div>
+      ) : null}
       {st.s === "showing" ? (
         <>
           <QrBox svg={st.svg} label={t("Connection code")} />
@@ -219,7 +223,7 @@ export function LinkGive({ deps, back }: { deps: Deps; back: () => void }) {
       t("On the new device, open PhysiMind → More → Connect Another Device → Show Connection Code. You can also paste the code."),
       (code) => {
         const link = deps.link.read(code);
-        if (!link) return t("This isn’t a PhysiMind connection code.");
+        if (!link) return t("Code not recognized. Use a PhysiMind connection code.");
         setSt({ s: "confirm", link });
         return true;
       },

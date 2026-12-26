@@ -2,12 +2,14 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BoneRows, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import type { BatchPreview, BatchRow, SourceSummary } from "../lib/health/db/batches.ts";
 import { NAMED_SOURCES } from "../lib/health/db/batches.ts";
-import { unitLabel } from "../model.ts";
+import { shownOf, unitLabel } from "../model.ts";
 import { metricName, metricTerm, sourceName } from "../names.ts";
-import { Confirm, copier, Failed, MetricName, RowButton, TopBar, useSheetHost, Waiting } from "../parts.tsx";
+import { Confirm, copier, Failed, MetricName, RowButton, TopBar, useSheetHost } from "../parts.tsx";
+import { Value } from "../value.tsx";
 import { cloudOf } from "./cloud.tsx";
 
 const t = domain("health");
@@ -96,7 +98,11 @@ export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: b
     <div className="h-page h-more">
       <TopBar title={t("Manage Data")} back="page" onBack={back} />
       {failed ? <Failed title={t("Can’t read the data.")} retry={() => setRound((n) => n + 1)} /> : null}
-      {!list && !failed ? <Waiting title={t("Loading…")} soon /> : null}
+      {!list && !failed ? (
+        <Placeholder>
+          <BoneRows n={3} />
+        </Placeholder>
+      ) : null}
       {list && !list.length ? <p className="h-note">{t("No data yet")}</p> : null}
       {list?.length ? (
         <>
@@ -125,6 +131,7 @@ export function SourcePage({
   focus,
   back,
   changed,
+  stamp,
 }: {
   deps: Deps;
   ready: boolean;
@@ -132,6 +139,7 @@ export function SourcePage({
   focus?: number | undefined;
   back: () => void;
   changed: () => void;
+  stamp?: number;
 }) {
   const host = useSheetHost();
   const [list, setList] = useState<BatchRow[] | null>(null);
@@ -148,6 +156,7 @@ export function SourcePage({
   const load = useCallback(() => {
     if (!ready) return;
     let live = true;
+    void stamp;
     setFailed(false);
     deps.db.rpc.batches({ connector }).then(
       (b) => {
@@ -162,7 +171,7 @@ export function SourcePage({
     return () => {
       live = false;
     };
-  }, [deps, ready, connector, focus]);
+  }, [deps, ready, connector, focus, stamp]);
 
   useEffect(load, [load]);
   const copy = copier(deps);
@@ -221,7 +230,11 @@ export function SourcePage({
     <div className="h-page h-more h-src">
       <TopBar title={name} back="page" onBack={back} />
       {failed ? <Failed title={t("Can’t read the data.")} retry={() => void load()} /> : null}
-      {!list && !failed ? <Waiting title={t("Loading…")} soon /> : null}
+      {!list && !failed ? (
+        <Placeholder>
+          <BoneRows n={3} />
+        </Placeholder>
+      ) : null}
       {list && !list.length ? <p className="h-note">{t("No data yet")}</p> : null}
       {list?.length ? (
         <>
@@ -291,7 +304,13 @@ export function SourcePage({
                     {connector === "ocr" ? <MetricName term={metricTerm(i.code, i.name)} copy={copy} /> : metricName(i.code, i.name)}
                   </span>
                   <span>
-                    {shown(i.value)} {unitLabel(i.unit)}
+                    {connector === "ocr" ? (
+                      <>
+                        {shown(i.value)} {unitLabel(i.unit)}
+                      </>
+                    ) : (
+                      <Value s={shownOf(i)} />
+                    )}
                   </span>
                   <span className="h-m">{fmt.dateTime(i.start_ms)}</span>
                 </li>

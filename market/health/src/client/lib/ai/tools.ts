@@ -1,3 +1,4 @@
+import { createNameLookup, createTermLookup, type NameLookup, type TermLookup } from "../../ai/names.ts";
 import type { ObsHit, ReportHit, ReportLines } from "../health/db/ai-query.ts";
 import type { LibKind, LibRead } from "../health/db/library.ts";
 import type { RoomSeries } from "../health/db/room.ts";
@@ -5,9 +6,9 @@ import { isNightly } from "../health/metrics/bed.ts";
 import { CATALOG } from "../health/metrics/catalog.data.ts";
 import { unitFits } from "../health/ocr/unit.ts";
 import { cleanLine, cleanText, type LibFound, type LibSource, type Role } from "../health/packs.ts";
+import { HOUR_MS } from "../health/time.ts";
 import type { ToolSpec } from "./call.ts";
 import type { Extracted } from "./extract.ts";
-import { createNameLookup, createTermLookup, type NameLookup, type TermLookup } from "./names.ts";
 
 const FUTURE_SLACK_MS = 5 * 60_000;
 const MAX_PROPOSED = 20;
@@ -243,7 +244,6 @@ export const TOOLS: ToolSpec[] = [
 ];
 
 const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const NOON_MS = 12 * HOUR_MS;
 const MAX_ROOM_LINES = 400;
@@ -307,10 +307,15 @@ const dayMs = (s: unknown, end = false): number | null => {
   const t = new Date(y, m - 1, d + (end ? 1 : 0)).getTime();
   return Number.isFinite(t) ? t : null;
 };
+const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
 const dayBefore = (day: string) => new Date(Date.parse(day) - DAY_MS).toISOString().slice(0, 10);
 const localMinute = (ms: number) => {
   const tz = -new Date(ms).getTimezoneOffset();
   return new Date(ms + tz * MINUTE_MS).toISOString().slice(0, 16);
+};
+const spanText = (ms: number): string => {
+  const min = Math.round(ms / MINUTE_MS);
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
 };
 const fmt = (v: unknown) => (typeof v === "number" ? String(Math.round(v * 1000) / 1000) : String(v ?? "").slice(0, 200));
 
@@ -395,7 +400,7 @@ export function createToolbox(
     const asked = { from: dayMs(a.from), to: dayMs(a.to, true) };
     if (asked.from !== null && asked.to !== null && asked.from >= asked.to) return { text: "Error: from is after to.", rows: 0, ok: false };
     const end = Math.min(asked.to ?? now(), now());
-    const from = asked.from ?? (hours ? end - 2 * DAY_MS : end - 7 * DAY_MS);
+    const from = asked.from ?? (hours ? end - 2 * DAY_MS : midnight(end - 7 * DAY_MS));
     const start = from + (hours ? 0 : NOON_MS + EDGE_MS);
     const stop = hours ? end : Math.max(end + NOON_MS - EDGE_MS, start + HOUR_MS);
     if (start >= now()) return { text: "No room sensor data yet: that window has not started.", rows: 0, ok: true };
@@ -496,14 +501,20 @@ export function createToolbox(
       name: r.name,
       at: r.start_ms,
       tz_min: r.tz_min,
-      value: `${r.cmp ?? ""}${fmt(r.value)}`,
-      unit: r.unit,
+      value: `${r.cmp ?? ""}${valueText(r)}`,
+      unit: lasts(r) ? "" : r.unit,
       source: r.source,
     });
-  const unitText = (r: ObsHit) => (r.unit === "{ratio}" || typeof r.value === "string" ? "" : ` ${r.unit}`);
+  const isSpan = (r: ObsHit) => r.value === null && r.end_ms != null;
+  const isLong = (r: ObsHit) => r.unit === "ms" && typeof r.value === "number" && r.value >= MINUTE_MS;
+  const lasts = (r: ObsHit) => isSpan(r) || isLong(r);
+  const unitText = (r: ObsHit) => (r.unit === "{ratio}" || typeof r.value === "string" || lasts(r) ? "" : ` ${r.unit}`);
+  const valueText = (r: ObsHit) =>
+    isSpan(r) ? spanText((r.end_ms ?? r.start_ms) - r.start_ms) : isLong(r) ? spanText(Number(r.value)) : fmt(r.value);
+  const dayOf = (r: ObsHit) => ymd(isSpan(r) ? (r.end_ms ?? r.start_ms) : r.start_ms, r.tz_min);
   const obsText = (r: ObsHit) => {
     const unit = unitText(r);
-    return `[${obsCite(r)}] ${ymd(r.start_ms, r.tz_min)} ${data(`${r.cmp ?? ""}${fmt(r.value)}${unit}${r.flag ? ` ${r.flag}` : ""}`)}`;
+    return `[${obsCite(r)}] ${dayOf(r)} ${data(`${r.cmp ?? ""}${valueText(r)}${unit}${r.flag ? ` ${r.flag}` : ""}`)}`;
   };
   async function history(codes: string[], from: number, to: number, perCode: number): Promise<ObsHit[]> {
     const out: ObsHit[] = [];
@@ -673,7 +684,7 @@ export function createToolbox(
         const id = obsCite(r);
         const unit = unitText(r);
         const ref = r.ref ? ` | ref ${r.ref}${r.ref_unit ? ` (printed in ${r.ref_unit})` : ""}` : "";
-        return `[${id}] ${ymd(r.start_ms, r.tz_min)} | ${r.name} | ${r.cmp ?? ""}${fmt(r.value)}${unit}${r.flag ? ` ${r.flag}` : ""}${r.corrected ? " (corrected)" : ""}${ref} | ${r.source}`;
+        return `[${id}] ${dayOf(r)} | ${r.name} | ${r.cmp ?? ""}${valueText(r)}${unit}${r.flag ? ` ${r.flag}` : ""}${r.corrected ? " (corrected)" : ""}${ref} | ${r.source}`;
       });
       return {
         text: [...cut, window, `${rows.length} rows, newest first:`, ...lines, ABSENCE].join("\n"),

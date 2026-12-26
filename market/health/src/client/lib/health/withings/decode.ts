@@ -1,4 +1,6 @@
+import { dayStart, num, rec, secs } from "../cloud/parse.ts";
 import type { ObsRow } from "../db/write.ts";
+import { DAY_MS, offsetIn } from "../time.ts";
 
 type Rec = Record<string, unknown>;
 interface WithingsData {
@@ -8,10 +10,6 @@ interface WithingsData {
   activities?: Rec[];
   tz?: number;
 }
-
-const DAY = 86_400_000;
-const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const rec = (v: unknown): Rec => (v && typeof v === "object" ? (v as Rec) : {});
 
 const MEASURES: Record<number, readonly [code: string, unit: string]> = {
   1: ["loinc:29463-7", "kg"],
@@ -33,27 +31,6 @@ const MEASURES: Record<number, readonly [code: string, unit: string]> = {
 };
 
 export const MEAS_TYPES = Object.keys(MEASURES).join(",");
-
-export function offsetIn(zone: unknown, at: number): number | null {
-  if (typeof zone !== "string" || !zone) return null;
-  try {
-    const part = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" })
-      .formatToParts(at)
-      .find((p) => p.type === "timeZoneName")?.value;
-    if (part === "GMT") return 0;
-    const m = part ? /^GMT([+-])(\d{2}):(\d{2})$/.exec(part) : null;
-    if (!m) return null;
-    const v = (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3]));
-    return Math.abs(v) <= 840 ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-const dayStart = (day: unknown, tz: number): number | null => {
-  const m = typeof day === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) : null;
-  return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - tz * 60_000 : null;
-};
 
 export function decode(d: WithingsData, now?: number): ObsRow[] {
   const out: ObsRow[] = [];
@@ -106,7 +83,7 @@ export function decode(d: WithingsData, now?: number): ObsRow[] {
     if (midnight0 === null) continue;
     const tz = offsetIn(a.timezone, midnight0) ?? fallback;
     const start = midnight0 - tz * 60_000;
-    const end = now !== undefined ? Math.min(start + DAY, Math.max(start, now)) : start + DAY;
+    const end = now !== undefined ? Math.min(start + DAY_MS, Math.max(start, now)) : start + DAY_MS;
     const detail = { withings: String(a.date) };
     const put = (metric: string, value: unknown, unit?: string) => {
       if (num(value))

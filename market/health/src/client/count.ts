@@ -1,3 +1,4 @@
+import { daysBetween } from "./day.ts";
 import type { Net } from "./lib/health/proto/request.ts";
 
 export const COUNT_ON_BY_DEFAULT = true;
@@ -28,8 +29,6 @@ export interface CountState {
 }
 
 export const emptyCount = (): CountState => ({ enabled: null, first: null, month: null, reported: [], pending: [], last: null });
-
-const DAY_MS = 86_400_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const KEEP_REPORTED = 31;
 const KEEP_PENDING = 30;
@@ -40,9 +39,6 @@ export const dayOf = (ms: number): string => {
   const d = new Date(ms);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
-
-export const daysBetween = (a: string, b: string): number =>
-  Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
 
 export const ageOf = (first: string, date: string): Age => {
   const n = daysBetween(first, date);

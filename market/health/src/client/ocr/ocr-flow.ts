@@ -217,7 +217,7 @@ export async function saveReport(
     const { items, failed } = await namesFor(d, got);
     if (d.signal?.aborted) return { ok: false, code: "cancelled" };
     const day = got.day && new Date(got.day.y, got.day.m - 1, got.day.d).getTime() <= d.now() ? got.day : null;
-    const at = day ? new Date(day.y, day.m - 1, day.d, 12).getTime() : d.now();
+    const at = day ? Math.min(new Date(day.y, day.m - 1, day.d, 12).getTime(), d.now()) : d.now();
     const res = await d.db.longOp(() =>
       d.db.rpc.ingestOcr({
         sha: file.sha,

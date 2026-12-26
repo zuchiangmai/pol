@@ -304,8 +304,12 @@ describe("importApple（库）", () => {
     expect(progress.at(-1)).toBe(1);
     const latest = Object.fromEntries((await h.latest()).map((x) => [x.code, x]));
     expect(latest["loinc:8867-4"]).toMatchObject({ value: 62, connector: "apple_health", sourceName: "Watch & Co" });
-    expect(latest["loinc:55423-8"]).toMatchObject({ value: 20, connector: "apple_health", sourceName: "iPhone" });
+    expect(latest["loinc:55423-8"]).toMatchObject({ value: 120, connector: "apple_health", sourceName: "iPhone" });
     const count = () => Number(db.all<{ n: number }>("SELECT count(*) AS n FROM observation")[0]?.n);
+    const slots = db.all<{ value: number }>(
+      "SELECT o.value FROM v_observation o JOIN metric m ON m.id = o.metric_id WHERE m.code = 'loinc:55423-8' ORDER BY o.start_ms",
+    );
+    expect(slots.map((r) => Number(r.value))).toEqual([100, 20]);
     const n = count();
     await h.importApple({ file: zipOf("64") });
     expect(count()).toBe(n);

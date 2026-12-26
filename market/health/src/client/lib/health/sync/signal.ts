@@ -1,11 +1,12 @@
 import { base32 } from "@pol/health-kit/account";
 import { b64url, unb64url } from "../../sig.ts";
+import { isObj } from "../guards.ts";
+import { DAY_MS } from "../time.ts";
 
 const SALT = new TextEncoder().encode("health-amk-v1");
 const MAX_AGE_MS = 120_000;
 const SEEN_MS = 600_000;
 const MAX_CT = 8 * 1024;
-const DAY_MS = 86_400_000;
 const enc = new TextEncoder();
 
 export function utcDay(ms: number): string {
@@ -75,7 +76,6 @@ export type Signal = { v: number; t: number; id: string; from: string } & Body;
 type Ignored = "undecryptable" | "malformed" | "skew" | "replay" | "mine" | "not_for_me" | "unknown_offer";
 
 const DEVICE = /^[0-9a-f]{32}$/;
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 function readSignal(bytes: Uint8Array): Signal | null {
   try {

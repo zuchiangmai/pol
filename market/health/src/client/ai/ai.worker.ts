@@ -2,10 +2,10 @@ import { CallError, complete } from "../lib/ai/call.ts";
 import { type Channel, ChannelError, establish } from "../lib/ai/channel.ts";
 import type { AiEvent, AiFailCode, AiRequest, ChannelInfo, Step } from "../lib/ai/protocol.ts";
 import { msg } from "../lib/ai/wait.ts";
+import { DAY_MS } from "../lib/health/time.ts";
 
 const scope: { postMessage(m: unknown): void } = self;
 const post = (m: AiEvent) => scope.postMessage(m);
-const DAY_MS = 86_400_000;
 const MARGIN_MS = 5 * 60_000;
 
 let current: { at: number; p: Promise<Channel> } | null = null;

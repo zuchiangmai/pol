@@ -1,6 +1,5 @@
-import { domain, fmt, lang } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import {
   ArrowDown,
   ArrowUp,
@@ -8,9 +7,6 @@ import {
   BedDouble,
   BookOpen,
   ChartColumn,
-  ChevronDown,
-  ChevronRight,
-  CircleCheck,
   CircleMinus,
   FileText,
   FileUp,
@@ -25,63 +21,31 @@ import {
   SquarePen,
   X,
 } from "lucide-react";
-import {
-  type ChangeEvent,
-  type DragEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ChangeEvent, type DragEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AiSteps } from "../ai/ai-steps.tsx";
 import { failLabel } from "../ai/ai-trust.tsx";
-import type { ReviewItem } from "../db/handlers.ts";
 import type { Deps } from "../deps.ts";
 import type { AiFailCode } from "../lib/ai/protocol.ts";
-import { type Inline, type LinkGate, linkGate, type Node, render } from "../lib/ai/render.ts";
-import { splitStable, tailView } from "../lib/ai/stream-md.ts";
-import type { Cite } from "../lib/ai/tools.ts";
+import { render } from "../lib/ai/render.ts";
 import { msg } from "../lib/ai/wait.ts";
-import type { ReportLines } from "../lib/health/db/ai-query.ts";
-import { type ChatSession, keptOnly } from "../lib/health/db/chat.ts";
-import type { OcrCandidates } from "../lib/health/db/ocr.ts";
+import { keptOnly } from "../lib/health/db/chat.ts";
 import { uuidv7 } from "../lib/health/uuidv7.ts";
-import { reviewText, roleText } from "../library/library-pack.tsx";
 import { ChatLibraryAsk } from "../library/library-page.tsx";
 import { withdrawnLookup } from "../library/pack-flow.ts";
-import { unitLabel } from "../model.ts";
-import { type MetricTerm, metricName } from "../names.ts";
-import { readReport, renamePending, saveReport } from "../ocr/ocr-flow.ts";
-import { failText, unnamedText } from "../ocr/ocr-import.tsx";
-import { autoSave } from "../ocr/ocr-review-form.ts";
-import { Confirm, copier, Failed, MetricName, TopBar, useLive, useSheetHost, Waiting } from "../parts.tsx";
-import { isOcr } from "../review-form.ts";
-import { heardOf } from "../room/room-flow.ts";
-import { type Block, CITE, historyOf, type Live, runTurn } from "./chat-flow.ts";
+import { DotMark } from "../loading/dots.tsx";
+import { Confirm, copier, Failed, TopBar, useLive } from "../parts.tsx";
+import { askedText, find, type Msg, type Of, parse, quiet, textOf } from "./chat-blocks.ts";
+import { Decide, RecordsCard, ReportCard, SavedCard, Settled } from "./chat-cards.tsx";
+import { Answer, type CiteRead } from "./chat-cite.tsx";
+import { explain, turnDeps } from "./chat-explain.ts";
+import { type Block, historyOf, type Live, runTurn } from "./chat-flow.ts";
 import { hintAt } from "./chat-hint.ts";
-import { cardRows, reportData } from "./chat-report.ts";
-import type { ReportTerms } from "./report-terms.ts";
+import { saveCard } from "./chat-save.ts";
+import { SessionList } from "./chat-sessions.tsx";
+import { gateOf, usePaced, useStreamed } from "./chat-stream.ts";
+import { useScrollPin } from "./use-scroll-pin.ts";
 
 const t = domain("health");
-
-interface Msg {
-  uid: string;
-  role: "user" | "assistant";
-  blocks: Block[];
-}
-
-const parse = (s: string): Block[] => {
-  try {
-    const v: unknown = JSON.parse(s);
-    return Array.isArray(v) ? (v as Block[]) : [];
-  } catch {
-    return [];
-  }
-};
 
 const toolName = (n: string) =>
   n === "query_health_indicators"
@@ -101,327 +65,6 @@ const toolName = (n: string) =>
                 : n === "read_library"
                   ? t("Read the library")
                   : n;
-
-const keyed = <T,>(list: readonly T[]): [string, T][] => list.map((v, i) => [String(i), v]);
-
-const sourceName = (name: string) => {
-  if (name === "OCR") return t("Photo scan");
-  const bed = /^(.+)\/(left|right)$/.exec(name);
-  if (!bed) return name;
-  return t("{room}, {side}", { room: bed[1] ?? "", side: bed[2] === "left" ? t("Left side") : t("Right side") });
-};
-
-type CiteRead = {
-  lines: (a: { import: string; from: number; count: number }) => Promise<ReportLines | null>;
-  gone: (sha: string) => Promise<string | null>;
-};
-
-const QUOTED_LINES = 12;
-
-const MIN_MS = 60_000;
-
-const citeDay = (at: number, tz?: number): string => {
-  if (!Number.isFinite(at) || at < 1) return "";
-  if (tz === undefined || !Number.isFinite(tz)) return fmt.date(at, "long");
-  return fmt.dateTime(at + tz * MIN_MS, { dateStyle: "long", timeZone: "UTC" });
-};
-
-type Quoted = { s: "reading" } | { s: "read"; lines: string[] } | { s: "gone" } | { s: "failed" };
-
-function libBadge(c: Extract<Cite, { kind: "lib" }>): string {
-  const s = c.src;
-  if (c.from === "expert" || s?.kind === "expert")
-    return [t("Expert opinion"), t("Not reviewed"), s ? `${roleText(s.role)} ${s.publisher}` : ""].filter(Boolean).join(" \u00b7 ");
-  if (c.from === "public" || s?.kind === "public")
-    return `${t("Public library")} \u00b7 ${s ? reviewText({ kind: "public", reviewed: s.reviewed, reviewer: s.reviewer }) : t("Not reviewed")}`;
-  return t("Imported by me");
-}
-
-function LibCite({ c, read, link }: { c: Extract<Cite, { kind: "lib" }>; read: CiteRead; link: (url: string) => void }) {
-  const { gone } = read;
-  const [why, setWhy] = useState<string | null>(null);
-  useEffect(() => {
-    if (!c.sha || c.from === "user") return;
-    let on = true;
-    void gone(c.sha).then((r) => on && setWhy(r));
-    return () => {
-      on = false;
-    };
-  }, [c, gone]);
-  const credit = c.src ? [c.src.license, c.src.attribution].filter(Boolean).join(" \u00b7 ") : "";
-  return (
-    <>
-      <p className="h-cite-badge" data-kind={c.src?.kind ?? c.from ?? "user"}>
-        {libBadge(c)}
-      </p>
-      <p className="h-cite-name">{c.src?.topic ?? c.name}</p>
-      <p className="h-cite-meta">{c.src ? `${c.src.title} \u00b7 ${c.name}` : c.name}</p>
-      {why !== null ? (
-        <p className="h-warn">{why ? t("This material has been withdrawn: {why}", { why }) : t("This material has been withdrawn.")}</p>
-      ) : null}
-      <blockquote className="h-cite-quote h-cite-md">
-        <Answer nodes={render(c.text)} cites={{}} link={link} read={read} />
-      </blockquote>
-      {credit ? <p className="h-cite-meta">{credit}</p> : null}
-    </>
-  );
-}
-
-function CiteCard({ c, read, link }: { c: Cite; read: CiteRead; link: (url: string) => void }) {
-  const [quoted, setQuoted] = useState<Quoted>({ s: "reading" });
-  const [tries, setTries] = useState(0);
-  useEffect(() => {
-    if (c.kind !== "report" || tries < 0) return;
-    let on = true;
-    setQuoted({ s: "reading" });
-    const count = Math.min(QUOTED_LINES, c.lines[1] - c.lines[0] + 1);
-    read
-      .lines({ import: c.import, from: c.lines[0], count })
-      .then((r) => on && setQuoted(r ? { s: "read", lines: r.lines } : { s: "gone" }))
-      .catch(() => on && setQuoted({ s: "failed" }));
-    return () => {
-      on = false;
-    };
-  }, [c, read, tries]);
-  if (c.kind === "obs") {
-    const unit = c.unit === "{ratio}" ? "" : unitLabel(c.unit);
-    return (
-      <>
-        <p className="h-cite-name">{metricName(c.code, c.name)}</p>
-        <p className="h-cite-value">
-          {c.value}
-          {unit ? <small> {unit}</small> : null}
-        </p>
-        <p className="h-cite-meta">{[citeDay(c.at, c.tz_min), sourceName(c.source)].filter(Boolean).join(" · ")}</p>
-      </>
-    );
-  }
-  if (c.kind === "lib") return <LibCite c={c} read={read} link={link} />;
-  const more = c.lines[1] - c.lines[0] + 1 - QUOTED_LINES;
-  const date = citeDay(c.at);
-  return (
-    <>
-      <p className="h-cite-name">{date ? t("Report of {date}", { date }) : t("Report with no date found")}</p>
-      <p className="h-cite-meta">{sourceName(c.name)}</p>
-      {quoted.s === "reading" ? (
-        <p className="h-cite-meta">{t("Reading the report…")}</p>
-      ) : quoted.s === "gone" ? (
-        <p className="h-cite-meta">{t("This report is no longer in your records.")}</p>
-      ) : quoted.s === "failed" ? (
-        <p className="h-cite-meta">
-          {t("Can't read the report text right now.")}{" "}
-          <button type="button" className="h-cite-retry" onClick={() => setTries((n) => n + 1)}>
-            {t("Try Again")}
-          </button>
-        </p>
-      ) : (
-        <blockquote className="h-cite-quote">
-          {quoted.lines.join("\n")}
-          {more > 0 ? <small>{t("{n, plural, one {# more line} other {# more lines}}", { n: more })}</small> : null}
-        </blockquote>
-      )}
-    </>
-  );
-}
-
-interface CiteCtx {
-  cites: Record<string, Cite>;
-  numbers: Map<string, number>;
-  read: CiteRead;
-  link: (url: string) => void;
-}
-
-const HOVER_OPEN_MS = 80;
-const HOVER_CLOSE_MS = 200;
-
-function CiteMark({ id, ctx }: { id: string; ctx: CiteCtx }) {
-  const c = ctx.cites[id];
-  const n = ctx.numbers.get(id) ?? 0;
-  const host = useSheetHost();
-  const [open, setOpen] = useState(false);
-  const hovered = useRef(false);
-  const inCard = useRef(false);
-  const show = (next: boolean) => {
-    if (!next) inCard.current = !!document.activeElement?.closest(".h-cite-pop");
-    setOpen(next);
-  };
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const later = (fn: () => void, ms: number) => {
-    clearTimeout(timer.current);
-    timer.current = setTimeout(fn, ms);
-  };
-  useEffect(() => () => clearTimeout(timer.current), []);
-  if (!c) return null;
-  const enter = (e: { pointerType: string }) => {
-    if (e.pointerType !== "mouse") return;
-    if (open) return clearTimeout(timer.current);
-    later(() => {
-      hovered.current = true;
-      setOpen(true);
-    }, HOVER_OPEN_MS);
-  };
-  const leave = (e: { pointerType: string }) => {
-    if (e.pointerType !== "mouse") return;
-    if (!open) return clearTimeout(timer.current);
-    if (hovered.current) later(() => show(false), HOVER_CLOSE_MS);
-  };
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        clearTimeout(timer.current);
-        hovered.current = false;
-        show(next);
-      }}
-    >
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="h-cite"
-          aria-label={t("Source {n}", { n })}
-          onPointerEnter={enter}
-          onPointerLeave={leave}
-          onClick={(e) => {
-            if (!open || !hovered.current) return;
-            e.preventDefault();
-            clearTimeout(timer.current);
-            hovered.current = false;
-          }}
-        >
-          {n}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        className="h-cite-pop"
-        side="top"
-        align="center"
-        collisionPadding={12}
-        container={host}
-        onPointerEnter={enter}
-        onPointerLeave={leave}
-        onOpenAutoFocus={(e) => {
-          if (hovered.current) e.preventDefault();
-        }}
-        onCloseAutoFocus={(e) => {
-          if (!inCard.current) e.preventDefault();
-        }}
-      >
-        <CiteCard c={c} read={ctx.read} link={ctx.link} />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-function Inlines({ list, ctx }: { list: Inline[]; ctx: CiteCtx }) {
-  return (
-    <>
-      {list.map((x, i) => {
-        const k = `${i}`;
-        if (x.k === "t") return <span key={k}>{x.text}</span>;
-        if (x.k === "b")
-          return (
-            <strong key={k}>
-              <Inlines list={x.inl} ctx={ctx} />
-            </strong>
-          );
-        if (x.k === "code") return <code key={k}>{x.text}</code>;
-        if (x.k === "cite") return <CiteMark key={k} id={x.id} ctx={ctx} />;
-        return (
-          <button key={k} type="button" className="h-ai-link" onClick={() => ctx.link(x.url)}>
-            {x.text === x.url ? x.url : `${x.text} (${x.url})`}
-          </button>
-        );
-      })}
-    </>
-  );
-}
-
-const inlinesOf = (n: Node): Inline[][] => {
-  if (n.k === "code") return [];
-  if ("items" in n) return n.items;
-  if (n.k === "table") return [...n.head, ...n.rows.flat()];
-  return [n.inl];
-};
-
-const citesIn = (list: Inline[], into: Map<string, number>): void => {
-  for (const x of list)
-    if (x.k === "cite" && !into.has(x.id)) into.set(x.id, into.size + 1);
-    else if (x.k === "b") citesIn(x.inl, into);
-};
-
-function Answer({
-  nodes,
-  cites,
-  link,
-  read,
-  live = false,
-}: {
-  nodes: Node[];
-  cites: Record<string, Cite>;
-  link: (url: string) => void;
-  read: CiteRead;
-  live?: boolean;
-}) {
-  const numbers = new Map<string, number>();
-  for (const n of nodes) for (const list of inlinesOf(n)) citesIn(list, numbers);
-  const ctx: CiteCtx = { cites, numbers, read, link };
-  const il = (list: Inline[]) => <Inlines list={list} ctx={ctx} />;
-  return (
-    <div className={live ? "h-md h-md-live" : "h-md"}>
-      {nodes.map((n, i) => {
-        const k = `${i}`;
-        switch (n.k) {
-          case "p":
-            return <p key={k}>{il(n.inl)}</p>;
-          case "h":
-            return <h3 key={k}>{il(n.inl)}</h3>;
-          case "quote":
-            return <blockquote key={k}>{il(n.inl)}</blockquote>;
-          case "code":
-            return <pre key={k}>{n.text}</pre>;
-          case "table":
-            return (
-              <div className="h-md-table" key={k}>
-                <table>
-                  <thead>
-                    <tr>
-                      {keyed(n.head).map(([key, h]) => (
-                        <th key={key}>{il(h)}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {keyed(n.rows).map(([key, r]) => (
-                      <tr key={key}>
-                        {keyed(r).map(([ck, cell]) => (
-                          <td key={ck}>{il(cell)}</td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            );
-          default: {
-            const items = keyed(n.items).map(([key, it]) => <li key={key}>{il(it)}</li>);
-            return n.k === "ol" ? (
-              <ol key={k} start={n.start}>
-                {items}
-              </ol>
-            ) : (
-              <ul key={k}>{items}</ul>
-            );
-          }
-        }
-      })}
-    </div>
-  );
-}
-
-type Of<K extends Block["type"]> = Extract<Block, { type: K }>;
-
-const find = <K extends Block["type"]>(blocks: readonly Block[], type: K): Of<K> | undefined =>
-  blocks.find((b): b is Of<K> => b.type === type);
 
 function activity(blocks: readonly Block[]): string {
   const by = new Map<string, { runs: number; rows: number; failed: number }>();
@@ -463,247 +106,6 @@ function DoneSeal({ blocks }: { blocks: readonly Block[] }) {
       {did ? <small>{did}</small> : null}
     </p>
   );
-}
-
-function Decide({
-  ask,
-  yes,
-  no,
-  busy,
-  onYes,
-  onNo,
-}: {
-  ask: string;
-  yes: string;
-  no: string;
-  busy: boolean;
-  onYes: () => Promise<void>;
-  onNo: () => Promise<void>;
-}) {
-  const [doing, setDoing] = useState<"yes" | "no" | null>(null);
-  const run = (which: "yes" | "no", f: () => Promise<void>) => {
-    setDoing(which);
-    void f().finally(() => setDoing(null));
-  };
-  return (
-    <div className="h-decide">
-      <p>{ask}</p>
-      <div className="h-decide-b">
-        <Button variant="primary" disabled={busy || !!doing} onClick={() => run("yes", onYes)}>
-          {doing === "yes" ? <LoaderCircle className="h-turn" aria-hidden="true" /> : null}
-          {yes}
-        </Button>
-        <Button variant="ghost" disabled={busy || !!doing} onClick={() => run("no", onNo)}>
-          {no}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function Settled({ ok, text, action }: { ok: boolean; text: string; action?: ReactNode }) {
-  return (
-    <p className="h-settled" data-ok={ok ? "" : undefined}>
-      {ok ? <CircleCheck aria-hidden="true" /> : <CircleMinus aria-hidden="true" />}
-      <span>{text}</span>
-      {action}
-    </p>
-  );
-}
-
-function SavedCard({ listed, text, open, review }: { listed: boolean; text: string; open: () => void; review?: (() => void) | undefined }) {
-  const id = useId();
-  return (
-    <section className="h-saved" aria-labelledby={id}>
-      <h3 id={id} className="h-saved-t">
-        <CircleCheck aria-hidden="true" />
-        {listed ? t("Saved to your records") : t("Saved for review")}
-      </h3>
-      <p className="h-saved-at">
-        <span>{t("Where it is")}</span>
-        <b>{t("Dashboard")}</b>
-        <ChevronRight aria-hidden="true" />
-        {listed ? (
-          <>
-            <b>{t("Lab Tests")}</b>
-            <ChevronRight aria-hidden="true" />
-            <b>{t("Latest lab report uploaded")}</b>
-          </>
-        ) : (
-          <b>{t("To review")}</b>
-        )}
-      </p>
-      <p className="h-saved-b">{text}</p>
-      <div className="h-saved-go">
-        {listed ? <Button onClick={open}>{t("View this report")}</Button> : null}
-        {review ? (
-          listed ? (
-            <Button variant="ghost" onClick={review}>
-              {t("Review and confirm")}
-            </Button>
-          ) : (
-            <Button onClick={review}>{t("Review and confirm")}</Button>
-          )
-        ) : null}
-      </div>
-    </section>
-  );
-}
-
-const flagWord = (f: string | undefined): string | null => (f === "H" ? t("High") : f === "L" ? t("Low") : f ? f : null);
-
-function RowName({ term, printed, copy }: { term: MetricTerm | null | undefined; printed: string; copy: (line: string) => void }) {
-  return term ? <MetricName term={term} copy={copy} /> : <>{printed}</>;
-}
-
-function ReportCard({ block, names, copy }: { block: Of<"report">; names: ReportTerms; copy: (line: string) => void }) {
-  const [all, setAll] = useState(false);
-  const rows = cardRows(block.got);
-  const [terms, setTerms] = useState<readonly (MetricTerm | null)[]>([]);
-  useEffect(() => {
-    if (block.kept) return;
-    let live = true;
-    names(cardRows(block.got)).then(
-      (n) => live && setTerms(n),
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [block, names]);
-  const LIMIT = 5;
-  const shown = all ? rows : rows.slice(0, LIMIT);
-  const count = block.kept?.items ?? rows.length;
-  const high = block.kept?.flagged ?? rows.filter((r) => r.flag).length;
-  const check = rows.filter((r) => r.unverified).length;
-  const d = block.got.day;
-  return (
-    <section className="h-rep" aria-label={t("Test report")}>
-      <header className="h-rep-h">
-        <span className="h-rep-ico">
-          <FileText aria-hidden="true" />
-        </span>
-        <span>
-          <strong>{block.name}</strong>
-          <small>
-            {d ? fmt.date(new Date(d.y, d.m - 1, d.d).getTime(), "long") : t("No date found")}
-            {" · "}
-            {t("{n} results", { n: count })}
-          </small>
-        </span>
-      </header>
-      {high || check || (block.scan && !block.kept) ? (
-        <p className="h-rep-tags">
-          {high ? <span data-k="flag">{t("{n} out of range", { n: high })}</span> : null}
-          {check ? <span data-k="check">{t("{n} to check against the original", { n: check })}</span> : null}
-          {block.scan && !block.kept ? <span data-k="check">{t("Read from a photo or scan; check it against the original")}</span> : null}
-        </p>
-      ) : null}
-      {block.kept ? null : (
-        <ul className="h-rep-rows">
-          {keyed(shown).map(([k, r], i) => (
-            <li key={k} data-flag={r.flag ? "" : undefined} data-check={r.unverified ? "" : undefined}>
-              <span className="h-rep-n">
-                <RowName term={terms[i]} printed={r.name} copy={copy} />
-              </span>
-              <span className="h-rep-v">
-                {r.cmp ?? ""}
-                {typeof r.v === "number" ? fmt.number(r.v, { maximumFractionDigits: 4 }) : r.v}
-                {r.unit ? <small>{r.unit}</small> : null}
-              </span>
-              {flagWord(r.flag) ? <span className="h-rep-f">{flagWord(r.flag)}</span> : null}
-              {r.ref ? <small className="h-rep-ref">{t("Range {ref}", { ref: r.ref })}</small> : null}
-              {r.unverified ? (
-                <small className="h-rep-chk">{t("This result wasn't found in the report's text. Check it against the original.")}</small>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      )}
-      {rows.length > LIMIT ? (
-        <button type="button" className="h-rep-more" aria-expanded={all} onClick={() => setAll((a) => !a)}>
-          {all ? t("Show Less") : t("Show all {n}", { n: rows.length })}
-          <ChevronDown aria-hidden="true" />
-        </button>
-      ) : null}
-    </section>
-  );
-}
-
-function RecordsCard({ block }: { block: Of<"records"> }) {
-  return (
-    <section className="h-rep" aria-label={t("Values to record")}>
-      <ul className="h-rep-rows">
-        {keyed(block.items).map(([k, x]) => (
-          <li key={k}>
-            <span className="h-rep-n">{x.name}</span>
-            <span className="h-rep-v">
-              {fmt.number(x.value, { maximumFractionDigits: 4 })}
-              {x.unit ? <small>{x.unit}</small> : null}
-            </span>
-            <small className="h-rep-ref">
-              {fmt.dateTime(x.at.ms, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-            </small>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-const cutAt = (s: string, n: number): number => {
-  const c = s.charCodeAt(n - 1);
-  return c >= 0xd800 && c <= 0xdbff ? n + 1 : n;
-};
-
-function usePaced(target: string): string {
-  const [shown, setShown] = useState(target);
-  const at = useRef(target);
-  useEffect(() => {
-    if (!target.startsWith(at.current) || typeof requestAnimationFrame === "undefined" || document.hidden) {
-      at.current = target;
-      setShown(target);
-      return;
-    }
-    let frame = 0;
-    let last = 0;
-    const step = (now: number) => {
-      const dt = last ? Math.min(now - last, 100) : 16;
-      last = now;
-      const left = target.length - at.current.length;
-      if (left <= 0) return;
-      const n = document.hidden ? left : Math.max(1, Math.ceil((left * dt) / 200));
-      at.current = target.slice(0, cutAt(target, at.current.length + n));
-      setShown(at.current);
-      if (at.current.length < target.length) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [target]);
-  return shown;
-}
-
-const gateOf = (asked: string, cites: Iterable<Cite>): LinkGate =>
-  linkGate([asked, ...[...cites].map((c) => (c.kind === "lib" ? c.text : ""))]);
-
-function useStreamed(
-  text: string,
-  cites: ReadonlyMap<string, Cite> | undefined,
-  asked: string,
-): { nodes: Node[]; cites: Record<string, Cite> } {
-  const size = cites?.size ?? 0;
-  const ids = useMemo(() => new Set(size && cites ? cites.keys() : []), [cites, size]);
-  const gate = useMemo(() => gateOf(asked, size && cites ? cites.values() : []), [asked, cites, size]);
-  const { stable, tail } = splitStable(text);
-  const done = useMemo(() => render(stable, ids, gate), [stable, ids, gate]);
-  const drawn = [...done, ...render(tailView(tail), ids, gate)];
-  const nodes: Node[] = drawn.length || !text ? drawn : [{ k: "p", inl: [] }];
-  const used: Record<string, Cite> = {};
-  for (const m of text.matchAll(CITE)) {
-    const c = cites?.get(m[1] as string);
-    if (c) used[m[1] as string] = c;
-  }
-  return { nodes, cites: used };
 }
 
 function AssistantMsg({
@@ -893,118 +295,7 @@ function useHint(on: boolean): string {
   return text;
 }
 
-function SessionList({
-  deps,
-  db,
-  go,
-  erased,
-}: {
-  deps: Deps;
-  db: boolean;
-  go: (sid: string | null) => void;
-  erased: (sessions: readonly string[]) => void;
-}) {
-  const [list, setList] = useState<ChatSession[] | "failed" | null>(null);
-  const [drop, setDrop] = useState<ChatSession | null>(null);
-  const [wipe, setWipe] = useState(0);
-  const load = useCallback(() => void deps.db.rpc.chatSessions().then(setList, () => setList("failed")), [deps]);
-  useEffect(() => {
-    if (db) load();
-  }, [db, load]);
-  const undeleted = () => {
-    deps.shell.toast(t("Couldn’t delete. Try again, and reload the page if it keeps failing."), true);
-    load();
-  };
-  if (!list) return <Waiting soon title={t("Opening…")} />;
-  if (list === "failed") return <Failed title={t("Couldn’t open. Try again, and reload the page if it keeps failing.")} retry={load} />;
-  return (
-    <>
-      {list.length ? (
-        <ul className="h-chat-list">
-          {list.map((s) => (
-            <li key={s.session_uid}>
-              <button type="button" className="h-chat-item" onClick={() => go(s.session_uid)}>
-                <span>{s.title || t("(Untitled)")}</span>
-                <small>{t("{n} messages", { n: s.count })}</small>
-              </button>
-              <Button variant="ghost" onClick={() => setDrop(s)} aria-label={t("Delete “{title}”", { title: s.title || t("(Untitled)") })}>
-                {t("Delete")}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="h-help">{t("No conversations yet")}</p>
-      )}
-      {list.length ? (
-        <Button
-          variant="ghost"
-          className="h-chat-wipe"
-          onClick={() =>
-            void deps.db.rpc.chatSessions().then((now) => {
-              setList(now);
-              setWipe(now.length);
-            }, load)
-          }
-        >
-          {t("Delete all conversations")}
-        </Button>
-      ) : null}
-      <Confirm
-        open={wipe > 0}
-        onOpenChange={(o) => !o && setWipe(0)}
-        title={t("{n, plural, one {Delete the only conversation?} other {Delete all # conversations?}}", { n: wipe || 1 })}
-        description={t("Every conversation on this device is deleted, and on the other devices once they sync. It can't be undone.")}
-        cancelLabel={t("Cancel")}
-        actionLabel={t("Delete all")}
-        danger
-        onAction={() => {
-          setWipe(0);
-          void deps.db.rpc
-            .chatSessions()
-            .then(async (now) => {
-              deps.chat.stop();
-              for (const s of now) deps.chat.drop(s.session_uid);
-              await deps.db.rpc.chatEraseAll();
-              erased(now.map((s) => s.session_uid));
-              load();
-            })
-            .catch(undeleted);
-        }}
-      />
-      <Confirm
-        open={!!drop}
-        onOpenChange={(o) => !o && setDrop(null)}
-        title={t("Delete this conversation?")}
-        description={t("The conversation is deleted from this device and the other devices it syncs with. It can't be undone.")}
-        cancelLabel={t("Cancel")}
-        actionLabel={t("Delete")}
-        danger
-        onAction={() => {
-          const s = drop;
-          setDrop(null);
-          if (!s) return;
-          deps.chat.drop(s.session_uid);
-          void deps.db.rpc.chatErase({ session: s.session_uid }).then(() => {
-            erased([s.session_uid]);
-            load();
-          }, undeleted);
-        }}
-      />
-    </>
-  );
-}
-
-const textOf = (m: Msg): string => find(m.blocks, "text")?.text ?? "";
-const askedText = (m: Msg): string => {
-  const data = find(m.blocks, "data");
-  return data ? `${textOf(m)}\n\n${data.text}` : textOf(m);
-};
-
-const quiet = (m: Msg): boolean => m.blocks.length > 0 && m.blocks.every((b) => b.type === "report_done" || b.type === "records_done");
-
 const offeredNext = new Set<string>();
-const NEAR = 24;
 
 export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: boolean; changed?: () => void }) {
   const route = sub.startsWith("chat/") ? sub.slice(5) : "";
@@ -1030,7 +321,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const started = ours?.started ?? 0;
   const [draft, setDraft] = useState("");
   const [touched, setTouched] = useState(false);
-  const [pinned, setPinned] = useState(true);
   const [dragging, setDragging] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const fileIn = useRef<HTMLInputElement>(null);
@@ -1045,15 +335,10 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     if (listing) setDecidedHere(new Set());
   }, [listing]);
   const alive = useRef(true);
-  const page = useRef<HTMLElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const form = useRef<HTMLFormElement>(null);
   const mine = useRef<string | null>(null);
   const asked = useRef(0);
   const latest = useRef(route);
   const loading = useRef<string | null>(null);
-  const follow = useRef(true);
-  const end = useRef<HTMLDivElement>(null);
   const shown = msgs.filter((m) => !quiet(m));
   const askedAt = (k: number): string => {
     const m = shown[k];
@@ -1062,32 +347,9 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const said = live ? t("Answering…") : arrived ? t("The answer is ready.") : "";
   const empty = !opening && !lost && !shown.length && !live;
   const composing = !!ready && !lost && !(opening && !shown.length && !live);
+  const { page, list, form, end, pinned, pin, toEnd, away } = useScrollPin(!listing && composing);
   const hinting = empty && !touched && !draft;
   const hint = useHint(hinting);
-  const scroller = useCallback((): Element | null => page.current?.closest(".h-shell") ?? document.scrollingElement, []);
-  const toEnd = useCallback(
-    (smooth = false) => {
-      const el = scroller();
-      if (!el) return;
-      if (smooth)
-        el.scrollTo?.({
-          top: el.scrollHeight,
-          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-        });
-      else el.scrollTop = el.scrollHeight;
-    },
-    [scroller],
-  );
-  const pin = useCallback((on: boolean) => {
-    follow.current = on;
-    setPinned(on);
-  }, []);
-  const away = (up: boolean) => {
-    const shell = scroller();
-    if (!follow.current || !up || !shell) return;
-    if (shell.scrollHeight - shell.scrollTop - shell.clientHeight > NEAR + 1) pin(false);
-  };
-
   useEffect(() => {
     if (!db) return;
     void deps.ai.usable().then(
@@ -1142,30 +404,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       );
     });
   }, [deps, db, route, listing, pin, reads]);
-  useEffect(() => {
-    const mark = end.current;
-    const shell = scroller();
-    if (!mark || listing || !composing) return;
-    const seen =
-      typeof IntersectionObserver === "undefined"
-        ? null
-        : new IntersectionObserver(
-            ([e]) => {
-              if (e?.isIntersecting) {
-                if (!follow.current) pin(true);
-              } else if (follow.current) pin(false);
-            },
-            { root: shell === document.scrollingElement ? null : shell, rootMargin: `0px 0px ${NEAR}px 0px` },
-          );
-    seen?.observe(mark);
-    const grew = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => follow.current && toEnd());
-    for (const el of [list.current, page.current, shell]) if (el) grew?.observe(el);
-    if (form.current) grew?.observe(form.current, { box: "border-box" });
-    return () => {
-      seen?.disconnect();
-      grew?.disconnect();
-    };
-  }, [listing, composing, scroller, toEnd, pin]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -1241,13 +479,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     else if (here(session)) setMsgs((m) => (m.some((x) => x.uid === answer.uid) ? m : [...m, answer]));
     return kept;
   };
-  const turnDeps = () => ({
-    ai: deps.ai,
-    db: deps.db.rpc,
-    heard: async () => heardOf(await deps.room.stays()),
-    now: deps.now,
-    lang: lang(),
-  });
   const answered = async (session: string, ctl: AbortController, turn: () => Promise<Block[]>) => {
     const crashed = (e: unknown): Block[] => [
       { type: "error", code: "crash", detail: msg(e).slice(0, 2000) },
@@ -1260,7 +491,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     if (!ctl) return;
     await answered(session, ctl, () =>
       runTurn(
-        turnDeps(),
+        turnDeps(deps),
         historyOf(before),
         q,
         (l) => deps.chat.live(ctl, l),
@@ -1343,53 +574,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     if (!at) return;
     const ctl = deps.chat.start(at.session);
     if (!ctl) return;
-    await answered(at.session, ctl, () => explain(file, at.before, ctl));
-  };
-  const explain = async (file: File, asked: Msg[], ctl: AbortController): Promise<Block[]> => {
-    const usable = !!(await deps.ai.usable().catch(() => null));
-    const r = await readReport(
-      {
-        db: deps.db,
-        now: deps.now,
-        ai: usable ? deps.ai : null,
-        signal: ctl.signal,
-        cancelled: () => ctl.signal.aborted,
-        onStep: (s) => deps.chat.step(ctl, s),
-      },
-      file,
-    );
-    if (!r.ok) {
-      const why = r.code === "empty" ? t("No test results were found in this file.") : failText(r.code, r.ai) || t("Stopped");
-      return [{ type: "notice", text: why, failed: true }];
-    }
-    const scan = r.input.pages.some((p) => "img" in p);
-    const card: Block = { type: "report", name: file.name, sha: r.input.sha, scan, got: r.got };
-    const before: Block[] = r.seen
-      ? [{ type: "notice", text: t("You uploaded this report before. It is read again; saving it will not record anything twice.") }]
-      : [];
-    deps.chat.again(ctl, [card, ...before]);
-    const blocks = await runTurn(
-      turnDeps(),
-      historyOf(asked),
-      reportData(file.name, r.got, scan),
-      (l) => deps.chat.live(ctl, { ...l, blocks: [card, ...before, ...l.blocks] }),
-      ctl.signal,
-      (s) => deps.chat.step(ctl, s),
-      { kind: "report", scan, got: r.got },
-    );
-    const cut: Block[] =
-      r.input.total > r.input.pages.length
-        ? [
-            {
-              type: "notice",
-              text: t("This file has {total} pages; only the first {n} were read. Upload the rest separately.", {
-                total: r.input.total,
-                n: r.input.pages.length,
-              }),
-            },
-          ]
-        : [];
-    return [card, ...before, ...cut, ...blocks];
+    await answered(at.session, ctl, () => explain(deps, file, at.before, ctl));
   };
   const takes = (e: DragEvent) => composing && e.dataTransfer.types.includes("Files");
   const over = (e: DragEvent) => {
@@ -1455,68 +640,17 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     return decided.get(of) ?? (old?.of && old.of > of ? old : undefined);
   };
   const review = () => deps.shell.go("health/review");
-  const keepMatched = async (importId: number): Promise<{ saved: number; left: number }> => {
-    const item = (await deps.db.rpc.reviews()).find((i) => i.importId === importId);
-    const c = item?.candidates;
-    if (!isOcr(c)) return { saved: 0, left: 0 };
-    const codes = [...new Set(c.items.flatMap((x) => (x.code ? [x.code] : [])))];
-    const known = new Map((codes.length ? await deps.db.rpc.metricsByCode({ codes }) : []).map((m) => [m.code, m]));
-    const plan = autoSave(c, known);
-    if (!plan) return { saved: 0, left: c.items.length };
-    try {
-      const res = await deps.db.rpc.confirmReview({
-        importId,
-        rows: plan.rows,
-        text: c.text,
-        strict: true,
-        noOverwrite: true,
-        keep: plan.keep,
-      });
-      return { saved: res.written, left: plan.left };
-    } catch {
-      deps.shell.toast(t("Couldn't save the matched results right away; the whole report is waiting in review"), true);
-      return { saved: 0, left: c.items.length };
-    }
-  };
-  const keepAll = async (ids: readonly number[]): Promise<{ saved: number; left: number }> => {
-    let saved = 0;
-    let left = 0;
-    for (const id of ids) {
-      const r = await keepMatched(id).catch(() => ({ saved: 0, left: 1 }));
-      saved += r.saved;
-      left += r.left;
-    }
-    return { saved, left };
-  };
   const decide = async (b: Of<"report">, of: string, save: boolean) => {
     if (!sid || live) return;
     markDecided(of);
-    let done: Block = { type: "report_done", sha: b.sha, of, saved: false };
+    let done: Of<"report_done"> = { type: "report_done", sha: b.sha, of, saved: false };
     if (save) {
       const from = latest.current;
-      const flow = { db: deps.db, now: deps.now, ai: deps.ai };
-      const r = await saveReport(flow, { sha: b.sha, scan: b.scan }, b.got);
-      if (!r.ok && r.code !== "dup") return deps.shell.toast(failText(r.code, r.ai), true);
-      const again = r.ok
-        ? null
-        : await renamePending(flow, b.sha, b.got).catch((): { ids: number[]; failed?: AiFailCode } => ({ ids: [] }));
-      const failed = r.ok ? r.unnamed : again?.failed;
-      if (failed) deps.shell.toast(unnamedText(failed), true);
-      const { saved, left } = await keepAll(r.ok ? [r.importId] : (again?.ids ?? []));
-      const earlier =
-        (r.ok && !saved && !left) || (!r.ok && !again?.ids.length && (await deps.db.rpc.blobKept({ sha: b.sha }).catch(() => false)));
-      done = {
-        type: "report_done",
-        sha: b.sha,
-        of,
-        saved: true,
-        ...(r.ok ? { items: r.items, matched: r.matched, importId: r.importId } : {}),
-        ...(saved ? { confirmed: saved } : {}),
-        ...(saved && left ? { pending: left } : {}),
-        ...(earlier ? { earlier: true as const } : {}),
-      };
+      const kept = await saveCard(deps, b, of);
+      if (!kept) return;
+      done = kept;
       changed?.();
-      if (!saved && !earlier && alive.current && latest.current === from) review();
+      if (!done.confirmed && !done.earlier && alive.current && latest.current === from) review();
     }
     if (await reply(sid, [done]))
       setMsgs((list) =>
@@ -1696,7 +830,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       ) : null}
       {ready !== false && (!db || ready === null || (opening && !shown.length && !live)) ? (
         <div className="h-chat-wait" role="status">
-          <span className="h-spin" aria-hidden="true" />
+          <DotMark />
           <p>{db ? t("Loading the conversation…") : t("Unlocking your encrypted data…")}</p>
           {db ? null : <small>{t("The more data, the longer it takes to open")}</small>}
         </div>

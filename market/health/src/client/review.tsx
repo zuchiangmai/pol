@@ -2,14 +2,15 @@ import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { CircleCheck, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BoneCard, Placeholder } from "./bones.tsx";
 import type { MetricHit, ReviewItem } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import type { ResultCandidates } from "./lib/health/db/ingest.ts";
-import type { OcrCandidates } from "./lib/health/db/ocr.ts";
-import { unitLabel } from "./model.ts";
+import { MetricPicker, UnitChoice } from "./metric-picker.tsx";
+import { recordedOn, unitLabel } from "./model.ts";
 import { lineCode, metricName } from "./names.ts";
 import { OcrCard } from "./ocr/review-ocr.tsx";
-import { Confirm, Failed, MetricPicker, TopBar, UnitChoice, useLive, Waiting } from "./parts.tsx";
+import { Confirm, Failed, TopBar, useLive } from "./parts.tsx";
 import { duplicateLines, initLines, isNumeric, isOcr, type LineState, lineName, reviewReady, reviewRows, unitOf } from "./review-form.ts";
 
 const t = domain("health");
@@ -50,7 +51,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
     <article className="h-card">
       <h2>
         {item.connector === "lab" ? t("Testing room") : item.connector === "staff" ? t("Manual entry") : t("Sleep Room")} {item.externalId}{" "}
-        · {fmt.date(c.at)}
+        · {recordedOn(c.at, c.tz, "medium")}
       </h2>
       <ul className="h-lines">
         {c.lines.map((l, i) => {
@@ -143,7 +144,7 @@ function Card({ deps, item, known, done }: { deps: Deps; item: ReviewItem; known
   );
 }
 
-export function Review({ deps, back, changed }: { deps: Deps; back: () => void; changed: () => void }) {
+export function Review({ deps, back, changed, stamp = 0 }: { deps: Deps; back: () => void; changed: () => void; stamp?: number }) {
   const [items, setItems] = useState<ReviewItem[] | null>(null);
   const [known, setKnown] = useState<Map<string, MetricHit>>(new Map());
   const [failed, setFailed] = useState(false);
@@ -182,8 +183,9 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
     );
   }, [load]);
   useEffect(() => {
+    void stamp;
     if (ready) reload();
-  }, [reload, ready]);
+  }, [reload, ready, stamp]);
 
   return (
     <div className="h-page h-review">
@@ -191,7 +193,9 @@ export function Review({ deps, back, changed }: { deps: Deps; back: () => void; 
       {failed ? (
         <Failed title={t("Can’t read the data.")} retry={reload} />
       ) : items === null ? (
-        <Waiting title={t("Opening…")} soon />
+        <Placeholder shape="flask" title={t("Opening…")}>
+          <BoneCard h={220} />
+        </Placeholder>
       ) : null}
       {items?.length ? <p className="h-help">{t("Data appears on the dashboard after you confirm it.")}</p> : null}
       {items && !items.length ? (

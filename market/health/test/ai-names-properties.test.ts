@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { createNameLookup } from "../src/client/lib/ai/names.ts";
+import { createNameLookup } from "../src/client/ai/names.ts";
 
 const LEXICON = { default: { version: "test", codes: {} } };
 

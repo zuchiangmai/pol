@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
 import type { Rider } from "../devices/bike/bike-vo2.tsx";
 import type { CvdRecord } from "../lib/health/db/cvd.ts";
@@ -8,7 +9,6 @@ import { type LabRow, labRows, type Nudge, nudges, type Tile } from "../lib/heal
 import { type FitRide, recentVo2, type Vo2Recent } from "../lib/health/score/fitness/vo2max.ts";
 import { ageOf, type Profile } from "../profile.ts";
 import { bandTone } from "./cvd-words.ts";
-import { useToday } from "./sleep-today.ts";
 
 const PREVENT_RAISED = 7.5;
 const BP_QUIET = 90 * 86_400_000;
@@ -85,7 +85,7 @@ export function useCvd(
 ): { view: CvdView | null; failed: boolean; reload: () => void } {
   const now = useToday();
   const [base, setBase] = useState<{ record: CvdRecord; profile: Profile; now: number } | null>(null);
-  const [rides, setRides] = useState<FitRide[]>([]);
+  const [rides, setRides] = useState<FitRide[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -93,7 +93,7 @@ export function useCvd(
     let live = true;
     void stamp;
     void tick;
-    void Promise.all([deps.db.rpc.cvdRecord({ now }), deps.profile.get().catch(() => ({}))]).then(
+    void Promise.all([deps.db.rpc.cvdRecord({ now }), deps.profile.get()]).then(
       ([r, p]) => {
         if (!live) return;
         setBase({ record: r, profile: p, now });
@@ -104,12 +104,15 @@ export function useCvd(
     if (fitness)
       void deps.db.rpc.fitRides({ now }).then(
         (r) => live && setRides(r),
-        () => {},
+        () => live && setRides((had) => had ?? []),
       );
     return () => {
       live = false;
     };
   }, [deps, now, stamp, tick, on, fitness]);
-  const view = useMemo(() => base && viewOf(base.record, base.profile, base.now, rides), [base, rides]);
+  const view = useMemo(
+    () => (base && (rides || !fitness) ? viewOf(base.record, base.profile, base.now, rides ?? []) : null),
+    [base, rides, fitness],
+  );
   return { view, failed, reload: () => setTick((n) => n + 1) };
 }

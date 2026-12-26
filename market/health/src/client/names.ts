@@ -37,6 +37,7 @@ const NAMES: Record<string, () => string> = {
   "x:daily_calories_total": () => t("Calories burned"),
   "x:daily_heart_rate_avg": () => t("Daily average heart rate"),
   "x:daily_heart_rate_max": () => t("Daily max heart rate"),
+  "x:daily_sleep_avg_hrv": () => t("Average HRV in sleep"),
   "x:daily_sleep_respiratory_rate": () => t("Respiratory rate in sleep"),
   "loinc:103213-5": () => t("Time in bed"),
   "x:daily_awake_time": () => t("Awake time"),
@@ -305,6 +306,11 @@ export function withoutAbbr(local: string, abbr: string | null, en: string | nul
 
 export function termTag(m: MetricTerm): string | null {
   return m.abbr;
+}
+
+export function standardName(m: MetricTerm): string | null {
+  const parts = [m.abbr, m.en].filter((p, i, all): p is string => !!p && !same(p, m.local) && !(i && all[0] && same(p, all[0])));
+  return parts.length ? parts.join(" · ") : null;
 }
 
 export function termLine(m: MetricTerm): string {

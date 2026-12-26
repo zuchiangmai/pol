@@ -1,6 +1,8 @@
 import { domain } from "@pol/locale/words";
 import { useCallback, useEffect, useState } from "react";
+import { Bar } from "./bones.tsx";
 import type { Deps } from "./deps.ts";
+import { Bones } from "./loading/dots.tsx";
 import { Banner, Failed, QrBox, TopBar, Waiting } from "./parts.tsx";
 
 const t = domain("health");
@@ -45,13 +47,21 @@ export function Identity({ deps, onShown, back }: { deps: Deps; onShown: () => v
   return (
     <div className="h-page h-id">
       <TopBar title={t("Identity code")} back="page" onBack={back} />
-      {st.s === "working" ? <Waiting title={t("Registering…")} /> : null}
+      {st.s === "working" ? (
+        <div className="h-qr h-qr-wait">
+          <Waiting title={t("Registering…")} />
+        </div>
+      ) : null}
       {st.s === "fail" ? <Failed title={failText(st.code)} {...(st.code === "unconfigured" ? {} : { retry: () => void run() })} /> : null}
       {st.s === "ok" ? (
         <>
           <QrBox svg={st.svg} label={t("Identity code")} />
           <Banner tone="ok">{t("Ready to show to staff")}</Banner>
         </>
+      ) : st.s === "working" ? (
+        <Bones inline>
+          <Bar h={45} />
+        </Bones>
       ) : null}
       <section className="h-card">
         <h2>{t("Data Storage")}</h2>

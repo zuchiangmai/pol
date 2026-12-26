@@ -13,10 +13,10 @@ import {
   sha256Hex,
 } from "../lib/health/packs.ts";
 import type { Net } from "../lib/health/proto/request.ts";
+import { DAY_MS } from "../lib/health/time.ts";
 
 export const LIB_PATH = "/h/1/lib";
 const MARK = "X-Zu-Lib";
-const DAY = 86_400_000;
 const MAX_BLOB = 64 * 1024 * 1024;
 
 export interface PackRpc {
@@ -167,7 +167,7 @@ export async function syncLibrary(
   const report: SyncReport = { fetched: false, installed: [], removed: [], failed: [] };
   const stored = await storedCatalog(rpc);
   let catalog = stored?.catalog ?? null;
-  if (opts.force || !stored || now - stored.fetched >= DAY) {
+  if (opts.force || !stored || now - stored.fetched >= DAY_MS) {
     const got = await fetchCatalog(net);
     if (got.ok) {
       await applyCatalog(rpc, got.body, got.catalog, now);
