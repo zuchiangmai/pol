@@ -23,11 +23,12 @@ export const description = service({
     },
     list: {
       doc: "List complete submissions awaiting the event host or a city coordinator.",
-      args: { type: "map", req: ["event"], fields: { event } },
+      args: { type: "map", req: ["event"], fields: { event, limit: integer, cursor: string } },
       ret: {
         type: "map",
         req: ["items"],
         fields: {
+          nextCursor: string,
           items: { type: "list", items: { type: "map", req: ["id", "kind", "title", "size", "at"], fields: { ...fields, at: integer } } },
         },
       },

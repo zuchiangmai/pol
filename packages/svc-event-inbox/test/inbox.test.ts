@@ -193,6 +193,20 @@ test("no visitor, unrelated host or pass holder may see or review the private in
   expect(r.made.has(blobRef(png).ref)).toBe(false);
 });
 
+test("reviewers can page through pending items without exposing another event's submissions", async () => {
+  const r = await room();
+  const next = "a".repeat(32);
+  await r.call("submit", note);
+  r.advance(1);
+  await r.call("submit", { ...note, id: next });
+  const first = await r.call("list", { event, limit: 1 }, host);
+  expect(first).toMatchObject({ items: [{ id }], nextCursor: id });
+  const last = await r.call("list", { event, limit: 1, cursor: id }, host);
+  expect(last).toMatchObject({ items: [{ id: next }] });
+  expect(last).not.toHaveProperty("nextCursor");
+  await expect(r.call("list", { event, limit: 1, cursor: id })).rejects.toMatchObject({ word: "deny" });
+});
+
 test("ordered parts support exact retries, never expose unfinished files, and cannot be substituted", async () => {
   const r = await room();
   const first = { ...image, bytes: png.slice(0, 32) };

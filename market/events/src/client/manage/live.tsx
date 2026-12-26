@@ -6,7 +6,7 @@ import { QrCode, ScanLine } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { attendanceOf, eventKeyOf, venueQrOf } from "../../select.ts";
 import type { PageProps } from "../event.tsx";
-import { evSlug } from "../kit.ts";
+import { evSlug, materialOwner } from "../kit.ts";
 import { clock, tally, wall } from "../lib/ev.ts";
 import { Count, Mark } from "../parts.tsx";
 import { KIND } from "./csv.ts";
@@ -75,7 +75,7 @@ export function Live(props: PageProps): ReactNode {
         </Panel>
       ) : null}
       <div className="ev-strip">
-        {k.renderSlot("events.strip", owner)}
+        {k.renderSlot("events.strip", materialOwner(owner, props.materials))}
         <MoreTools k={k} e={e} />
       </div>
       {showCheckin ? (

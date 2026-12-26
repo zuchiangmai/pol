@@ -5,6 +5,7 @@ import {
   HostLists,
   IntakeGrants,
   isPublicCalendarEvent,
+  paginateEventItems,
   parseRef,
   Reviews,
   SourceAccounts,
@@ -130,10 +131,16 @@ export function eventInbox(options: Options) {
         const key = keyOf(input.event, input.id);
         return store.submit(input, key, storage.now(), !!published(key));
       },
-      async list({ event }, ctx) {
+      async list({ event, limit, cursor }, ctx) {
         check(event, ctx, true);
         sweep();
-        return { items: store.list(event) };
+        const page = paginateEventItems(
+          store.list(event),
+          limit === undefined ? undefined : numberOf(limit, 256),
+          cursor,
+          (item) => item.id,
+        );
+        return { items: [...page.items], ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}) };
       },
       async read({ event, id, offset }, ctx) {
         check(event, ctx, true);

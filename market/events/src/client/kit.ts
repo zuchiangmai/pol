@@ -13,6 +13,7 @@ import type {
   DecideInput,
   Ev,
   EvCity,
+  EventSlotOwner,
   EventsFormsSnap,
   EventsPlace,
   EventsSnap,
@@ -242,6 +243,10 @@ export const acceptsGuestUploads = (k: Kit, e: Ev): boolean =>
   !e.archived &&
   !e.pending &&
   hasApp(k.apps, "archive");
+export function materialOwner(owner: EventSlotOwner, materials?: "available" | "upload"): EventSlotOwner {
+  if (!materials) return owner;
+  return { ...owner, guestUpload: true, ...(materials === "upload" ? { upload: true } : {}) };
+}
 export const coverOf = (e: Ev): PictureRef | null =>
   e.cover !== "" && e.coverType !== "" ? { cid: e.cover, type: e.coverType } : e.src !== null && e.image !== "" ? { url: e.image } : null;
 export const handleOf = (k: Pick<Kit, "nameOf">, did: string): string | undefined => k.nameOf.handle?.(did);
