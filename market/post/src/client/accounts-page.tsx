@@ -1,6 +1,6 @@
 import type { InternalRoute } from "@pol/contract/routes";
 import { ChevronLeft, ExternalLink, Plus } from "lucide-react";
-import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { EntityView, PostScope } from "../entities.ts";
 import type {
   AccountOwner,
@@ -163,7 +163,7 @@ interface AccountsPageProps {
   readonly onBack: () => void;
   readonly onSelectScope: (scope: PostScope) => void;
   readonly onOpenZuPost: () => void;
-  readonly onOpenZuPostChannels: (channel?: string) => void;
+  readonly onOpenZuPostChannels: (channel: string, complete: (ready: boolean) => void) => () => void;
   readonly onToast?: (text: string) => void;
   readonly onStartOAuth: (platform: SocialPlatform, owner: AccountOwner) => Promise<void>;
   readonly onConnectPassword: (platform: SocialPlatform, input: ConnectPlatformInput) => Promise<void>;
@@ -259,14 +259,24 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
     }
   }
 
+  const [feedback, setFeedback] = useState<{ target: string; waiting: boolean }>();
+  const cancelOpen = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => cancelOpen.current?.(), []);
   const handleBrowserChannel = (channel?: string): void => {
+    if (!channel) return;
+    cancelOpen.current?.();
     if (!installed) {
+      if (feedback?.waiting) setFeedback({ target: feedback.target, waiting: false });
       onToast?.(t("Install ZuPost to connect browser accounts."));
       zupostCardRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
       zupostCardRef.current?.focus?.({ preventScroll: true });
       return;
     }
-    onOpenZuPostChannels(channel);
+    setFeedback({ target: channel, waiting: true });
+    cancelOpen.current = onOpenZuPostChannels(channel, (ready) => {
+      setFeedback(ready ? undefined : { target: channel, waiting: false });
+      if (!ready) recheckZuPost();
+    });
   };
 
   const startApiConnect = (
@@ -710,6 +720,7 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
               const status = card.apiPlatform ? platforms.find((p) => p.platform === card.apiPlatform) : undefined;
               const hasApi = Boolean(card.apiPlatform);
               const apiAvailable = Boolean(card.apiPlatform && status?.available);
+              const feedbackHere = feedback && feedback.target === card.browserChannel;
               const hasBrowser = Boolean(card.browserChannel);
               const count = countByPlatform.get(card.key) ?? 0;
               const modeCapLabel = hasApi && hasBrowser ? t("API · Browser") : hasApi ? t("API only") : t("Browser only");
@@ -749,10 +760,15 @@ export function AccountsPage(props: AccountsPageProps): ReactNode {
                         onClick={() => handleBrowserChannel(card.browserChannel)}
                       >
                         <Plus size={14} aria-hidden="true" />
-                        <span>{t("Browser (ZuPost)")}</span>
+                        <span aria-live="polite">{feedbackHere && feedback.waiting ? t("Opening ZuPost…") : t("Browser (ZuPost)")}</span>
                       </button>
                     ) : null}
                   </div>
+                  {feedbackHere && !feedback.waiting ? (
+                    <p role="status" className="ps-section-hint">
+                      {t("If the form didn’t open, refresh this page or open ZuPost from the toolbar and choose Channels → Add Channel.")}
+                    </p>
+                  ) : null}
                 </article>
               );
             })}
