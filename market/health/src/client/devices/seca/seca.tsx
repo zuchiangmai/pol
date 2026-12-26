@@ -1,12 +1,15 @@
 import { domain, fmt } from "@pol/locale/words";
 import { ChevronRight, CircleHelp } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { Stamp } from "../../board/stamp.tsx";
 import type { BodyScan } from "../../db/handlers.ts";
+import { Fold } from "../../fold.tsx";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
 import { deviceTitle } from "../device-names.ts";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
+import { entryOf, useStampBook } from "../visit/book.ts";
 import {
   adultAt,
   arcPoint,
@@ -507,8 +510,10 @@ function BmiCard({ ctx }: { ctx: Ctx }) {
   );
 }
 
-function Report({ ctx }: { ctx: Ctx }) {
+function Report({ ctx, history }: { ctx: Ctx; history: ReactNode }) {
   const s = ctx.scans[ctx.i];
+  const book = useStampBook();
+  const visit = s ? entryOf(book, "seca", s.start_ms, Date.now()) : null;
   const ree = numOf(s, C.ree);
   const z = numOf(s, C.zsmi);
   return (
@@ -537,35 +542,31 @@ function Report({ ctx }: { ctx: Ctx }) {
           ]}
         >
           <SmmGauge z={z} />
+          {visit?.done ? (
+            <span className="h-smm-stamp">
+              <Stamp kind="seca" day={visit.day} />
+            </span>
+          ) : null}
         </Card>
-        <Card
-          ctx={ctx}
-          title={t("Body composition chart")}
-          abbr="BCC"
-          about={[
-            t(
-              "The body composition chart looks at weight and muscle together instead of weight alone. seca rates each on its own scale and sums the two up as a body type, because the same weight can belong to very different bodies.",
-            ),
-          ]}
-        >
-          <Bcc ctx={ctx} />
-        </Card>
-        <Card
-          ctx={ctx}
-          title={t("Body fat percentage")}
-          abbr="FM %"
-          main={{ code: C.fmp, unit: U.pct, digits: 1 }}
-          about={[
-            t(
-              "Body fat percentage is the share of your weight that is fat. Two people with the same weight or BMI can carry very different amounts of fat, so this says more than either. Fat mass index divides fat mass by the square of your height, so it can be compared across heights.",
-            ),
-          ]}
-          subs={[
-            { label: t("Fat mass"), code: C.fm, unit: U.kg, digits: 2 },
-            { label: t("Fat mass index"), code: C.fmi, unit: U.kgm2, digits: 1 },
-          ]}
-        />
-        <VatCard ctx={ctx} />
+        <div className="h-sec-pair">
+          <Card
+            ctx={ctx}
+            title={t("Body fat percentage")}
+            abbr="FM %"
+            main={{ code: C.fmp, unit: U.pct, digits: 1 }}
+            about={[
+              t(
+                "Body fat percentage is the share of your weight that is fat. Two people with the same weight or BMI can carry very different amounts of fat, so this says more than either. Fat mass index divides fat mass by the square of your height, so it can be compared across heights.",
+              ),
+            ]}
+            subs={[
+              { label: t("Fat mass"), code: C.fm, unit: U.kg, digits: 2 },
+              { label: t("Fat mass index"), code: C.fmi, unit: U.kgm2, digits: 1 },
+            ]}
+          />
+          <VatCard ctx={ctx} />
+        </div>
+        {history}
         <Card
           ctx={ctx}
           title={t("Segmental skeletal muscle mass")}
@@ -579,109 +580,122 @@ function Report({ ctx }: { ctx: Ctx }) {
         >
           <Segments ctx={ctx} codes={SSMM} />
         </Card>
+        <Card
+          ctx={ctx}
+          title={t("Body composition chart")}
+          abbr="BCC"
+          about={[
+            t(
+              "The body composition chart looks at weight and muscle together instead of weight alone. seca rates each on its own scale and sums the two up as a body type, because the same weight can belong to very different bodies.",
+            ),
+          ]}
+        >
+          <Bcc ctx={ctx} />
+        </Card>
         <BmiCard ctx={ctx} />
       </div>
-      <h2 className="h-sect">{t("More measurements")}</h2>
-      <div className="h-secs">
-        <Card
-          ctx={ctx}
-          title={t("Fat mass index")}
-          abbr="FMI"
-          main={{ code: C.fmi, unit: U.kgm2, digits: 1 }}
-          subs={[
-            { label: t("Fat mass"), code: C.fm, unit: U.kg, digits: 2 },
-            { label: t("Body fat percentage"), code: C.fmp, unit: U.pct, digits: 1 },
-          ]}
-        />
-        <Card
-          ctx={ctx}
-          title={t("Fat-free mass index")}
-          abbr="FFMI"
-          main={{ code: C.ffmi, unit: U.kgm2, digits: 1 }}
-          subs={[{ label: t("Fat-free mass"), code: C.ffm, unit: U.kg, digits: 2, pct: C.ffmp }]}
-        />
-        <Card
-          ctx={ctx}
-          title={t("Skeletal muscle index (MRI)")}
-          abbr="SMI"
-          main={{ code: C.smi, unit: U.kgm2, digits: 1 }}
-          subs={[{ label: t("Skeletal muscle mass"), code: C.smm, unit: U.kg, digits: 2 }]}
-        />
-        <Card ctx={ctx} title={t("Skeletal muscle mass over age")} abbr="SMM" main={{ code: C.smoa, unit: U.kg, digits: 2 }} />
-        <Card ctx={ctx} title={t("Phase angle")} abbr="PhA" main={{ code: C.pha, unit: U.deg, digits: 1 }} />
-        <Card
-          ctx={ctx}
-          title={t("Water ratio")}
-          abbr="ECW / TBW"
-          main={{ code: C.wr, unit: U.pct, digits: 1 }}
-          subs={[
-            { label: t("Total body water"), code: C.tbw, unit: U.l, digits: 1, pct: C.tbwp },
-            { label: t("Extracellular water"), code: C.ecw, unit: U.l, digits: 1, pct: C.ecwp },
-          ]}
-        />
-        <Card
-          ctx={ctx}
-          title={t("Appendicular skeletal muscle index (DXA)")}
-          abbr="ASMI"
-          main={{ code: C.asmi, unit: U.kgm2, digits: 1 }}
-          subs={[{ label: t("Appendicular skeletal muscle mass"), code: C.asmm, unit: U.kg, digits: 2, pct: C.asmp }]}
-        />
-        <Card ctx={ctx} title={t("Waist circumference")} abbr="WC" main={{ code: C.wc, unit: U.cm, digits: 1, scale: 100 }} />
-        <Card
-          ctx={ctx}
-          title={t("Body water")}
-          abbr="TBW / ECW"
-          subs={[
-            { label: t("Total body water"), code: C.tbw, unit: U.l, digits: 1, pct: C.tbwp },
-            { label: t("Extracellular water"), code: C.ecw, unit: U.l, digits: 1, pct: C.ecwp },
-          ]}
-        >
-          <WaterBar tbw={numOf(s, C.tbw)} ecw={numOf(s, C.ecw)} />
-        </Card>
-        <Card
-          ctx={ctx}
-          title={t("Skeletal muscle mass over age (BMI-independent)")}
-          abbr="SMM"
-          main={{ code: C.smoaBi, unit: U.kg, digits: 2 }}
-        />
-        <Card ctx={ctx} title={t("Segmental skeletal muscle mass (BMI-independent)")} abbr="SSMM">
-          <Segments ctx={ctx} codes={SSMM_BI} />
-        </Card>
-        <Card
-          ctx={ctx}
-          title={t("Bioelectrical impedance vector analysis")}
-          abbr="BIVA"
-          subs={[
-            { label: t("Resistance"), code: C.r, unit: U.ohm, digits: 1 },
-            { label: t("Reactance"), code: C.xc, unit: U.ohm, digits: 1 },
-          ]}
-        >
-          <Biva zr={numOf(s, C.bivaR)} zxc={numOf(s, C.bivaXc)} />
-        </Card>
-        <Card
-          ctx={ctx}
-          title={t("TRU Body Score")}
-          abbr="TBS"
-          main={{ code: C.tbs, unit: t("points"), digits: 0 }}
-          subs={[
-            { label: t("Muscle score"), code: C.tbsMuscle, unit: t("points"), digits: 0 },
-            { label: t("Fat score"), code: C.tbsFat, unit: t("points"), digits: 0 },
-          ]}
-        />
-        <Card
-          ctx={ctx}
-          title={t("Resting energy expenditure")}
-          abbr="REE"
-          main={{ code: C.ree, unit: U.kcal, digits: 0 }}
-          subs={[{ label: t("Total energy expenditure"), code: C.tee, unit: U.kcal, digits: 0 }]}
-        >
-          {ree !== null ? <p className="h-note">{t("About {mj} MJ/day", { mj: n(ree * KCAL_TO_MJ, 2) })}</p> : null}
-          {numOf(s, C.tee) === null ? (
-            <p className="h-note">{t("Total energy expenditure can’t be calculated without the physical activity level (PAL).")}</p>
-          ) : null}
-        </Card>
-        <Card ctx={ctx} title={t("Weight")} abbr="Weight" main={{ code: C.weight, unit: U.kg, digits: 1 }} />
-      </div>
+      <Fold title={t("More measurements")}>
+        <div className="h-secs">
+          <Card
+            ctx={ctx}
+            title={t("Fat mass index")}
+            abbr="FMI"
+            main={{ code: C.fmi, unit: U.kgm2, digits: 1 }}
+            subs={[
+              { label: t("Fat mass"), code: C.fm, unit: U.kg, digits: 2 },
+              { label: t("Body fat percentage"), code: C.fmp, unit: U.pct, digits: 1 },
+            ]}
+          />
+          <Card
+            ctx={ctx}
+            title={t("Fat-free mass index")}
+            abbr="FFMI"
+            main={{ code: C.ffmi, unit: U.kgm2, digits: 1 }}
+            subs={[{ label: t("Fat-free mass"), code: C.ffm, unit: U.kg, digits: 2, pct: C.ffmp }]}
+          />
+          <Card
+            ctx={ctx}
+            title={t("Skeletal muscle index (MRI)")}
+            abbr="SMI"
+            main={{ code: C.smi, unit: U.kgm2, digits: 1 }}
+            subs={[{ label: t("Skeletal muscle mass"), code: C.smm, unit: U.kg, digits: 2 }]}
+          />
+          <Card ctx={ctx} title={t("Skeletal muscle mass over age")} abbr="SMM" main={{ code: C.smoa, unit: U.kg, digits: 2 }} />
+          <Card ctx={ctx} title={t("Phase angle")} abbr="PhA" main={{ code: C.pha, unit: U.deg, digits: 1 }} />
+          <Card
+            ctx={ctx}
+            title={t("Water ratio")}
+            abbr="ECW / TBW"
+            main={{ code: C.wr, unit: U.pct, digits: 1 }}
+            subs={[
+              { label: t("Total body water"), code: C.tbw, unit: U.l, digits: 1, pct: C.tbwp },
+              { label: t("Extracellular water"), code: C.ecw, unit: U.l, digits: 1, pct: C.ecwp },
+            ]}
+          />
+          <Card
+            ctx={ctx}
+            title={t("Appendicular skeletal muscle index (DXA)")}
+            abbr="ASMI"
+            main={{ code: C.asmi, unit: U.kgm2, digits: 1 }}
+            subs={[{ label: t("Appendicular skeletal muscle mass"), code: C.asmm, unit: U.kg, digits: 2, pct: C.asmp }]}
+          />
+          <Card ctx={ctx} title={t("Waist circumference")} abbr="WC" main={{ code: C.wc, unit: U.cm, digits: 1, scale: 100 }} />
+          <Card
+            ctx={ctx}
+            title={t("Body water")}
+            abbr="TBW / ECW"
+            subs={[
+              { label: t("Total body water"), code: C.tbw, unit: U.l, digits: 1, pct: C.tbwp },
+              { label: t("Extracellular water"), code: C.ecw, unit: U.l, digits: 1, pct: C.ecwp },
+            ]}
+          >
+            <WaterBar tbw={numOf(s, C.tbw)} ecw={numOf(s, C.ecw)} />
+          </Card>
+          <Card
+            ctx={ctx}
+            title={t("Skeletal muscle mass over age (BMI-independent)")}
+            abbr="SMM"
+            main={{ code: C.smoaBi, unit: U.kg, digits: 2 }}
+          />
+          <Card ctx={ctx} title={t("Segmental skeletal muscle mass (BMI-independent)")} abbr="SSMM">
+            <Segments ctx={ctx} codes={SSMM_BI} />
+          </Card>
+          <Card
+            ctx={ctx}
+            title={t("Bioelectrical impedance vector analysis")}
+            abbr="BIVA"
+            subs={[
+              { label: t("Resistance"), code: C.r, unit: U.ohm, digits: 1 },
+              { label: t("Reactance"), code: C.xc, unit: U.ohm, digits: 1 },
+            ]}
+          >
+            <Biva zr={numOf(s, C.bivaR)} zxc={numOf(s, C.bivaXc)} />
+          </Card>
+          <Card
+            ctx={ctx}
+            title={t("TRU Body Score")}
+            abbr="TBS"
+            main={{ code: C.tbs, unit: t("points"), digits: 0 }}
+            subs={[
+              { label: t("Muscle score"), code: C.tbsMuscle, unit: t("points"), digits: 0 },
+              { label: t("Fat score"), code: C.tbsFat, unit: t("points"), digits: 0 },
+            ]}
+          />
+          <Card
+            ctx={ctx}
+            title={t("Resting energy expenditure")}
+            abbr="REE"
+            main={{ code: C.ree, unit: U.kcal, digits: 0 }}
+            subs={[{ label: t("Total energy expenditure"), code: C.tee, unit: U.kcal, digits: 0 }]}
+          >
+            {ree !== null ? <p className="h-note">{t("About {mj} MJ/day", { mj: n(ree * KCAL_TO_MJ, 2) })}</p> : null}
+            {numOf(s, C.tee) === null ? (
+              <p className="h-note">{t("Total energy expenditure can’t be calculated without the physical activity level (PAL).")}</p>
+            ) : null}
+          </Card>
+          <Card ctx={ctx} title={t("Weight")} abbr="Weight" main={{ code: C.weight, unit: U.kg, digits: 1 }} />
+        </div>
+      </Fold>
     </>
   );
 }
@@ -734,24 +748,28 @@ export function SecaReport({
       }}
       back={back}
     >
+      {cur ? (
+        <Report
+          ctx={{ scans: list, i: at, birth }}
+          history={
+            <ChangeCard
+              lines={[
+                { key: "smm", label: t("Skeletal muscle mass"), readings: numOf(cur, C.smm) === null ? [] : readingsOf(list, at, C.smm) },
+              ]}
+              latest={at === 0}
+              pick="last"
+              noise={MUSCLE_NOISE}
+              unit={U.kg}
+              digits={1}
+            />
+          }
+        />
+      ) : null}
       {pdf ? (
         <a className="h-sec-pdf" href={pdf} target="_blank" rel="noopener noreferrer">
           {t("PDF report")}
         </a>
       ) : null}
-      {cur ? (
-        <ChangeCard
-          lines={[
-            { key: "smm", label: t("Skeletal muscle mass"), readings: numOf(cur, C.smm) === null ? [] : readingsOf(list, at, C.smm) },
-          ]}
-          latest={at === 0}
-          pick="last"
-          noise={MUSCLE_NOISE}
-          unit={U.kg}
-          digits={1}
-        />
-      ) : null}
-      {cur ? <Report ctx={{ scans: list, i: at, birth }} /> : null}
       {cur ? (
         <p className="h-note">
           {t(

@@ -5,7 +5,7 @@ const t = domain("health");
 
 interface Step {
   text: ReactNode;
-  keys?: { name: string; icon?: ReactNode }[];
+  keys?: { name: string; icon?: ReactNode; bare?: boolean }[];
 }
 
 export function PhoneDown({
@@ -32,11 +32,11 @@ export function PhoneDown({
           <li key={i}>
             <b>{s.text}</b>
             {s.keys ? (
-              <span className="h-down-k">
+              <span className="h-down-k" data-side={s.keys.every((k) => k.bare) ? "" : undefined}>
                 {s.keys.map((k) => (
                   <span key={k.name} className="h-key">
                     {k.icon}
-                    <span className={k.icon ? "visually-hidden" : undefined}>{k.name}</span>
+                    <span className={k.bare ? "visually-hidden" : undefined}>{k.name}</span>
                   </span>
                 ))}
               </span>

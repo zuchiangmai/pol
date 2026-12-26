@@ -17,7 +17,7 @@ beforeAll(async () => {
 });
 
 const MEASURE = "Measure your waist and remember the number";
-const ENTER = "tap the lower cm field and enter your waist";
+const ENTER = "enter your waist in the lower cm field";
 
 async function page(o: { pending?: number | null } = {}) {
   const { deps } = await openDeps();

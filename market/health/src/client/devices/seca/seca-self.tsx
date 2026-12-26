@@ -18,13 +18,13 @@ import { ETHNICITIES, type Ethnicity, POLL_MS, type Profile, WAIT_MS } from "./s
 const t = domain("health");
 
 function SecaDown({ children }: { children: ReactNode }) {
-  const tick = { name: t("Check mark"), icon: <Check aria-hidden="true" /> };
+  const tick = { name: t("Check mark"), icon: <Check aria-hidden="true" />, bare: true };
   return (
     <PhoneDown
       steps={[
         {
-          text: t("Step on. When your weight shows, tap the lower cm field and enter your waist"),
-          keys: [{ name: "cm", icon: <RulerCm /> }],
+          text: t("Tap Start Test and step on. When your weight shows, enter your waist in the lower cm field"),
+          keys: [{ name: "Start Test" }, { name: "cm", icon: <Ruler aria-hidden="true" /> }],
         },
         { text: t("When “BIA” shows, about 10 to 20 seconds later, tap the check mark"), keys: [tick] },
         { text: t("When “Authorized personnel only” shows, tap the check mark"), keys: [tick] },
@@ -35,13 +35,6 @@ function SecaDown({ children }: { children: ReactNode }) {
     </PhoneDown>
   );
 }
-
-const RulerCm = () => (
-  <span className="h-key-cm">
-    <Ruler aria-hidden="true" />
-    cm
-  </span>
-);
 
 function Facts({ p, edit }: { p: Saved; edit: () => void }) {
   const parts = [p.birth ? birthLabel(p.birth) : null, sexLabel(p.gender), p.ethnicity ? ethnicityLabel(p.ethnicity) : null].filter(

@@ -344,7 +344,6 @@ export function BikeSelf({
           }
         />
       ) : null}
-      {saved || page.phase === "riding" ? null : <LiveFigures sample={connected ? sample : null} />}
       {mine?.moved && recentRide(mine, deps.now()) ? (
         <div className="h-notice" role="status">
           <p className="h-notice-t">
@@ -428,6 +427,7 @@ export function BikeSelf({
               ) : null}
             </div>
           )}
+          <LiveFigures sample={connected ? sample : null} />
         </>
       )}
     </div>

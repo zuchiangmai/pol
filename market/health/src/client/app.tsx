@@ -446,12 +446,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     if (sub !== "chat/list") at = "chat";
     page = <Chat deps={deps} sub={sub} db={ready} changed={refresh} />;
   } else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
-  else if (secaDevice)
-    page = (
-      <StampBookProvider value={book}>
-        <SelfDevice deps={deps} device={secaDevice} back={up} changed={refresh} />
-      </StampBookProvider>
-    );
+  else if (secaDevice) page = <SelfDevice deps={deps} device={secaDevice} back={up} changed={refresh} />;
   else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} />;
   else if (sub === "sources") page = <SourcesPage deps={deps} ready={ready} back={toMore} stamp={version} />;
   else if (sub.startsWith("sources/")) {
@@ -580,7 +575,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
                 dynamo: ready && !!dyn?.length,
               }}
             />
-            <div className="h-body">{page}</div>
+            <StampBookProvider value={book}>
+              <div className="h-body">{page}</div>
+            </StampBookProvider>
           </div>
           {scanAsk ? <ScanSheet key={scanAsk.title} ask={scanAsk} close={deps.closeScan} /> : null}
           {at && (view !== "opening" || at !== "home") ? <Tabs at={at} go={go} /> : null}

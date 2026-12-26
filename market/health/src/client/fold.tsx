@@ -16,13 +16,13 @@ export function Fold({
 }) {
   const [seen, setSeen] = useState(open || !lazy);
   return (
-    <details className="h-more" open={open || undefined} onToggle={(e) => e.currentTarget.open && setSeen(true)}>
+    <details className="h-unfold" open={open || undefined} onToggle={(e) => e.currentTarget.open && setSeen(true)}>
       <summary>
-        <span className="h-more-t">{title}</span>
-        {note ? <span className="h-more-n">{note}</span> : null}
+        <span className="h-unfold-t">{title}</span>
+        {note ? <span className="h-unfold-n">{note}</span> : null}
         <ChevronDown aria-hidden="true" />
       </summary>
-      {seen ? <div className="h-more-b">{children}</div> : null}
+      {seen ? <div className="h-unfold-b">{children}</div> : null}
     </details>
   );
 }
