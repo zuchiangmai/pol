@@ -16,6 +16,8 @@ interface Pool {
   unlink(name: string): boolean;
   reserveMinimumCapacity(n: number): Promise<number>;
   pauseVfs(): unknown;
+  unpauseVfs(): Promise<unknown>;
+  isPaused(): boolean;
 }
 type WithPool = Sqlite3Like &
   LockApi & {
@@ -36,8 +38,10 @@ let dbs: Dbs | null = null;
 let openDb: { close(): void } | null = null;
 let openLib: { close(): void } | null = null;
 let openPool: Pool | null = null;
+let engine: { sqlite3: WithPool; pool: Pool } | null = null;
 
-function letGo() {
+function letGo(): boolean {
+  const opened = handlers !== null;
   handlers = null;
   dbs = null;
   try {
@@ -52,6 +56,29 @@ function letGo() {
     openPool?.pauseVfs();
   } catch {}
   openPool = null;
+  started = false;
+  return opened && engine?.pool.isPaused() === true;
+}
+
+async function loadEngine(uid: string, lap: (name: string) => void): Promise<{ sqlite3: WithPool; pool: Pool }> {
+  if (engine) {
+    await engine.pool.unpauseVfs();
+    return engine;
+  }
+  const sqlite3: WithPool = await init({
+    locateFile: (p: string) => (p.endsWith(".wasm") ? WASM : p),
+    print() {},
+    printErr() {},
+  });
+  lap("wasm");
+  const pool = await sqlite3.installOpfsSAHPoolVfs({
+    name: "health",
+    directory: `/${dirOf(uid)}`,
+    initialCapacity: 12,
+    clearOnInit: false,
+  });
+  engine = { sqlite3, pool };
+  return engine;
 }
 let started = false;
 let queue: Promise<unknown> = Promise.resolve();
@@ -87,18 +114,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
     mark = now;
   };
   try {
-    const sqlite3: WithPool = await init({
-      locateFile: (p: string) => (p.endsWith(".wasm") ? WASM : p),
-      print() {},
-      printErr() {},
-    });
-    lap("wasm");
-    const pool = await sqlite3.installOpfsSAHPoolVfs({
-      name: "health",
-      directory: `/${dirOf(uid)}`,
-      initialCapacity: 12,
-      clearOnInit: false,
-    });
+    const { sqlite3, pool } = await loadEngine(uid, lap);
     openPool = pool;
     for (const name of PLAIN_NAMES)
       try {
@@ -106,6 +122,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
       } catch {}
     trackReservedLock(sqlite3, "health", (n) => pool.unlink(n));
     lap("storage");
+    post({ evt: "loaded" });
     const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health" });
     openDb = db;
     lap("decrypt");
@@ -189,8 +206,7 @@ self.onmessage = (ev: MessageEvent) => {
   if (m && typeof m === "object" && "close" in m) {
     queue = queue
       .then(() => {
-        letGo();
-        post({ evt: "closed" });
+        post({ evt: "closed", kept: letGo() });
       })
       .catch(() => {});
     return;

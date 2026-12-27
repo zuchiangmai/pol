@@ -165,23 +165,32 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string;
       hold: () => () => {},
       spawn: () => {
         spawned++;
-        live++;
-        most = Math.max(most, live);
+        let open = false;
+        const opens = (yes: boolean) => {
+          if (open === yes) return;
+          open = yes;
+          live += yes ? 1 : -1;
+          most = Math.max(most, live);
+        };
         const w = loopback({
           db: main,
           ...(o.fail ? { fail: { evt: "fail", code: o.fail } } : openFails-- > 0 ? { fail: { evt: "fail", code: "open" } } : {}),
           ...(o.poison ? { poison: o.poison } : {}),
           ...(o.crash ? { crash: true } : {}),
           ...(hang ? { hang } : {}),
-          ...(stall ? { stall } : {}),
+          stall: () => stall,
+          closed: () => opens(false),
           ...(slow ? { slow } : {}),
           ...(openMs ? { openMs } : {}),
         }).w;
         const end = w.terminate.bind(w);
-        let over = false;
+        const send = w.postMessage.bind(w);
+        w.postMessage = (m) => {
+          if (m && typeof m === "object" && "init" in m) opens(true);
+          send(m);
+        };
         w.terminate = () => {
-          if (!over) live--;
-          over = true;
+          opens(false);
           end();
         };
         return w;
@@ -203,6 +212,7 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string;
     locks,
     main,
     most: () => most,
+    live: () => live,
     slow(op: { op: string; ms: number } | undefined) {
       slow = op;
     },

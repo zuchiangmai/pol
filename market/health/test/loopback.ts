@@ -16,7 +16,8 @@ export function loopback(
     crash?: boolean;
     poison?: string;
     hang?: string;
-    stall?: boolean;
+    stall?: () => boolean;
+    closed?: () => void;
     slow?: { op: string; ms: number };
     openMs?: number;
     files?: PlainFiles;
@@ -45,15 +46,23 @@ export function loopback(
       log.push(m);
       const reply = (x: unknown) => queueMicrotask(() => w.onmessage?.({ data: x }));
       if (m && typeof m === "object" && "close" in m) {
-        queue = queue.then(() => reply({ evt: "closed" })).catch(() => {});
+        queue = queue
+          .then(() => {
+            const kept = handlers !== null;
+            handlers = null;
+            opts.closed?.();
+            reply({ evt: "closed", kept });
+          })
+          .catch(() => {});
         return;
       }
       if (m && typeof m === "object" && "init" in m) {
         w.inits.push((m as { init: { uid: string; hexkey: string } }).init);
-        if (opts.stall) return;
+        if (opts.stall?.()) return;
         if (opts.openMs && !waited) {
           waited = true;
           w.inits.pop();
+          reply({ evt: "loaded" });
           return void setTimeout(() => w.postMessage(m), opts.openMs);
         }
         if (opts.crash) return queueMicrotask(() => w.onerror?.(new Error("x")));

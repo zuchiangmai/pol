@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { cell } from "@pol/app-kit";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import type { DbStatus } from "../src/client/db/client.ts";
 import type { TakeState } from "../src/client/db/handoff.ts";
@@ -43,6 +43,7 @@ function slowKv(): Kv & { raw: Map<string, unknown> } {
 }
 
 function fakeIdb() {
+  const silent = { left: 0, stopped: 0 };
   const rows = new Map<string, unknown>();
   const opened: { db: Record<string, unknown>; open: boolean }[] = [];
   const later = (r: Record<string, unknown>, key: string) => setTimeout(() => (r[key] as (() => void) | undefined)?.(), 0);
@@ -57,12 +58,14 @@ function fakeIdb() {
         transaction: () => {
           if (!it.open) throw new DOMException("The database connection is closing.", "InvalidStateError");
           const t: Record<string, unknown> = {
+            abort: () => silent.stopped++,
             objectStore: () => ({
               get: (k: string) => request(rows.get(k)),
               put: (v: unknown, k: string) => request(rows.set(k, v) && k),
             }),
           };
-          later(t, "oncomplete");
+          if (silent.left > 0) silent.left--;
+          else later(t, "oncomplete");
           return t;
         },
       };
@@ -77,7 +80,7 @@ function fakeIdb() {
     if (typeof f !== "function") throw new Error(`no ${on}`);
     f();
   };
-  return { idb: factory as object as IDBFactory, opened, fire };
+  return { idb: factory as object as IDBFactory, opened, fire, silent };
 }
 
 describe("the page's own store", () => {
@@ -100,6 +103,36 @@ describe("the page's own store", () => {
     expect(opened[2]?.open).toBe(false);
     expect(await kv.get("a")).toBe(1);
     expect(opened).toHaveLength(4);
+  });
+
+  it("opens the browser's database again when it stops answering, and gives up rather than wait for ever", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { idb, opened, silent } = fakeIdb();
+      const kv = idbKv(idb);
+      const put = kv.put("a", 1);
+      await vi.advanceTimersByTimeAsync(10);
+      await put;
+
+      silent.left = 1;
+      const read = kv.get("a");
+      await vi.advanceTimersByTimeAsync(6_100);
+      expect(await read).toBe(1);
+      expect(silent.stopped).toBe(1);
+      expect(opened.map((x) => x.open)).toEqual([false, true]);
+
+      silent.left = 9;
+      const never = kv.get("a").catch((e: DOMException) => e.name);
+      await vi.advanceTimersByTimeAsync(12_200);
+      expect(await never).toBe("TimeoutError");
+
+      silent.left = 0;
+      const again = kv.get("a");
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await again).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the secret and the scratch across page loads, sealed: the plain value is nowhere in what is kept", async () => {
