@@ -224,6 +224,97 @@ test("filtering the city wall to one event keeps the recap and replay before the
   expect(wallOf(box)).toEqual([data.MINUTES, data.AUDIO, data.DOC, data.LINK, data.TEXT, data.HIDDEN, data.PHOTO]);
 });
 
+test("an event link never falls back to the city wall while loading, when missing or when its code belongs to a collection", async () => {
+  const a = archiveOf({});
+  const chans = new Map(a.chans);
+  chans.delete(data.EVENT);
+  const source = cell<Archive>({ ...a, chans, syncing: true });
+  const box = await page(`e/opening-night-${short(data.EVENT)}`, {}, undefined, [], { useArchive: hookOf(source) });
+  expect(box.querySelector(".ar-space [role=status]")).not.toBeNull();
+  expect(box.querySelector(".ar-wall, .ar-sp-count, [data-add], .ar-none")).toBeNull();
+  await act(async () => source.set({ ...a, chans }));
+  const missing = appWords("archive")("Event or collection not found");
+  expect(box.querySelector(".ar-none")?.textContent).toBe(missing);
+  expect(box.querySelector(".ar-wall, [data-add]")).toBeNull();
+  await act(async () => source.set({ ...a, syncing: true }));
+  expect(wallOf(box)).toContain(data.PHOTO);
+  expect(wallOf(box)).not.toContain(data.LOOSE);
+  expect(box.querySelector(".ar-sp-count")).toBeNull();
+  await act(async () => source.set(a));
+  await moveTo(`e/${short(data.TOPIC)}`);
+  expect(box.querySelector(".ar-none")?.textContent).toBe(missing);
+  expect(box.querySelector(".ar-wall, [data-add]")).toBeNull();
+});
+
+test("a contributor can add to an empty event offline and cannot change the destination", async () => {
+  const asked: unknown[][] = [];
+  const submitGuestItem = vi.fn();
+  const box = await page(`e/${short(data.QUIET)}`, {}, undefined, asked, { online: () => false, submitGuestItem });
+  expect(box.querySelector(".ar-add-b")?.textContent).toBe(appWords("archive")("Upload Materials"));
+  expect(box.querySelector(".ar-add-b")?.getAttribute("data-add")).toBe(data.QUIET);
+  expect(box.querySelector(".ar-fab [data-add]")?.getAttribute("data-add")).toBe(data.QUIET);
+  await act(async () => click(box, ".ar-add-b"));
+  await settle();
+  expect(document.querySelector(".aa-locked .aa-dest-name")?.textContent).toBe("读书会");
+  expect(document.querySelector(".aa-sel, .aa-guest-note")).toBeNull();
+  await act(async () => type(document.querySelector(".aa-in") as HTMLTextAreaElement, "现场合影"));
+  await act(async () => click(document, ".aa-go"));
+  await settle();
+  expect(added(asked).at(-1)?.slice(0, 4)).toMatchObject(["add", data.QUIET, { kind: "text", body: "现场合影" }, false]);
+  expect(submitGuestItem).not.toHaveBeenCalled();
+  await moveTo(`e/${short(data.EVENT)}`);
+  expect(document.querySelector(".aa-sheet")).toBeNull();
+});
+
+test("only a public, approved event offers a guest upload, even if the viewer can add to another collection", async () => {
+  const a = archiveOf({ me: "", empty: true });
+  const chan = a.chans.get(data.EVENT);
+  if (!chan?.ev) throw new Error("Missing event");
+  const visitor = { ...chan, may: { add: false, file: false } };
+  const ev = { ...chan.ev, guestUpload: true as const };
+  const snapshot = (c: Chan): Archive => ({
+    ...a,
+    chans: new Map(a.chans).set(c.id, c),
+    dests: a.dests.filter((d) => d.id !== c.id),
+  });
+  const source = cell<Archive>(snapshot(visitor));
+  const submitGuestItem = vi
+    .fn<NonNullable<ArchiveProps["submitGuestItem"]>>()
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValue("sent");
+  const asked: unknown[][] = [];
+  const toast = vi.fn();
+  const box = await page(`e/${short(chan.id)}`, {}, undefined, asked, { useArchive: hookOf(source), submitGuestItem, toast });
+  expect(box.querySelector("[data-add]")).toBeNull();
+  const open = snapshot({ ...visitor, ev });
+  for (const blocked of [
+    { ...open, closed: true },
+    snapshot({ ...visitor, ev, pending: true }),
+    snapshot({ ...visitor, ev: { ...ev, state: "cancelled" } }),
+    snapshot({ ...visitor, ev: { ...ev, review: "pending" } }),
+    snapshot({ ...visitor, ev: { ...ev, review: "no" } }),
+  ]) {
+    await act(async () => source.set(blocked));
+    expect(box.querySelector("[data-add]")).toBeNull();
+  }
+  await act(async () => source.set(open));
+  await act(async () => click(box, ".ar-fab [data-add]"));
+  await settle();
+  expect(document.querySelector(".aa-locked .aa-dest-name")?.textContent).toBe(chan.title);
+  expect(document.querySelector(".aa-guest-note")).not.toBeNull();
+  await act(async () => type(document.querySelector(".aa-in") as HTMLTextAreaElement, "Guest notes"));
+  await act(async () => click(document, ".aa-go"));
+  await settle();
+  expect(document.querySelector(".aa-done")?.textContent).toContain("Offline");
+  expect(submitGuestItem.mock.calls[0]).toMatchObject([chan.ref, { kind: "text", body: "Guest notes" }]);
+  await act(async () => click(document, ".aa-done-a button"));
+  await settle();
+  expect(submitGuestItem.mock.calls[1]).toEqual(submitGuestItem.mock.calls[0]);
+  expect(document.querySelector(".aa-sheet")).toBeNull();
+  expect(toast).toHaveBeenCalledWith(appWords("archive")("Sent {n}. They’ll be public once the host approves them.", { n: 1 }));
+  expect(added(asked)).toEqual([]);
+});
+
 test("the person's own page is 我的 with its choice of space; choosing the city's goes to the home", async () => {
   const asked: unknown[][] = [];
   const went: string[] = [];

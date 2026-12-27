@@ -23,6 +23,7 @@ import {
   isCitySelfCredit,
   isCreatorDid,
   isManuscript,
+  isPublicCalendarEvent,
   type LivePackFile,
   type LiveReport,
   liveReportArchiveKey,
@@ -589,6 +590,7 @@ export function fold(city: CityNow, r: Records, how: Fold): World {
       review: e.standing === "on" || e.standing === "cancelled" ? "ok" : e.standing === "pending" ? "pending" : "no",
       state: e.standing === "cancelled" ? "cancelled" : "",
       polis: city.did,
+      ...(isPublicCalendarEvent(e) && e.standing === "on" && !e.archived ? { guestUpload: true } : {}),
       going: new Set(e.approved ?? e.joined),
       here: new Set(e.seen),
     };

@@ -192,6 +192,7 @@ export interface ArcEvent {
   readonly state: "" | "cancelled";
   readonly polis: string;
   readonly scope?: string;
+  readonly guestUpload?: true;
   readonly going: ReadonlySet<string>;
   readonly here: ReadonlySet<string>;
 }

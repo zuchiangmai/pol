@@ -1404,7 +1404,17 @@ function city() {
     let updates = 0;
     const publish = (keepPrevious = false) => {
       if (!keepPrevious) network.clear();
-      for (const path of ["/", "/health", "/health/", "/health/more", "/@alice", "/events/day-k1a2b3/upload", "/events/k1a2b3/upload/"]) {
+      for (const path of [
+        "/",
+        "/health",
+        "/health/",
+        "/health/more",
+        "/@alice",
+        "/events/day-k1a2b3/upload",
+        "/events/k1a2b3/upload/",
+        "/archive/e/day-aabbccddee",
+        "/archive/e/aabbccddee/",
+      ]) {
         network.set(path, new Response(html, { headers: { "Content-Type": "text/html" } }));
       }
       for (const path of [...core, ...Object.values(modules).flat()]) {
@@ -1819,10 +1829,19 @@ test("browser reload, event uploads, /health and /@handle routes serve a newly d
   expect(await a.load("/", { isReloadNavigation: true })).toBe(b.html);
   expect(a.updates()).toBe(2);
 
-  for (const livePath of ["/health", "/health/", "/health/more", "/events/day-k1a2b3/upload", "/events/k1a2b3/upload/"]) {
+  for (const livePath of [
+    "/health",
+    "/health/",
+    "/health/more",
+    "/events/day-k1a2b3/upload",
+    "/events/k1a2b3/upload/",
+    "/archive/e/day-aabbccddee",
+    "/archive/e/aabbccddee/",
+  ]) {
     expect(await a.load(livePath, true)).toBe(b.html);
   }
   expect(await a.load("/@alice", true)).toBeUndefined();
+  expect(await a.load("/archive/e/offline", true)).toBe(a.html);
   expect(await c.stored.get("/")?.clone().text()).toBe(a.html);
 
   await b.install();

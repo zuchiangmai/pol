@@ -1259,7 +1259,47 @@ test("pol-head/page injects #pol-config with the operated city DID and configure
   expect(crawlerHtml).not.toContain('id="pol-config"');
 });
 
-test("only event upload links use the independent page, with the runtime city and no indexing", async () => {
+test("a public Archive event sends a scoped guest page without changing crawler, full app or other routes", async () => {
+  await start({ page: BUILT }, PAGE, PAGE.replace("index-AbCdEf12.js", "guest.js"));
+  const route = "/archive/e/sample-abcdef1234";
+  const gallery = {
+    event: "host~sample",
+    title: "An event </script><script>untrusted()</script>",
+    items: [
+      { title: "Photo", href: "/archive/b/picture-abcdef1234", photo: "/.well-known/rasl/photo", preview: "/.well-known/rasl/small" },
+    ],
+  };
+  host?.ctx.on(
+    "head/preview",
+    async (path) =>
+      path === route
+        ? {
+            title: gallery.title,
+            description: "Meetup",
+            article: false,
+            canonicalPath: route,
+            gallery,
+          }
+        : undefined,
+    true,
+  );
+  const html = await text(page(route));
+  expect(html).toContain("guest.js");
+  expect(html).toContain('id="pol-config"');
+  expect(html).toContain('rel="preload" as="image" href="/.well-known/rasl/small"');
+  expect(html).not.toContain("<script>untrusted()");
+  expect(JSON.parse(/id="event-gallery">([^<]+)<\/script>/.exec(html)?.[1] ?? "")).toEqual(gallery);
+  for (const path of [`${route}?full=1`, "/archive/e/missing", "/archive", "/archive/b/photo"]) {
+    const fallback = await text(page(path));
+    expect(fallback).toContain("index-AbCdEf12.js");
+    expect(fallback).not.toContain("event-gallery");
+  }
+  const bot = await text(page(route, "Googlebot"));
+  expect(bot).not.toContain("guest.js");
+  expect(bot).not.toContain("event-gallery");
+});
+
+test("event upload links use the independent page, with the runtime city and no indexing", async () => {
   await start({ page: BUILT }, PAGE, PAGE.replace("index-AbCdEf12.js", "guest.js"));
   const previews: string[] = [];
   host?.ctx.on(

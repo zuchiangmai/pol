@@ -502,7 +502,10 @@ async function page(event) {
     event.request.cache === "reload" ||
     event.request.cache === "no-store";
   const liveRoute =
-    url.pathname === "/health" || url.pathname.startsWith("/health/") || /^\/events\/[a-z0-9_-]+\/upload\/?$/.test(url.pathname);
+    url.pathname === "/health" ||
+    url.pathname.startsWith("/health/") ||
+    /^\/events\/[a-z0-9_-]+\/upload\/?$/.test(url.pathname) ||
+    /^\/archive\/e\/[a-z0-9_-]+\/?$/.test(url.pathname);
   const preview = liveRoute || isReload;
   if (kept && !preview) return kept;
   const timeoutMs = kept ? 1500 : 3000;

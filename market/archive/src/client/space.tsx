@@ -244,20 +244,18 @@ export function SpacePage({
   const c = w.here;
   const hereId = c?.id ?? "";
   const hereMember = !!c?.member;
-  const rows = useMemo(() => {
-    if (who !== null) return personRows(w, who);
-    return cityRows(w, { here: w.here, me: w.me });
-  }, [w, who]);
-  const blocks = useMemo(
-    () =>
-      who !== null
-        ? personBlocks(w, who, Boolean(w.me) && who === w.me)
-        : cityBlocks(w, hereId ? { id: hereId, member: hereMember } : null),
-    [w, who, hereId, hereMember],
-  );
   const eventChan = event ? w.chans.get(event) : undefined;
   const onEvent = eventChan?.kind === "event" ? eventChan : undefined;
-  const eventItems = useMemo(() => (onEvent ? itemsOf(w, onEvent) : []), [w, onEvent]);
+  const rows = useMemo(() => {
+    if (onEvent) return [rowOf(w, onEvent)];
+    if (who !== null) return personRows(w, who);
+    return cityRows(w, { here: w.here, me: w.me });
+  }, [w, who, onEvent]);
+  const blocks = useMemo(() => {
+    if (onEvent) return itemsOf(w, onEvent);
+    if (who !== null) return personBlocks(w, who, Boolean(w.me) && who === w.me);
+    return cityBlocks(w, hereId ? { id: hereId, member: hereMember } : null);
+  }, [w, who, hereId, hereMember, onEvent]);
   const autoBlocks = who === null && !look.viewPicked && !rows.some((r) => r.topic) && blocks.length > 0;
   const view = onEvent || autoBlocks ? "blocks" : look.view;
   const leaveEvent = (): void => {
@@ -326,10 +324,8 @@ export function SpacePage({
   }, [blocks, w.chans]);
 
   const filteredBlocks = useMemo(() => {
-    const from = onEvent ? eventItems : blocks;
-    if (onEvent) return from;
-    if (!dayFilter && !localEvent) return from;
-    return from.filter((b: Block) => {
+    if (onEvent || (!dayFilter && !localEvent)) return blocks;
+    return blocks.filter((b: Block) => {
       if (localEvent) {
         const bEvs = blockEventMeta.eventsByBlock.get(b.id) ?? [];
         if (!bEvs.includes(localEvent)) return false;
@@ -340,7 +336,7 @@ export function SpacePage({
       }
       return true;
     });
-  }, [blocks, eventItems, onEvent, localEvent, dayFilter, blockEventMeta]);
+  }, [blocks, onEvent, localEvent, dayFilter, blockEventMeta]);
 
   const cells = useMemo(() => {
     if (who === null) return cityWall(filteredBlocks, effectiveOnEvent);
@@ -433,7 +429,7 @@ export function SpacePage({
         </div>
         {search}
       </header>
-    ) : c ? (
+    ) : c && !onEvent ? (
       <header className="ar-sp-head">
         <CityMark c={c} size={48} />
         <div className="ar-sp-name">
@@ -591,11 +587,10 @@ export function SpacePage({
       </div>
     ) : null;
 
-  const pool = onEvent ? eventItems : blocks;
   const blocksView = (
     <>
       {onEvent ? <EventOn c={onEvent} clear={leaveEvent} t={t} /> : null}
-      {pool.length ? (
+      {blocks.length ? (
         <div className="ar-sp-blocks">
           <div className="ar-sp-look">
             {onEvent ? null : blocksFilterBar}

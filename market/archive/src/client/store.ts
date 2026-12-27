@@ -12,6 +12,7 @@ import type {
   TranscriptMode,
   TranslateProgress,
 } from "../model.ts";
+import type { GuestActions } from "./guest-actions.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
 import type { openingPages } from "./lib/opening-pages.ts";
@@ -108,6 +109,7 @@ export interface Shown {
 }
 
 export interface ArchiveFace {
+  readonly submitGuestItem?: GuestActions["submit"];
   readonly hooks: {
     readonly archive: Source<Archive>;
     readonly pref: Source<ArchivePref>;

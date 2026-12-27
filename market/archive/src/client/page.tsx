@@ -10,6 +10,7 @@ import { type Archive, type Block, type Chan, isCommunityCollection } from "../m
 import { type AddApi, AddSheet } from "./add.tsx";
 import { designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk } from "./block.tsx";
+import { GuestSheet } from "./guest-sheet.tsx";
 import { BlockLayer } from "./layer.tsx";
 import { autoFact, autoLine } from "./lib/auto.ts";
 import { withCityName } from "./lib/city-name.ts";
@@ -63,12 +64,12 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const pref = usePref((p) => p);
   const names = useNames((n) => n);
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
-  const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const title = useApps((apps) => apps.find((a) => a.name === "archive")?.title ?? "archive");
   const parts = (sub || "").split("/");
   const rawInChan = parts[0] === "c" && parts[2] === "b" && (parts[1] ?? "") !== "" ? (parts[1] ?? "") : "";
   const inChan = rawInChan ? resolveChanId(w, rawInChan, chanCodes) : "";
   const kind = rawInChan ? "b" : (parts[0] ?? "");
+  const blockCodes = useMemo(() => (kind === "b" ? blockCodesOf(w) : undefined), [kind, w]);
   const rawTarget = rawInChan ? (parts[3] ?? "") : (parts[1] ?? "");
   const id =
     kind === "c" || kind === "e"
@@ -96,10 +97,6 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const under = layered ? "c" : kind;
   const underId = layered ? inChan : id;
   const base = layered ? `c/${inChan}` : sub;
-  useLayoutEffect(() => {
-    void base;
-    if (frame.current) frame.current.scrollTop = 0;
-  }, [base]);
   const opener = useRef<HTMLElement | null>(null);
   const layeredWas = useRef(layered);
   useEffect(() => {
@@ -138,8 +135,14 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const [adding, setAdding] = useState<{
     readonly dest: string;
     readonly n: number;
+    readonly guest?: true;
     readonly initial?: IntakeItem[];
   } | null>(null);
+  useLayoutEffect(() => {
+    void base;
+    if (frame.current) frame.current.scrollTop = 0;
+    setAdding(null);
+  }, [base]);
   const [sheet, setSheet] = useState<SheetAsk | null>(null);
   const over = useRef(false);
   over.current = !!adding || !!sheet;
@@ -185,7 +188,9 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   };
   const c = w.here;
   const mine = kind === "u" && w.me !== "" && id === w.me;
-  const byEvent = kind === "e" ? id : "";
+  const byEvent = kind === "e";
+  const target = under === "c" || byEvent ? w.chans.get(underId) : undefined;
+  const chan = byEvent && target?.kind !== "event" ? undefined : target;
   const space = root ? spaceOf(pref, w.me, c) : byEvent ? "city" : mine ? "me" : null;
   const pickSpace = (to: "me" | "city"): void => {
     void props.setPref("space", to).catch(() => undefined);
@@ -211,7 +216,15 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   };
   const coldSyncing = !w.read;
   const page =
-    under === "c" ? (
+    byEvent && !chan ? (
+      <div className="ar-space">
+        {coldSyncing || w.syncing ? (
+          <SectionSkeleton variant="cards" rows={4} label={title} />
+        ) : (
+          <p className="ar-none">{t("Event or collection not found")}</p>
+        )}
+      </div>
+    ) : under === "c" ? (
       coldSyncing ? (
         <div className="ar-space">
           <SectionSkeleton variant="cards" rows={4} label={title} />
@@ -266,7 +279,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         who={who}
         openCreator={openCreator}
         tabs={wide ? null : tabs}
-        event={byEvent}
+        event={byEvent ? id : ""}
         pickEvent={pickEvent}
         canNew={!coldSyncing && !closed && !!w.me && (who !== null ? who === w.me : !c || c.steward)}
         onNew={() => ask({ kind: "channel", owner: who === null && c ? c.id : w.me })}
@@ -284,17 +297,20 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         t={t}
       />
     );
-  const chan = under === "c" || byEvent ? w.chans.get(underId) : undefined;
-  const addHere = chan?.may.add ? chan.id : undefined;
-  const canAddSome = w.dests.some((d) => d.open);
+  const openEvent = byEvent && w.read && !w.closed && !chan?.pending && chan?.ev?.review === "ok" && chan.ev.state !== "cancelled";
+  const addHere = chan?.may.add && (!byEvent || openEvent) ? chan.id : undefined;
+  const guest = openEvent && !addHere && chan?.ev?.guestUpload ? props.submitGuestItem : undefined;
+  const destination = addHere ?? (guest ? chan?.id : undefined);
+  const canAddSome = !byEvent && w.dests.some((d) => d.open);
   const add =
-    under !== "b" && (under !== "u" || mine) && (addHere || canAddSome)
-      ? () => setAdding((was) => ({ dest: addHere ?? "", n: (was?.n ?? 0) + 1 }))
+    under !== "b" && (under !== "u" || mine) && (destination || canAddSome)
+      ? () => setAdding((was) => ({ dest: destination ?? "", n: (was?.n ?? 0) + 1, ...(guest ? { guest: true } : {}) }))
       : null;
+  const addLabel = byEvent ? t("Upload Materials") : t("Add Items");
   const addButton = add ? (
-    <button type="button" className="ar-add-b" data-add={addHere || ""} onClick={add}>
+    <button type="button" className="ar-add-b" data-add={destination ?? ""} onClick={add}>
       <PlusIcon />
-      <span>{t("Add Items")}</span>
+      <span>{addLabel}</span>
     </button>
   ) : null;
   const dropHere = wide && !layered && addHere ? addHere : "";
@@ -455,23 +471,39 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
           {page}
           {add && !picking ? (
             <div className="ar-fab">
-              <button type="button" className="btn primary" data-add={addHere || ""} onClick={add}>
+              <button type="button" className="btn primary" data-add={destination ?? ""} onClick={add}>
                 <PlusIcon />
-                {t("Add Items")}
+                {addLabel}
               </button>
             </div>
           ) : null}
         </div>
-        {adding && !closed ? (
+        {adding?.guest && guest && chan && adding.dest === chan.id ? (
+          <GuestSheet
+            key={chan.ref}
+            event={chan.ref}
+            title={chan.title}
+            submit={guest}
+            preview={props.preview}
+            unpreview={props.unpreview}
+            onClose={() => setAdding(null)}
+            onAdded={(n) => {
+              setAdding(null);
+              toast(t("Sent {n}. They’ll be public once the host approves them.", { n }));
+            }}
+            t={t}
+          />
+        ) : adding && !adding.guest && !closed && (!byEvent || adding.dest === addHere) ? (
           <AddSheet
             key={adding.n}
+            locked={byEvent}
             api={addApi}
             dest={adding.dest}
             {...(adding.initial ? { initial: adding.initial } : {})}
             onClose={() => setAdding(null)}
             onSee={(to, href) => {
               setAdding(null);
-              go(href ?? chanHrefById(w, to, chanCodes));
+              go(href ?? (byEvent && chan ? eventMatsHref(w, chan, chanCodes) : chanHrefById(w, to, chanCodes)));
             }}
             tidy={tidyOptions(w, pref, props.setPref)}
             t={t}

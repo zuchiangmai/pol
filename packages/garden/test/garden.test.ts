@@ -1006,6 +1006,89 @@ function webpVp8x(w: number, h: number): Uint8Array {
   return Uint8Array.from(b);
 }
 
+test("public archive galleries follow visible event placements, including empty events and removals", async () => {
+  await start();
+  const author = await person();
+  await signIn(author);
+  const ref = (key: string) => `${author.did}~${key}`;
+  const path = (key: string) => `/archive/e/${toHex(sha256(utf8(ref(key)))).slice(0, 10)}`;
+  const gallery = async (key: string) => (await host.ctx.bail("head/preview", path(key)))?.gallery;
+  const photo = (key: string, event: string, extra: ValueMap = {}) => {
+    const cid = blobCid(utf8(key));
+    return {
+      type: "arc/file",
+      key,
+      to: city,
+      body: {
+        kind: "image",
+        title: key,
+        event,
+        file: {
+          cid: cid.toString(),
+          type: "image/webp",
+          size: key.length,
+          blob: { $type: "blob", ref: cid, mime: "image/webp", size: key.length },
+        },
+        ...extra,
+      },
+    };
+  };
+  await granted(["ev/event", "arc/file", "arc/mark", "arc/connect", "arc/item"], async (s) => {
+    for (const [key, scope] of [
+      ["talk", "public"],
+      ["other", "public"],
+      ["invite", "link"],
+      ["members", "polis"],
+    ] as const) {
+      await s.write({
+        type: "ev/event",
+        key,
+        to: city,
+        body: { title: key, scope, start: 1_796_000_000_000, end: 1_796_003_600_000, place: "Hall", about: "" },
+      });
+    }
+    await vi.waitFor(async () => expect(await gallery("talk")).toEqual({ event: ref("talk"), title: "talk", items: [] }));
+    expect(await gallery("invite")).toBeUndefined();
+    expect(await gallery("members")).toBeUndefined();
+    expect((await host.ctx.bail("head/preview", `/events/${encodeURIComponent(ref("talk"))}`))?.gallery).toBeUndefined();
+    await s.write(photo("photo", ref("talk")));
+    await s.write(photo("private", ref("talk"), { private: true }));
+    await s.write(photo("hidden", ref("talk")));
+    await s.write({ type: "arc/mark", key: ref("hidden"), to: city, body: { to: "hide" } });
+    await s.write(photo("other-photo", ref("other")));
+    await s.write(photo("shared", ref("other")));
+    await s.write({ type: "arc/connect", key: "add", to: city, body: { chan: ref("talk"), to: ref("shared") } });
+    await s.write({
+      type: "arc/item",
+      key: "notes",
+      to: city,
+      body: { kind: "note", event: ref("talk"), title: "Notes", text: "Full notes" },
+    });
+    await vi.waitFor(async () => {
+      const items = (await gallery("talk"))?.items;
+      expect(items?.map((item) => item.title).sort()).toEqual(["Notes", "photo", "shared"]);
+      expect(items?.find((item) => item.title === "photo")).toEqual({
+        title: "photo",
+        href: `/archive/b/photo-${toHex(sha256(utf8(ref("photo")))).slice(0, 10)}`,
+        photo: `/.well-known/rasl/${blobCid(utf8("photo"))}`,
+      });
+      expect(items?.find((item) => item.title === "Notes")).toEqual({ title: "Notes", href: expect.stringMatching(/^\/archive\/b\//) });
+    });
+    await s.write({ type: "arc/connect", key: "remove", to: city, body: { chan: ref("talk"), to: ref("photo"), off: true } });
+    await vi.waitFor(async () => expect((await gallery("talk"))?.items.map((item) => item.title).sort()).toEqual(["Notes", "shared"]));
+  });
+  const attendee = await person();
+  await signIn(attendee, false);
+  await granted(["ev/join", "arc/file"], async (s) => {
+    await s.write({ type: "ev/join", key: ref("talk"), to: city, body: {}, confirmed: true });
+    await s.write({ ...photo("submitted", ref("talk")), confirmed: true });
+  });
+  expect((await gallery("talk"))?.items.map((item) => item.title).sort()).toEqual(["Notes", "shared"]);
+  await signIn(author, false);
+  await granted(["arc/mark"], (s) => s.write({ type: "arc/mark", key: `${attendee.did}~submitted`, to: city, body: { to: "open" } }));
+  await vi.waitFor(async () => expect((await gallery("talk"))?.items.some((item) => item.title === "submitted")).toBe(true));
+});
+
 test("WebP cover images and public /events and /archive/e pages emit rich Twitter/OpenGraph previews", async () => {
   await start({}, '<html><head><title>Default</title><link rel="icon" href="/icon.png"></head><body></body></html>');
   const issuer = await person();

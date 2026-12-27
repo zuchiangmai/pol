@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type ArchiveMaterialItem,
   archiveMaterialsUnit,
+  archivePublicPlacements,
   archiveSlugTitleOf,
   articleWorkGroupKey,
   calendarFromHeld,
@@ -27,6 +28,7 @@ import {
   heldInCidOrder,
   inspectGardenSiteRoutes,
   isCreatorDid,
+  isPublicCalendarEvent,
   isPublicOriginalArticleCandidate,
   isValidFeedPostKey,
   type Manuscript,
@@ -62,7 +64,19 @@ import { compareCid, EMPTY_PATHS, entriesOf, latest, type Paths } from "@pol/con
 import type { HeldRecord } from "@pol/contract/records";
 import { recordCodeMap, recordSlug, resolveRecordSlug } from "@pol/contract/routes";
 import type { PersonStore, Storage } from "@pol/host";
-import { Cid, type CityState, decode, type Header, heldAt, INVITE_TYPE, type OfficeTerm, ROLE_TYPE, toHex, type ValueMap } from "@pol/zu";
+import {
+  Cid,
+  type CityState,
+  decode,
+  type Header,
+  heldAt,
+  INVITE_TYPE,
+  type OfficeTerm,
+  RAW,
+  ROLE_TYPE,
+  toHex,
+  type ValueMap,
+} from "@pol/zu";
 import { feedRoutePreview, feedSitemapEntries, type IndexedFeedPost } from "./feed-seo.ts";
 import {
   BCP47_LANG,
@@ -204,7 +218,7 @@ export interface PublicOriginalArticleCache {
 export interface PublicIndex {
   readonly visibleEvents: readonly Happening[];
   readonly eventCodes: ReadonlyMap<string, string>;
-  readonly eventChannels: readonly { readonly id: string; readonly ev: Happening }[];
+  readonly eventChannels: readonly { readonly id: string; readonly ev: Happening; readonly blocks: readonly BlockEntry[] }[];
   readonly eventChannelCodes: ReadonlyMap<string, string>;
   readonly topicChannels: readonly { readonly id: string; readonly rawId: string; readonly title: string; readonly at: number }[];
   readonly topicChannelCodes: ReadonlyMap<string, string>;
@@ -646,7 +660,9 @@ export function buildPublicIndex(
 
   const eventByRef = new Map(visibleEvents.map((e) => [e.ref, e]));
   const eventCodes = recordCodeMap(visibleEvents.map((e) => e.ref));
-  const eventChannels = visibleEvents.map((ev) => ({ id: sha256Hex(ev.ref), ev }));
+  const eventChannels = visibleEvents.map((ev) => ({ id: sha256Hex(ev.ref), ev, blocks: [] as BlockEntry[] }));
+  const eventBlocks = new Map(eventChannels.map((c) => [c.ev.ref, c.blocks]));
+  const placements = eventBlocks.size ? archivePublicPlacements(held, view, happenings, v02.here) : undefined;
   const eventChannelCodes = recordCodeMap(eventChannels.map((c) => c.id));
   const topicChannels = channels
     .filter((c) => c.kind === "topic" && c.public !== false)
@@ -665,6 +681,10 @@ export function buildPublicIndex(
     blocks.push(entry);
     blockByItemId.set(item.id, entry);
     blockByRef.set(item.ref, entry);
+    const { by, key, type, blockRef } = item.origin;
+    for (const event of placements?.(by, [blockRef, item.ref, ref(by, key)], item.sourceEvent, type) ?? []) {
+      eventBlocks.get(event.ref)?.push(entry);
+    }
   }
   const blockCodes = recordCodeMap(blocks.map((b) => b.id));
   const deckRefCounts = new Map<string, number>();
@@ -1102,8 +1122,25 @@ export function resolveWorkImageSrc(
   return cid ? `${cleanBase}/.well-known/rasl/${cid}` : undefined;
 }
 
-function firstEventMaterial(index: PublicIndex, eventRef: string): readonly ArchiveMaterialItem[] {
-  return index.materials.filter((m) => m.sourceEvent === eventRef || m.eventRef === eventRef);
+function galleryImage(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  try {
+    const cid = Cid.parse(value);
+    return cid.codec === RAW ? `/.well-known/rasl/${cid}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function galleryItem({ id, item }: BlockEntry, codes: ReadonlyMap<string, string>) {
+  const photo = item.kind === "image" ? galleryImage(item.fileCid ?? item.cid) : undefined;
+  const preview = galleryImage(item.kind === "image" ? item.posterCid : itemImageCid(item));
+  return {
+    title: cleanText(item.title, 200),
+    href: `/archive/b/${recordSlug(id, item.title, codes)}`,
+    ...(photo ? { photo } : {}),
+    ...(preview && preview !== photo ? { preview } : {}),
+  };
 }
 
 export async function loadPictureByCid(cidText: string | undefined, readBlob: ReadBlobBytes): Promise<Picture | undefined> {
@@ -1636,10 +1673,9 @@ export async function buildPublicSitemapEntries(
   }
 
   for (const ec of index.eventChannels) {
-    const mats = firstEventMaterial(index, ec.ev.ref);
-    if (mats.length === 0) continue;
+    if (ec.blocks.length === 0) continue;
     const slug = recordSlug(ec.id, ec.ev.body.title, index.eventChannelCodes);
-    const maxAt = mats.reduce((m, x) => Math.max(m, x.at), ec.ev.at);
+    const maxAt = ec.blocks.reduce((m, x) => Math.max(m, x.item.at), ec.ev.at);
     const lastmod = isoDateOf(maxAt);
     entries.push({ path: `/archive/e/${slug}`, ...(lastmod ? { lastmod } : {}) });
   }
@@ -1909,7 +1945,7 @@ export async function publicRoutePreview(
       const meta = await resolveBlockWorkMeta(b, index, readBlob, cache, city);
       if (meta.indexed) works.push({ primaryPath: meta.primaryPath, title: meta.defaultTitle });
     }
-    const eventCollections = index.eventChannels.filter((ec) => firstEventMaterial(index, ec.ev.ref).length > 0).slice(0, 30);
+    const eventCollections = index.eventChannels.filter((ec) => ec.blocks.length > 0).slice(0, 30);
 
     const htmlParts = [renderBreadcrumbsHtml(breadcrumbs), `<h1>Archive</h1>`, `<p>${escapeHtml(description)}</p>`];
     const mdSections: string[] = [description];
@@ -1995,6 +2031,7 @@ export async function publicRoutePreview(
 
   const renderEventDetail = async (
     ev: Happening,
+    blocks: readonly BlockEntry[],
     canonicalPath: string,
     sectionParent: BreadcrumbItem,
     cids: readonly (string | undefined)[],
@@ -2019,8 +2056,7 @@ export async function publicRoutePreview(
     ];
 
     const linkedWorks: { readonly primaryPath: string; readonly title: string }[] = [];
-    for (const b of index.blocks) {
-      if (b.item.sourceEvent !== ev.ref && b.item.eventRef !== ev.ref) continue;
+    for (const b of blocks) {
       if (b.item.workKind !== "recap" && b.item.workKind !== "article") continue;
       const meta = await resolveBlockWorkMeta(b, index, readBlob, cache, city);
       if (meta.indexed) linkedWorks.push({ primaryPath: meta.primaryPath, title: meta.defaultTitle });
@@ -2179,10 +2215,10 @@ export async function publicRoutePreview(
     if (!slug || RESERVED_EVENT_SEGMENTS.has(slug)) return undefined;
     const ev = resolveEventSlug(slug, index.visibleEvents, index.eventCodes);
     if (!ev) return undefined;
-    const mats = firstEventMaterial(index, ev.ref);
-    const cids = [ev.body.coverFile ? fileCid(ev.body.coverFile) : undefined, ...mats.map(itemImageCid)];
+    const blocks = index.eventChannels.find((c) => c.ev.ref === ev.ref)?.blocks ?? [];
+    const cids = [ev.body.coverFile ? fileCid(ev.body.coverFile) : undefined, ...blocks.map((b) => itemImageCid(b.item))];
     const canonicalPath = `/events/${eventSlug(ev, index.eventCodes)}`;
-    return renderEventDetail(ev, canonicalPath, { name: "Events", path: "/events" }, cids);
+    return renderEventDetail(ev, blocks, canonicalPath, { name: "Events", path: "/events" }, cids);
   }
 
   if (segments[0] === "archive" && segments[1] === "e" && segments.length === 3) {
@@ -2196,7 +2232,7 @@ export async function publicRoutePreview(
     );
     if (!match) return undefined;
     const ev = match.ev;
-    const mats = firstEventMaterial(index, ev.ref);
+    const mats = match.blocks.map((b) => b.item);
     let lead: string | undefined;
     for (const m of mats) {
       const firstEd = defaultEditionOf(m) ?? m.deck?.articles[0];
@@ -2211,7 +2247,18 @@ export async function publicRoutePreview(
     const desc = lead || mats.find((m) => m.excerpt)?.excerpt || ev.body.about || ev.body.place;
     const cids = [...mats.map(itemImageCid), ev.body.coverFile ? fileCid(ev.body.coverFile) : undefined];
     const canonicalPath = `/archive/e/${recordSlug(match.id, ev.body.title, index.eventChannelCodes)}`;
-    return renderEventDetail(ev, canonicalPath, { name: "Archive", path: "/archive" }, cids, desc, mats.length === 0);
+    const result = await renderEventDetail(
+      ev,
+      match.blocks,
+      canonicalPath,
+      { name: "Archive", path: "/archive" },
+      cids,
+      desc,
+      mats.length === 0,
+    );
+    if (!result || ev.archived || ev.standing !== "on" || !isPublicCalendarEvent(ev)) return result;
+    const gallery = { event: ev.ref, title: result.page.title, items: match.blocks.map((b) => galleryItem(b, index.blockCodes)) };
+    return { ...result, page: { ...result.page, gallery } };
   }
 
   if (segments[0] === "archive" && segments[1] === "c" && segments.length === 3) {
