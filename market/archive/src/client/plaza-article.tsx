@@ -254,7 +254,7 @@ function Published({
         lang={lang}
         d={deck}
         Slide={Slide}
-        pageName={(n) => (n ? t("Page {n}", { n }) : t("No slide"))}
+        pageName={(n) => t("Page {n}", { n })}
         t={t}
       />
     </div>
