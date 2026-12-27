@@ -441,6 +441,7 @@ function Entry({
   const review = inbox && w.me && c.ev && ((c.ev.hosts ?? [c.ev.host]).includes(w.me) || w.cities.get(c.city)?.coordinators.has(w.me));
   const kinds = kindsLine(items, t);
   const publicWorks = !summaryOnly && p.surface === "public" && p.phase === "after" && items.some((b) => b.kind === "recap");
+  const label = publicWorks ? t("All Materials") : t("Material");
   return (
     <>
       {(!summaryOnly || items.length > 0 || waiting > 0) && (
@@ -453,7 +454,7 @@ function Entry({
               {publicWorks || summaryOnly ? <Folder aria-hidden="true" /> : <Peek items={items} useFile={useFile} />}
               <span className="arc-mat-t">
                 <span className="arc-mat-n">
-                  <span className="arc-mat-label">{publicWorks ? t("All Materials") : t("Material")}</span>
+                  {summaryOnly ? <span className="arc-mat-label">{label}</span> : label}
                   <span className="m">{publicWorks ? kinds : t("{n, plural, one {# item} other {# items}}", { n: items.length })}</span>
                   {waiting ? <span className="m">{t("{n} awaiting approval", { n: waiting })}</span> : null}
                 </span>
