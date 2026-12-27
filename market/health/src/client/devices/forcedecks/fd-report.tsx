@@ -10,11 +10,10 @@ import { Delta } from "../delta.tsx";
 import { deviceTitle } from "../registry.tsx";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
+import { TRACKED } from "../tracked.ts";
 import { deltaOf, type FdSession, figureOf, KEY, readingsOf, startOf, zoneOf } from "./fd-model.ts";
 
 const t = domain("health");
-
-const JUMP_NOISE = { share: 0.07 };
 
 const keyOf = (s: FdSession): string => `${s.device}|${s.test}|${startOf(s)}`;
 const testLabel = (test: string) => (test === "cmj" ? t("Countermovement jump (CMJ)") : test.toUpperCase());
@@ -85,10 +84,7 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
             <ChangeCard
               lines={[{ key: "cmj", label: t("Jump height"), readings: readingsOf(list, at, KEY.cmj as string) }]}
               latest={at === 0}
-              pick="best"
-              noise={JUMP_NOISE}
-              unit="cm"
-              digits={1}
+              rule={TRACKED.fd}
             />
           ) : null}
           <section className="h-sec" aria-label={testLabel(cur.test)}>

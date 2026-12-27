@@ -5,11 +5,11 @@ import { useEffect, useRef, useState } from "react";
 import { daysBetween, localToday, useToday } from "../day.ts";
 import { DeviceIcon } from "../devices/device-icon.tsx";
 import { DEVICES, deviceTitle, KINDS, type Kind } from "../devices/registry.tsx";
-import type { Figure } from "../devices/visit/outcome.ts";
 import { Stamp } from "../devices/visit/stamp.tsx";
 import { type Stamped, type Visits, visitDay } from "../devices/visit/visits.ts";
 import { StampAward } from "./stamp-award.tsx";
 import { keepSeen, wasSeen } from "./stations-seen.ts";
+import type { Track } from "./tracks.ts";
 
 const t = domain("health");
 
@@ -64,7 +64,7 @@ export function CheckIns({
   award,
 }: {
   visits: Visits;
-  heads?: Record<Kind, Figure | null>;
+  heads?: Record<Kind, Track | null>;
   go(path: string): void;
   award?: Award | undefined;
 }) {

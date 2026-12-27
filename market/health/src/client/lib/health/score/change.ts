@@ -27,7 +27,15 @@ function middle(vals: readonly number[]): number {
   return s.length % 2 ? (s[m] as number) : ((s[m - 1] as number) + (s[m] as number)) / 2;
 }
 
-export const errorOf = (noise: Noise, level: number): number => ("fixed" in noise ? noise.fixed : Math.abs(level) * noise.share);
+const errorOf = (noise: Noise, level: number): number => ("fixed" in noise ? noise.fixed : Math.abs(level) * noise.share);
+
+export function heightsOf(vals: readonly number[], noise: Noise): (v: number) => number {
+  const low = Math.min(...vals);
+  const high = Math.max(...vals);
+  const span = Math.max(high - low, 4 * errorOf(noise, (low + high) / 2)) * 1.2 || 1;
+  const floor = (low + high) / 2 - span / 2;
+  return (v) => 100 - ((v - floor) / span) * 100;
+}
 
 export function dailyOf(readings: readonly Reading[], pick: "last" | "best"): Reading[] {
   const sorted = [...readings].sort((a, b) => a.at - b.at);

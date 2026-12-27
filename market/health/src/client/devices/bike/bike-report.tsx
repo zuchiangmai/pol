@@ -9,12 +9,12 @@ import { clockOf } from "../clock.ts";
 import { deviceTitle } from "../registry.tsx";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
+import { TRACKED } from "../tracked.ts";
 import { type Rider, RideVo2, rideVo2, vo2Readings, vo2Text } from "./bike-vo2.tsx";
 
 const t = domain("health");
 
 const GAP_MS = 2_000;
-const VO2_NOISE = { fixed: 2.5 };
 const keyOf = (r: BikeRide): string => `${r.source_id}|${r.start_ms}`;
 const num = (v: number | null | undefined, digits = 0): string =>
   v === null || v === undefined ? "–" : fmt.number(v, { maximumFractionDigits: digits });
@@ -142,10 +142,7 @@ export function BikeReport({
         <ChangeCard
           lines={[{ key: "vo2", label: t("VO2 max"), readings: past }]}
           latest={at === 0}
-          pick="last"
-          noise={VO2_NOISE}
-          unit="mL/kg/min"
-          digits={0}
+          rule={TRACKED.bike}
           note={redone ? t("Earlier rides are worked out again with the same max heart rate, so they compare fairly.") : null}
         />
       ) : null}

@@ -67,7 +67,7 @@ function spoken(card?: Element) {
 it("shows a station's latest result with its unit, also once its stamp has run out", async () => {
   vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ["Date"] });
   const at = (n: number) => new Date(2026, 11, 24 - n, 9).getTime();
-  const fig = (label: string, value: string, unit: string) => ({ label, value, unit });
+  const fig = (label: string, value: string, unit: string) => ({ label, value, unit, days: [] });
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () =>

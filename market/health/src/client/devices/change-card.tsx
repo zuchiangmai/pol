@@ -1,11 +1,12 @@
 import { domain, fmt } from "@pol/locale/words";
 import { type PointerEvent, useId, useState } from "react";
-import { type Change, changeOf, dailyOf, errorOf, type Noise, type Reading } from "../lib/health/score/change.ts";
+import { changeOf, dailyOf, heightsOf, type Reading } from "../lib/health/score/change.ts";
+import { SURE_DAYS, sayOf } from "./change-words.ts";
 import { tested } from "./station-time.ts";
+import type { Tracked } from "./tracked.ts";
 
 const t = domain("health");
 
-const SURE_DAYS = 6;
 const EDGE = 3;
 
 interface Line {
@@ -16,43 +17,18 @@ interface Line {
 
 const dateOf = (r: Reading): string => tested(r.at, r.tz);
 
-function sayOf(c: Change, d: string): string {
-  if (c.days === 2)
-    return c.way === "same"
-      ? t("About the same as last time.")
-      : c.way === "up"
-        ? t("About {d} higher than last time.", { d })
-        : t("About {d} lower than last time.", { d });
-  if (c.days < SURE_DAYS)
-    return c.way === "same"
-      ? t("About the same as before.")
-      : c.way === "up"
-        ? t("About {d} higher than before.", { d })
-        : t("About {d} lower than before.", { d });
-  return c.way === "same"
-    ? t("About the same as when you started.")
-    : c.way === "up"
-      ? t("About {d} higher than when you started.", { d })
-      : t("About {d} lower than when you started.", { d });
-}
-
 export function ChangeCard({
   lines,
   latest,
-  pick,
-  noise,
-  unit,
-  digits,
+  rule,
   note,
 }: {
   lines: readonly Line[];
   latest: boolean;
-  pick: "last" | "best";
-  noise: Noise;
-  unit: string;
-  digits: number;
+  rule: Tracked;
   note?: string | null;
 }) {
+  const { pick, noise, unit, digits } = rule;
   const id = useId();
   const [picked, setPicked] = useState<number | null>(null);
   const dated = lines.map((line) => ({ ...line, days: dailyOf(line.readings, pick) }));
@@ -79,13 +55,11 @@ export function ChangeCard({
   const all = shown.flatMap((s) => s.days);
   const from = Math.min(...all.map((r) => r.at));
   const to = Math.max(...all.map((r) => r.at));
-  const vals = all.map((r) => r.v);
-  const low = Math.min(...vals);
-  const high = Math.max(...vals);
-  const span = Math.max(high - low, 4 * errorOf(noise, (low + high) / 2)) * 1.2 || 1;
-  const floor = (low + high) / 2 - span / 2;
+  const y = heightsOf(
+    all.map((r) => r.v),
+    noise,
+  );
   const x = (at: number): number => EDGE + ((at - from) / (to - from || 1)) * (100 - 2 * EDGE);
-  const y = (v: number): number => 100 - ((v - floor) / span) * 100;
   const show = (v: number): string => `${fmt.number(v, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${unit}`;
 
   const stamps = [...new Set(all.map((r) => r.at))];

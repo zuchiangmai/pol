@@ -3,12 +3,13 @@ import { Button } from "@pol/ui-kit/button";
 import { AppWindow, FlaskConical, Layers, PencilLine, QrCode, ScanLine, ScanText, SmartphoneNfc } from "lucide-react";
 import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from "react";
 import { type Award, CheckIns } from "./board/check-ins.tsx";
-import { headlinesOf } from "./board/headline.ts";
 import { Today, tilesOf } from "./board/today.tsx";
+import { tracksOf } from "./board/tracks.ts";
 import { BoneCard, BoneRows } from "./bones.tsx";
 import { useToday } from "./day.ts";
 import type { Counts } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
+import type { Rider } from "./devices/bike/bike-vo2.tsx";
 import type { FdSession } from "./devices/forcedecks/fd-model.ts";
 import { visitsOf } from "./devices/visit/book.ts";
 import { latestGroups } from "./latest-groups.ts";
@@ -56,7 +57,7 @@ interface HomeProps {
   roomPast?: ReactNode;
   board?: { key: string; node: ReactNode; full?: boolean }[] | undefined;
   risk?: ReactNode;
-  vo2?: number | null | undefined;
+  rider?: Rider | null | undefined;
   roomLive?: ReactNode;
   award?: Award | undefined;
 }
@@ -234,7 +235,7 @@ export function Home(p: HomeProps) {
       ) : null}
 
       {view === "ready" && p.rows ? (
-        <CheckIns go={p.go} visits={visitsOf(results)} heads={headlinesOf(results, p.vo2)} award={p.award} />
+        <CheckIns go={p.go} visits={visitsOf(results)} heads={tracksOf(results, p.rider)} award={p.award} />
       ) : null}
       {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
 

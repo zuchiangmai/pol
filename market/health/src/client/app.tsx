@@ -7,6 +7,7 @@ import { BikePage } from "./board/bike-page.tsx";
 import { Board, RiskRow, WithHeart } from "./board/board.tsx";
 import { CheckInGuide, guideOf } from "./board/check-in-guide.tsx";
 import { dueStamps } from "./board/check-ins.tsx";
+import { riderOf } from "./board/cvd-data.ts";
 import { CvdPage, hasBoardCard } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
@@ -580,7 +581,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
             board={board}
             risk={heart && hasBoardCard(heart) ? <RiskRow view={heart} go={go} /> : null}
-            vo2={heart === undefined ? undefined : (heart?.bikeVo2?.value ?? null)}
+            rider={heart ? riderOf(heart) : heart}
             award={{
               due,
               hold: asking || !!scanAsk || !!shown || appleSheet || !!editing,

@@ -10,7 +10,8 @@ import { deviceTitle } from "../registry.tsx";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { Choice } from "../station-parts.tsx";
 import { tested } from "../station-time.ts";
-import { compareOf, groupsOf } from "./dynamo-model.ts";
+import { TRACKED } from "../tracked.ts";
+import { compareOf, groupsOf, handReadings } from "./dynamo-model.ts";
 import { movementName } from "./dynamo-movements.ts";
 import { sideText, withUnit } from "./dynamo-self.tsx";
 
@@ -54,13 +55,11 @@ function sidesText(mode: DynamoMode, tests: readonly DynamoTest[]): string {
     .join(" · ");
 }
 
-const GRIP_NOISE = { share: 0.059 };
-
 const hands = (tests: readonly DynamoTest[]) =>
   (["left", "right"] as const).map((side) => ({
     key: side,
     label: sideText(side),
-    readings: tests.flatMap((x) => (x.side === side && x.best !== null ? [{ v: x.best, at: x.start_ms, tz: x.tz_min }] : [])),
+    readings: handReadings(tests, side),
   }));
 
 function verdictText(mode: DynamoMode, stronger: DynamoSide | "even" | null, asym: number | null): string {
@@ -297,9 +296,7 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
               text={(k) => movementName(groups.find((x) => x.key === k)?.movement ?? null)}
             />
           ) : null}
-          {g.movement === "grip" && g.mode === "force" ? (
-            <ChangeCard lines={hands(upTo)} latest={at === 0} pick="best" noise={GRIP_NOISE} unit="N" digits={0} />
-          ) : null}
+          {g.movement === "grip" && g.mode === "force" ? <ChangeCard lines={hands(upTo)} latest={at === 0} rule={TRACKED.dynamo} /> : null}
           <Compare
             mode={g.mode}
             tests={upTo}

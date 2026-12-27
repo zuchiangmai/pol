@@ -29,7 +29,11 @@ const mount = async (node: React.ReactNode) => {
 const card = async (...v: number[]) => {
   const readings = v.map((x, i) => ({ v: x, at: T0 + i * 7 * DAY, tz: 0 }));
   const box = await mount(
-    <ChangeCard lines={[{ key: "a", label: "Muscle", readings }]} latest pick="last" noise={{ fixed: 1 }} unit="kg" digits={1} />,
+    <ChangeCard
+      lines={[{ key: "a", label: "Muscle", readings }]}
+      latest
+      rule={{ noise: { fixed: 1 }, pick: "last", unit: "kg", digits: 1 }}
+    />,
   );
   return { box, said: box.querySelector(".h-chg-l")?.textContent, note: box.querySelector(".h-note")?.textContent };
 };

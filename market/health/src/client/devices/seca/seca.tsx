@@ -8,6 +8,7 @@ import { Delta } from "../delta.tsx";
 import { deviceTitle } from "../registry.tsx";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
+import { TRACKED } from "../tracked.ts";
 import { entryOf, useStampBook } from "../visit/book.ts";
 import { Stamp } from "../visit/stamp.tsx";
 import { dayWord } from "../visit/ticket.tsx";
@@ -43,8 +44,6 @@ const t = domain("health");
 const keyOf = (x: BodyScan): string => `${x.device}|${x.start_ms}`;
 
 const n = (v: number, digits: number) => fmt.number(v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-
-const MUSCLE_NOISE = { share: 0.02 };
 
 const U = { kg: "kg", kgm2: "kg/m²", pct: "%", l: "L", ohm: "Ω", deg: "°", cm: "cm", kcal: "kcal/d", pts: "" } as const;
 
@@ -761,10 +760,7 @@ export function SecaReport({
                 { key: "smm", label: t("Skeletal muscle mass"), readings: numOf(cur, C.smm) === null ? [] : readingsOf(list, at, C.smm) },
               ]}
               latest={at === 0}
-              pick="last"
-              noise={MUSCLE_NOISE}
-              unit={U.kg}
-              digits={1}
+              rule={TRACKED.seca}
             />
           }
         />
