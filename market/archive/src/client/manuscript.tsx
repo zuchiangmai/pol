@@ -62,11 +62,13 @@ interface SheetProps extends TextProps {
 }
 
 function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks"]) {
+  const visible = (b: Block) => b.may.see && b.state === "open" && !b.private && !b.pending && !b.waiting && !b.archived && !b.missingEvent;
+  const publicImage = (b: Block) => b.kind === "image" && !!b.pic && b.picType.startsWith("image/") && visible(b);
+  const internal = (b: Block) => /-(?:fig|img)-\d+$/.test(b.ref);
   const photo = (id: string) => {
     const b = blocks.get(id);
-    if (b?.kind !== "image" || !b.pic || !b.picType.startsWith("image/")) return;
-    if (!b.may.see || b.state !== "open" || b.private || b.pending || b.waiting || b.archived || b.missingEvent) return;
-    if (!b.event && b.by === deck.by && /-(?:fig|img)-\d+$/.test(b.ref) && deck.from.includes(id)) return b;
+    if (!b || !publicImage(b)) return;
+    if (!b.event && b.by === deck.by && internal(b) && deck.from.includes(id)) return b;
     if (!b.inCity) return;
     if (
       deck.event
@@ -114,26 +116,36 @@ function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks
       });
     }
   }
-  const covers = deck.pic && !seen.has(deck.pic) ? fromBlocks.filter((b) => b.pic === deck.pic) : [];
-  let cover: PhotoAsset | undefined = covers.length === 1 ? covers[0] : undefined;
-  if (
-    !cover &&
-    covers.length === 0 &&
-    deck.coverCid &&
-    deck.pic === deck.coverCid &&
-    (!deck.picType || deck.picType.startsWith("image/")) &&
-    !seen.has(deck.coverCid) &&
-    ![...blocks.values()].some((b) => b.kind === "image" && b.id !== deck.id && b.pic === deck.coverCid)
-  ) {
-    cover = {
-      pic: deck.coverCid,
+  function resolveCover(): PhotoAsset | undefined {
+    if (!deck.pic || seen.has(deck.pic) || !visible(deck)) return;
+    const covers = fromBlocks.filter((b) => b.pic === deck.pic);
+    const explicit = deck.pic === deck.coverCid && (!deck.picType || deck.picType.startsWith("image/"));
+    if (covers.length !== 1 && !explicit) return;
+    const otherWork = (b?: Block) => b && b.id !== deck.id && (b.kind === "article" || b.kind === "recap");
+    const sources = new Set<string>();
+    for (const b of blocks.values()) {
+      if (b.kind !== "image" || b.pic !== deck.pic) continue;
+      if (b.from.some((id) => otherWork(blocks.get(id)))) return;
+      if (b.by !== deck.by && (internal(b) || !deck.from.includes(b.id))) return;
+      const detached = explicit && internal(b) && !b.event && !b.inCity && !b.in.length && !b.from.length;
+      if (detached ? !publicImage(b) : !photo(b.id)) return;
+      sources.add(b.id);
+    }
+    if (sources.size) {
+      for (const b of blocks.values()) {
+        if (otherWork(b) && b.from.some((id) => sources.has(id))) return;
+      }
+    }
+    if (covers.length === 1) return covers[0];
+    return {
+      pic: deck.pic,
       picType: deck.picType || "image/jpeg",
       title: article.title ?? deck.title,
       w: deck.w,
       h: deck.h,
     };
   }
-  return { inline, cover };
+  return { inline, cover: resolveCover() };
 }
 
 function manuscriptKeys() {

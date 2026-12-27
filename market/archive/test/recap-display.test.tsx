@@ -820,3 +820,91 @@ test("ManuscriptText recovers legacy -img-N event Recap images without p.cid and
   hostEl.remove();
   device.dispose();
 });
+
+test("a linked or explicit Recap cover never loads when another record for the same CID is restricted or belongs to another work", async () => {
+  const device = start(archiveApp, { city: CITY, me: EDITOR, residents: [EDITOR], now: NOW });
+  const cid = "bafkreisharedfieldnotescover0000000000000000000000000000000";
+  const key = "field-notes-fig-1";
+  device.seed(EDITOR, {
+    type: "arc/file",
+    key,
+    to: CITY,
+    at: NOW - 1000,
+    body: { kind: "image", title: "Field notes", w: 1200, h: 800, file: { cid, type: "image/jpeg", size: 2048 } },
+  });
+  await device.settle();
+  const snap = device.model<ArchiveModel>("archive").sources.archive.getSnapshot();
+  const image = snap.blocks.get(idOf(`${EDITOR}~${key}`));
+  if (!image) throw new Error("Missing field notes image");
+  const deck = {
+    ...image,
+    kind: "recap" as const,
+    id: idOf("work:field-notes"),
+    ref: "work:field-notes",
+    event: idOf(`${HOST}~field-day`),
+    inCity: true,
+    coverCid: cid,
+  };
+  const article = { title: deck.title, sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: "A day in the field." }] }] };
+  const host = document.createElement("div");
+  const reader = createRoot(host);
+  const check = async (label: string, records: readonly (typeof image)[], from: string[], expected: string[]) => {
+    const current = { ...deck, from };
+    const useFile = vi.fn((pic: string) => `blob:${pic}`);
+    await act(async () => {
+      reader.render(
+        <ManuscriptText
+          article={article}
+          deck={current}
+          blocks={new Map([current, ...records].map((b) => [b.id, b]))}
+          useFile={useFile}
+          lang="en"
+          d={null}
+          Slide={() => null}
+          pageName={String}
+          t={(s) => s}
+        />,
+      );
+    });
+    const urls = [...host.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+    expect.soft(urls, label).toEqual(expected);
+    if (!expected.length) expect.soft(useFile.mock.calls.flat(), label).not.toContain(cid);
+  };
+  const alias = { ...image, id: idOf(`${EDITOR}~field-notes-fig-2`), ref: `${EDITOR}~field-notes-fig-2` };
+  const legacy = { ...image, id: idOf(`${EDITOR}~field-notes-img-1`), ref: `${EDITOR}~field-notes-img-1` };
+  const gallery = { ...image, id: "gallery", ref: `${EDITOR}~photo`, event: deck.event, inCity: true };
+  const other = { ...deck, id: idOf("work:report"), ref: "work:report", pic: "", coverCid: "", from: [alias.id] };
+  try {
+    for (const [reason, change] of [
+      ["private", { private: true }],
+      ["hidden", { state: "hide" }],
+      ["dropped", { state: "drop" }],
+      ["pending", { pending: true }],
+      ["waiting", { waiting: true }],
+      ["archived", { archived: true }],
+      ["missing event", { missingEvent: true }],
+      ["inaccessible", { may: { ...image.may, see: false } }],
+      ["invalid media", { picType: "audio/webm" }],
+      ["another author", { by: HOST, ref: `${HOST}~field-notes-fig-2` }],
+      ["another event", { event: "elsewhere", inCity: true }],
+    ] as const) {
+      const blocked = { ...alias, ...change };
+      await check(`explicit cover, ${reason}`, [blocked], [], []);
+      await check(`linked cover, ${reason}`, [image, blocked], [image.id], []);
+    }
+    await check("another work", [alias, other], [], []);
+    await check("another work and a valid source", [other, alias, legacy], [legacy.id], []);
+    await check("photo derived from another work", [{ ...gallery, from: [other.id] }, other], [gallery.id], []);
+    await check("unplaced public file", [{ ...image, ref: `${EDITOR}~photo` }], [], []);
+    await check("outside the city", [{ ...gallery, inCity: false }], [], []);
+    await check("private legacy image", [{ ...legacy, private: true }, image], [image.id], []);
+    await check("linked figure", [image], [image.id], [`blob:${cid}`]);
+    await check("hidden copy after opening", [image, { ...gallery, state: "hide" }], [image.id], []);
+    await check("legacy image", [legacy], [legacy.id], [`blob:${cid}`]);
+    await check("same event public photo", [gallery], [], [`blob:${cid}`]);
+    await check("two linked figures with an explicit cover", [image, legacy], [image.id, legacy.id], [`blob:${cid}`]);
+  } finally {
+    await act(async () => reader.unmount());
+    device.dispose();
+  }
+});
