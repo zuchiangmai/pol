@@ -623,6 +623,44 @@ test("ArticleRead lays the recap out as an article and downloads it as one HTML 
   expect(type).toBe("text/html;charset=utf-8");
 });
 
+test("ArticleRead keeps the untitled opening and links only named or numbered chapters", async () => {
+  const sections = [
+    {
+      slide: 0,
+      t: 0,
+      paragraphs: [
+        { t: 0, text: "Welcome." },
+        { t: 0, text: "The venue", kind: "figure" as const, photo: photo.id },
+      ],
+    },
+    { slide: 0, t: 1, title: "First question", paragraphs: [{ t: 1, text: "Why here?" }] },
+    { slide: 2, t: 2, paragraphs: [{ t: 2, text: "Look at this map." }] },
+  ];
+  const box = articleWith({ ...RECAP_BLOCK, articles: new Map([["en", { ...EDITED, sections }]]) }, { sources: [photo] });
+  await act(async () => {});
+  expect(box.querySelector(".ar-ms-text section p")?.textContent).toBe("Welcome.");
+  expect(box.querySelector(".ar-ms-text figcaption")?.textContent).toBe("The venue");
+  const headings = box.querySelectorAll(".ar-ms-text h3");
+  const chapters = box.querySelectorAll<HTMLButtonElement>(".ar-ms-toc button");
+  const labels = ["First question", t("Page {n}", { n: 2 })];
+  expect([...headings].map((h) => h.textContent)).toEqual(labels);
+  expect([...chapters].map((button) => button.textContent)).toEqual(labels);
+  await act(async () => chapters[0]?.click());
+  expect(document.activeElement === headings[0]).toBe(true);
+  expect(chapters[0]?.getAttribute("aria-current")).toBe("true");
+});
+
+test("ArticleRead hides both contents controls when only one chapter has a label", async () => {
+  const sections = [
+    { slide: 0, t: 0, paragraphs: [{ t: 0, text: "Welcome." }] },
+    { slide: 0, t: 1, title: "First question", paragraphs: [{ t: 1, text: "Why here?" }] },
+  ];
+  const box = articleWith({ ...RECAP_BLOCK, articles: new Map([["en", { ...EDITED, sections }]]) });
+  await act(async () => {});
+  expect(box.querySelector(".ar-ms-toc")).toBeNull();
+  expect(box.querySelector(".ar-ms-jump")).toBeNull();
+});
+
 test("ArticleRead keeps chapters with the same playback time independently navigable", async () => {
   const article = { ...EDITED, sections: EDITED.sections.map((s) => ({ ...s, t: 0 })) };
   const box = articleWith({ ...RECAP_BLOCK, articles: new Map([["", article]]) });
