@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CAPABILITIES_OFF, type CapabilityId, type EventCapabilityMap } from "@pol/app-kit";
-import { isSafeInternalRoute } from "@pol/contract/routes";
+import { isSafeInternalRoute, keepsInShell } from "@pol/contract/routes";
 import { hookOf } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { afterEach, describe, expect, expectTypeOf, test, vi } from "vitest";
@@ -493,11 +493,38 @@ describe("event material links", () => {
     const entry = () => pub(page.box).querySelector<HTMLAnchorElement>('a[href="/events/k1/upload"]');
     const owner = () => page.slots.findLast(([name]) => name === "events.strip")?.[1] as EventSlotOwner;
     const first = entry();
-    expect(first).toBeTruthy();
+    if (!first) throw new Error("Missing upload entry");
+    const current = new URL("https://example.org/events/k1");
+    expect(
+      keepsInShell(new URL(first.getAttribute("href") ?? "", current), current, {
+        button: 0,
+        modified: false,
+        target: first.target,
+        download: first.hasAttribute("download"),
+      }),
+    ).toBe(false);
+    let handled: boolean | undefined;
+    document.addEventListener(
+      "click",
+      (event) => {
+        handled = event.defaultPrevented;
+        event.preventDefault();
+      },
+      { once: true },
+    );
+    act(() => {
+      first.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, metaKey: true }));
+    });
+    expect(handled).toBe(false);
+    expect(owner().uploadRequest).toBeUndefined();
     expect(pub(page.box).textContent).toContain(sample.place);
     expect(pub(page.box).querySelector(".ev-act")).toBeNull();
     expect(owner()).toMatchObject({ guestUpload: true, uploadTitle: sample.title, sub: ID, role: "visitor" });
-    act(() => first?.click());
+    const primary = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    act(() => {
+      first.dispatchEvent(primary);
+    });
+    expect(primary.defaultPrevented).toBe(true);
     expect(owner().uploadRequest).toBe(1);
     expect(page.went).toEqual([]);
     page.put(sample);
@@ -506,7 +533,7 @@ describe("event material links", () => {
     expect(owner().uploadRequest).toBe(1);
     expect(pub(page.box).querySelectorAll(".ev-strip")).toHaveLength(1);
     expect(pub(page.box).querySelectorAll('a[href="https://example.org/meeting"]')).toHaveLength(1);
-    act(() => first?.click());
+    act(() => first.click());
     expect(owner().uploadRequest).toBe(2);
     expect(page.went).toEqual([]);
     expect(page.asked).toEqual([["previewEvent", "k1"]]);

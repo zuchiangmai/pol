@@ -117,6 +117,8 @@ export function PublicPage(props: PageProps | PreviewProps): ReactNode {
         <div className="ev-strip ev-materials">
           <ButtonLink
             href={`${from}/upload`}
+            target="_blank"
+            rel="noopener"
             aria-haspopup="dialog"
             onClick={(event) => {
               if (event.button !== 0 || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
