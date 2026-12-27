@@ -798,7 +798,64 @@ test("ArticleRead exposes manuscript languages in the language switcher and targ
   send.mockRestore();
 });
 
-test("ArticleRead shows a sync placeholder while editions load, and DeckRead is strictly a pure Replay player with Read Recap link", async () => {
+test("a cold English edition wins over a cached transcript preference, and a late response respects manual and linked choices", async () => {
+  const zh = { ...EDITED, title: "中文版" };
+  const b: Block = {
+    ...RECAP_BLOCK,
+    articles: new Map([["zh-Hans", zh]]),
+    articleCredits: new Map([["en", { by: WORLD.me, key: "en", lang: "en", file: "english" }]]),
+  };
+  const english = Promise.withResolvers<"ready">();
+  const face = {
+    ...prefOf({ tr: "zh-Hans" }),
+    openDeck: async () => STAND_IN_DECK,
+    loadEdition: vi.fn(() => english.promise),
+  };
+  const render = (block: Block, request: string | null) => (
+    <ArticleRead b={block} w={WORLD} face={{ ...face, articleLanguage: () => request }} toast={vi.fn()} useFile={() => undefined} Slide={() => null} t={t} />
+  );
+  const box = mount(render(b, null));
+  expect(face.loadEdition).toHaveBeenCalledWith(b.id, "en");
+  expect(box.querySelector(".ar-ms-wait")?.textContent).toContain(t("Loading…"));
+  expect(box.querySelector(".ar-lang-btn")?.textContent).toBe("English");
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-opt[lang="zh-Hans"]')?.click());
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(zh.title);
+  const both = { ...b, articles: new Map(b.articles).set("en", EDITED) };
+  await act(async () => {
+    english.resolve("ready");
+    root?.render(render(both, null));
+  });
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(zh.title);
+  await act(async () => root?.render(render(both, "en")));
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
+  await act(async () => root?.render(render(both, "zh-Hans")));
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(zh.title);
+  await act(async () => root?.render(render(both, null)));
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
+  expect(face.loadEdition).toHaveBeenCalledTimes(1);
+  expect(face.setPref).not.toHaveBeenCalled();
+});
+
+test("a failed legacy English edition retries once, then offers a manual retry without requesting the other language", async () => {
+  const b = { ...legacyDeck(), articles: new Map([["zh-Hans", { ...EDITED, title: "中文版" }]]) };
+  const loadEdition = vi.fn(async () => "unavailable" as const).mockRejectedValueOnce(new Error("offline"));
+  const face = { ...prefOf(), openDeck: async () => STAND_IN_DECK, loadEdition };
+  vi.useFakeTimers();
+  try {
+    const box = mount(<ArticleRead b={b} w={WORLD} face={face} toast={vi.fn()} useFile={() => undefined} Slide={() => null} t={t} />);
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(loadEdition.mock.calls).toEqual([[b.id, ""], [b.id, ""]]);
+    expect(box.querySelector(".ar-ms-wait")?.textContent).toContain(t("Couldn’t load this edition."));
+    await act(async () => box.querySelector<HTMLButtonElement>(".ar-ms-wait button")?.click());
+    expect(loadEdition).toHaveBeenCalledTimes(3);
+    expect(loadEdition).toHaveBeenLastCalledWith(b.id, "");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("ArticleRead explains unavailable editions and keeps the Replay player separate", async () => {
   const box = articleWith(RECAP_BLOCK, { ai: "city" });
   await act(async () => {});
   expect(box.querySelector(".ar-ms-wait")).not.toBeNull();

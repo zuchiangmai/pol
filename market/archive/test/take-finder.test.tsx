@@ -13,6 +13,7 @@ import { AttachSlidesSheet } from "../src/client/attach-slides.tsx";
 import { resolveBlockId } from "../src/client/lib/routes.ts";
 import { ArchiveRecap } from "../src/client/materials.tsx";
 import { deckSlidesOf, deckTakesOf } from "../src/client/take-pick.tsx";
+import { Face } from "../src/client/wall.tsx";
 import { eventRecaps } from "../src/event-materials.ts";
 import { idOf } from "../src/fold.ts";
 import * as archive from "../src/index.ts";
@@ -662,51 +663,83 @@ describe("Option 2 split recording finder UI in AddSheet and Event materials", (
     const two = recap("two", NOW + 500, [COORD]);
     const { box } = publicRecaps([two, bilingual, bilingual], [HOST, COORD]);
     const links = [...box.querySelectorAll(".arc-event-recap a")];
-    expect(links.map((a) => a.querySelector("h3")?.textContent)).toEqual(["第一场", "two"]);
-    expect(links.map((a) => a.querySelector("h3")?.lang)).toEqual(["zh-Hans", "en"]);
-    expect(links[0]?.textContent).toContain("第一段");
+    expect(links.map((a) => a.querySelector("h3")?.textContent)).toEqual(["one", "two"]);
+    expect(links.map((a) => a.querySelector("h3")?.lang)).toEqual(["en", "en"]);
+    expect(links[0]?.textContent).toContain("First paragraph");
     expect(links[0]?.textContent).toContain("阅读回顾稿");
-    expect(links[0]?.getAttribute("href")).toMatch(/^[/]archive[/]b[/].+[?]article=zh-Hans$/);
+    expect(links[0]?.getAttribute("href")).toMatch(/^[/]archive[/]b[/].+[?]article=en$/);
     expect(links[1]?.getAttribute("href")).toMatch(/^[/]archive[/]b[/].+[?]article=en$/);
     const picker = box.querySelector("select");
-    expect(picker?.value).toBe("zh-Hans");
+    expect(picker?.value).toBe("en");
     expect(box.querySelectorAll("select")).toHaveLength(1);
     if (!picker) throw new Error("Expected language picker");
     await act(async () => {
-      picker.value = "en";
+      picker.value = "zh-Hans";
       picker.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(links[0]?.querySelector("h3")?.textContent).toBe("one");
-    expect(links[0]?.querySelector("h3")?.lang).toBe("en");
-    expect(links[0]?.textContent).toContain("First paragraph");
-    expect(links[0]?.getAttribute("href")).toMatch(/[?]article=en$/);
+    expect(links[0]?.querySelector("h3")?.textContent).toBe("第一场");
+    expect(links[0]?.querySelector("h3")?.lang).toBe("zh-Hans");
+    expect(links[0]?.textContent).toContain("第一段");
+    expect(links[0]?.getAttribute("href")).toMatch(/[?]article=zh-Hans$/);
     expect(links[1]?.querySelector("h3")?.textContent).toBe("two");
   });
 
-  test("the preferred public edition has a preview before any body arrives and reads that edition first", () => {
-    const block = recap("warm", NOW, [HOST]);
-    const articleCredits = new Map(block.articleCredits).set("zh-Hans", {
-      by: HOST,
-      key: "zh",
-      lang: "zh-Hans",
-      file: "zh-body",
-      title: "第一场",
-      about: "开篇",
-    });
-    const { box, loadArticles } = publicRecaps([{ ...block, articleCredits, articles: new Map() }]);
-    expect(box.querySelector("h3")?.textContent).toBe("第一场");
-    expect(box.querySelector("p")?.textContent).toBe("开篇");
+  const bilingualCredits = new Map([
+    ["zh-Hans", { by: HOST, key: "zh", lang: "zh-Hans", file: "zh-body", title: "第一场", about: "开篇" }],
+    ["en", { by: HOST, key: "en", lang: "en", file: "en-body", title: "First talk", about: "Introduction" }],
+  ]);
+
+  test("the public preview keeps English metadata on a miss and retries only the chosen edition", async () => {
+    const block = recap("warm", NOW, [HOST], { articleCredits: bilingualCredits, articles: new Map() });
+    const { box, loadArticles } = publicRecaps([block]);
+    expect(box.querySelector("h3")?.textContent).toBe("First talk");
+    expect(box.querySelector("p")?.textContent).toBe("Introduction");
     expect(box.querySelector(".arc-event-recap a")).toBeNull();
-    expect(loadArticles).toHaveBeenCalledWith(["warm"], "zh-Hans");
+    await act(async () => {});
+    expect(loadArticles).toHaveBeenCalledExactlyOnceWith(["warm"], "en");
+    expect(box.querySelector("h3")?.textContent).toBe("First talk");
+    expect(box.querySelector(".arc-event-recap a")).toBeNull();
+    await act(async () => box.querySelector<HTMLButtonElement>(".arc-recap-preview button")?.click());
+    expect(loadArticles.mock.calls).toEqual([[["warm"], "en"], [["warm"], "en"]]);
+    const picker = box.querySelector("select");
+    if (!picker) throw new Error("Expected language picker");
+    await act(async () => {
+      picker.value = "zh-Hans";
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(loadArticles).toHaveBeenLastCalledWith(["warm"], "zh-Hans");
+    expect(box.querySelector("h3")?.textContent).toBe("第一场");
+    expect(box.querySelector(".arc-event-recap a")).toBeNull();
   });
 
   test("a legacy edition with no preview title keeps the language control while loading", () => {
     const block = recap("legacy", NOW, [HOST]);
     const articleCredits = new Map(block.articleCredits).set("zh-Hans", { by: HOST, key: "zh", lang: "zh-Hans", file: "zh-body" });
-    const { box } = publicRecaps([{ ...block, articleCredits }]);
-    expect(box.querySelector("select")?.value).toBe("zh-Hans");
+    const { box } = publicRecaps([{ ...block, articleCredits, articles: new Map() }]);
+    expect(box.querySelector("select")?.value).toBe("en");
     expect(box.querySelector('[role="status"]')).not.toBeNull();
     expect(box.querySelector(".arc-event-recap a")).toBeNull();
+  });
+
+  test("wall cards prefer English metadata to a cached translation, keep record edits and read only missing previews", () => {
+    const cached = new Map([["zh-Hans", { title: "第一场", lead: "开篇", sections }]]);
+    const b = recap("preview", NOW, [HOST], { articleCredits: bilingualCredits, articles: cached });
+    const loadArticles = vi.fn(async () => undefined);
+    const card = (block: Block, near = true) => (
+      <Face cell={{ b: block, role: "plain", kind: "recap", wide: false }} c={undefined} tapes={WORLD.tapes}
+        loadArticles={loadArticles} useFile={() => ""} near={near} t={t} />
+    );
+    const box = mount(card(b));
+    expect(box.querySelector("b")?.textContent).toBe("First talk");
+    expect(box.querySelector(".ar-wc-words")?.textContent).toBe("Introduction");
+    act(() => root?.render(card({ ...b, titleEdited: true, title: "New title", bodyEdited: true, body: "New lead" })));
+    expect(box.querySelector("b")?.textContent).toBe("New title");
+    expect(box.querySelector(".ar-wc-words")?.textContent).toBe("New lead");
+    const legacy = { ...b, articleCredits: new Map(bilingualCredits).set("en", { by: HOST, key: "en", lang: "en", file: "legacy", title: "", about: "" }) };
+    act(() => root?.render(card(legacy, false)));
+    expect(loadArticles).not.toHaveBeenCalled();
+    act(() => root?.render(card(legacy)));
+    expect(loadArticles).toHaveBeenCalledExactlyOnceWith(["preview"], "en");
   });
 
   test.each([true, false])("a public card checks older candidates behind cached slides once (edited %s)", async (edited) => {

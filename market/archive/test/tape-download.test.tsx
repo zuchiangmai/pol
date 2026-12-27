@@ -414,3 +414,24 @@ test("an open deck loads its own articles on publication even without a recordin
   expect(loadTapes).toHaveBeenCalledTimes(4);
   expect(loadTapes).toHaveBeenLastCalledWith([data.DOC]);
 });
+
+test.each(["recap", "article"] as const)("an open %s fetches only its selected edition even when linked to a recording", async (kind) => {
+  const base = screenArchiveOf({});
+  const slide = base.blocks.get(data.DOC);
+  if (!slide) throw new Error("Missing slide");
+  const block = {
+    ...slide,
+    kind,
+    take: data.TAPE.id,
+    articleCredits: new Map(["en", "zh-Hans"].map(lang => [lang, { by: slide.by, key: lang, lang, file: lang }])),
+  };
+  const loadTapes = vi.fn(async () => undefined);
+  const loadEdition = vi.fn(async () => "missing" as const);
+  await page(`c/${data.EVENT}/b/${data.DOC}`, {}, undefined, [], {
+    useArchive: hookOf(cell({ ...base, blocks: new Map(base.blocks).set(data.DOC, block) })),
+    loadTapes,
+    loadEdition,
+  });
+  expect(loadTapes).not.toHaveBeenCalled();
+  expect(loadEdition.mock.calls).toEqual([[data.DOC, "en"]]);
+});

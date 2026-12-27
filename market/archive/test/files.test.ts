@@ -1129,3 +1129,72 @@ test("a cold recap reads eligible files in the requested language and keeps an e
   expect(files).not.toHaveBeenCalledWith("c");
   device.dispose();
 });
+
+async function coldEditions() {
+  const { device, world } = open();
+  const model = device.model<ArchiveModel>("archive");
+  const remote = new Map<string, Uint8Array>();
+  for (const lang of ["zh-Hans", "en", "hi"]) {
+    const bytes = articleBytes(lang, {
+      title: lang,
+      sections: [{ title: "Part", slide: 1, t: 0, paragraphs: [{ t: 0, text: lang }] }],
+    });
+    const file = blobRef(bytes, "application/json").ref.toString();
+    remote.set(lang, bytes);
+    device.seed(HOST, {
+      type: "arc/article",
+      key: lang,
+      to: CITY,
+      body: { work: "editions", kind: "recap", event: `${HOST}~e1`, lang, file, size: bytes.length, title: lang },
+    });
+  }
+  await device.settle();
+  const id = idOf("work:editions");
+  const block = () => world().blocks.get(id);
+  const file = (lang: string) => block()?.articleCredits?.get(lang)?.file;
+  return { device, model, remote, id, block, file };
+}
+
+test("default previews read English alone and allow a second attempt after a miss", async () => {
+  const { device, model, remote, id, file, block } = await coldEditions();
+  const read = vi.spyOn(device.ctx.files, "read").mockResolvedValueOnce(undefined).mockResolvedValue(remote.get("en"));
+  await model.loadArticles?.([id]);
+  expect(read.mock.calls).toEqual([[file("en")]]);
+  await model.loadArticles?.([id]);
+  expect(block()?.articles?.get("en")?.title).toBe("en");
+  expect(read.mock.calls).toEqual([[file("en")], [file("en")]]);
+  device.dispose();
+});
+
+test("a targeted read publishes a parsed edition even while another language is stalled", async () => {
+  const { device, model, remote, id, file, block } = await coldEditions();
+  const gate = gateOf();
+  vi.spyOn(device.ctx.files, "read").mockImplementation(async (cid) => {
+    if (cid === file("hi")) await gate.wait;
+    return remote.get(cid === file("zh-Hans") ? "zh-Hans" : "en");
+  });
+  const all = model.loadTapes?.([id]);
+  try {
+    await device.settle();
+    expect(await model.commands.readRange.run({ ref: "work:editions", lang: "zh-Hans", part: "article", limit: 1 })).toMatchObject({
+      ok: true,
+    });
+    expect(block()?.articles?.get("zh-Hans")?.title).toBe("zh-Hans");
+  } finally {
+    gate.release();
+    await all;
+    device.dispose();
+  }
+});
+
+test("a later local file arrival recovers a missed edition without reopening the reader", async () => {
+  const { device, model, remote, id, block } = await coldEditions();
+  await model.loadArticles?.([id], "zh-Hans");
+  expect(block()?.articles?.has("zh-Hans")).toBeFalsy();
+  const bytes = remote.get("zh-Hans");
+  if (!bytes) throw new Error("Missing test edition");
+  await device.ctx.files.put(bytes, "application/json");
+  await device.settle();
+  expect(block()?.articles?.get("zh-Hans")?.title).toBe("zh-Hans");
+  device.dispose();
+});

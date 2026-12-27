@@ -67,7 +67,7 @@ function click(selector: string) {
   act(() => button.click());
 }
 
-test("uses interface language, sends the original Archive key and displays only edition credits", async () => {
+test("defaults to English across interface languages, preserving the selected edition's Archive key and credits", async () => {
   draw(article, event);
   expect(box.querySelector("h1")?.textContent).toBe("Shared conversations");
   expect(renderSlot).toHaveBeenLastCalledWith(
@@ -81,14 +81,58 @@ test("uses interface language, sends the original Archive key and displays only 
   expect(onEvent).toHaveBeenCalledOnce();
   await applyLanguages(["zh-Hans"]);
   draw(article);
+  expect(box.querySelector("h1")?.textContent).toBe("Shared conversations");
+  expect(box.querySelector('button[aria-pressed="true"]')?.getAttribute("lang")).toBe("en");
+  click('button[lang="zh-Hans"]');
   expect(box.querySelector("h1")?.textContent).toBe("共同讨论");
   expect(box.querySelector(".pz-credit b")?.textContent).toBe("B");
   expect(box.querySelector(".pz-related")).toBeNull();
   click('button[lang="en"]');
   expect(box.querySelector("h1")?.textContent).toBe("Shared conversations");
+  click('button[lang="zh-Hans"]');
   draw({ ...article, id: "other" });
-  expect(box.querySelector("h1")?.textContent).toBe("共同讨论");
+  expect(box.querySelector("h1")?.textContent).toBe("Shared conversations");
   expect(useFile).not.toHaveBeenCalled();
+});
+
+test("recaps prefer English over the original and the original over other translations", async () => {
+  await applyLanguages(["zh-Hans"]);
+  const editions = [
+    { key: "zh-Hans", lang: "zh-Hans", title: "中文" },
+    { key: "", lang: "", title: "Original recap" },
+  ];
+  draw({ ...base, kind: "recap", editions });
+  expect(box.querySelector("h1")?.textContent).toBe("Original recap");
+  draw({ ...base, kind: "recap", editions: [...editions, { key: "en", lang: "en", title: "English recap" }] });
+  expect(box.querySelector("h1")?.textContent).toBe("English recap");
+});
+
+test("shared recap links retain the original even when an English translation exists", () => {
+  const work: PlazaWork = {
+    ...base,
+    kind: "recap",
+    editions: [
+      { key: "", lang: "", title: "Original recap" },
+      { key: "en", lang: "en", title: "English recap" },
+    ],
+  };
+  const go = vi.fn();
+  const workPath = "/plaza/work/item";
+  const render = (search: string) => {
+    const page = {
+      ...standardKit({ useFile, go }),
+      t: appWords("plaza"),
+      renderSlot,
+      usePanelInfo: <T,>(select: (state: { search: string }) => T) => select({ search }),
+    };
+    act(() => root.render(<WorkReader work={work} page={page} workPath={workPath} event={undefined} onEvent={onEvent} />));
+  };
+  render("?article=orig");
+  expect(box.querySelector("h1")?.textContent).toBe("Original recap");
+  render("");
+  expect(box.querySelector("h1")?.textContent).toBe("English recap");
+  click(".pz-versions button:not([lang])");
+  expect(go).toHaveBeenLastCalledWith(`${workPath}?article=orig`, { replace: true });
 });
 
 test("photos expand, a broken image can be retried, and only the open video loads its file", () => {
@@ -246,6 +290,7 @@ test("RecapManuscript renders hero cover from work.cover without photos entry, f
 });
 
 test("G3 Plaza Gallery navigates original Articles top-level to primaryPath while saving WallPosition, preserves /plaza/work/<slug> for Recaps/Photos, and WorkReader links creator handles, syncs ?article=<lang>, and links primaryPath", async () => {
+  await applyLanguages(["zh-Hans"]);
   const soloArticle: PlazaWork = {
     id: "work:solo-essay",
     blockId: "e".repeat(64),
@@ -279,7 +324,10 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
     kind: "recap",
     title: "Townhall Recap",
     at: 4000,
-    editions: [{ key: "en", lang: "en", cid: "recap-cid", title: "Townhall Recap", creator: [{ name: "Speaker A", roleName: "Speaker" }] }],
+    editions: [
+      { key: "zh-Hans", lang: "zh-Hans", cid: "recap-zh-cid", title: "会议回顾" },
+      { key: "en", lang: "en", cid: "recap-cid", title: "Townhall Recap", creator: [{ name: "Speaker A", roleName: "Speaker" }] },
+    ],
   };
   const plazaSnap: Plaza = {
     loaded: true,
@@ -345,6 +393,9 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
 
   const articleTile = box.querySelector<HTMLAnchorElement>("a.pz-work.pz-article");
   const recapTile = box.querySelector<HTMLAnchorElement>("a.pz-work.pz-recap");
+  expect(articleTile?.getAttribute("aria-label")).toContain("Solo River Essay");
+  expect(articleTile?.textContent).toContain("Solo River Essay");
+  expect(recapTile?.textContent).toContain("Townhall Recap");
   expect(articleTile?.getAttribute("href")).toBe("/@lin/solo-river-essay");
   expect(recapTile?.getAttribute("href")).toMatch(/^\/plaza\/work\/townhall-recap-/);
 
