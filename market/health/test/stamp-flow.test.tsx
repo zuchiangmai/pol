@@ -332,3 +332,45 @@ test("the bike: a finished ride is found by its session id and stamped", async (
   await flush();
   await stampThenHome(page, "VO2 Max", "118");
 });
+
+test("a card that is due opens the guide, and the last report is one tap away and leads back to it", async () => {
+  const { box, went, show } = await openApp("", async (d) => {
+    person(d);
+    const at = Date.now() - 20 * 86_400_000;
+    await save(d, "jump-old", "forcedecks-01", at, [{ code: "x:fd/cmj/jump_height_imp_mom", v: 31.5, u: "cm" }]);
+  });
+  await flush(2_000);
+  const arrive = async () => {
+    await show((went.at(-1) ?? "").replace(/^health\/?/, ""));
+    await flush(1_000);
+  };
+  const leave = async () => {
+    await act(async () => box.querySelector<HTMLButtonElement>(".h-back")?.click());
+    await arrive();
+  };
+  const follow = async (text: string) => {
+    await tap(box, text);
+    await arrive();
+  };
+  await act(async () => box.querySelector<HTMLButtonElement>('.h-ci-c[data-state="late"]')?.click());
+  await arrive();
+  expect(went.at(-1)).toBe("health/check-in/fd");
+  expect(box.querySelector(".h-top p")?.textContent).toMatch(/^上次检测：/);
+  await follow("上次报告");
+  expect(went.at(-1)).toBe("health/fd");
+  expect(box.querySelector(".h-page")?.textContent).toContain("31.5");
+  await leave();
+  expect(went.at(-1)).toBe("health/check-in/fd");
+  await leave();
+  expect(went.at(-1)).toBe("health");
+  await show("fd");
+  await leave();
+  expect(went.at(-1)).toBe("health");
+});
+
+test("the guide of a station never used names the device and offers no report", async () => {
+  const { box } = await openApp("check-in/fd", person);
+  await flush(2_000);
+  expect(box.querySelector(".h-top p")?.textContent).toBe("VALD ForceDecks");
+  expect(button(box, "上次报告")).toBeUndefined();
+});

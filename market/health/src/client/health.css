@@ -1004,6 +1004,8 @@
   .h-cvd-ticks span:nth-child(2) { text-align: center; }
   .h-cvd-ticks span:last-child { text-align: end; }
   .h-guide-b { display: grid; gap: 12px; }
+  .h-guide > .h-top p { text-wrap: balance; }
+  @media (max-width: 240px) { .h-guide > .h-top { flex-wrap: wrap; } .h-guide > .h-top .h-top-r { flex-basis: 100%; } .h-guide > .h-top .h-top-t { flex-basis: calc(100% - 50px); } }
   .h-guide-c { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 16px 12px; padding: 20px 16px; }
   .h-guide-n { display: grid; place-items: center; inline-size: 44px; block-size: 44px; border-radius: 12px; background: #4a4a3a; color: #ffd23f; font-size: 24px; line-height: 1; font-weight: 700; }
   .h-guide-c p { margin: 0; font-size: 16px; line-height: 1.5; font-weight: 500; text-wrap: balance; }
@@ -1495,7 +1497,6 @@
   .h-qr-wait { box-sizing: border-box; display: grid; place-items: center; background: var(--h-card); }
   .h-hold-wait { box-sizing: border-box; justify-content: center; min-block-size: 427px; padding-block: 24px; border-radius: 20px; background: var(--h-card); box-shadow: var(--h-card-shadow); }
   .h-bones-b .h-hold-wait > i { flex: none; inline-size: 150px; block-size: 150px; border-radius: 50%; }
-  .h-hold-next { display: grid; gap: 12px; }
   .h-rw { position: relative; animation: h-fade .2s ease-out both; }
   .h-rw > p { position: absolute; z-index: 1; inset-inline: 18px; inset-block-start: 172px; margin: 0; text-align: center; }
   .h-rw-long { animation: h-fade .4s ease-out; }
@@ -1618,8 +1619,8 @@
   .h-vo2 .h-bike-figs { align-self: stretch; }
   .h-vo2 > .h-sec-h { align-self: stretch; }
   .h-vo2-ref { align-self: flex-start; }
-  .h-vo2-top { display: flex; align-items: center; gap: 16px; }
-  .h-vo2-top .h-fl { flex: none; margin-inline: 0; }
+  .h-vo2-top { display: grid; gap: 2px; }
+  .h-vo2-l { font-size: 15px; font-weight: 600; }
   .h-vo2-v { color: var(--h-muted); font-size: 14px; }
   .h-vo2-v b { color: var(--h-ink); font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .h-bike-figs { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 12px 16px; }

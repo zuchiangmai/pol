@@ -14,14 +14,13 @@ import { keepSeen, wasSeen } from "./stations-seen.ts";
 const t = domain("health");
 
 const MAP_URL = "https://maps.app.goo.gl/uhbgd1BNYyjgz4Gr5?g_st=ic";
-const SOON = 2;
 
 export function checkIn(days: readonly string[], period: number, today: string) {
   const visits = new Set(days).size;
   const last = [...days].sort().at(-1);
   if (!last) return { state: "none" as const, last: "", left: 0, visits, since: 0 };
   const left = period - daysBetween(last, today);
-  const state = left < 0 ? ("late" as const) : left <= SOON ? ("due" as const) : ("done" as const);
+  const state = left < 0 ? ("late" as const) : left === 0 ? ("due" as const) : ("done" as const);
   return { state, last, left, visits, since: period - left };
 }
 

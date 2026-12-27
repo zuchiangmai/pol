@@ -79,6 +79,6 @@ test("grip shows the stronger hand of the newest day, and strength before range 
 });
 
 test("the bike shows the recent VO2 max, or the newest ride's power without one", () => {
-  expect(said({ rides: [ride("a", AT)] }, 38.4).bike).toBe("Recent VO2 max, estimated 38 mL/kg/min");
+  expect(said({ rides: [ride("a", AT)] }, 38.4).bike).toBe("Recent VO2 max 38 mL/kg/min");
   expect(said({ rides: [ride("a", AT)] }).bike).toBe("Average power 118 W");
 });

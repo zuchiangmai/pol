@@ -243,6 +243,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const fromHistory = useRef(false);
   if (sub === "sleep-room/history") fromHistory.current = true;
   else if (!sub.startsWith("sleep-room/history/")) fromHistory.current = false;
+  const fromGuide = useRef<Kind | null>(null);
   const fromLab = useRef(false);
   if (sub === "lab/history") fromLab.current = true;
   else if (!sub.startsWith("sources/ocr")) fromLab.current = false;
@@ -323,6 +324,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const shown = deps.receiving && ready ? progressOf(inbox) : null;
   const held = ready || view === "opening";
   const report = kindOf(sub);
+  if (guide) fromGuide.current = guide;
+  else if (report !== fromGuide.current) fromGuide.current = null;
+  const leaveReport = () => (fromGuide.current ? go(`health/check-in/${fromGuide.current}`) : up());
   let page: React.ReactNode;
   let at: Tab | null = null;
   const needsDb = NEEDS_DB.test(sub) || report !== null || onCloudPage || device !== null || secaDevice !== null;
@@ -478,7 +482,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         history={() => go("health/sleep-room/history")}
       />
     );
-  } else if (guide) page = <CheckInGuide deps={deps} kind={guide} back={up} />;
+  } else if (guide) page = <CheckInGuide deps={deps} kind={guide} back={up} report={() => go(`health/${guide}`)} />;
   else if (sub === "id") page = <Identity deps={deps} onShown={boost} back={up} />;
   else if (sub === "link") page = <LinkHub deps={deps} back={toMore} />;
   else if (sub === "link/join") page = <LinkJoin deps={deps} back={toLink} />;
@@ -527,15 +531,16 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (ready && readFailed && report && !book.results[DEVICES[report].results])
     page = (
       <div className="h-page">
-        <TopBar title={deviceTitle(report)} back="page" onBack={up} />
+        <TopBar title={deviceTitle(report)} back="page" onBack={leaveReport} />
         <Failed title={t("Can’t read the data.")} retry={refresh} />
       </div>
     );
-  else if (report === "seca") page = <SecaReport scans={held ? scans : null} back={up} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
-  else if (report === "fd") page = <FdReport sessions={held ? fd : null} back={up} />;
+  else if (report === "seca")
+    page = <SecaReport scans={held ? scans : null} back={leaveReport} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
+  else if (report === "fd") page = <FdReport sessions={held ? fd : null} back={leaveReport} />;
   else if (report === "bike")
-    page = <BikePage deps={deps} rides={held ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={up} />;
-  else if (report === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={up} />;
+    page = <BikePage deps={deps} rides={held ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={leaveReport} />;
+  else if (report === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={leaveReport} />;
   else if (sub === "more") {
     at = "more";
     page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} flash={flash} onFlashed={unflash} />;
@@ -609,6 +614,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
               here={at ?? report ?? (sub === "all" ? sub : inRoom || sub === "sleep-room" || sub.startsWith("sleep-room/") ? "room" : null)}
               go={(path) => {
                 fromAll.current = false;
+                fromGuide.current = null;
                 go(path);
               }}
               room={navRoom}

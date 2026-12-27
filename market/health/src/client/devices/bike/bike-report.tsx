@@ -2,7 +2,6 @@ import { domain, fmt } from "@pol/locale/words";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, Placeholder } from "../../bones.tsx";
-import { Flower } from "../../flower/flower.tsx";
 import type { BikeRide, BikeSeries } from "../../lib/health/lab/bike.ts";
 import { Failed } from "../../parts.tsx";
 import { ChangeCard } from "../change-card.tsx";
@@ -116,9 +115,7 @@ export function BikeReport({
     return was?.ok && vo2Text(was.value) !== vo2Text(v);
   });
   const result =
-    cur && vo2 && rider ? (
-      <RideVo2 result={vo2} rider={rider} recent={Date.now() - cur.start_ms < 90 * 86_400_000} go={go} circle={<Flower size={96} />} />
-    ) : null;
+    cur && vo2 && rider ? <RideVo2 result={vo2} rider={rider} recent={Date.now() - cur.start_ms < 90 * 86_400_000} go={go} /> : null;
   return (
     <ReportPage
       kind="bike"

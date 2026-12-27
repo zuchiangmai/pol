@@ -267,19 +267,21 @@ const OPENING = ["lock", "heart", "moon", "drop", "flask"] as const;
 
 function Wait() {
   return (
-    <Bones shape={OPENING} spoken>
-      <div className="h-hold h-hold-wait" role="status" aria-label={t("Decrypting your data…")}>
-        <i data-spot="" aria-hidden="true" />
-        <p className="h-hold-t">{t("Decrypting your data…")}</p>
-        <p className="h-hold-b">
-          {t("Your health data is encrypted on this device and decrypted each time PhysiMind opens. This takes a moment.")}
-        </p>
-      </div>
-      <div className="h-hold-next" aria-hidden="true">
+    <>
+      <Bones shape={OPENING} spoken>
+        <div className="h-hold h-hold-wait" role="status" aria-label={t("Decrypting your data…")}>
+          <i data-spot="" aria-hidden="true" />
+          <p className="h-hold-t">{t("Decrypting your data…")}</p>
+          <p className="h-hold-b">
+            {t("Your health data is encrypted on this device and decrypted each time PhysiMind opens. This takes a moment.")}
+          </p>
+        </div>
+      </Bones>
+      <div className="h-bones-b" aria-hidden="true">
         <BoneCard h={141} />
         <BoneRows n={3} />
       </div>
-    </Bones>
+    </>
   );
 }
 
