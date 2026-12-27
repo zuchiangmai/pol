@@ -1,5 +1,6 @@
 import type { LibDoc } from "../lib/health/db/library.ts";
 import { sha256Hex } from "../lib/health/packs.ts";
+import { inTime } from "../lib/limits.ts";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_CHARS = 8_000_000;
@@ -29,7 +30,7 @@ const isMarkdown = (f: File) => /\.(md|markdown)$/i.test(f.name);
 async function libraryText(file: File): Promise<{ sha: string; raw: Uint8Array }> {
   if (!isMarkdown(file)) throw new Fail("unsupported");
   if (file.size > MAX_BYTES) throw new Fail("too_big");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = new Uint8Array(await inTime(file.arrayBuffer(), 60_000));
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);

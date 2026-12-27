@@ -181,7 +181,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     let live = true;
     setReadFailed(false);
     const today = localToday(Date.now());
-    Promise.all([
+    void Promise.allSettled([
       deps.db.rpc.latest(),
       deps.db.rpc.counts(),
       deps.db.rpc.bodyScans(),
@@ -190,21 +190,19 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       deps.db.rpc.dynamoTests(),
       readStamped(deps),
       deps.db.rpc.recentDays({ codes: TODAY_CODES, from: addDays(today, -USUAL_DAYS - FRESH_DAYS), to: today }).catch(() => []),
-    ])
-      .then(([r, c, b, f, k, y, s, n]) => {
-        if (!live) return;
-        setRows(r);
-        setCounts(c);
-        setScans(b);
-        setFd(sessionsOf(f));
-        setRides(k);
-        setDyn(y);
-        setStamped((was) => s ?? was);
-        setDays(n);
-      })
-      .catch(() => {
-        if (live) setReadFailed(true);
-      });
+    ]).then((all) => {
+      if (!live) return;
+      const [r, c, b, f, k, y, s, n] = all;
+      if (r.status === "fulfilled") setRows(r.value);
+      if (c.status === "fulfilled") setCounts(c.value);
+      if (b.status === "fulfilled") setScans(b.value);
+      if (f.status === "fulfilled") setFd(sessionsOf(f.value));
+      if (k.status === "fulfilled") setRides(k.value);
+      if (y.status === "fulfilled") setDyn(y.value);
+      if (s.status === "fulfilled" && s.value) setStamped(s.value);
+      if (n.status === "fulfilled") setDays(n.value);
+      setReadFailed(all.some((x) => x.status === "rejected"));
+    });
     return () => {
       live = false;
     };

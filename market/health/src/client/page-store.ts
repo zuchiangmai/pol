@@ -1,4 +1,5 @@
 import type { HealthModel } from "../model.ts";
+import { lockInTime } from "./lib/limits.ts";
 
 export interface Kv {
   get(key: string): Promise<unknown>;
@@ -198,5 +199,5 @@ export function idbKv(idb: IDBFactory = indexedDB, name = "zu-health"): Kv {
 
 export const pageLocks = (): Locks | undefined => {
   const l = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  return l ? { request: (name, fn) => l.request(name, () => fn()) } : undefined;
+  return l ? { request: (name, fn) => lockInTime(l, name, fn) } : undefined;
 };

@@ -10,6 +10,7 @@ import { REPORT_METRICS } from "../lib/health/ocr/metrics.ts";
 import { candidatesFor, choicesOf, type Resolver, resolverOf, settle } from "../lib/health/ocr/resolve.ts";
 import { groupRows } from "../lib/health/ocr/rows.ts";
 import type { OcrLine } from "../lib/health/ocr/types.ts";
+import { inTime } from "../lib/limits.ts";
 import { type Decoders, type Input, InputFail, readInput } from "./ocr-input.ts";
 
 export type Failure =
@@ -166,7 +167,7 @@ async function namesFor(
   d: Pick<FlowDeps, "signal"> & { db: { rpc: Pick<Deps["db"]["rpc"], "aliasCodes"> }; ai?: Pick<AiService, "map" | "check"> | null },
   got: Extracted,
 ): Promise<{ items: NamedItem[]; failed?: AiFailCode }> {
-  const lex: Lexicon = (await import("../lib/health/ocr/loinc.json")).default;
+  const lex: Lexicon = (await inTime(import("../lib/health/ocr/loinc.json"), 60_000)).default;
   const r = resolverOf(indexOf(lex, REPORT_METRICS));
   const rows: Row[] = got.items.map(({ page: _page, unverified: _u, ...it }) => it);
   const learned = await d.db.rpc.aliasCodes({

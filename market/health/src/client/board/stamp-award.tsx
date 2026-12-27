@@ -3,6 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { useEffect, useId, useRef, useState } from "react";
 import { DEVICES, deviceTitle, type Kind } from "../devices/registry.tsx";
 import { Stamp } from "../devices/visit/stamp.tsx";
+import { inTime } from "../lib/limits.ts";
 import { useCalm } from "../still.ts";
 import type { Row } from "./check-ins.tsx";
 
@@ -75,7 +76,9 @@ export function StampAward({
         });
     if (!runs.length) return box.current?.close();
     setLeaving(true);
-    void Promise.allSettled(runs).then(() => box.current?.close());
+    void inTime(Promise.allSettled(runs), 2 * FLY_MS)
+      .catch(() => {})
+      .then(() => box.current?.close());
   };
 
   return (

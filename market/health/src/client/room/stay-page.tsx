@@ -425,7 +425,7 @@ export function StayBody({
       <div role="status" className="h-stay-msg">
         {msg && (msg.bad || !stale) ? <p className={msg.bad ? "h-warn" : "h-ok"}>{msg.text}</p> : null}
       </div>
-      {view.failed ? <Failed title={t("Can’t read the data.")} /> : null}
+      {view.failed ? <Failed title={t("Can’t read the data.")} retry={view.retry} /> : null}
       <Arrive stay={stay} />
       {breathing ? <SlowBreath close={() => setBreathing(false)} /> : null}
       {plan.map((b) => (

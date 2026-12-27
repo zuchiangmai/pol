@@ -33,13 +33,15 @@ export interface PackRpc {
   libSubs(): Promise<LibSub[]>;
 }
 
+const BLOB_MS = 5 * 60_000;
+
 type PackFail = "offline" | "busy" | "format" | "bad" | "gone" | "save";
 
 type Picked = "all" | readonly string[];
 
-const get = async (net: Pick<Net, "fetch" | "base">, path: string): Promise<Response | null> => {
+const get = async (net: Pick<Net, "fetch" | "base">, path: string, limitMs?: number): Promise<Response | null> => {
   try {
-    return await net.fetch(`${net.base}${LIB_PATH}${path}`, { credentials: "omit" });
+    return await net.fetch(`${net.base}${LIB_PATH}${path}`, { credentials: "omit", ...(limitMs ? { limitMs } : {}) });
   } catch {
     return null;
   }
@@ -77,7 +79,7 @@ export async function applyCatalog(rpc: PackRpc, body: string, catalog: Catalog,
 
 async function blob(net: Pick<Net, "fetch" | "base">, sha: string, bytes: number): Promise<Uint8Array | PackFail> {
   if (bytes > MAX_BLOB) return "bad";
-  const r = await get(net, `/b/${sha}`);
+  const r = await get(net, `/b/${sha}`, BLOB_MS);
   if (r?.status !== 200) return failOf(r);
   const got = new Uint8Array(await r.arrayBuffer().catch(() => new ArrayBuffer(0)));
   if (got.length !== bytes || (await sha256Hex(got)) !== sha) return "bad";

@@ -1,5 +1,6 @@
 import { envConfig, type HealthConfig, PROD } from "./health/config.ts";
 import type { Net } from "./health/proto/request.ts";
+import { timedFetch } from "./limits.ts";
 
 export class NoService extends Error {
   override name = "NoService";
@@ -19,7 +20,7 @@ export function v02Backend(env: Record<string, string | undefined> = import.meta
 export function backendNet(env: Record<string, string | undefined> = import.meta.env): Net {
   const c = v02Config(env);
   if (!c?.base) return { base: "", aud: "", fetch: () => Promise.reject(new NoService()) };
-  return { fetch: (input, init) => fetch(input, init), base: c.base, aud: c.aud };
+  return { fetch: timedFetch, base: c.base, aud: c.aud };
 }
 
 export const net: Net = backendNet();

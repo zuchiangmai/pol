@@ -3,6 +3,7 @@ import type { MergeReport } from "../lib/health/db/merge.ts";
 import { readSettings, type Settings } from "../lib/health/db/sync.ts";
 import { collect, PackError, type PackOptions, packExport, unpackExport } from "../lib/health/export/pack.ts";
 import { sha256Hex } from "../lib/health/packs.ts";
+import { inTime } from "../lib/limits.ts";
 
 type Db = { rpc: Pick<DbClient["rpc"], "exportPlain" | "libMine" | "libAdd" | "mergeBackup">; longOp: DbClient["longOp"] };
 
@@ -98,7 +99,7 @@ async function restoreMine(db: Db, files: Map<string, Uint8Array>): Promise<{ ad
 }
 
 async function* chunksOf(b: Blob): AsyncGenerator<Uint8Array> {
-  for (let i = 0; i < b.size; i += READ) yield new Uint8Array(await b.slice(i, i + READ).arrayBuffer());
+  for (let i = 0; i < b.size; i += READ) yield new Uint8Array(await inTime(b.slice(i, i + READ).arrayBuffer(), 60_000));
 }
 
 type RestoreResult =

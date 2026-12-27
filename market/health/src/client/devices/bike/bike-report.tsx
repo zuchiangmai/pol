@@ -90,7 +90,9 @@ export function BikeReport({
   const list = rides ?? [];
   const [at, setAt] = usePicked(list.map(keyOf));
   const [curves, setCurves] = useState<BikeSeries | "failed" | null>(null);
+  const [again, setAgain] = useState(0);
   const cur = list[at];
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `again` is how Try Again asks once more
   useEffect(() => {
     if (!cur) return;
     let live = true;
@@ -101,7 +103,7 @@ export function BikeReport({
     return () => {
       live = false;
     };
-  }, [cur, series]);
+  }, [cur, series, again]);
   const vo2At = (r: BikeRide) => (rider ? rideVo2(r, list, rider) : null);
   const vo2 = useMemo(() => (cur && rider ? rideVo2(cur, rides ?? [], rider) : null), [cur, rides, rider]);
   const inList = (r: BikeRide): string => {
@@ -168,7 +170,7 @@ export function BikeReport({
               <Bar h={124} />
             </Placeholder>
           ) : curves === "failed" ? (
-            <Failed title={t("Can’t read the data.")} />
+            <Failed title={t("Can’t read the data.")} retry={() => setAgain((n) => n + 1)} />
           ) : (
             <>
               <Curve label={t("Power")} unit="W" points={curves.power} ride={cur} />

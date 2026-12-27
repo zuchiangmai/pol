@@ -85,6 +85,15 @@ let started = false;
 let queue: Promise<unknown> = Promise.resolve();
 
 const CHECK_AFTER_MS = 5_000;
+const BEAT_MS = 2_000;
+
+let beat = 0;
+const working = () => {
+  const now = performance.now();
+  if (now - beat < BEAT_MS) return;
+  beat = now;
+  post({ evt: "long" });
+};
 
 let gate: CheckGate | null = null;
 
@@ -129,7 +138,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
     trackReservedLock(sqlite3, "health", (n) => pool.unlink(n));
     lap("storage");
     post({ evt: "loaded" });
-    const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health" });
+    const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health", working });
     openDb = db;
     lap("decrypt");
     const version = Number(db.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version ?? 0);
@@ -157,7 +166,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
       try {
         if (fresh) files.remove("/reference.db");
         await pool.reserveMinimumCapacity(14);
-        library = openWasm(sqlite3, { filename: "file:/reference.db", baseVfs: "health" });
+        library = openWasm(sqlite3, { filename: "file:/reference.db", baseVfs: "health", working });
         initLibrary(library);
         prepareApplied(library, Date.now());
         if (fresh) markCleared(library);

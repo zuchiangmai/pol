@@ -537,7 +537,7 @@ describe("a tab whose holder stops answering", () => {
     w.hang(undefined);
     const b = w.tab();
     await ready(b.db.open());
-    a.show(false);
+    a.freeze();
     const read = code(b.db.rpc.counts());
     await tick(19_000);
     expect(b.db.stuck()).toBe(null);
@@ -569,7 +569,7 @@ describe("a tab whose holder stops answering", () => {
     w.hang(undefined);
     const b = w.tab();
     await ready(b.db.open());
-    a.show(false);
+    a.freeze();
     const read = code(b.db.rpc.counts());
     await tick(21_000);
     expect(await read).toBe("busy");
@@ -589,7 +589,7 @@ describe("a tab whose holder stops answering", () => {
     w.slow(undefined);
     const b = w.tab();
     await ready(b.db.open());
-    a.show(false);
+    a.freeze();
     const read = code(b.db.rpc.counts());
     await tick(21_000);
     expect(await read).toBe("busy");
@@ -613,7 +613,7 @@ describe("a tab whose holder stops answering", () => {
     const c = w.tab();
     await ready(b.db.open());
     await ready(c.db.open());
-    a.show(false);
+    a.freeze();
     void code(b.db.rpc.counts());
     void code(c.db.rpc.counts());
     await tick(21_000);
@@ -640,7 +640,7 @@ describe("a tab whose holder stops answering", () => {
     w.slow(undefined);
     const b = w.tab();
     await ready(b.db.open());
-    a.show(false);
+    a.freeze();
     const wrote = b.db.rpc.enterManual(weight(70));
     await tick(1_000);
     const d = w.tab();
@@ -658,7 +658,7 @@ describe("a tab whose holder stops answering", () => {
     w.slow(undefined);
     const b = w.tab();
     await ready(b.db.open());
-    a.show(false);
+    a.freeze();
     const read = b.db.rpc.counts();
     vi.setSystemTime(Date.now() + 60_000);
     await tick(4_000);
@@ -674,7 +674,7 @@ describe("a tab whose holder stops answering", () => {
     w.hang(undefined);
     const b = w.tab();
     await ready(b.db.open());
-    a.show(false);
+    a.freeze();
     void code(b.db.rpc.counts());
     const hold = a.db.pin();
     await tick(21_000);
@@ -693,7 +693,7 @@ describe("a tab whose holder stops answering", () => {
     w.hang(undefined);
     const b = w.tab();
     await ready(b.db.open());
-    a.show(false);
+    a.freeze();
     void code(b.db.rpc.counts());
     await tick(21_000);
     expect(b.db.stuck()).toBe("waiting");
@@ -896,13 +896,90 @@ describe("a tab whose own database stops answering", () => {
     expect(Number(w.main.all<{ n: number }>("SELECT count(*) AS n FROM chat_message")[0]?.n)).toBe(1);
   });
 
+  it("gives the database up when it hangs in a tab in the background and the tab in use asks for it", async () => {
+    const w = world();
+    const a = w.tab();
+    w.hang("counts");
+    await ready(a.db.open());
+    w.hang(undefined);
+    const b = w.tab();
+    await ready(b.db.open());
+    a.show(false);
+    void code(b.db.rpc.counts());
+    await tick(30_000);
+    expect(b.db.leading()).toBe(true);
+    expect(b.db.stuck()).toBe(null);
+    expect(b.db.status()).toMatchObject({ state: "ready" });
+    expect(await ready(code(b.db.rpc.counts()))).toBe("ok");
+    expect(w.most()).toBe(1);
+  });
+
+  it("stops waiting for the key when another tab never lets its lock go, and opens on asking again", async () => {
+    const w = world();
+    let free = () => {};
+    vi.stubGlobal("navigator", {
+      locks: { request: (_: string, a: unknown, b?: unknown) => w.locks.request("key", {}, (b ?? a) as () => Promise<void>) },
+    });
+    void w.locks.request("key", {}, () => new Promise<void>((done) => (free = done)));
+    const a = w.tab();
+    void a.db.open();
+    await tick(70_000);
+    expect(a.db.status()).toMatchObject({ state: "fail", code: "open" });
+    free();
+    expect(await ready(a.db.open())).toMatchObject({ state: "ready" });
+    vi.unstubAllGlobals();
+  });
+
+  it("gives a save back when the tab holding the database is frozen for minutes", async () => {
+    const w = world();
+    const a = w.tab();
+    w.hang("chatAdd");
+    await ready(a.db.open());
+    const b = w.tab();
+    await ready(b.db.open());
+    a.freeze();
+    const wrote = code(b.db.rpc.chatAdd(say(1)));
+    await tick(190_000);
+    expect(await Promise.race([wrote, Promise.resolve("still waiting")])).toBe("busy");
+  });
+
+  it("a save given back as busy still shows up once it is made", async () => {
+    const w = world();
+    const a = w.tab();
+    w.slow({ op: "chatAdd", ms: 200_000 });
+    await ready(a.db.open());
+    const b = w.tab();
+    await ready(b.db.open());
+    let changed = 0;
+    b.db.onChanged(() => changed++);
+    a.freeze();
+    const wrote = code(b.db.rpc.chatAdd(say(1)));
+    await tick(190_000);
+    expect(await Promise.race([wrote, Promise.resolve("still waiting")])).toBe("busy");
+    expect(changed).toBe(0);
+    await tick(15_000);
+    expect(changed).toBe(1);
+  });
+
+  it("stops an import that has said nothing for a quarter of an hour", async () => {
+    const w = world();
+    const a = w.tab();
+    w.hang("mergeBackup");
+    await ready(a.db.open());
+    const got = code(a.db.rpc.mergeBackup({ bytes: new Uint8Array(1) }));
+    await tick(890_000);
+    expect(a.spawned()).toBe(1);
+    await tick(20_000);
+    expect(await Promise.race([got, Promise.resolve("still waiting")])).toBe("closed");
+  });
+
   it("lets an export that is still working take minutes", async () => {
     const w = world();
     const a = w.tab();
-    w.slow({ op: "syncExport", ms: 150_000 });
+    w.slow({ op: "syncExport", ms: 110_000 });
     await ready(a.db.open());
     const out = code(a.db.rpc.syncExport({ job: { kind: "subset", uids: [], corrections: false, blobs: [] }, batchRows: 1 }));
-    await tick(149_000);
+    await tick(109_000);
     expect(a.spawned()).toBe(1);
     await tick(2_000);
     expect(await out).not.toBe("closed");

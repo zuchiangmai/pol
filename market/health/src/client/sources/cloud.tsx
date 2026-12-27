@@ -122,6 +122,9 @@ export function CloudRow({
     leaving.current = true;
     try {
       deps.leave(await link.begin(id, secret));
+      setTimeout(() => {
+        leaving.current = false;
+      }, 10_000);
     } catch {
       leaving.current = false;
       setMsg({ bad: true, text: fail(name, "server") });

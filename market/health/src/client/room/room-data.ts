@@ -118,16 +118,19 @@ export function useSeries(
   size: number,
   key: unknown,
   heard?: number | null,
-): { series: RoomSeries[] | null; failed: boolean } {
+): { series: RoomSeries[] | null; failed: boolean; retry: () => void } {
+  const ready = useLive().useDb((x) => x.state === "ready");
+  const [again, setAgain] = useState(0);
   const [failed, setFailed] = useState(false);
   const [got, setGot] = useState<{ room: string; from: number; size: number; series: RoomSeries[] } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` changes when new readings arrive, to ask again
   useEffect(() => {
     setFailed(false);
-    if (!room || to <= from || deps.db.status().state !== "ready") {
+    if (!room || to <= from) {
       setGot(null);
       return;
     }
+    if (!ready) return;
     let live = true;
     void deps.db.rpc.roomSeries({ room, from, to, size, ...(heard == null ? {} : { heard: { [room]: heard } }) }).then(
       (r) => {
@@ -140,9 +143,9 @@ export function useSeries(
     return () => {
       live = false;
     };
-  }, [deps, room, from, to, size, key, heard]);
+  }, [deps, room, from, to, size, key, heard, ready, again]);
   const same = got && got.room === room && got.size === size && Math.abs(got.from - from) <= size;
-  return { series: same ? got.series : null, failed };
+  return { series: same ? got.series : null, failed, retry: () => setAgain((n) => n + 1) };
 }
 
 export const sizeFor = (span: number): number =>

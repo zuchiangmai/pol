@@ -14,7 +14,7 @@ export function relayOf(net: Pick<Net, "fetch" | "base">) {
       if (!r.ok) throw new Error(`relay ${r.status}`);
     },
     async poll(rid: string, after: number, wait: number, signal: AbortSignal): Promise<{ seq: number; ct: string }[]> {
-      const r = await net.fetch(`${net.base}/h/1/lan/${rid}?after=${after}&wait=${wait}`, { signal });
+      const r = await net.fetch(`${net.base}/h/1/lan/${rid}?after=${after}&wait=${wait}`, { signal, limitMs: wait * 1000 + 15_000 });
       if (!r.ok) throw new Error(`relay ${r.status}`);
       const j = (await r.json()) as { items?: unknown };
       return (Array.isArray(j.items) ? j.items : []).filter(

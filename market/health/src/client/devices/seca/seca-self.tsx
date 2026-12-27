@@ -80,7 +80,7 @@ export function SecaSelf({ deps, device, back, changed }: { deps: Deps; device: 
   const register = useCallback(
     async (p: Profile) => {
       setSt({ s: "registering" });
-      const r = await deps.seca.register(p);
+      const r = await deps.seca.register(p).catch(() => ({ ok: false as const, code: "failed" }));
       if (!alive.current) return;
       if (r.ok) return setSt({ s: "ready" });
       setKnown({ birth: false, gender: false });

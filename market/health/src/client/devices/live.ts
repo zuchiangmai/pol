@@ -101,7 +101,8 @@ export function dueForRestart(now: Date, loadedAt: number, open: number): boolea
 
 const CHECK_MS = 60_000;
 const BROKEN_RELOAD_MS = 30_000;
-const probe = async (): Promise<boolean> => (await fetch(location.href, { method: "HEAD", cache: "no-store" })).ok;
+const probe = async (): Promise<boolean> =>
+  (await fetch(location.href, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) })).ok;
 const reload = (): void => location.reload();
 
 export function onHidden(run: () => void): () => void {

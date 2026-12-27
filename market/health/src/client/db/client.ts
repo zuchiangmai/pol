@@ -2,7 +2,7 @@ import { hold } from "@pol/ui/fresh";
 import type { HealthOs } from "../lib/health/os.ts";
 import type { Handlers } from "./handlers.ts";
 import { dirOf, getDbKey, opfsHasDb } from "./key.ts";
-import { opSpec, writes } from "./ops.ts";
+import { dumps, opSpec, writes } from "./ops.ts";
 import { type Client, clientOf, createCaller, type FailCode, isEvent, isReply, type Reply, RpcError, type Wire } from "./rpc.ts";
 import { type Peer, type TabEnv, type TabMsg, tabBus } from "./tabs.ts";
 
@@ -72,7 +72,11 @@ const RESTART_TICKS = 12;
 const PREPARE_TICKS = 120;
 const READ_TICKS = 20;
 const WORK_TICKS = 60;
-const LONG_TICKS = 300;
+const LONG_TICKS = 120;
+const HEAVY_TICKS = 900;
+const KEY_TICKS = 25;
+const READ_AGE = 90;
+const WRITE_AGE = 180;
 const SILENT_OPENS = 2;
 const NO_ANSWER = "the database worker did not answer";
 
@@ -118,7 +122,7 @@ const realWorker = (): WorkerLike => {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-type Sent = { m: Wire; transfer: Transferable[]; heavy: boolean };
+type Sent = { m: Wire; transfer: Transferable[]; heavy: boolean; age: number };
 
 export function createDbClient(deps: DbDeps): DbClient {
   const { os } = deps;
@@ -182,7 +186,9 @@ export function createDbClient(deps: DbDeps): DbClient {
   let takeTimer: ReturnType<typeof setInterval> | undefined;
   let offVisible: (() => void) | null = null;
   let quiet = 0;
+  const late = new Map<number, string>();
   let long = false;
+  let hungAt: number | null = null;
   let begun: { limit: number; give(): void } | null = null;
   let stalls = 0;
   let checkLater = false;
@@ -278,6 +284,7 @@ export function createDbClient(deps: DbDeps): DbClient {
       m: heavy ? m : { ...m, from: { tab: tabs.id, seq: m.id, at: tabs.now() } },
       transfer: heavy ? (transfer ?? []) : [],
       heavy,
+      age: 0,
     };
     own.set(m.id, s);
     try {
@@ -313,6 +320,15 @@ export function createDbClient(deps: DbDeps): DbClient {
     if (by !== tabs.id) changedHere();
   };
 
+  const lateReply = (id: number, ok: boolean) => {
+    const op = late.get(id);
+    if (op === undefined) return;
+    late.delete(id);
+    if (!ok) return;
+    if (role === "leader") changedBy(op, tabs?.id ?? "");
+    changedHere();
+  };
+
   const fromWorker = (r: Reply) => {
     if (r.id < 0) {
       if (r.ok) stalls = 0;
@@ -332,6 +348,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     if (r.ok) stalls = 0;
     const s = own.get(r.id);
     if (s && r.ok) changedBy(s.m.op, tabs?.id ?? "");
+    else if (!s) lateReply(r.id, r.ok);
     if (tabs) reply(r);
     else caller.onReply(r);
     settled();
@@ -363,16 +380,34 @@ export function createDbClient(deps: DbDeps): DbClient {
     let hexkey: string;
     const keyAt = performance.now();
     let keyMs = 0;
+    let last = 0;
+    let tooLong = false;
+    let waits: typeof begun = null;
+    const late = new Promise<never>((_, no) => {
+      waits = {
+        limit: KEY_TICKS,
+        give() {
+          tooLong = true;
+          keyP = null;
+          no(new Error(NO_ANSWER));
+        },
+      };
+    });
+    quiet = 0;
+    long = false;
+    begun = waits;
     try {
-      hexkey = await dbKey(uid);
+      hexkey = await Promise.race([dbKey(uid), late]);
       keyMs = Math.round(performance.now() - keyAt);
+      last = Number(await Promise.race([os.scratch.get(K_CHECKED).catch(() => 0), late])) || 0;
     } catch (e) {
       if (mine !== gen) return { state: "idle" };
-      const s: DbStatus = { state: "fail", code: "key", detail: e instanceof Error ? e.message : String(e) };
+      const s: DbStatus = { state: "fail", code: tooLong ? "open" : "key", detail: e instanceof Error ? e.message : String(e) };
       if (!o.quiet) set(s);
       return s;
+    } finally {
+      if (begun === waits) begun = null;
     }
-    const last = Number(await os.scratch.get(K_CHECKED).catch(() => 0)) || 0;
     if (mine !== gen) return { state: "idle" };
     let w: WorkerLike;
     try {
@@ -407,6 +442,7 @@ export function createDbClient(deps: DbDeps): DbClient {
       w.onmessage = async ({ data }) => {
         if (worker === w) {
           quiet = 0;
+          hungAt = null;
           long = isEvent(data) && data.evt === "long";
         }
         if (isReply(data)) return fromWorker(data);
@@ -537,7 +573,7 @@ export function createDbClient(deps: DbDeps): DbClient {
         ticks = 0;
         if (stuck) unstick();
         heard();
-        if (!own.has(msg.id)) return;
+        if (!own.has(msg.id)) return lateReply(msg.id, msg.ok);
         reply(
           msg.ok
             ? { id: msg.id, ok: true, value: msg.value }
@@ -670,25 +706,48 @@ export function createDbClient(deps: DbDeps): DbClient {
   };
 
   const watch = () => {
-    if (!worker || !tabs) return;
+    if (!tabs) return;
     if (begun) {
       if (++quiet < (long ? LONG_TICKS : begun.limit)) return;
       if (tabs.visible()) begun.give();
       else if (role === "leader") park();
       return;
     }
-    if (!tabs.visible()) return;
     const specs = [...[...own.values()].map((x) => x.m.op), ...[...forwarded.values()].map((f) => f.op)].map(opSpec);
-    if (role !== "leader" || !serving || !specs.length || specs.some((x) => x?.kind === "heavy" && !x.reads)) {
+    if (!worker || role !== "leader" || !serving || !specs.length) {
       quiet = 0;
+      hungAt = null;
       return;
     }
-    const limit = long ? LONG_TICKS : specs.every((x) => x?.kind === "read") ? READ_TICKS : WORK_TICKS;
-    if (++quiet >= limit) stalled();
+    const limit = writingLong() ? HEAVY_TICKS : long ? LONG_TICKS : specs.every((x) => x?.kind === "read") ? READ_TICKS : WORK_TICKS;
+    if (tabs.visible()) {
+      hungAt = null;
+      if (++quiet >= limit) stalled();
+      return;
+    }
+    if (!forwarded.size) return;
+    hungAt ??= tabs.now();
+    if (tabs.now() - hungAt < limit * TICK_MS) return;
+    hungAt = null;
+    checkLater = true;
+    void stepDown({ keep: true, now: true }).then(() => ensureQueue());
+  };
+
+  const writingLong = () => role === "leader" && [...own.values()].some((x) => x.heavy && !dumps(x.m.op));
+
+  const giveBack = () => {
+    if (!tabs?.visible() || writingLong() || status.state !== "ready" || (role === "leader" && !serving)) return;
+    for (const [id, x] of [...own]) {
+      if (x.heavy || ++x.age < (opSpec(x.m.op)?.kind === "read" ? READ_AGE : WRITE_AGE)) continue;
+      if (writes(x.m.op)) late.set(id, x.m.op);
+      reply({ id, ok: false, code: "busy" });
+    }
+    settled();
   };
 
   const onTick = () => {
     watch();
+    giveBack();
     if (!tabs || stopped || role !== "follower") {
       ticks = 0;
       return;
@@ -861,6 +920,7 @@ export function createDbClient(deps: DbDeps): DbClient {
       if (stopped) return;
       if (shown) {
         parked = false;
+        long = false;
         if (begun) quiet = 0;
         versionTake();
         ensureQueue();

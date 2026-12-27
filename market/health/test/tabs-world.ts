@@ -108,6 +108,7 @@ export interface Tab {
   db: DbClient;
   env: TabEnv;
   show(shown: boolean): void;
+  freeze(): void;
   spawned(): number;
 }
 
@@ -142,6 +143,7 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string;
   const tab = (t: { version?: string } = {}): Tab => {
     const id = `tab-${++n}`;
     let shown = true;
+    let frozen: number | null = null;
     const watchers = new Set<(v: boolean) => void>();
     let spawned = 0;
     const env: TabEnv = {
@@ -154,7 +156,7 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string;
         return () => void watchers.delete(fn);
       },
       freezes: o.freezes ?? true,
-      now: () => Date.now(),
+      now: () => frozen ?? Date.now(),
     };
     const db = createDbClient({
       os,
@@ -203,6 +205,11 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string;
       show(v) {
         shown = v;
         for (const fn of [...watchers]) fn(v);
+      },
+      freeze() {
+        frozen = Date.now();
+        shown = false;
+        for (const fn of [...watchers]) fn(false);
       },
       spawned: () => spawned,
     };

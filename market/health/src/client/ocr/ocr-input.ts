@@ -2,6 +2,7 @@ import { createPdfWorker } from "@pol/ui-kit/pdf-worker";
 import { imageShare, type TextRun, textLines, usable } from "../lib/health/ocr/pdf-text.ts";
 import type { Img, OcrLine } from "../lib/health/ocr/types.ts";
 import { sha256Hex } from "../lib/health/packs.ts";
+import { inTime } from "../lib/limits.ts";
 
 const MAX_SIDE = 3200;
 
@@ -40,7 +41,7 @@ const fit = (w: number, h: number) => {
 
 const realDecoders: Decoders = {
   async image(file) {
-    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const bmp = await inTime(createImageBitmap(file, { imageOrientation: "from-image" }), 60_000);
     const { w, h } = fit(bmp.width, bmp.height);
     const c = document.createElement("canvas");
     c.width = w;
@@ -57,21 +58,21 @@ const realDecoders: Decoders = {
     return { data: d.data, width: w, height: h };
   },
   async pdf(bytes) {
-    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const pdfjs = await inTime(import("pdfjs-dist/legacy/build/pdf.mjs"), 60_000);
     if (!pdfjs.GlobalWorkerOptions.workerPort) pdfjs.GlobalWorkerOptions.workerPort = createPdfWorker();
-    const { PDF_ASSET_OPTIONS } = await import("./pdf-assets.ts");
+    const { PDF_ASSET_OPTIONS } = await inTime(import("./pdf-assets.ts"), 60_000);
     const task = pdfjs.getDocument({ data: bytes.slice(), enableXfa: false, disableAutoFetch: true, ...PDF_ASSET_OPTIONS });
     const out: Page[] = [];
     let total = 0;
     try {
-      const doc = await task.promise;
+      const doc = await inTime(task.promise, 60_000);
       total = doc.numPages;
       for (let i = 1; i <= Math.min(doc.numPages, MAX_PAGES); i++) {
-        const p = await doc.getPage(i);
+        const p = await inTime(doc.getPage(i), 60_000);
         const v1 = p.getViewport({ scale: 1 });
         const v = p.getViewport({ scale: Math.min(3, MAX_SIDE / Math.max(v1.width, v1.height)) });
-        const lines = textLines(runsOf(await p.getTextContent(), v.transform, pdfjs.Util.transform));
-        if (usable(lines) && imageShare(await p.getOperatorList(), pdfjs.OPS, v1.width * v1.height) < IMAGE_SHARE) {
+        const lines = textLines(runsOf(await inTime(p.getTextContent(), 60_000), v.transform, pdfjs.Util.transform));
+        if (usable(lines) && imageShare(await inTime(p.getOperatorList(), 60_000), pdfjs.OPS, v1.width * v1.height) < IMAGE_SHARE) {
           out.push({ lines });
           p.cleanup();
           continue;
@@ -82,7 +83,10 @@ const realDecoders: Decoders = {
         try {
           const g = c.getContext("2d", { willReadFrequently: true });
           if (!g) throw new Error("canvas");
-          await p.render({ canvas: c, canvasContext: g, viewport: v, annotationMode: pdfjs.AnnotationMode.DISABLE }).promise;
+          await inTime(
+            p.render({ canvas: c, canvasContext: g, viewport: v, annotationMode: pdfjs.AnnotationMode.DISABLE }).promise,
+            60_000,
+          );
           const d = g.getImageData(0, 0, c.width, c.height);
           out.push({ img: { data: d.data, width: c.width, height: c.height } });
         } finally {
@@ -120,7 +124,7 @@ function runsOf(tc: TextContent, view: Mat, mul: (a: Mat, b: Mat) => Mat): TextR
 
 export async function readInput(file: File, dec: Decoders = realDecoders): Promise<Input> {
   if (file.size > MAX_BYTES) throw new InputFail("too_big");
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = new Uint8Array(await inTime(file.arrayBuffer(), 60_000));
   const sha = await sha256Hex(bytes);
   const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
   if (!pdf && !file.type.startsWith("image/")) throw new InputFail("unsupported");

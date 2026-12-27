@@ -16,7 +16,7 @@ export function SelfService({ deps, device, onGot, back }: { deps: Deps; device:
   const run = useCallback(async () => {
     if (!deps.canRegister) return setSt({ s: "fail", code: "unconfigured" });
     setSt({ s: "working" });
-    const r = await requestSelfCode(deps.keys, device);
+    const r = await requestSelfCode(deps.keys, device).catch(() => ({ ok: false as const, code: "failed" }));
     if (!r.ok) return setSt({ s: "fail", code: r.code });
     setSt({ s: "ok", code: r.code, until: r.until });
     onGot();

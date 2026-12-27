@@ -1,4 +1,5 @@
 import type { Channel } from "./db/handoff.ts";
+import { inTime } from "./lib/limits.ts";
 
 export type WipeMsg = { t: "wipe" } | { t: "wiped" };
 export const isWipeMsg = (x: unknown): x is WipeMsg =>
@@ -9,6 +10,7 @@ export type WipeResult = { ok: true } | { ok: false; code: "busy" | "failed" };
 export const WIPE_WORDS = "DELETE";
 export const wipeConfirmed = (typed: string): boolean => typed.trim().toUpperCase() === WIPE_WORDS;
 
+const STEP_MS = 10_000;
 const RETRIES = [0, 300, 1_000, 2_000, 4_000];
 
 export interface WipeDeps {
@@ -24,11 +26,11 @@ export async function wipe(d: WipeDeps): Promise<WipeResult> {
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   d.channel?.postMessage({ t: "wipe" } satisfies WipeMsg);
   d.stopLan();
-  await d.closeDb();
+  await inTime(d.closeDb(), STEP_MS).catch(() => {});
   let gone = false;
   for (const ms of RETRIES) {
     if (ms) await sleep(ms);
-    if (await d.clearDbs().catch(() => false)) {
+    if (await inTime(d.clearDbs(), STEP_MS).catch(() => false)) {
       gone = true;
       break;
     }

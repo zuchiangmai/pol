@@ -18,6 +18,7 @@ import { visitDay } from "./visits.ts";
 const t = domain("health");
 
 const INK_MS = 2_000;
+const SLOW_MS = 30_000;
 const HOLD_MS = 10 * 60_000;
 
 type FinishDeps = Pick<Deps, "db" | "shell" | "now">;
@@ -161,6 +162,11 @@ function Stamping({ deps, outcome, again }: { deps: FinishDeps; outcome: Outcome
 
 export function Finish({ deps, test, again }: { deps: FinishDeps; test: Test; again?: ReactNode }) {
   const book = useStampBook();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const before = useRef(book.reviews);
   const seen = useRef<Outcome | null>(null);
   seen.current = outcomeOf(book.results, test) ?? seen.current;
@@ -174,12 +180,20 @@ export function Finish({ deps, test, again }: { deps: FinishDeps; test: Test; ag
         </Button>
       </div>
     );
-  return (
-    <Waiting title={t("Putting your data together…")}>
+  const exits = (
+    <>
       <Button variant="secondary" onClick={() => deps.shell.go(`health/${test.kind}`)}>
         {t("See report")}
       </Button>
       {again}
-    </Waiting>
+    </>
   );
+  if (slow)
+    return (
+      <div className="h-notice" role="status">
+        <p className="h-notice-t">{t("The result isn’t ready to show here. Open the report to check it.")}</p>
+        {exits}
+      </div>
+    );
+  return <Waiting title={t("Putting your data together…")}>{exits}</Waiting>;
 }

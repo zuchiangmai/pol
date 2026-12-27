@@ -19,6 +19,8 @@ import type { FdProfile, FdView, FetchResult } from "./fd-self-flow.ts";
 
 const t = domain("health");
 
+const SLOW_MS = 3 * 60_000;
+
 const SHOWN_MS = 30 * 60_000;
 
 type State =
@@ -77,7 +79,7 @@ export function FdSelf({
   const register = useCallback(
     async (p: FdProfile) => {
       setSt({ s: "creating" });
-      const r = await deps.fd.register(device, p);
+      const r = await deps.fd.register(device, p).catch(() => ({ ok: false as const, code: "failed" }));
       if (!alive.current) return;
       if (!r.ok) {
         setKnown({ birth: false, gender: false });
@@ -91,8 +93,9 @@ export function FdSelf({
   );
 
   const fromProfile = useCallback(async () => {
-    const p = await deps.profile.get();
+    const p = await deps.profile.get().catch(() => null);
     if (!alive.current) return;
+    if (!p) return setSt({ s: "error", code: "failed" });
     setBorn(birthParts(p.birth));
     if (p.gender) setGender(p.gender);
     setKnown({ birth: !!p.birth, gender: !!p.gender });
@@ -141,6 +144,13 @@ export function FdSelf({
     if (watch === 0) return;
     return deps.fd.follow(device, { visible: deps.visible, onVisible: deps.onVisible, onResult });
   }, [watch, deps, device, onResult]);
+
+  const slow = st.s === "creating" || st.s === "opening";
+  useEffect(() => {
+    if (!slow) return;
+    const timer = setTimeout(() => setSt({ s: "error", code: "network" }), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [slow]);
 
   const [offline, setOffline] = useState(false);
   const busyHere = st.s === "creating" || st.s === "opening" || st.s === "open";
@@ -193,7 +203,7 @@ export function FdSelf({
     if (!k.ok) return setSt({ s: "ready", err: k.code === "network" ? "network" : "server" });
     if (k.kind === "forcedecks" && k.state === "in_use") return setSt({ s: "busy" });
     if (k.kind === "forcedecks" && k.state === "unavailable") return setSt({ s: "down" });
-    const r = await deps.fd.start(device);
+    const r = await deps.fd.start(device).catch(() => ({ ok: false as const, code: "failed" }));
     if (!alive.current) return;
     if (r.ok) {
       setBad(false);

@@ -149,11 +149,13 @@ describe("health assessments", () => {
     const deps = { db: { rpc }, profile: { get: async () => ({}) }, shell: { go: vi.fn() } } as unknown as Deps;
     const waiting = await draw(<Assessments deps={deps} stamp={0} on={false} />);
     expect([...waiting.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["SleepLoading…", "CardiovascularLoading…"]);
-    const lost = await draw(<Assessments deps={deps} stamp={0} on />);
-    expect([...lost.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
-      "SleepCan’t read the data.",
-      "CardiovascularCan’t read the data.",
-    ]);
+    for (const tiles of [<Assessments key="a" deps={deps} stamp={0} on />, <Assessments key="b" deps={deps} stamp={0} on={false} off />]) {
+      const lost = await draw(tiles);
+      expect([...lost.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+        "SleepCan’t read the data.",
+        "CardiovascularCan’t read the data.",
+      ]);
+    }
   });
 
   it("walks the cardiovascular tile through its states", () => {

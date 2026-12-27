@@ -360,7 +360,9 @@ export function PastStayPage({
         {justLeft === stay.stay && (view.report || view.failed) ? (
           <Farewell name={stay.name} nights={days.length} report={view.report} time={stayedFor(stay.to - stay.from)} />
         ) : null}
-        {view.failed || noAverages || noNights ? <Failed title={t("Can’t read the data.")} /> : null}
+        {view.failed || noAverages || noNights ? (
+          <Failed title={t("Can’t read the data.")} {...(view.failed ? { retry: view.retry } : {})} />
+        ) : null}
         <StayNights deps={deps} stay={span} view={view} now={Date.now()} />
         {view.report?.nights.length ? (
           <>

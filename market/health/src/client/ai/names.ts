@@ -2,12 +2,13 @@ import { CATALOG } from "../lib/health/metrics/catalog.data.ts";
 import { COMMON_CODES, LAB_METRICS } from "../lib/health/metrics/lab.ts";
 import { codesNamed } from "../lib/health/ocr/codes.ts";
 import { codesIn, type Index, indexOf, type Lexicon } from "../lib/health/ocr/loinc.ts";
+import { inTime } from "../lib/limits.ts";
 import { metricTerm, codesNamed as shownAs } from "../names.ts";
 
 export type NameLookup = (words: readonly string[]) => Promise<string[]>;
 
 export function createNameLookup(
-  load: () => Promise<{ default: Parameters<typeof indexOf>[0] }> = () => import("../lib/health/ocr/loinc.json"),
+  load: () => Promise<{ default: Parameters<typeof indexOf>[0] }> = () => inTime(import("../lib/health/ocr/loinc.json"), 60_000),
 ): NameLookup {
   let index: Promise<Index> | null = null;
   return async (words) => {
@@ -40,13 +41,16 @@ const NOISE = /\b(?:total|totl|calc|calculation|alpha|ratio)\b|^l-/i;
 
 export function createTermLookup(
   names: NameLookup,
-  load: () => Promise<{ default: Lexicon }> = () => import("../lib/health/ocr/loinc.json"),
+  load: () => Promise<{ default: Lexicon }> = () => inTime(import("../lib/health/ocr/loinc.json"), 60_000),
 ): TermLookup {
   let lex: Promise<Lexicon | null> | null = null;
   return async (words) => {
     lex ??= load().then(
       (m) => m.default,
-      () => null,
+      () => {
+        lex = null;
+        return null;
+      },
     );
     const dict = await lex;
     const out: string[][] = [];

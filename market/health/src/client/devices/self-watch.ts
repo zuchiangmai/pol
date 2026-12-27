@@ -34,7 +34,9 @@ export function watchTests(deps: Watched, taken: (n: number) => void): () => voi
       }
     };
     try {
-      await (deps.lock ? deps.lock("health:job:selfwatch", look) : look());
+      await (deps.lock ? deps.lock("health:job:selfwatch", look, 2 * WATCH_MAX_MS) : look());
+    } catch {
+      failed = true;
     } finally {
       running = false;
     }

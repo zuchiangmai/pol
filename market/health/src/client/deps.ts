@@ -37,6 +37,7 @@ import { webName } from "./lib/health/sync/names.ts";
 import { WAHOO } from "./lib/health/wahoo/provider.ts";
 import { WHOOP } from "./lib/health/whoop/provider.ts";
 import { WITHINGS } from "./lib/health/withings/provider.ts";
+import { timedFetch } from "./lib/limits.ts";
 import { backendNet, v02Config } from "./lib/net.ts";
 import { publicUrl } from "./lib/site.ts";
 import { createLibrarySync, type LibrarySync } from "./library/library-sync.ts";
@@ -50,6 +51,9 @@ import type { AppleState } from "./sources/apple-state.ts";
 import { createSyncStore, type SyncStore } from "./sync-store.ts";
 import { VERSION } from "./version.ts";
 import { clearOpfsHealth, isWipeMsg, type WipeMsg, type WipeResult, wipe } from "./wipe.ts";
+
+const JOB_WAIT_MS = 2 * 60_000;
+const SAVE_MS = 10 * 60_000;
 
 const t = domain("health");
 
@@ -104,7 +108,7 @@ export interface Deps {
   canRegister: boolean;
   receiving: boolean;
   now(): number;
-  lock?<T>(name: string, fn: () => Promise<T>): Promise<T>;
+  lock?<T>(name: string, fn: () => Promise<T>, waitMs?: number): Promise<T>;
   qr(text: string): Promise<string>;
   scan(title: string, hint: string, onCode: (code: string) => true | string | Promise<true | string>): void;
   closeScan(): void;
@@ -231,7 +235,7 @@ export function createDeps(
   const oura = cloud("oura", OURA);
   const withings = cloud("withings", WITHINGS);
   const polar = cloud("polar", POLAR);
-  const wahoo = cloud("wahoo", WAHOO, { base: "", fetch: (input, init) => fetch(input, init) });
+  const wahoo = cloud("wahoo", WAHOO, { base: "", fetch: timedFetch });
   const profile = createProfile({
     scratch,
     box,
@@ -395,10 +399,14 @@ export function createDeps(
     },
     inbox: {
       pollOnce: () =>
-        lock("health:job:inbox", async () => {
-          await registerDue();
-          return inbox.pollOnce();
-        }),
+        lock(
+          "health:job:inbox",
+          async () => {
+            await registerDue();
+            return inbox.pollOnce();
+          },
+          JOB_WAIT_MS,
+        ),
       state: () => inbox.state(),
       subscribe: (fn) => inbox.subscribe(fn),
     },
@@ -552,7 +560,7 @@ export function createDeps(
       a.href = URL.createObjectURL(blob);
       a.download = name;
       a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      setTimeout(() => URL.revokeObjectURL(a.href), SAVE_MS);
     },
   };
 }

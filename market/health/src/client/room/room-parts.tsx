@@ -123,7 +123,7 @@ export function Trend({
   const from = past || (whole && long) ? stay.from : Math.max(stay.from, end - DAY_MS);
   const size = sizeFor(end - from);
   const id = useId();
-  const { series, failed } = useSeries(deps, stay.room, from, end, size, readings, stay.winTo);
+  const { series, failed, retry } = useSeries(deps, stay.room, from, end, size, readings, stay.winTo);
   const buckets = bucketsOf(series, code, side);
   const s = summaryOf(buckets);
   return (
@@ -184,7 +184,7 @@ export function Trend({
       ) : series ? (
         <p className="h-help">{t("No data in this period yet.")}</p>
       ) : failed ? (
-        <Failed title={t("Can’t read the data.")} />
+        <Failed title={t("Can’t read the data.")} retry={retry} />
       ) : (
         <Placeholder>
           <Bar h={44} />

@@ -1,4 +1,5 @@
 import type { HealthOs } from "../lib/health/os.ts";
+import { lockInTime } from "../lib/limits.ts";
 
 const K_DBKEY = "dbkey";
 
@@ -13,7 +14,7 @@ export interface KeyLocks {
 
 const defaultLocks = (): KeyLocks | undefined => {
   const l = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  return l ? { request: (name, fn) => l.request(name, () => fn()) } : undefined;
+  return l ? { request: (name, fn) => lockInTime(l, name, fn) } : undefined;
 };
 
 export async function getDbKey(

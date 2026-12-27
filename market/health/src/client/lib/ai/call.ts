@@ -5,6 +5,7 @@ import { type Check, PHALA } from "./trust.ts";
 import { msg, within } from "./wait.ts";
 
 const RECEIPT_MS = 20_000;
+const SILENT_MS = 120_000;
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -186,20 +187,32 @@ export async function complete(
   const e2ee = createE2eeFetch({ transcript: ch.transcript, fetch: tapped });
   step({ id: "seal", status: "pass", detail: E2EE_V2_1_X25519 });
   step({ id: "send", status: "run", detail: ch.pinned.map((p) => p.id.slice(0, 12)).join(", ") });
+  const halt = new AbortController();
+  const passOn = () => halt.abort();
+  if (o.signal?.aborted) passOn();
+  o.signal?.addEventListener("abort", passOn, { once: true });
+  const heard = <T>(work: Promise<T>): Promise<T> =>
+    within(work, SILENT_MS, () => {
+      halt.abort();
+      return new CallError("network", `nothing for ${SILENT_MS / 1000} s`);
+    });
   let res: Response;
   try {
-    res = await e2ee(`${PHALA.root}/v1/chat/completions`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-      body: plain,
-      ...(o.signal ? { signal: o.signal } : {}),
-    });
+    res = await heard(
+      e2ee(`${PHALA.root}/v1/chat/completions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: plain,
+        signal: halt.signal,
+      }),
+    );
   } catch (e) {
     if (o.signal?.aborted) throw new CallError("cancelled", "cancelled");
+    if (e instanceof CallError) throw e;
     throw new CallError(e instanceof TypeError ? "network" : "e2ee", msg(e));
   }
   if (!res.ok) {
-    const hint = (await res.text().catch(() => "")).slice(0, 300);
+    const hint = (await heard(res.text()).catch(() => "")).slice(0, 300);
     throw refusal(res.status, hint);
   }
   step({ id: "send", status: "pass", detail: receiptId ? `receipt ${receiptId.slice(0, 16)}…` : `HTTP ${res.status}` });
@@ -213,7 +226,7 @@ export async function complete(
         void reader.cancel().catch(() => undefined);
         throw new CallError("cancelled", "cancelled");
       }
-      const { value, done } = await reader.read();
+      const { value, done } = await heard(reader.read());
       if (done) break;
       buf += value;
       const cut = buf.lastIndexOf("\n");
@@ -224,6 +237,7 @@ export async function complete(
     readSse(buf.split("\n"), turn, o.onDelta);
   } catch (e) {
     if (o.signal?.aborted) throw new CallError("cancelled", "cancelled");
+    if (e instanceof CallError) throw e;
     throw new CallError(e instanceof TypeError ? "network" : "e2ee", msg(e));
   }
   turn.toolCalls = turn.toolCalls.filter(Boolean);

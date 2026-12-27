@@ -34,6 +34,15 @@ describe("a network that stops answering", () => {
     expect(await code).toBe("network");
   });
 
+  it("ends an answer that never starts, or stops half way, as a network error", async () => {
+    const halfway = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new TextEncoder().encode(LINE)) });
+    const never = codeOf(complete(CHANNEL, "k", REQ, { fetch: hang }));
+    const stopped = codeOf(complete(CHANNEL, "k", REQ, { fetch: async () => reply(halfway) }));
+    await vi.advanceTimersByTimeAsync(121_000);
+    expect(await never).toBe("network");
+    expect(await stopped).toBe("network");
+  });
+
   it("a receipt that can't be reached is a network error", async () => {
     const fetch = async (u: string) => (u.includes("/receipts/") ? Promise.reject(new TypeError("Failed to fetch")) : reply(LINE));
     expect(await codeOf(complete(CHANNEL, "k", REQ, { fetch }))).toBe("network");
