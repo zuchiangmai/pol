@@ -505,8 +505,13 @@ export async function readBrowserFileAttachment(
 export async function prepareWireAttachments(items: readonly DemosAttachment[]): Promise<DemosAttachment[]> {
   const out: DemosAttachment[] = [];
   for (const item of items) {
-    if (item.uploadId !== undefined) {
-      out.push({ name: item.name, mime: item.mime, uploadId: item.uploadId });
+    if (item.artifactId !== undefined || item.uploadId !== undefined) {
+      out.push({
+        name: item.name,
+        mime: item.mime,
+        ...(item.uploadId !== undefined ? { uploadId: item.uploadId } : {}),
+        ...(item.artifactId !== undefined ? { artifactId: item.artifactId } : {}),
+      });
       continue;
     }
     if (item.text !== undefined) {

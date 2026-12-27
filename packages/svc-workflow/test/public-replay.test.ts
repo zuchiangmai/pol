@@ -119,15 +119,18 @@ test("Demos delegates a public recording via Pol MCP, the sweep joins it, and Bo
   board.act(owner, "activate", { action: "enableService", id: "translation", revision: 1, confirmed: true });
 
   const caller = { asker: owner, to: city };
-  const started = await provider.call("start", { ask: "Delegate Thai subtitles.", bot: "demos", role: "general" }, caller);
-  const job = String(started.job);
+  const started = await provider.call("threads-send", { text: "Delegate Thai subtitles.", bot: "demos" }, caller);
+  const job = String(started.threadId);
   await demosServer.waitForThreadIdle(job);
 
-  const view1 = (await provider.call("view", { job }, caller)) as { pending?: { callId: string; tool: string } };
-  expect(view1.pending?.tool).toContain("plugin_archive_translate");
+  const pending1 = (await provider.call("devices-pending", { threadId: job }, caller)) as {
+    items: { workId: string; action: string }[];
+  };
+  const work1 = required(pending1.items[0]);
+  expect(work1.action).toContain("plugin_archive_translate");
   expect(board.services.progress(owner, { job })).toHaveLength(0);
 
-  await provider.call("approve", { job, callId: required(view1.pending).callId, allow: true }, caller);
+  await provider.call("devices-submit", { workId: work1.workId, approve: true }, caller);
   await demosServer.waitForThreadIdle(job);
   await h.engine.settled();
 
@@ -272,17 +275,16 @@ test("Demos discovers transcription service via Pol MCP, calls archive_transcrib
   board.act(owner, "enable-tr", { action: "enableService", id: "transcription", revision: 1, confirmed: true });
 
   const caller = { asker: owner, to: city };
-  const started = await provider.call(
-    "start",
-    { ask: "Transcribe the missing audio on Long Talk.", bot: "demos", role: "general" },
-    caller,
-  );
-  const job = String(started.job);
+  const started = await provider.call("threads-send", { text: "Transcribe the missing audio on Long Talk.", bot: "demos" }, caller);
+  const job = String(started.threadId);
   await demosServer.waitForThreadIdle(job);
 
-  const view1 = (await provider.call("view", { job }, caller)) as { pending?: { callId: string; tool: string } };
-  expect(view1.pending?.tool).toContain("plugin_archive_transcribe");
-  await provider.call("approve", { job, callId: required(view1.pending).callId, allow: true }, caller);
+  const pending1 = (await provider.call("devices-pending", { threadId: job }, caller)) as {
+    items: { workId: string; action: string }[];
+  };
+  const work1 = required(pending1.items[0]);
+  expect(work1.action).toContain("plugin_archive_transcribe");
+  await provider.call("devices-submit", { workId: work1.workId, approve: true }, caller);
   await demosServer.waitForThreadIdle(job);
   await h.engine.settled();
 

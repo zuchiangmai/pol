@@ -8,6 +8,7 @@ import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
+import type { ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -31,8 +32,16 @@ import { pluginTitleOf } from "../src/client/shared.ts";
 import { demosUiStore, draftFor, draftOwner } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
 import { editedBindings } from "../src/mention-bindings.ts";
-import { type DemosBot, type DemosModel, type DemosSnapshot, previewDeliverable } from "../src/model.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import {
+  type CachedJobMeta,
+  type DemosBot,
+  type DemosModel,
+  type DemosSnapshot,
+  type DemosTurnEntry,
+  previewDeliverable,
+  type TurnCachePort,
+} from "../src/model.ts";
+import { eventsToEntries, makeWireMessage } from "./test-entries.ts";
 
 function mountDom(node: ReactNode): HTMLElement {
   const box = document.createElement("div");
@@ -491,6 +500,70 @@ test("ConnectorsSheet, AccessCard, InlinePluginActionsCard, ServiceReply, and Co
 
 test("in-chat DeliverableAttachmentCard, connector permission_card, routine_card, and live activity render real AppBadges and SVG icons without raw emoji", async () => {
   await applyLanguages(["en"]);
+  const liveDeliverables = [
+    { id: "d-arc", kind: "archive_batch" as const, title: "Talk Materials", summary: "2 items", body: "{}", blobs: [], createdAt: 3 },
+    {
+      id: "d-bul",
+      kind: "bulletin_notice" as const,
+      title: "Town Hall Notice",
+      summary: "Friday",
+      body: '{"text":"Friday"}',
+      blobs: [],
+      createdAt: 4,
+    },
+    { id: "d-rep", kind: "report" as const, title: "Ops Report", summary: "All clear", body: "All clear", blobs: [], createdAt: 5 },
+  ];
+  const cachedEvents = [
+    { seq: 1, kind: "user", at: 1, data: JSON.stringify({ text: "@Events Check rooms and @Demos" }) },
+    {
+      seq: 2,
+      kind: "tool_call",
+      at: 2,
+      data: JSON.stringify({ callId: "c1", tool: "query_plugin", input: { plugin: "spaces" } }),
+    },
+    {
+      seq: 3,
+      kind: "tool_result",
+      at: 3,
+      data: JSON.stringify({
+        callId: "c1",
+        tool: "query_plugin",
+        result: { blocked: true, error: "plugin spaces is not granted to this Demos bot" },
+      }),
+    },
+    {
+      seq: 4,
+      kind: "tool_call",
+      at: 4,
+      data: JSON.stringify({
+        callId: "r1",
+        tool: "routine_save",
+        input: { name: "Daily Check", prompt: "Check", schedule: "daily:08:30" },
+      }),
+    },
+    {
+      seq: 5,
+      kind: "tool_result",
+      at: 5,
+      data: JSON.stringify({
+        callId: "r1",
+        tool: "routine_save",
+        result: {
+          ok: true,
+          widget: "routine",
+          routine: {
+            id: "rt-1",
+            bot: "demos",
+            name: "Daily Check",
+            prompt: "Check",
+            enabled: true,
+            triggerKind: "schedule",
+            schedule: "daily:08:30",
+          },
+        },
+      }),
+    },
+  ];
   const device = start(demos, {
     me: "did:zu:reader",
     city: "did:zu:city",
@@ -510,105 +583,48 @@ test("in-chat DeliverableAttachmentCard, connector permission_card, routine_card
       invoke: async () => ({ ok: true as const, data: {} }),
     },
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") {
+      demos: async (call, args): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "threads-get") {
+          const afterSeq = Number(args.afterSeq ?? 0);
+          const messages = [
+            makeWireMessage({
+              threadId: "job-live",
+              seq: 1,
+              role: "user",
+              at: 1,
+              blocks: [{ kind: "text", text: "@Events Check rooms and @Demos" }],
+            }),
+          ];
           return {
-            jobs: [
-              { job: "job-live", bot: "demos", owner: "did:zu:reader", role: "general", state: "running", ask: "Check all", updatedAt: 10 },
-            ],
-          };
+            thread: {
+              threadId: "job-live",
+              botId: "demos",
+              ownerDid: "did:zu:reader",
+              title: "Check all",
+              state: "running",
+              tokens: 40,
+              artifactCount: 3,
+              createdAt: 1,
+              updatedAt: 10,
+            },
+            messages: messages.filter((m) => Number(m.seq) > afterSeq),
+            cursor: 6,
+            hasMoreBefore: false,
+            queued: [],
+            live: {
+              phase: "tool",
+              tools: [{ callId: "live1", name: "pol_call", status: "running", app: "events" }],
+            },
+            deliverables: liveDeliverables,
+          } as unknown as ValueMap;
         }
-        if (call === "get") {
-          return {
-            job: "job-live",
-            bot: "demos",
-            owner: "did:zu:reader",
-            role: "general",
-            state: "running",
-            ask: "Check all",
-            steps: 2,
-            tokens: 40,
-            plan: [],
-            checkpoints: [],
-            deliverables: [
-              { id: "d-arc", kind: "archive_batch", title: "Talk Materials", summary: "2 items", body: "{}", blobs: [], createdAt: 3 },
-              {
-                id: "d-bul",
-                kind: "bulletin_notice",
-                title: "Town Hall Notice",
-                summary: "Friday",
-                body: '{"text":"Friday"}',
-                blobs: [],
-                createdAt: 4,
-              },
-              { id: "d-rep", kind: "report", title: "Ops Report", summary: "All clear", body: "All clear", blobs: [], createdAt: 5 },
-            ],
-            events: [
-              { seq: 1, kind: "user", at: 1, data: JSON.stringify({ text: "@Events Check rooms and @Demos" }) },
-              {
-                seq: 2,
-                kind: "tool_call",
-                at: 2,
-                data: JSON.stringify({ callId: "c1", tool: "query_plugin", input: { plugin: "spaces" } }),
-              },
-              {
-                seq: 3,
-                kind: "tool_result",
-                at: 3,
-                data: JSON.stringify({
-                  callId: "c1",
-                  tool: "query_plugin",
-                  result: { blocked: true, error: "plugin spaces is not granted to this Demos bot" },
-                }),
-              },
-              {
-                seq: 4,
-                kind: "tool_call",
-                at: 4,
-                data: JSON.stringify({
-                  callId: "r1",
-                  tool: "routine_save",
-                  input: { name: "Daily Check", prompt: "Check", schedule: "daily:08:30" },
-                }),
-              },
-              {
-                seq: 5,
-                kind: "tool_result",
-                at: 5,
-                data: JSON.stringify({
-                  callId: "r1",
-                  tool: "routine_save",
-                  result: {
-                    ok: true,
-                    widget: "routine",
-                    routine: {
-                      id: "rt-1",
-                      bot: "demos",
-                      name: "Daily Check",
-                      prompt: "Check",
-                      enabled: true,
-                      triggerKind: "schedule",
-                      schedule: "daily:08:30",
-                    },
-                  },
-                }),
-              },
-              {
-                seq: 6,
-                kind: "tool_call",
-                at: 6,
-                data: JSON.stringify({ callId: "live1", tool: "pol_call", input: { tool: "events.list" } }),
-              },
-            ],
-          };
-        }
-        if (call === "bots-status") return { bots: [] };
-        if (call === "routine-list") return { routines: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
-        if (call === "im-list") return { channels: [] };
         return {};
-      }),
+      },
     },
   });
   const root = new Context();
@@ -619,6 +635,38 @@ test("in-chat DeliverableAttachmentCard, connector permission_card, routine_card
   });
   await device.settle();
   const model = device.model<DemosModel>("demos");
+  const seededMeta: CachedJobMeta = {
+    cityDid: "did:zu:city",
+    job: "job-live",
+    bot: "demos",
+    owner: "did:zu:reader",
+    scope: "self",
+    role: "general",
+    state: "running",
+    ask: "Check all",
+    steps: 2,
+    tokens: 40,
+    inChat: true,
+    plan: [],
+    checkpoints: [],
+    deliverables: liveDeliverables,
+    createdAt: 1,
+    updatedAt: 10,
+  };
+  const seededEntries: readonly DemosTurnEntry[] = eventsToEntries(cachedEvents);
+  const seededCache: TurnCachePort = {
+    async loadJobs() {
+      return [seededMeta];
+    },
+    async loadLatestEntries(_cityDid, job) {
+      return job === "job-live" ? seededEntries : [];
+    },
+    async appendEntries() {},
+    async putJob() {},
+    async deleteJob() {},
+  };
+  model.registerTurnCache?.(seededCache);
+  await device.settle();
   await model.commands.configure.run({ disabledPlugins: ["spaces"] });
   await model.commands.open.run({ job: "job-live" });
   await root.use(ViewService);

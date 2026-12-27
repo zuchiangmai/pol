@@ -3,6 +3,7 @@ import {
   type DemosBlobItem,
   type DemosDeliverable,
   type DemosTaskDetail,
+  isPlainRecord,
   previewDeliverable,
   stripStandingInstructionsPrefix,
 } from "./model.ts";
@@ -70,7 +71,8 @@ export function libraryItems(tasks: readonly DemosTaskDetail[], bot: string): re
       const localContext = data?.localContext === true;
       const attachments = Array.isArray(data?.attachments)
         ? data.attachments
-            .filter((item): item is string => typeof item === "string" && item.trim() !== "")
+            .map((item) => (typeof item === "string" ? item : isPlainRecord(item) && typeof item.name === "string" ? item.name : ""))
+            .filter((item) => item.trim() !== "")
             .map(cleanAttachmentName)
             .filter((name) => !localContext || !name.startsWith("local-") || !name.endsWith(".json"))
         : [];

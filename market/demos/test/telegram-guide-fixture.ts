@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import type { AgentImChannelStatus, AgentImPlatformId } from "@pol/contract/svc/demos";
 import { containsTelegramToken, type TelegramRequest, type TelegramTurn, validTelegramUsername } from "@pol/contract/svc/telegram";
 import { SvcFailure } from "@pol/svc-kit";
+import type { DemosImChannelStatus, DemosImPlatformId } from "../src/model.ts";
 
 export interface ImPreferences {
   readonly inlineApproval: boolean;
@@ -15,9 +15,9 @@ export interface AgentImChannelRow extends ImPreferences {
   readonly city: string;
   readonly owner: string;
   readonly bot: string;
-  readonly platform: AgentImPlatformId;
+  readonly platform: DemosImPlatformId;
   readonly enabled: boolean;
-  readonly status: AgentImChannelStatus;
+  readonly status: DemosImChannelStatus;
   readonly botToken?: string;
   readonly webhookSecret: string;
   readonly botUserId?: string;

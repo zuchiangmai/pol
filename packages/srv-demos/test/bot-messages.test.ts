@@ -85,31 +85,82 @@ describe("message_bot", () => {
     expect(server.bots.list({ ownerId: "alice" }).map((bot) => bot.botId)).not.toContain("nobody");
   });
 
-  it("meets another person's Bot in a room of their own, never in that person's private thread", async () => {
-    const seenByHelper: string[] = [];
+  it("meets another person's main Bot in a room of their own, never in that person's private thread", async () => {
+    const seenByBobMain: string[] = [];
     const server = await openServer((seen) => {
-      if (isBot(seen, "helper")) {
-        seenByHelper.push(...seen.all);
+      if (isBot(seen, "bob-main")) {
+        seenByBobMain.push(...seen.all);
         return say("Noted.");
       }
       if (seen.last.role === "toolResult") return say("Asked.");
-      return call("message_bot", { targetOwnerId: "bob", targetBotId: "helper", message: "Are you free?" });
+      return call("message_bot", { targetOwnerId: "bob", targetBotId: "demos", message: "Are you free?" });
     });
     addBot(server, "alice", "writer");
-    addBot(server, "bob", "helper");
-    const home = await server.threads.send({ ownerId: "bob", botId: "helper", text: "My private plan is blue." });
+    server.bots.update({ ownerId: "bob", botId: "demos", soul: "I am bob-main." });
+    const home = await server.threads.send({ ownerId: "bob", botId: "demos", text: "My private plan is blue." });
     await server.waitForThreadIdle(home.threadId);
-    seenByHelper.length = 0;
+    seenByBobMain.length = 0;
 
-    await server.threads.send({ ownerId: "alice", botId: "writer", text: "Ask Bob's helper." });
+    await server.threads.send({ ownerId: "alice", botId: "writer", text: "Ask Bob's main Bot." });
     await settled(server, ["alice", "bob"]);
-    expect(seenByHelper.some((text) => text.includes("Are you free?"))).toBe(true);
-    expect(seenByHelper.some((text) => text.includes("private plan"))).toBe(false);
+    expect(seenByBobMain.some((text) => text.includes("Are you free?"))).toBe(true);
+    expect(seenByBobMain.some((text) => text.includes("private plan"))).toBe(false);
     expect((await shownTexts(server, home.threadId)).join("\n")).not.toContain("Are you free?");
     const room = (await server.threads.list({ ownerId: "alice" })).find((thread) => thread.isGroup);
     expect(server.threads.members({ threadId: room?.threadId ?? "" }).map((m) => `${m.ownerId}/${m.botId ?? ""}`)).toEqual(
-      expect.arrayContaining(["alice/writer", "bob/helper"]),
+      expect.arrayContaining(["alice/writer", "bob/demos"]),
     );
+  });
+
+  it("restricts cross-owner non-reply message_bot to main demos or botOnly Bots while permitting replies to private Bots", async () => {
+    const refused: string[] = [];
+    const sharedSeen: string[] = [];
+    const privateReplySeen: string[] = [];
+    const server = await openServer((seen) => {
+      if (isBot(seen, "public-helper")) {
+        sharedSeen.push(...seen.all);
+        return say("Public helper received.");
+      }
+      if (isBot(seen, "bob-private")) {
+        if (seen.last.text.includes('kind="agent"')) {
+          privateReplySeen.push(seen.last.text);
+          return say("Got reply.");
+        }
+        if (seen.last.role === "toolResult") return say("Sent to Alice.");
+        return call("message_bot", { targetOwnerId: "alice", targetBotId: "demos", message: "Ping from private." });
+      }
+      if (isBot(seen, "alice-main")) {
+        if (seen.last.role === "toolResult") return say("Replied.");
+        return call("message_bot", { targetOwnerId: "bob", targetBotId: "private-helper", message: "Reply allowed." });
+      }
+      if (seen.last.role === "toolResult") {
+        if (seen.last.isError) refused.push(seen.last.text);
+        return say("Done.");
+      }
+      if (seen.last.text.includes("Try private")) {
+        return call("message_bot", { targetOwnerId: "bob", targetBotId: "private-helper", message: "Knock." });
+      }
+      return call("message_bot", { targetOwnerId: "org", targetBotId: "public-helper", message: "Hello public." });
+    });
+    addBot(server, "alice", "writer");
+    server.bots.update({ ownerId: "alice", botId: "demos", soul: "I am alice-main." });
+    server.bots.update({ ownerId: "bob", botId: "private-helper", soul: "I am bob-private." });
+    server.engine.collab.ensureBot({ ownerId: "org", botId: "public-helper", botOnly: true, soul: "I am public-helper." });
+
+    const r1 = await server.threads.send({ ownerId: "alice", botId: "writer", text: "Try private." });
+    await server.waitForThreadIdle(r1.threadId);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toContain("bob:private-helper");
+
+    const r2 = await server.threads.send({ ownerId: "alice", botId: "writer", text: "Try public." });
+    await settled(server, ["alice", "org"]);
+    expect(sharedSeen.some((t) => t.includes("Hello public."))).toBe(true);
+    await server.waitForThreadIdle(r2.threadId);
+
+    const r3 = await server.threads.send({ ownerId: "bob", botId: "private-helper", text: "Message Alice main." });
+    await settled(server, ["bob", "alice"]);
+    expect(privateReplySeen.some((t) => t.includes("Reply allowed."))).toBe(true);
+    await server.waitForThreadIdle(r3.threadId);
   });
 
   it("brings the answer back to the thread that asked", async () => {

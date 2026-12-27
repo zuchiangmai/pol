@@ -21,7 +21,7 @@ import { type DemosDeliverable, type DemosModel, deliverableToCleanArticleText, 
 import { eventDraftRequest } from "../src/writing-skill.ts";
 import { seedContent } from "./legacy-bot.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage, threadSnapshotFromTest, wireStateFromTest } from "./test-entries.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -74,59 +74,82 @@ test("a pending app request can be completed in chat and a failed resume can be 
   const approvals: ValueMap[] = [];
   const job = "draft";
   const callId = "inputs-draft";
-  const user = { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: "Prepare draft", inChat: true }) };
   const question = { callId, prompt: "Read the recording and save a draft.", options: [] };
   const ready = { apps: ["archive", "post"], files: [] };
   const tool = "ask_owner";
-  const signalCallId = "draft-signal";
   const args = { prompt: question.prompt, options: [], waitForApps: ready.apps, waitForFiles: [], uploads: {} };
-  const pending = { callId, signalCallId, tool, input: JSON.stringify(args) };
   const answer = "Connected apps: archive, post. No action was approved.";
-  const events = [
-    user,
-    { seq: 2, kind: "tool_call", at: NOW + 1, data: JSON.stringify({ tool, callId: signalCallId, input: args }) },
-    { seq: 3, kind: "approval_req", at: NOW + 2, data: JSON.stringify({ ...pending, question }) },
-  ];
   const device = start(demosApp, {
     me: "did:zu:ada",
     city: "did:zu:city",
     roles: ["coordinator"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "approve") {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "threads-answer") {
           approvals.push(input);
           if (approvals.length === 1) throw new Error("offline");
-          return { job, state: "queued" };
+          return { threadId: job, state: "running" };
         }
-        if (call !== "get") return {};
-        const base = { job, bot: "demos", owner: "did:zu:ada", role: "general", steps: 1, tokens: 30 };
-        if (approvals.length > 1)
-          return {
-            ...base,
-            state: "done",
-            events: [
-              ...events,
-              { seq: 4, kind: "approval_res", at: NOW + 3, data: JSON.stringify({ tool, callId, allow: true, answer, ready }) },
-              {
-                seq: 5,
-                kind: "tool_result",
-                at: NOW + 4,
-                data: JSON.stringify({ tool, callId: signalCallId, result: { answered: true, answer } }),
-              },
-              { seq: 6, kind: "done", at: NOW + 5, data: JSON.stringify({ text: "Draft ready", verified: true }) },
-            ],
-          };
-        return {
-          ...base,
-          state: "waiting_approval",
-          events,
-          pending,
-          question,
+        if (call !== "threads-get") return {};
+        const threadBase = {
+          threadId: job,
+          botId: "demos",
+          ownerDid: "did:zu:ada",
+          title: "Prepare draft",
+          tokens: 30,
+          artifactCount: 0,
+          createdAt: NOW,
+          updatedAt: NOW + 5,
         };
-      }),
+        if (approvals.length > 1) {
+          return {
+            thread: { ...threadBase, state: "idle" },
+            messages: [
+              makeWireMessage({ threadId: job, seq: 1, role: "user", at: NOW, blocks: [{ kind: "text", text: "Prepare draft" }] }),
+              makeWireMessage({
+                threadId: job,
+                seq: 2,
+                role: "bot",
+                at: NOW + 3,
+                blocks: [{ kind: "question", questionId: callId, prompt: question.prompt, options: [], status: "answered", answer }],
+              }),
+              makeWireMessage({ threadId: job, seq: 3, role: "bot", at: NOW + 5, blocks: [{ kind: "text", text: "Draft ready" }] }),
+            ],
+            cursor: 3,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
+        }
+        return {
+          thread: { ...threadBase, state: "waiting_input" },
+          messages: [
+            makeWireMessage({ threadId: job, seq: 1, role: "user", at: NOW, blocks: [{ kind: "text", text: "Prepare draft" }] }),
+            makeWireMessage({
+              threadId: job,
+              seq: 2,
+              role: "bot",
+              at: NOW + 2,
+              blocks: [
+                {
+                  kind: "device_work",
+                  workId: callId,
+                  connector: "device",
+                  action: tool,
+                  summary: question.prompt,
+                  payloadJson: JSON.stringify(args),
+                  status: "pending",
+                },
+              ],
+            }),
+          ],
+          cursor: 2,
+          hasMoreBefore: false,
+          queued: [],
+        } as unknown as ValueMap;
+      },
     },
   });
   seedCoordinatorRole(device);
@@ -165,7 +188,7 @@ test("a pending app request can be completed in chat and a failed resume can be 
     retry()?.click();
     await vi.waitFor(() => expect(box.textContent).toContain("Draft ready"));
     expect(approvals).toHaveLength(2);
-    expect(approvals[1]).toMatchObject({ job, callId, input: JSON.stringify({ accessReady: true }) });
+    expect(approvals[1]).toMatchObject({ threadId: job, questionId: callId, answer: JSON.stringify({ accessReady: true }) });
     expect(model.sources.state.getSnapshot().disabledPlugins).toEqual(["spaces"]);
     expect(box.querySelectorAll('[data-control="access"], [data-control="ask"]')).toHaveLength(1);
     expect(card()?.matches('[data-generated="authorization"][data-state="ready"][data-committed="true"]')).toBe(true);
@@ -301,6 +324,7 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
   await applyLanguages(["en"]);
   const observedOwners: unknown[] = [];
   const invokedActions: Array<{ readonly app: string; readonly command: string }> = [];
+  let residentPromoted = false;
   const residentDevice = start(demosApp, {
     me: "did:zu:bob",
     city: "did:zu:city",
@@ -341,28 +365,25 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
       },
     },
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "bots-status") return { bots: [] };
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return residentPromoted ? { key: "ok" } : {};
+        if (call === "bots-list") return { bots: [] };
         if (call === "memory-list") return { memories: [] };
-        if (call === "routine-list") return { routines: [] };
-        if (call === "list") return { jobs: [] };
-        if (call === "start") {
+        if (call === "routines-list") return { routines: [] };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "threads-send") {
           observedOwners.push(input.owner);
-          return { job: "dm_res_ui_1", state: "done", bot: "demos", owner: String(input.owner), role: "general" };
+          return { threadId: "dm_res_ui_1", state: "idle" };
         }
-        if (call === "get") {
-          return {
+        if (call === "threads-get") {
+          return threadSnapshotFromTest("dm_res_ui_1", {
             job: "dm_res_ui_1",
             bot: "demos",
             owner: "did:zu:bob",
             role: "general",
             state: "done",
-            ask: "Book Studio B",
             steps: 1,
             tokens: 20,
-            plan: [],
-            checkpoints: [],
             deliverables: [
               {
                 id: "d_res_act",
@@ -380,10 +401,10 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
               { seq: 1, kind: "user", at: NOW, data: '{"text":"Book Studio B"}' },
               { seq: 2, kind: "assistant", at: NOW + 4, data: '{"text":"Tap below to confirm your room booking."}' },
             ],
-          };
+          }) as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
   await residentDevice.settle();
@@ -404,6 +425,7 @@ test("signed-out visitor sees Sign in to use Assistant. and a resident must be p
   const { box } = frame;
   await vi.waitFor(() => expect(box.textContent).toContain("Only coordinators can use Assistant."));
   expect(box.querySelector(".dm-capsule-input")).toBeNull();
+  residentPromoted = true;
   residentDevice.as("did:zu:bob", ["coordinator"]);
   await residentDevice.settle();
   await vi.waitFor(() => expect(box.querySelector(".dm-capsule-input")).not.toBeNull());
@@ -568,149 +590,54 @@ test("coordinator opens one illustrated article without a fabricated second edit
 
   let phase: "question" | "done" = "question";
   let chosenAngle = "";
-  let restoredSeq = 0;
+  let uploadSeq = 0;
 
-  device.serve(
-    "demos",
-    adaptAgentView(async (call, input) => {
-      if (
-        call === "start" ||
-        call === "list" ||
-        call === "bot-home" ||
-        call === "bots-status" ||
-        call === "memory-list" ||
-        call === "routine-list"
-      ) {
-        observedAgentOwners.push({ call, owner: input.owner });
-      }
-      if (call === "state") return { key: "ok", provider: "DeepSeek" };
-      if (call === "list") return { jobs: [] };
-      if (call === "start") {
-        capturedStartInput = input;
-        phase = "question";
-        return {
-          job: "dm_content_1",
-          bot: typeof input.bot === "string" ? input.bot : "content",
-          state: "queued",
-          owner: typeof input.owner === "string" ? input.owner : "did:zu:city",
-          role: typeof input.role === "string" ? input.role : "editor",
-        };
-      }
-      if (call === "get") {
-        if (phase === "question") {
-          return {
-            job: "dm_content_1",
-            bot: "content",
-            owner: "did:zu:ada",
-            role: "editor",
-            state: "waiting_approval",
-            steps: 2,
-            tokens: 340,
-            question: {
-              callId: "q_angle_1",
-              prompt: "Detected 12 slides across 2 chapters and a 28-minute talk recording. Which editorial angle should we take?",
-              options: ["Deep-Dive Civic Essay", "Concise Executive Recap"],
-            },
-            plan: [
-              { title: "Inspect PPTX deck & transcribe recording", status: "done" },
-              { title: "Align on editorial angle with coordinator", status: "in_progress" },
-            ],
-            checkpoints: [{ seq: 1, label: "Deck & transcript indexed", createdAt: NOW, bytes: 8192 }],
-            deliverables: [],
-            events: [
-              {
-                seq: 1,
-                kind: "user",
-                at: NOW,
-                data: JSON.stringify({
-                  text: "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
-                  attachments: ["talk.m4a", "slides.pptx"],
-                }),
-              },
-            ],
-          };
-        }
-        return {
+  device.serve("demos", async (call, input): Promise<ValueMap> => {
+    if (
+      call === "threads-send" ||
+      call === "threads-list" ||
+      call === "bots-get" ||
+      call === "bots-list" ||
+      call === "memory-list" ||
+      call === "routines-list"
+    ) {
+      observedAgentOwners.push({ call, owner: input.owner });
+    }
+    if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+    if (call === "threads-list") return { threads: [] };
+    if (call === "artifacts-upload") {
+      uploadSeq += 1;
+      const bytes = input.bytes as Uint8Array;
+      return {
+        uploadId: `upl_${String(uploadSeq).padStart(32, "0")}`,
+        artifactId: `art_${String(uploadSeq).padStart(32, "0")}`,
+        size: bytes.byteLength,
+        mime: String(input.mime),
+        offset: bytes.byteLength,
+        complete: true,
+      };
+    }
+    if (call === "threads-send") {
+      capturedStartInput = input;
+      phase = "question";
+      return { threadId: "dm_content_1", state: "running" };
+    }
+    if (call === "threads-get") {
+      if (phase === "question") {
+        return threadSnapshotFromTest("dm_content_1", {
           job: "dm_content_1",
           bot: "content",
           owner: "did:zu:ada",
           role: "editor",
-          state: "done",
-          steps: 4,
-          tokens: 1280,
-          text: "Synthesized the illustrated talk article and follow-up hall booking below.",
-          plan: [
-            { title: "Inspect PPTX deck & transcribe recording", status: "done" },
-            { title: "Align on editorial angle with coordinator", status: "done" },
-            { title: "Synthesize illustrated article & clean manuscript", status: "done" },
-          ],
-          checkpoints: [
-            { seq: 1, label: "Deck & transcript indexed", createdAt: NOW, bytes: 8192 },
-            { seq: 2, label: "Article synthesized", createdAt: NOW + 30, bytes: 24_576 },
-          ],
-          deliverables: [
-            {
-              id: "deliv_talk_article",
-              kind: "post_article",
-              title: "Autonomous City Workflows in Zuzalu",
-              summary: `Angle: ${chosenAngle}`,
-              body: JSON.stringify({
-                title: "Autonomous City Workflows in Zuzalu",
-                lead: `Editorial angle: ${chosenAngle}`,
-                blocks: [
-                  { kind: "heading", level: 2, text: "Chapter 1: City-Identity Operations" },
-                  {
-                    kind: "image",
-                    cid: "bafkreislide01svgcid",
-                    mime: "image/svg+xml",
-                    caption: "Slide 1: City DID Routine Architecture",
-                    width: "wide",
-                  },
-                  {
-                    kind: "paragraph",
-                    text: "Coordinators delegate daily room checks and weekly notices to Pol under verifiable city identity.",
-                  },
-                  {
-                    kind: "quote",
-                    text: "Every public write is signed locally by an accountable coordinator device.",
-                    cite: "Keynote Speaker",
-                  },
-                  { kind: "heading", level: 2, text: "Chapter 2: From Talk Recording to Manuscript" },
-                  {
-                    kind: "image",
-                    cid: "bafkreislide02pngcid",
-                    mime: "image/png",
-                    caption: "Slide 6: Timestamped Deck Synthesis",
-                    width: "wide",
-                  },
-                  {
-                    kind: "paragraph",
-                    text: "Spoken filler disappears while authentic arguments align with their corresponding slide visuals.",
-                  },
-                ],
-              }),
-              createdAt: NOW + 30,
-              blobs: [],
-            },
-            {
-              id: "deliv_ui_act",
-              kind: "plugin_actions",
-              title: "Salon Q&A Venue Booking",
-              summary: "Confirm room and duration before signing on device.",
-              body: JSON.stringify({
-                actions: [
-                  {
-                    id: "act_book_1",
-                    app: "spaces",
-                    command: "book",
-                    label: "Book Salon Hall",
-                    args: { room: "Courtyard", hours: 2 },
-                  },
-                ],
-              }),
-              createdAt: NOW + 31,
-            },
-          ],
+          state: "waiting_approval",
+          steps: 2,
+          tokens: 340,
+          question: {
+            callId: "q_angle_1",
+            prompt: "Detected 12 slides across 2 chapters and a 28-minute talk recording. Which editorial angle should we take?",
+            options: ["Deep-Dive Civic Essay", "Concise Executive Recap"],
+          },
+          deliverables: [],
           events: [
             {
               seq: 1,
@@ -721,23 +648,108 @@ test("coordinator opens one illustrated article without a fabricated second edit
                 attachments: ["talk.m4a", "slides.pptx"],
               }),
             },
-            { seq: 2, kind: "done", at: NOW + 30, data: '{"text":"Done"}' },
           ],
-        };
+        }) as unknown as ValueMap;
       }
-      if (call === "approve") {
-        const parsed = typeof input.input === "string" ? (JSON.parse(input.input) as { answer?: string }) : {};
-        chosenAngle = parsed.answer ?? "";
-        phase = "done";
-        return { job: "dm_content_1", state: "queued" };
-      }
-      if (call === "restore") {
-        restoredSeq = Number(input.seq);
-        return { job: "dm_content_1", state: "done", restoredSeq };
-      }
-      return {};
-    }),
-  );
+      return threadSnapshotFromTest("dm_content_1", {
+        job: "dm_content_1",
+        bot: "content",
+        owner: "did:zu:ada",
+        role: "editor",
+        state: "done",
+        steps: 4,
+        tokens: 1280,
+        text: "Synthesized the illustrated talk article and follow-up hall booking below.",
+        deliverables: [
+          {
+            id: "deliv_talk_article",
+            kind: "post_article",
+            title: "Autonomous City Workflows in Zuzalu",
+            summary: `Angle: ${chosenAngle}`,
+            body: JSON.stringify({
+              title: "Autonomous City Workflows in Zuzalu",
+              lead: `Editorial angle: ${chosenAngle}`,
+              blocks: [
+                { kind: "heading", level: 2, text: "Chapter 1: City-Identity Operations" },
+                {
+                  kind: "image",
+                  cid: "bafkreislide01svgcid",
+                  mime: "image/svg+xml",
+                  caption: "Slide 1: City DID Routine Architecture",
+                  width: "wide",
+                },
+                {
+                  kind: "paragraph",
+                  text: "Coordinators delegate daily room checks and weekly notices to Pol under verifiable city identity.",
+                },
+                {
+                  kind: "quote",
+                  text: "Every public write is signed locally by an accountable coordinator device.",
+                  cite: "Keynote Speaker",
+                },
+                { kind: "heading", level: 2, text: "Chapter 2: From Talk Recording to Manuscript" },
+                {
+                  kind: "image",
+                  cid: "bafkreislide02pngcid",
+                  mime: "image/png",
+                  caption: "Slide 6: Timestamped Deck Synthesis",
+                  width: "wide",
+                },
+                {
+                  kind: "paragraph",
+                  text: "Spoken filler disappears while authentic arguments align with their corresponding slide visuals.",
+                },
+              ],
+            }),
+            createdAt: NOW + 30,
+            blobs: [],
+          },
+          {
+            id: "deliv_ui_act",
+            kind: "plugin_actions",
+            title: "Salon Q&A Venue Booking",
+            summary: "Confirm room and duration before signing on device.",
+            body: JSON.stringify({
+              actions: [
+                {
+                  id: "act_book_1",
+                  app: "spaces",
+                  command: "book",
+                  label: "Book Salon Hall",
+                  args: { room: "Courtyard", hours: 2 },
+                },
+              ],
+            }),
+            createdAt: NOW + 31,
+            blobs: [],
+          },
+        ],
+        events: [
+          {
+            seq: 1,
+            kind: "user",
+            at: NOW,
+            data: JSON.stringify({
+              text: "Synthesize this talk recording and slide deck into an illustrated article. Let’s align on the editorial angle first.",
+              attachments: ["talk.m4a", "slides.pptx"],
+            }),
+          },
+          {
+            seq: 2,
+            kind: "assistant",
+            at: NOW + 30,
+            data: '{"text":"Synthesized the illustrated talk article and follow-up hall booking below."}',
+          },
+        ],
+      }) as unknown as ValueMap;
+    }
+    if (call === "threads-answer") {
+      chosenAngle = String(input.answer ?? "");
+      phase = "done";
+      return { threadId: "dm_content_1", state: "running" };
+    }
+    return {};
+  });
 
   await device.settle();
   const model = device.model<DemosModel>("demos");
@@ -861,7 +873,7 @@ test("coordinator opens one illustrated article without a fabricated second edit
   expect(capturedStartInput?.bot).toBe("content");
   expect(capturedStartInput?.uiLang).toBe("en");
   expect(capturedStartInput?.owner).toBe("did:zu:ada");
-  expect(Array.isArray(capturedStartInput?.attachments) && capturedStartInput.attachments).toHaveLength(2);
+  expect(Array.isArray(capturedStartInput?.artifactIds) && capturedStartInput.artifactIds).toHaveLength(2);
   expect(box.textContent).toContain("Which editorial angle should we take?");
   expectNoModelControls(box);
 
@@ -951,16 +963,6 @@ test("coordinator opens one illustrated article without a fabricated second edit
   if (!box.querySelector('[data-drawer="open"]')) (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
   await vi.waitFor(() => expect(box.querySelector(".dm-drawer .dm-hero-avatar")).not.toBeNull());
   expect(box.querySelector(".dm-drawer .dm-versions")).toBeNull();
-  (box.querySelector(".dm-drawer .dm-brain-section button.dm-drawer-item") as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(box.querySelector(".dm-canvas-pane .dm-versions summary")).not.toBeNull());
-  const versions = box.querySelector(".dm-canvas-pane .dm-versions") as HTMLDetailsElement;
-  expect(versions.open).toBe(false);
-  (versions.querySelector("summary") as HTMLElement).click();
-  expect(versions.textContent).not.toMatch(/checkpoint|#1 ·|8 KB|branch/i);
-  (versions.querySelector('[data-version="1"]') as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(versions.querySelector("[data-restore]")).not.toBeNull());
-  (versions.querySelector("[data-restore]") as HTMLButtonElement).click();
-  await vi.waitFor(() => expect(restoredSeq).toBe(1));
   (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
 
   expectNoModelControls(box);
@@ -1036,24 +1038,40 @@ test.each([
     roles: ["coordinator"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "start") return { ...base, state: "queued" };
-        if (call === "approve") {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "threads-send") return { threadId: base.job, state: "running" };
+        if (call === "devices-submit") {
           approvals.push(input);
           if (refusal) throw new Error("The city doesn’t accept this entry.");
-          return { job: base.job, state: "queued" };
+          return {
+            item: {
+              workId: String(input.workId ?? pending.callId),
+              threadId: base.job,
+              botId: base.bot,
+              connector: "device",
+              action: pending.tool,
+              summary: "Memory",
+              payloadJson: pending.input,
+              status: input.outcome === "approved" ? "submitted" : "declined",
+              createdAt: NOW,
+              updatedAt: NOW + 1,
+            },
+          };
         }
-        if (call !== "get") return {};
-        return {
+        if (call !== "threads-get") return {};
+        return threadSnapshotFromTest(base.job, {
           ...base,
           steps: 1,
           tokens: 20,
-          events: [{ seq: 1, at: NOW, kind: "user", data: '{"text":"Change the preference."}' }],
+          events: [
+            { seq: 1, at: NOW, kind: "user", data: '{"text":"Change the preference."}' },
+            ...(approvals.length ? [{ seq: 2, at: NOW + 1, kind: "assistant", data: '{"text":"Done."}' }] : []),
+          ],
           ...(approvals.length ? { state: "done", text: "Done." } : { state: "waiting_approval", pending }),
-        };
-      }),
+        }) as unknown as ValueMap;
+      },
     },
   });
   const { model, frame } = await openApprovalChat(device);
@@ -1070,8 +1088,8 @@ test.each([
   expect(buttons.map((el) => el.textContent)).toEqual(button === "Cancel" ? ["Cancel"] : [button, "Cancel"]);
   buttons[0]?.click();
   await vi.waitFor(() => expect(approvals).toHaveLength(1));
-  expect(approvals[0]).toMatchObject({ callId: pending.callId, allow: button !== "Cancel" });
-  expect(approvals[0]?.input).toBeUndefined();
+  expect(approvals[0]).toMatchObject({ workId: pending.callId, outcome: button !== "Cancel" ? "approved" : "declined" });
+  expect(approvals[0]?.signedPayloadJson).toBeUndefined();
   if (refusal) {
     await vi.waitFor(() => expect(frame.box.querySelector(".dm-alert")?.textContent).toContain("check Memories"));
     expect(card.querySelector("button:last-child")?.textContent).toBe("Cancel");
@@ -1101,20 +1119,20 @@ test("memory review displays the Shared indicator in English and Simplified Chin
     roles: ["coordinator"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "start") return { ...base, state: "queued" };
-        if (call !== "get") return {};
-        return {
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "threads-send") return { threadId: base.job, state: "running" };
+        if (call !== "threads-get") return {};
+        return threadSnapshotFromTest(base.job, {
           ...base,
           steps: 1,
           tokens: 12,
           events: [{ seq: 1, at: NOW, kind: "user", data: '{"text":"Remember across all bots."}' }],
           state: "waiting_approval",
           pending,
-        };
-      }),
+        }) as unknown as ValueMap;
+      },
     },
   });
   try {
@@ -1141,13 +1159,6 @@ test.each([
   const input = { title: "Workshop", text: "Doors open at noon." };
   const call = { callId: "p", tool: "publish_city_notice" };
   const reason = "Publication was not confirmed. Check the destination before trying again.";
-  const event = (seq: number, kind: string, data: unknown) => ({ seq, at: NOW, kind, data: JSON.stringify(data) });
-  const pending = { ...call, input: JSON.stringify(input) };
-  const events = [
-    event(1, "user", { text: "Publish this notice." }),
-    event(2, "tool_call", { ...call, input }),
-    event(3, "approval_req", pending),
-  ];
   const choices: unknown[] = [];
   const device = start(demosApp, {
     me: base.owner,
@@ -1155,33 +1166,142 @@ test.each([
     roles: ["coordinator"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (method, args) => {
-        if (method === "state") return { key: "ok" };
-        if (method === "list") return { jobs: [] };
-        if (method === "start") return { ...base, state: "queued" };
-        if (method === "approve") {
-          choices.push(args.allow);
-          return { job: base.job, state: "queued" };
+      demos: async (method, args): Promise<ValueMap> => {
+        if (method === "settings-get") return { key: "ok" };
+        if (method === "threads-list") return { threads: [] };
+        if (method === "threads-send") return { threadId: base.job, state: "running" };
+        if (method === "devices-submit") {
+          choices.push(args.outcome === "approved");
+          return {
+            item: {
+              workId: String(args.workId ?? call.callId),
+              threadId: base.job,
+              botId: base.bot,
+              connector: "device",
+              action: call.tool,
+              summary: input.title,
+              payloadJson: JSON.stringify(input),
+              status: args.outcome === "approved" ? "submitted" : "declined",
+              createdAt: NOW,
+              updatedAt: NOW + 1,
+            },
+          };
         }
-        if (method !== "get") return {};
-        if (!choices.length) return { ...base, events, pending, state: "waiting_approval" };
+        if (method !== "threads-get") return {};
+        const pendingMsg = makeWireMessage({
+          threadId: base.job,
+          seq: 2,
+          role: "bot",
+          at: NOW + 1,
+          blocks: [
+            {
+              kind: "device_work",
+              workId: call.callId,
+              connector: "device",
+              action: call.tool,
+              summary: input.title,
+              payloadJson: JSON.stringify(input),
+              status: "pending",
+            },
+          ],
+        });
+        if (!choices.length) {
+          return {
+            thread: {
+              threadId: base.job,
+              botId: base.bot,
+              ownerDid: base.owner,
+              title: "Publish this notice.",
+              state: "waiting_input",
+              tokens: 20,
+              artifactCount: 0,
+              createdAt: NOW,
+              updatedAt: NOW + 1,
+            },
+            messages: [
+              makeWireMessage({
+                threadId: base.job,
+                seq: 1,
+                role: "user",
+                at: NOW,
+                blocks: [{ kind: "text", text: "Publish this notice." }],
+              }),
+              pendingMsg,
+            ],
+            cursor: 2,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
+        }
+        const resolvedStatus = choices[0] ? "submitted" : "declined";
         const result = published
           ? { published: true, type: "notice/post", key: "workshop", cid: "bafy-workshop" }
           : choices[0]
             ? { published: false, error: "Publication was not confirmed." }
             : { published: false, denied: true, reason: "rejected by user" };
         return {
-          ...base,
-          ...(published ? { state: "done", text: "Published." } : { state: "stopped", stopReason: reason }),
-          events: [
-            ...events,
-            event(4, "approval_res", { ...call, allow: choices[0] }),
-            event(5, "tool_result", { ...call, result }),
-            event(6, "tool_result", { ...call, isError: true, result: { error: "Tool publish_city_notice was aborted" } }),
-            published ? event(7, "done", { verified: true, text: "Published." }) : event(7, "stopped", { reason }),
+          thread: {
+            threadId: base.job,
+            botId: base.bot,
+            ownerDid: base.owner,
+            title: "Publish this notice.",
+            state: published ? "idle" : "stopped",
+            tokens: 20,
+            artifactCount: 0,
+            createdAt: NOW,
+            updatedAt: NOW + 5,
+          },
+          messages: [
+            makeWireMessage({
+              threadId: base.job,
+              seq: 1,
+              role: "user",
+              at: NOW,
+              blocks: [{ kind: "text", text: "Publish this notice." }],
+            }),
+            pendingMsg,
+            makeWireMessage({
+              threadId: base.job,
+              seq: 3,
+              role: "bot",
+              at: NOW + 2,
+              blocks: [
+                {
+                  kind: "device_work",
+                  workId: call.callId,
+                  connector: "device",
+                  action: call.tool,
+                  summary: input.title,
+                  payloadJson: JSON.stringify(input),
+                  status: resolvedStatus,
+                },
+              ],
+            }),
+            makeWireMessage({
+              threadId: base.job,
+              seq: 4,
+              role: "bot",
+              at: NOW + 3,
+              blocks: [
+                {
+                  kind: "tool",
+                  callId: call.callId,
+                  tool: call.tool,
+                  status: published ? "done" : "error",
+                  ...(published ? {} : { failed: true }),
+                  detail: JSON.stringify(result),
+                },
+              ],
+            }),
+            ...(published
+              ? [makeWireMessage({ threadId: base.job, seq: 5, role: "bot", at: NOW + 5, blocks: [{ kind: "text", text: "Published." }] })]
+              : []),
           ],
-        };
-      }),
+          cursor: published ? 5 : 4,
+          hasMoreBefore: false,
+          queued: [],
+        } as unknown as ValueMap;
+      },
     },
   });
   const { model, frame } = await openApprovalChat(device, city);
@@ -1249,31 +1369,46 @@ test("publication review shows the destination and complete content and a partia
       },
     },
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "start") return { ...base, state: "queued" };
-        if (call === "approve") {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "threads-send") return { threadId: job, state: "running" };
+        if (call === "devices-submit") {
           approvals.push(input);
-          return { job, state: "queued" };
+          return {
+            item: {
+              workId: String(input.workId ?? "notice-call"),
+              threadId: job,
+              botId: base.bot,
+              connector: "device",
+              action: "publish_city_notice",
+              summary: notice.title,
+              payloadJson: JSON.stringify(notice),
+              status: "submitted",
+              createdAt: NOW,
+              updatedAt: NOW + 1,
+            },
+          };
         }
-        if (call === "get") {
+        if (call === "threads-get") {
           const common = {
             ...base,
             steps: 1,
             tokens: 20,
             events: [{ seq: 1, at: NOW, kind: "user", data: '{"text":"Publish this notice."}' }],
           };
-          if (!approvals.length)
-            return {
+          if (!approvals.length) {
+            return threadSnapshotFromTest(job, {
               ...common,
               state: "waiting_approval",
               pending: { callId: "notice-call", tool: "publish_city_notice", input: JSON.stringify(notice) },
-            };
-          return {
+            }) as unknown as ValueMap;
+          }
+          return threadSnapshotFromTest(job, {
             ...common,
             state: "done",
             text: "Published.",
+            events: [...common.events, { seq: 2, at: NOW + 1, kind: "assistant", data: '{"text":"Published."}' }],
             deliverables: [
               {
                 kind: "plugin_actions",
@@ -1282,6 +1417,7 @@ test("publication review shows the destination and complete content and a partia
                 summary: "Rooms",
                 body: JSON.stringify({ actions }),
                 createdAt: NOW,
+                blobs: [],
               },
               {
                 kind: "plugin_actions",
@@ -1290,12 +1426,13 @@ test("publication review shows the destination and complete content and a partia
                 summary: "Rooms",
                 body: JSON.stringify({ actions: actions.map((item) => ({ ...item, id: "duplicate" })) }),
                 createdAt: NOW,
+                blobs: [],
               },
             ],
-          };
+          }) as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
   const { model, frame } = await openApprovalChat(device);
@@ -1318,8 +1455,8 @@ test("publication review shows the destination and complete content and a partia
   click("Approve");
   await vi.waitFor(() => expect(committed()).toBe("false"));
   expect(approvals).toHaveLength(1);
-  expect(approvals[0]).toMatchObject({ callId: "notice-call", allow: true });
-  expect(approvals[0]?.input).toBeUndefined();
+  expect(approvals[0]).toMatchObject({ workId: "notice-call", outcome: "approved" });
+  expect(approvals[0]?.signedPayloadJson).toBeUndefined();
   const ambiguous = box.querySelector('[data-deliverable-id="ambiguous"]');
   expect(ambiguous?.textContent).toContain("Ask the Bot to prepare it again");
   expect(ambiguous?.querySelector("button")).toBeNull();
@@ -1473,18 +1610,21 @@ test("cohesive Garden card renders read-only result summary with Preview, skips 
       },
     },
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "start") return { ...base, state: "queued" };
-        if (call === "get") {
-          return {
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "threads-send") return { threadId: job, state: "running" };
+        if (call === "threads-get") {
+          return threadSnapshotFromTest(job, {
             ...base,
             state: "done",
             steps: 1,
             tokens: 20,
             text: "Prepared your page.",
-            events: [{ seq: 1, at: NOW, kind: "user", data: '{"text":"Deploy my personal page."}' }],
+            events: [
+              { seq: 1, at: NOW, kind: "user", data: '{"text":"Deploy my personal page."}' },
+              { seq: 2, at: NOW + 1, kind: "assistant", data: '{"text":"Prepared your page."}' },
+            ],
             deliverables: [
               {
                 kind: "plugin_actions",
@@ -1510,6 +1650,7 @@ test("cohesive Garden card renders read-only result summary with Preview, skips 
                   ],
                 }),
                 createdAt: NOW,
+                blobs: [],
               },
               {
                 kind: "plugin_actions",
@@ -1542,12 +1683,13 @@ test("cohesive Garden card renders read-only result summary with Preview, skips 
                   ],
                 }),
                 createdAt: NOW + 1,
+                blobs: [],
               },
             ],
-          };
+          }) as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
   const { model, frame } = await openApprovalChat(device);
@@ -1596,14 +1738,14 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
     roles: ["coordinator"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "start")
-          throw failure(refusal, `agent/start answered ${refusal === "full" ? 429 : 503}: ${problem}`, "agent", "start");
-        if (call === "get")
-          return {
-            job: String(input.job),
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "threads-send")
+          throw failure(refusal, `demos/threads-send answered ${refusal === "full" ? 429 : 503}: ${problem}`, "demos", "threads-send");
+        if (call === "threads-get")
+          return threadSnapshotFromTest(String(input.threadId), {
+            job: String(input.threadId),
             bot: "demos",
             owner: "did:zu:ada",
             role: "general",
@@ -1612,9 +1754,9 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
             tokens: 0,
             error: problem,
             events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Help"}' }],
-          };
+          }) as unknown as ValueMap;
         return {};
-      }),
+      },
     },
   });
   seedCoordinatorRole(device);
@@ -1659,7 +1801,7 @@ test("cloud setup errors point to Embassy, while cloud computer failures keep th
   await applyLanguages(["en"]);
   problem = "The assistant's cloud computer has no pi agent installed.";
   await model.commands.open.run({ job: "missing-pi" });
-  const failed = () => box.querySelector('[data-status="failed"]');
+  const failed = () => [...box.querySelectorAll('[data-status="failed"]')].at(-1) ?? null;
   await vi.waitFor(() => expect(failed()?.textContent).toContain("The cloud computer needs pi. Contact a coordinator."));
   problem = "Couldn’t start the cloud computer. Try again.";
   await model.commands.open.run({ job: "failed-start" });
@@ -1687,52 +1829,69 @@ test.each(["button", "继续", "Resume"])(
     const day = 86_400_000;
     const at = Date.now();
     const midnight = at - (at % day) + day;
+    const limitedJob = `limited-${trigger}`;
     const device = start(demosApp, {
       me: "did:zu:ada",
       city: "did:zu:city",
       roles: ["coordinator"],
       now: at,
       services: {
-        demos: adaptAgentView(async (call, input) => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") return { jobs: [] };
-          if (call === "say") {
+        demos: async (call, input): Promise<ValueMap> => {
+          if (call === "settings-get") return { key: "ok" };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "threads-send") {
             resumed = true;
-            return { job: "draft", state: "queued" };
+            return { threadId: "draft", state: "running" };
           }
-          if (call !== "get") return {};
-          const daily = input.job === "limited";
+          if (call !== "threads-get") return {};
+          const tid = String(input.threadId);
+          const daily = tid === limitedJob;
           const reason = daily
             ? "Your daily assistant limit has been reached. Try again after midnight UTC."
             : "The AI service is busy. Try again later.";
-          const events = [
-            { seq: 1, kind: "user", at: at - 6000, data: '{"text":"Outline a talk."}' },
-            { seq: 2, kind: "assistant", at: at - 5000, data: '{"text":"The introduction is ready."}' },
-            {
+          const allMsgs = [
+            makeWireMessage({ threadId: tid, seq: 1, role: "user", at: at - 6000, blocks: [{ kind: "text", text: "Outline a talk." }] }),
+            makeWireMessage({
+              threadId: tid,
+              seq: 2,
+              role: "bot",
+              at: at - 5000,
+              blocks: [{ kind: "text", text: "The introduction is ready." }],
+            }),
+            makeWireMessage({
+              threadId: tid,
               seq: 3,
-              kind: daily ? "stopped" : "error",
+              role: "bot",
               at,
-              data: JSON.stringify(daily ? { kind: "daily", reason } : { kind: "provider_busy", error: reason }),
-            },
+              blocks: [{ kind: "error", summary: reason, errorKind: daily ? "daily" : "provider_busy" }],
+            }),
             ...(resumed
               ? [
-                  { seq: 4, kind: "user", at: at + 1, data: '{"text":"Resume","resumeSeq":3}' },
-                  { seq: 5, kind: "done", at: at + 2, data: '{"text":"Talk finished.","verified":true}' },
+                  makeWireMessage({ threadId: tid, seq: 4, role: "user", at: at + 1, blocks: [{ kind: "text", text: "/resume 3" }] }),
+                  makeWireMessage({ threadId: tid, seq: 5, role: "bot", at: at + 2, blocks: [{ kind: "text", text: "Talk finished." }] }),
                 ]
               : []),
           ];
+          const afterSeq = Number(input.afterSeq ?? 0);
           return {
-            job: String(input.job),
-            bot: "demos",
-            owner: "did:zu:ada",
-            role: "general",
-            steps: 1,
-            tokens: 80,
-            state: resumed ? "done" : daily ? "stopped" : "failed",
-            ...(resumed ? { text: "Talk finished." } : daily ? { stopReason: reason } : { error: reason }),
-            events: events.filter((ev) => ev.seq > Number(input.after)),
-          };
-        }),
+            thread: {
+              threadId: tid,
+              botId: "demos",
+              ownerDid: "did:zu:ada",
+              title: "Outline a talk.",
+              state: resumed ? "idle" : "failed",
+              tokens: 80,
+              artifactCount: 0,
+              ...(resumed ? {} : { error: reason, errorKind: daily ? "daily" : "provider_busy" }),
+              createdAt: at - 6000,
+              updatedAt: resumed ? at + 2 : at,
+            },
+            messages: allMsgs.filter((m) => Number(m.seq) > afterSeq),
+            cursor: allMsgs.length,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
+        },
       },
     });
     seedCoordinatorRole(device);
@@ -1748,7 +1907,7 @@ test.each(["button", "继续", "Resume"])(
     await host.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
     frame.open("demos");
     const { box } = frame;
-    await model.commands.open.run({ job: "limited" });
+    await model.commands.open.run({ job: limitedJob });
     const action = () => box.querySelector<HTMLButtonElement>(".dm-status-card button");
     await vi.waitFor(() =>
       expect(box.querySelector(".dm-status-card time")?.getAttribute("datetime")).toBe(new Date(midnight).toISOString()),
@@ -1757,6 +1916,7 @@ test.each(["button", "继续", "Resume"])(
     expect(action()?.disabled).toBe(true);
     action()?.click();
     expect(resumed).toBe(false);
+    await model.commands.remove.run({ job: limitedJob });
     await model.commands.open.run({ job: "draft" });
     await vi.waitFor(() => expect(action()?.disabled).toBe(false));
     const composer = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
@@ -1775,16 +1935,17 @@ test.each(["button", "继续", "Resume"])(
       composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     }
     await vi.waitFor(() => expect(box.textContent).toContain("Talk finished."));
-    expect(device.calls.filter(({ call }) => call === "say").map(({ input }) => input)).toEqual([
+    expect(device.calls.filter(({ call }) => call === "threads-send").map(({ input }) => input)).toEqual([
       {
         requestId: expect.any(String),
-        job: "draft",
+        threadId: "draft",
+        owner: "did:zu:ada",
+        bot: "demos",
         text: "/resume 3",
         soul: "",
-        botGrants: { bot: "demos", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) },
       },
     ]);
-    expect(device.calls.some(({ call }) => ["start", "approve", "restore"].includes(call))).toBe(false);
+    expect(device.calls.some(({ call }) => ["threads-create", "threads-answer", "devices-submit"].includes(call))).toBe(false);
     expect(box.querySelector(".dm-status-card")).toBeNull();
     expect(box.textContent).not.toContain("/resume");
     expect(box.querySelector('[data-user-seq="4"]')?.textContent).toContain("Resume");
@@ -1827,25 +1988,25 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
       },
     },
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok", provider: "DeepSeek" };
-        if (call === "list") return { jobs: [] };
-        if (call === "start") {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "threads-send") {
+          if (typeof input.threadId === "string" && input.threadId) {
+            sayPayloads.push(input);
+            if (modePhase !== "stopped") throw new Error("job is waiting for approval");
+            modePhase = "question";
+            return { threadId: input.threadId, state: "running" };
+          }
           startPayloads.push(input);
           const nextJob = `dm_p0_${startPayloads.length}`;
           if (startPayloads.length === 2) modePhase = "stopped";
-          return {
-            job: nextJob,
-            bot: typeof input.bot === "string" ? input.bot : "demos",
-            owner: "did:zu:ada",
-            role: "general",
-            state: "queued",
-          };
+          return { threadId: nextJob, state: "running" };
         }
-        if (call === "get") {
-          const jobId = String(input.job);
+        if (call === "threads-get") {
+          const jobId = String(input.threadId);
           if (modePhase === "failed") {
-            return {
+            return threadSnapshotFromTest(jobId, {
               job: jobId,
               bot: "demos",
               owner: "did:zu:ada",
@@ -1855,27 +2016,46 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
               tokens: 0,
               error: "This city’s AI allowance for this period is used up.",
               events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' }],
-            };
+            }) as unknown as ValueMap;
           }
           if (modePhase === "stopped") {
             return {
-              job: jobId,
-              bot: "demos",
-              owner: "did:zu:ada",
-              role: "general",
-              state: "stopped",
-              steps: 12,
-              tokens: 4000,
-              checkpoints: [{ seq: 2, label: "Drafted outline", createdAt: NOW, bytes: 4096 }],
-              events: [
-                { seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' },
-                { seq: 2, kind: "user", at: NOW + 20, data: JSON.stringify({ text: "Check the second item" }) },
-                { seq: 3, kind: "stopped", at: NOW + 30, data: JSON.stringify({ reason: "step limit reached" }) },
+              thread: {
+                threadId: jobId,
+                botId: "demos",
+                ownerDid: "did:zu:ada",
+                title: "Check operations",
+                state: "stopped",
+                error: "step limit reached",
+                tokens: 4000,
+                artifactCount: 0,
+                createdAt: NOW,
+                updatedAt: NOW + 30,
+              },
+              messages: [
+                makeWireMessage({ threadId: jobId, seq: 1, role: "user", at: NOW, blocks: [{ kind: "text", text: "Check operations" }] }),
+                makeWireMessage({
+                  threadId: jobId,
+                  seq: 2,
+                  role: "user",
+                  at: NOW + 20,
+                  blocks: [{ kind: "text", text: "Check the second item" }],
+                }),
+                makeWireMessage({
+                  threadId: jobId,
+                  seq: 3,
+                  role: "system",
+                  at: NOW + 30,
+                  blocks: [{ kind: "text", text: "stopped" }],
+                }),
               ],
-            };
+              cursor: 3,
+              hasMoreBefore: false,
+              queued: [],
+            } as unknown as ValueMap;
           }
           if (modePhase === "question") {
-            return {
+            return threadSnapshotFromTest(jobId, {
               job: jobId,
               bot: "demos",
               owner: "did:zu:ada",
@@ -1889,10 +2069,10 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
                 options: ["Short", "Long"],
               },
               events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' }],
-            };
+            }) as unknown as ValueMap;
           }
           if (modePhase === "tool_pending") {
-            return {
+            return threadSnapshotFromTest(jobId, {
               job: jobId,
               bot: "demos",
               owner: "did:zu:ada",
@@ -1906,9 +2086,9 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
                 input: JSON.stringify({ language: "sh", code: "ls -la" }),
               },
               events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' }],
-            };
+            }) as unknown as ValueMap;
           }
-          return {
+          return threadSnapshotFromTest(jobId, {
             job: jobId,
             bot: "demos",
             owner: "did:zu:ada",
@@ -1917,26 +2097,41 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
             steps: 3,
             tokens: 240,
             text: "Completed cleanly.",
-            events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' }],
+            events: [
+              { seq: 1, kind: "user", at: NOW, data: '{"text":"Check operations"}' },
+              { seq: 2, kind: "assistant", at: NOW + 40, data: '{"text":"Completed cleanly."}' },
+            ],
+          }) as unknown as ValueMap;
+        }
+        if (call === "threads-answer") {
+          approvePayloads.push(input);
+          if (input.skip === true) {
+            modePhase = "stopped";
+            return { threadId: String(input.threadId), state: "stopped" };
+          }
+          modePhase = "tool_pending";
+          return { threadId: String(input.threadId), state: "running" };
+        }
+        if (call === "devices-submit") {
+          approvePayloads.push(input);
+          modePhase = "done";
+          return {
+            item: {
+              workId: String(input.workId ?? "call_sbx_9"),
+              threadId: "dm_p0_2",
+              botId: "demos",
+              connector: "device",
+              action: "sandbox_exec",
+              summary: "Run a command",
+              payloadJson: JSON.stringify({ language: "sh", code: "ls -la" }),
+              status: "submitted",
+              createdAt: NOW,
+              updatedAt: NOW + 35,
+            },
           };
         }
-        if (call === "approve") {
-          approvePayloads.push(input);
-          if (input.allow === false) {
-            modePhase = "stopped";
-            return { job: String(input.job), state: "stopped" };
-          }
-          modePhase = modePhase === "question" ? "tool_pending" : "done";
-          return { job: String(input.job), state: "queued" };
-        }
-        if (call === "say") {
-          sayPayloads.push(input);
-          if (modePhase !== "stopped") throw new Error("job is waiting for approval");
-          modePhase = "question";
-          return { job: String(input.job), state: "queued" };
-        }
         return {};
-      }),
+      },
     },
   });
   seedCoordinatorRole(device);
@@ -2022,7 +2217,7 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   setTextarea(resumed, "Finish the second item");
   resumed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(sayPayloads).toHaveLength(1));
-  expect(sayPayloads[0]).toMatchObject({ job: "dm_p0_2", text: "Finish the second item", uiLang: "zh-Hant" });
+  expect(sayPayloads[0]).toMatchObject({ threadId: "dm_p0_2", text: "Finish the second item", uiLang: "zh-Hant" });
   await applyLanguages(["en"]);
   expect(startPayloads).toHaveLength(2);
 
@@ -2038,8 +2233,8 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   setTextarea(composerWhileQuestion, "Start a new topic");
   composerWhileQuestion.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(sayPayloads).toHaveLength(2));
-  expect(approvePayloads[0]).toMatchObject({ job: "dm_p0_2", callId: "q_comp_1", allow: false, input: JSON.stringify({ skip: true }) });
-  expect(sayPayloads[1]).toMatchObject({ job: "dm_p0_2", text: "Start a new topic" });
+  expect(approvePayloads[0]).toMatchObject({ threadId: "dm_p0_2", questionId: "q_comp_1", answer: "", skip: true });
+  expect(sayPayloads[1]).toMatchObject({ threadId: "dm_p0_2", text: "Start a new topic" });
   expect(startPayloads).toHaveLength(2);
   await vi.waitFor(() => expect(box.querySelectorAll(".dm-prompt-card .dm-option-row")).toHaveLength(2));
   setTextarea(composerWhileQuestion, "Detailed two-page brief");
@@ -2047,9 +2242,9 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   await vi.waitFor(() => expect(approvePayloads).toHaveLength(2));
   expect(sayPayloads).toHaveLength(2);
   expect(approvePayloads[1]).toMatchObject({
-    job: "dm_p0_2",
-    callId: "q_comp_2",
-    input: JSON.stringify({ answer: "Detailed two-page brief" }),
+    threadId: "dm_p0_2",
+    questionId: "q_comp_2",
+    answer: "Detailed two-page brief",
   });
 
   await vi.waitFor(() => expect(box.querySelector('[data-control="permission"]')?.textContent).toContain("Run a command"));
@@ -2062,8 +2257,8 @@ test("offers Retry for a failed start and a follow-up for paid work, routes wait
   const approveToolBtn = [...box.querySelectorAll("button")].find((b) => b.textContent === "Approve") as HTMLButtonElement;
   approveToolBtn.click();
   await vi.waitFor(() => expect(approvePayloads).toHaveLength(3));
-  expect(approvePayloads[2]?.allow).toBe(true);
-  expect(approvePayloads[2]?.input).toBeUndefined();
+  expect(approvePayloads[2]).toMatchObject({ workId: "call_sbx_9", outcome: "approved" });
+  expect(approvePayloads[2]?.signedPayloadJson).toBeUndefined();
   await vi.waitFor(() => expect(box.textContent).toContain("Completed cleanly."));
 
   (box.querySelector(".dm-agent-capsule") as HTMLButtonElement).click();
@@ -2168,10 +2363,7 @@ test("keeps a draft through service discovery and only opens setup for a confirm
   await applyLanguages(["zh-Hant-HK"]);
   await vi.waitFor(() => expect(connection()?.textContent).toBe("未連接"));
   await applyLanguages(["en"]);
-  device.serve(
-    "demos",
-    adaptAgentView(async (call) => (call === "state" ? { configured: true } : { jobs: [] })),
-  );
+  device.serve("demos", async (call): Promise<ValueMap> => (call === "settings-get" ? { configured: true } : { threads: [] }));
   await device.settle();
   expect(send()?.disabled).toBe(true);
   expect(box.querySelector(".dm-alert-banner")).toBeNull();
@@ -2188,10 +2380,7 @@ test("keeps a draft through service discovery and only opens setup for a confirm
   expect(box.querySelector(".dm-alert-banner")).toBeNull();
   expect(draft()?.value).toBe("Keep this draft");
 
-  device.serve(
-    "demos",
-    adaptAgentView(async (call) => (call === "state" ? { configured: false } : { jobs: [] })),
-  );
+  device.serve("demos", async (call): Promise<ValueMap> => (call === "settings-get" ? { configured: false } : { threads: [] }));
   await vi.waitFor(() => expect(box.querySelector(".dm-alert-banner")).not.toBeNull());
   expect(send()?.disabled).toBe(true);
   expect(connection()).toBeNull();
@@ -2203,7 +2392,7 @@ test("keeps a draft through service discovery and only opens setup for a confirm
   await vi.waitFor(() => expect(box.querySelector(".dm-alert-banner")).toBeNull());
   expect(send()?.disabled).toBe(true);
   expect(draft()?.value).toBe("Keep this draft");
-  expect(device.calls.some(({ call }) => call === "start" || call === "say")).toBe(false);
+  expect(device.calls.some(({ call }) => call === "threads-send")).toBe(false);
   await app.dispose();
   device.dispose();
 });
@@ -2348,13 +2537,11 @@ test("The drawer keeps background learning out of files, manages routines, and r
   const memories: Array<{ id: string; bot: string; topic: string; text: string; updatedAt: number }> = [];
   const routines: Array<{
     id: string;
-    bot: string;
-    owner: string;
-    role: string;
+    botId: string;
+    ownerDid: string;
     name: string;
     prompt: string;
     enabled: boolean;
-    triggerKind: string;
     schedule?: string;
     eventType?: string;
     createdAt: number;
@@ -2371,20 +2558,22 @@ test("The drawer keeps background learning out of files, manages routines, and r
     now: NOW,
     commandBus: createPeerCommandBus(() => drawerPeer!),
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok", provider: "DeepSeek" };
-        if (call === "list") return { jobs: [] };
-        if (call === "bots-status") {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") {
           return {
             bots: [
               {
-                bot: "demos",
-                owner: "did:zu:ada",
-                job: "job_brain_1",
-                state: "done",
+                botId: "demos",
+                ownerDid: "did:zu:ada",
+                agentDid: "did:zu:agent-demos",
+                homeThreadId: "job_brain_1",
+                homeState: "idle",
                 unread: 0,
                 memoryCount: memories.length,
                 routineCount: routines.length,
+                skillCount: 0,
                 updatedAt: NOW,
               },
             ],
@@ -2404,25 +2593,23 @@ test("The drawer keeps background learning out of files, manages routines, and r
           memories.push(item);
           return { memory: item };
         }
-        if (call === "memory-delete") {
+        if (call === "memory-remove") {
           const idx = memories.findIndex((m) => m.id === String(input.id));
           if (idx >= 0) memories.splice(idx, 1);
-          return { deleted: true };
+          return { removed: true };
         }
-        if (call === "routine-list") {
-          return { routines: routines.filter((r) => !input.bot || r.bot === String(input.bot)) };
+        if (call === "routines-list") {
+          return { routines: routines.filter((r) => !input.bot || r.botId === String(input.bot)) };
         }
-        if (call === "routine-save") {
+        if (call === "routines-save") {
           const existingIdx = typeof input.id === "string" ? routines.findIndex((r) => r.id === input.id) : -1;
           const item = {
             id: typeof input.id === "string" ? input.id : `rt_${routines.length + 1}`,
-            bot: String(input.bot),
-            owner: String(input.owner),
-            role: "general",
+            botId: String(input.bot),
+            ownerDid: String(input.owner),
             name: String(input.name),
             prompt: String(input.prompt),
             enabled: input.enabled !== false,
-            triggerKind: typeof input.eventType === "string" ? "event" : "schedule",
             ...(typeof input.schedule === "string" ? { schedule: input.schedule } : {}),
             ...(typeof input.eventType === "string" ? { eventType: input.eventType } : {}),
             createdAt: NOW,
@@ -2432,26 +2619,20 @@ test("The drawer keeps background learning out of files, manages routines, and r
           else routines.push(item);
           return { routine: item };
         }
-        if (call === "routine-run") {
+        if (call === "routines-run") {
           routineRunCount += 1;
-          return { job: "job_brain_1", state: "done" };
+          return { threadId: "job_brain_1", state: "idle" };
         }
-        if (call === "routine-delete") {
+        if (call === "routines-remove") {
           const idx = routines.findIndex((r) => r.id === String(input.id));
           if (idx >= 0) routines.splice(idx, 1);
-          return { deleted: true };
+          return { removed: true };
         }
-        if (call === "start") {
-          return {
-            job: "job_brain_1",
-            bot: "demos",
-            owner: "did:zu:ada",
-            role: "general",
-            state: "done",
-          };
+        if (call === "threads-send") {
+          return { threadId: "job_brain_1", state: "idle" };
         }
-        if (call === "get") {
-          return {
+        if (call === "threads-get") {
+          return threadSnapshotFromTest("job_brain_1", {
             job: "job_brain_1",
             bot: "demos",
             owner: "did:zu:ada",
@@ -2515,10 +2696,10 @@ test("The drawer keeps background learning out of files, manages routines, and r
                 data: JSON.stringify({ id: "deliv_canvas_1" }),
               },
             ],
-          };
+          }) as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
   drawerPeer = device.ctx;
@@ -2678,10 +2859,10 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
     residents: ["did:zu:ada"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok", provider: "DeepSeek" };
-        if (call === "list") return { jobs: [] };
-        if (call === "bots-status") return { bots: [] };
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
         if (call === "memory-list") {
           return {
             memories: [
@@ -2695,18 +2876,16 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
             ],
           };
         }
-        if (call === "routine-list") {
+        if (call === "routines-list") {
           return {
             routines: [
               {
                 id: "rtn_stream_1",
-                bot: "demos",
-                owner: "did:zu:ada",
-                role: "general",
+                botId: "demos",
+                ownerDid: "did:zu:ada",
                 name: "Daily Venue Check",
                 prompt: "Check venue overlaps",
                 enabled: routineEnabled,
-                triggerKind: "schedule",
                 schedule: "daily:08:00",
                 createdAt: NOW,
                 updatedAt: NOW,
@@ -2714,143 +2893,122 @@ test("chat shows questions, connectors, routines and deliverables and leaves reu
             ],
           };
         }
-        if (call === "routine-save") {
+        if (call === "routines-save") {
           routineEnabled = input.enabled !== false;
           return {
             routine: {
               id: "rtn_stream_1",
-              bot: "demos",
-              owner: "did:zu:ada",
-              role: "general",
+              botId: "demos",
+              ownerDid: "did:zu:ada",
               name: "Daily Venue Check",
               prompt: "Check venue overlaps",
               enabled: routineEnabled,
-              triggerKind: "schedule",
               schedule: "daily:08:00",
               createdAt: NOW,
               updatedAt: NOW + 10,
             },
           };
         }
-        if (call === "start") {
-          return { job: "job_5controls", bot: "demos", owner: "did:zu:ada", role: "general", state: "done" };
+        if (call === "threads-send") {
+          return { threadId: "job_5controls", state: "idle" };
         }
-        if (call === "get") {
+        if (call === "threads-get") {
           return {
-            job: "job_5controls",
-            bot: "demos",
-            owner: "did:zu:ada",
-            role: "general",
-            state: "done",
-            steps: 3,
-            tokens: 240,
-            text: "Configured your skill and daily routine.",
-            events: [
-              { seq: 1, kind: "user", at: NOW, data: '{"text":"Set up our daily venue check"}' },
-              {
+            thread: {
+              threadId: "job_5controls",
+              botId: "demos",
+              ownerDid: "did:zu:ada",
+              title: "Set up our daily venue check",
+              state: "idle",
+              tokens: 240,
+              artifactCount: 0,
+              createdAt: NOW,
+              updatedAt: NOW + 12,
+            },
+            messages: [
+              makeWireMessage({
+                threadId: "job_5controls",
+                seq: 1,
+                role: "user",
+                at: NOW,
+                blocks: [{ kind: "text", text: "Set up our daily venue check" }],
+              }),
+              makeWireMessage({
+                threadId: "job_5controls",
                 seq: 2,
-                kind: "tool_call",
-                at: NOW + 2,
-                data: JSON.stringify({
-                  callId: "ask_1",
-                  tool: "ask_owner",
-                  input: { prompt: "Preferred run time?", options: ["08:00 Daily", "09:00 Weekdays"] },
-                }),
-              },
-              {
-                seq: 3,
-                kind: "tool_result",
+                role: "bot",
                 at: NOW + 4,
-                data: JSON.stringify({ callId: "ask_1", tool: "ask_owner", result: { answered: true, answer: "08:00 Daily" } }),
-              },
-              {
-                seq: 4,
-                kind: "tool_call",
-                at: NOW + 6,
-                data: JSON.stringify({ callId: "conn_1", tool: "query_plugin", input: { plugin: "spaces" } }),
-              },
-              {
-                seq: 5,
-                kind: "tool_result",
+                blocks: [
+                  {
+                    kind: "question",
+                    questionId: "ask_1",
+                    prompt: "Preferred run time?",
+                    options: ["08:00 Daily", "09:00 Weekdays"],
+                    status: "answered",
+                    answer: "08:00 Daily",
+                  },
+                ],
+              }),
+              makeWireMessage({
+                threadId: "job_5controls",
+                seq: 3,
+                role: "bot",
                 at: NOW + 7,
-                data: JSON.stringify({
-                  callId: "conn_1",
-                  tool: "query_plugin",
-                  result: { blocked: true, error: "plugin spaces is not granted to this Demos bot" },
-                }),
-              },
-              {
-                seq: 6,
-                kind: "tool_call",
-                at: NOW + 8,
-                data: JSON.stringify({
-                  callId: "rt_1",
-                  tool: "routine_save",
-                  input: { name: "Daily Venue Check", prompt: "Check venue overlaps", schedule: "daily:08:00" },
-                }),
-              },
-              {
-                seq: 7,
-                kind: "tool_result",
+                blocks: [
+                  {
+                    kind: "tool",
+                    callId: "conn_1",
+                    tool: "query_plugin",
+                    summary: "plugin spaces is not granted to this Demos bot",
+                    status: "error",
+                    failed: true,
+                    detail: JSON.stringify({ blocked: true, error: "plugin spaces is not granted to this Demos bot" }),
+                  },
+                ],
+              }),
+              makeWireMessage({
+                threadId: "job_5controls",
+                seq: 4,
+                role: "bot",
                 at: NOW + 9,
-                data: JSON.stringify({
-                  callId: "rt_1",
-                  tool: "routine_save",
-                  result: {
-                    ok: true,
-                    widget: "routine",
-                    routine: {
-                      id: "rtn_stream_1",
-                      bot: "demos",
-                      name: "Daily Venue Check",
-                      prompt: "Check venue overlaps",
-                      enabled: true,
-                      triggerKind: "schedule",
-                      schedule: "daily:08:00",
-                    },
+                blocks: [
+                  {
+                    kind: "tool",
+                    callId: "rt_1",
+                    tool: "routine_save",
+                    summary: "Daily Venue Check",
+                    status: "done",
+                    detail: JSON.stringify({
+                      ok: true,
+                      widget: "routine",
+                      routine: {
+                        id: "rtn_stream_1",
+                        bot: "demos",
+                        name: "Daily Venue Check",
+                        prompt: "Check venue overlaps",
+                        enabled: true,
+                        triggerKind: "schedule",
+                        schedule: "daily:08:00",
+                      },
+                    }),
                   },
-                }),
-              },
-              {
-                seq: 8,
-                kind: "tool_call",
-                at: NOW + 10,
-                data: JSON.stringify({
-                  callId: "sk_1",
-                  tool: "skill_save",
-                  input: {
-                    name: "Morning Conflict Brief",
-                    summary: "Check today’s events and rooms",
-                    steps: ["Query events", "Flag room overlaps"],
-                  },
-                }),
-              },
-              {
-                seq: 9,
-                kind: "tool_result",
-                at: NOW + 11,
-                data: JSON.stringify({
-                  callId: "sk_1",
-                  tool: "skill_save",
-                  result: {
-                    ok: true,
-                    widget: "skill",
-                    skill: {
-                      id: "sk_mem_1",
-                      bot: "demos",
-                      name: "Morning Conflict Brief",
-                      summary: "Check today’s events and rooms",
-                      steps: ["Query events", "Flag room overlaps"],
-                    },
-                  },
-                }),
-              },
-              { seq: 10, kind: "assistant", at: NOW + 12, data: '{"text":"Configured your skill and daily routine."}' },
+                ],
+              }),
+              makeWireMessage({
+                threadId: "job_5controls",
+                seq: 5,
+                role: "bot",
+                at: NOW + 12,
+                blocks: [{ kind: "text", text: "Configured your skill and daily routine." }],
+              }),
             ],
-          };
+            cursor: 5,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
   seedCoordinatorRole(device);
@@ -2929,54 +3087,65 @@ test("left-rail dock supports pinned divider & star badge, per-bot unsent draft 
     });
     seedCoordinatorRole(device);
     await seedContentBot(device);
-    device.serve(
-      "demos",
-      adaptAgentView(async (call) => {
-        if (call === "state") return { key: "ok", provider: "DeepSeek" };
-        if (call === "list") {
-          return {
-            jobs: [
-              {
-                job: "dm_pol_conv_99",
-                bot: "demos",
-                owner: "did:zu:ada",
-                role: "general",
-                state: "done",
-                ask: "Check venue schedule",
-                steps: 1,
-                tokens: 120,
-                createdAt: NOW - 1000,
-                updatedAt: NOW,
-              },
-            ],
-          };
-        }
-        if (call === "get") {
-          return {
-            job: "dm_pol_conv_99",
-            bot: "demos",
-            owner: "did:zu:ada",
-            role: "general",
-            state: "done",
-            ask: "Check venue schedule",
-            text: "All rooms clear today.",
-            steps: 1,
-            tokens: 120,
-            plan: [],
-            checkpoints: [],
-            deliverables: [],
-            events: [],
-            createdAt: NOW - 1000,
+    device.serve("demos", async (call, input): Promise<ValueMap> => {
+      if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+      if (call === "threads-list") {
+        return {
+          threads: [
+            {
+              threadId: "dm_pol_conv_99",
+              botId: "demos",
+              ownerDid: "did:zu:ada",
+              title: "Check venue schedule",
+              state: "idle",
+              tokens: 120,
+              artifactCount: 0,
+              createdAt: NOW - 1000,
+              updatedAt: NOW,
+            },
+          ],
+        };
+      }
+      if (call === "threads-get") {
+        return threadSnapshotFromTest("dm_pol_conv_99", {
+          job: "dm_pol_conv_99",
+          bot: "demos",
+          owner: "did:zu:ada",
+          role: "general",
+          state: "done",
+          text: "All rooms clear today.",
+          steps: 1,
+          tokens: 120,
+          events: [
+            { seq: 1, kind: "user", at: NOW - 1000, data: '{"text":"Check venue schedule"}' },
+            { seq: 2, kind: "assistant", at: NOW, data: '{"text":"All rooms clear today."}' },
+          ],
+        }) as unknown as ValueMap;
+      }
+      if (call === "bots-list") return { bots: [] };
+      if (call === "bots-get") {
+        const botId = String(input.bot ?? "demos");
+        return {
+          bot: {
+            botId,
+            ownerDid: "did:zu:ada",
+            agentDid: `did:zu:agent-${botId}`,
+            ...(botId === "demos" ? { homeThreadId: "dm_pol_conv_99", homeState: "idle" } : {}),
+            memoryCount: 0,
+            routineCount: 0,
+            skillCount: 0,
+            unread: 0,
             updatedAt: NOW,
-          };
-        }
-        if (call === "bots-status") return { statuses: [] };
-        if (call === "bot-home") return { job: "dm_pol_conv_99" };
-        if (call === "memory-list") return { items: [] };
-        if (call === "routine-list") return { items: [] };
-        return {};
-      }),
-    );
+          },
+          soul: "",
+          memoriesJson: "[]",
+          skillsJson: "[]",
+        };
+      }
+      if (call === "memory-list") return { memories: [] };
+      if (call === "routines-list") return { routines: [] };
+      return {};
+    });
     await device.settle();
     const model = device.model<DemosModel>("demos");
     await model.commands.saveBot.run({
@@ -3107,125 +3276,176 @@ test("waiting status is a single noninteractive line that clears when work stops
   const waiting = "Waiting for a cloud computer. This task will start automatically.";
   const retrying = "All cloud computers are busy. This task will retry automatically.";
   let phase: "queued" | "retrying" | "thinking" | "tool" | "plan" | "stopped" | "done" = "queued";
-  device.serve(
-    "demos",
-    adaptAgentView(async (call) => {
-      if (call === "state") return { key: "ok", provider: "DeepSeek" };
-      if (call === "list") return { jobs: [] };
-      if (call === "start") {
-        return { job: "dm_shimmer_1", bot: "demos", owner: "did:zu:ada", role: "general", state: "queued" };
-      }
-      if (call === "stop") return { job: "dm_shimmer_1", state: "stopped" };
-      if (call === "get") {
-        if (phase === "queued" || phase === "retrying" || phase === "thinking") {
-          return {
-            job: "dm_shimmer_1",
-            bot: "demos",
-            owner: "did:zu:ada",
-            role: "general",
-            state: phase === "thinking" ? "running" : "queued",
-            ...(phase === "thinking" ? {} : { error: phase === "retrying" ? retrying : waiting }),
-            steps: 0,
-            tokens: 0,
-            plan: phase === "retrying" ? [{ title: "Previous step", status: "done" }] : [],
-            checkpoints: [],
-            deliverables: [],
-            events: [{ seq: 1, kind: "user", at: Date.now() - 10_000, data: '{"text":"Research the Zu protocol"}' }],
-          };
-        }
-        if (phase === "tool") {
-          return {
-            job: "dm_shimmer_1",
-            bot: "demos",
-            owner: "did:zu:ada",
-            role: "general",
-            state: "running",
-            steps: 1,
-            tokens: 40,
-            plan: [],
-            checkpoints: [],
-            deliverables: [],
-            events: [
-              { seq: 1, kind: "user", at: Date.now() - 190_000, data: '{"text":"Transcribe this recording"}' },
-              {
-                seq: 2,
-                kind: "tool_call",
-                at: Date.now() - 189_000,
-                data: JSON.stringify({ callId: "c0", tool: "web_search" }),
-              },
-              {
-                seq: 3,
-                kind: "tool_result",
-                at: Date.now() - 188_000,
-                data: JSON.stringify({ callId: "c0", tool: "web_search", ok: false }),
-              },
-              {
-                seq: 4,
-                kind: "tool_call",
-                at: Date.now() - 5_000,
-                data: JSON.stringify({ callId: "c1", tool: "transcribe_audio" }),
-              },
-            ],
-          };
-        }
-        if (phase === "stopped") {
-          return {
-            job: "dm_shimmer_1",
-            bot: "demos",
-            owner: "did:zu:ada",
-            role: "general",
-            state: "stopped",
-            steps: 10,
-            tokens: 128,
-            stopReason: "Paused",
-            events: [
-              { seq: 1, kind: "user", at: NOW, data: '{"text":"Check connections"}' },
-              ...Array.from({ length: 10 }, (_, i) => {
-                const seq = 2 + i * 3;
-                const call = { callId: String(i), tool: "bash" };
-                return [
-                  { seq, kind: "assistant", at: NOW + seq, data: JSON.stringify({ text: `Checking item ${i}`, calls: 1 }) },
-                  {
-                    seq: seq + 1,
-                    kind: "tool_call",
-                    at: NOW + seq + 1,
-                    data: JSON.stringify({ ...call, input: { command: "pol events list" } }),
-                  },
-                  {
-                    seq: seq + 2,
-                    kind: "tool_result",
-                    at: NOW + seq + 2,
-                    data: JSON.stringify({ ...call, result: { output: "Evidence" } }),
-                  },
-                ];
-              }).flat(),
-            ],
-          };
-        }
-        if (phase === "plan") {
-          return {
-            job: "dm_shimmer_1",
-            bot: "demos",
-            owner: "did:zu:ada",
-            role: "general",
-            state: "running",
-            steps: 2,
-            tokens: 80,
-            plan: [{ title: "Researching motion design", status: "in_progress" }],
-            checkpoints: [],
-            deliverables: [],
-            events: [
-              { seq: 1, kind: "user", at: Date.now() - 125_000, data: '{"text":"Research motion design"}' },
-              {
-                seq: 2,
-                kind: "plan",
-                at: Date.now() - 120_000,
-                data: '{"steps":[{"title":"Researching motion design","status":"in_progress"}]}',
-              },
-            ],
-          };
-        }
+  let cursorSeq = 0;
+  const nextCursor = (min = 1) => {
+    cursorSeq = Math.max(cursorSeq + 1, min);
+    return cursorSeq;
+  };
+  device.serve("demos", async (call, input): Promise<ValueMap> => {
+    if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+    if (call === "threads-list") return { threads: [] };
+    if (call === "threads-send") {
+      return { threadId: "dm_shimmer_1", state: "running" };
+    }
+    if (call === "threads-stop") return { threadId: "dm_shimmer_1", state: "stopped" };
+    if (call === "threads-get") {
+      if (phase === "queued" || phase === "retrying" || phase === "thinking") {
         return {
+          thread: {
+            threadId: "dm_shimmer_1",
+            botId: "demos",
+            ownerDid: "did:zu:ada",
+            title: "Research the Zu protocol",
+            state: "running",
+            ...(phase === "thinking" ? {} : { error: phase === "retrying" ? retrying : waiting }),
+            tokens: 0,
+            artifactCount: 0,
+            createdAt: Date.now() - 10_000,
+            updatedAt: Date.now(),
+          },
+          messages: [
+            makeWireMessage({
+              threadId: "dm_shimmer_1",
+              seq: 1,
+              role: "user",
+              at: Date.now() - 10_000,
+              blocks: [{ kind: "text", text: "Research the Zu protocol" }],
+            }),
+          ],
+          cursor: nextCursor(1),
+          hasMoreBefore: false,
+          queued: [],
+          live: { phase: phase === "thinking" ? "thinking" : "queued" },
+        } as unknown as ValueMap;
+      }
+      if (phase === "tool") {
+        return {
+          thread: {
+            threadId: "dm_shimmer_1",
+            botId: "demos",
+            ownerDid: "did:zu:ada",
+            title: "Transcribe this recording",
+            state: "running",
+            tokens: 40,
+            artifactCount: 0,
+            createdAt: Date.now() - 190_000,
+            updatedAt: Date.now(),
+          },
+          messages: [
+            makeWireMessage({
+              threadId: "dm_shimmer_1",
+              seq: 1,
+              role: "user",
+              at: Date.now() - 190_000,
+              blocks: [{ kind: "text", text: "Transcribe this recording" }],
+            }),
+            makeWireMessage({
+              threadId: "dm_shimmer_1",
+              seq: 2,
+              role: "bot",
+              at: Date.now() - 189_000,
+              blocks: [{ kind: "tool", callId: "c0", tool: "web_search", status: "error", failed: true }],
+            }),
+            makeWireMessage({
+              threadId: "dm_shimmer_1",
+              seq: 3,
+              role: "bot",
+              at: Date.now() - 5_000,
+              blocks: [{ kind: "tool", callId: "c1", tool: "transcribe_audio", status: "running" }],
+            }),
+          ],
+          cursor: nextCursor(3),
+          hasMoreBefore: false,
+          queued: [],
+          live: { phase: "tool", tools: [{ callId: "c1", name: "transcribe_audio", status: "running" }] },
+        } as unknown as ValueMap;
+      }
+      if (phase === "stopped") {
+        return {
+          thread: {
+            threadId: "dm_shimmer_1",
+            botId: "demos",
+            ownerDid: "did:zu:ada",
+            title: "Check connections",
+            state: "stopped",
+            tokens: 128,
+            artifactCount: 0,
+            createdAt: NOW,
+            updatedAt: NOW + 40,
+          },
+          messages: [
+            makeWireMessage({
+              threadId: "dm_shimmer_1",
+              seq: 1,
+              role: "user",
+              at: NOW,
+              blocks: [{ kind: "text", text: "Check connections" }],
+            }),
+            ...Array.from({ length: 10 }, (_, i) =>
+              makeWireMessage({
+                threadId: "dm_shimmer_1",
+                seq: 2 + i,
+                role: "bot",
+                at: NOW + 2 + i,
+                blocks: [{ kind: "tool", callId: String(i), tool: "bash", summary: "pol events list", status: "done" }],
+              }),
+            ),
+          ],
+          cursor: nextCursor(11),
+          hasMoreBefore: false,
+          queued: [],
+        } as unknown as ValueMap;
+      }
+      if (phase === "plan") {
+        return {
+          thread: {
+            threadId: "dm_shimmer_1",
+            botId: "demos",
+            ownerDid: "did:zu:ada",
+            title: "Research motion design",
+            state: "running",
+            tokens: 80,
+            artifactCount: 0,
+            createdAt: Date.now() - 125_000,
+            updatedAt: Date.now(),
+          },
+          messages: [
+            makeWireMessage({
+              threadId: "dm_shimmer_1",
+              seq: 1,
+              role: "user",
+              at: Date.now() - 125_000,
+              blocks: [{ kind: "text", text: "Research motion design" }],
+            }),
+            makeWireMessage({
+              threadId: "dm_shimmer_1",
+              seq: 3,
+              role: "bot",
+              at: Date.now() - 121_000,
+              blocks: [{ kind: "tool", callId: "c1", tool: "transcribe_audio", status: "done", detail: "{}" }],
+            }),
+            makeWireMessage({
+              threadId: "dm_shimmer_1",
+              seq: 4,
+              role: "system",
+              at: Date.now() - 120_000,
+              blocks: [
+                {
+                  kind: "card_feedback",
+                  action: "plan",
+                  payloadJson: '{"steps":[{"title":"Researching motion design","status":"in_progress"}]}',
+                },
+              ],
+            }),
+          ],
+          cursor: nextCursor(4),
+          hasMoreBefore: false,
+          queued: [],
+          live: { phase: "thinking" },
+        } as unknown as ValueMap;
+      }
+      return {
+        ...threadSnapshotFromTest("dm_shimmer_1", {
           job: "dm_shimmer_1",
           bot: "demos",
           owner: "did:zu:ada",
@@ -3234,22 +3454,36 @@ test("waiting status is a single noninteractive line that clears when work stops
           steps: 2,
           tokens: 180,
           text: "All clear.",
-          plan: [{ title: "Researching motion design", status: "done" }],
-          checkpoints: [],
-          deliverables: [],
           events: [
             { seq: 1, kind: "user", at: NOW - 20_000, data: '{"text":"Check connections"}' },
-            { seq: 2, kind: "assistant", at: NOW, data: '{"text":"All clear."}' },
+            { seq: 12, kind: "assistant", at: NOW, data: '{"text":"All clear."}' },
           ],
-        };
-      }
-      if (call === "bots-status") return { statuses: [] };
-      if (call === "bot-home") return { job: null };
-      if (call === "memory-list") return { items: [] };
-      if (call === "routine-list") return { items: [] };
-      return {};
-    }),
-  );
+        }),
+        cursor: nextCursor(12),
+      } as unknown as ValueMap;
+    }
+    if (call === "bots-list") return { bots: [] };
+    if (call === "bots-get") {
+      return {
+        bot: {
+          botId: String(input.bot ?? "demos"),
+          ownerDid: "did:zu:ada",
+          agentDid: "did:zu:agent-demos",
+          memoryCount: 0,
+          routineCount: 0,
+          skillCount: 0,
+          unread: 0,
+          updatedAt: NOW,
+        },
+        soul: "",
+        memoriesJson: "[]",
+        skillsJson: "[]",
+      };
+    }
+    if (call === "memory-list") return { memories: [] };
+    if (call === "routines-list") return { routines: [] };
+    return {};
+  });
 
   await device.settle();
   const model = device.model<DemosModel>("demos");
@@ -3347,10 +3581,10 @@ test.each([false, true])("renders optimistic input, restores errors and times vi
   let phase: "running_verify" | "done" = "running_verify";
   let finalCursor: number | undefined;
   const firstBatch = [
-    { seq: 1, kind: "user", at: NOW - 2, data: '{"text":"Last week"}' },
-    { seq: 2, kind: "done", at: NOW - 1, data: "{}" },
-    { seq: 3, kind: "user", at: NOW, data: JSON.stringify({ text: "Draft today’s schedule", replyMode: short ? "messages" : "chat" }) },
-    { seq: 4, kind: "steer", at: NOW + 1, data: '{"text":"Keep it brief"}' },
+    makeWireMessage({ threadId: "dm_opt_1", seq: 1, role: "user", at: NOW - 2, blocks: [{ kind: "text", text: "Last week" }] }),
+    makeWireMessage({ threadId: "dm_opt_1", seq: 2, role: "system", at: NOW - 1, blocks: [{ kind: "text", text: "done" }] }),
+    makeWireMessage({ threadId: "dm_opt_1", seq: 3, role: "user", at: NOW, blocks: [{ kind: "text", text: "Draft today’s schedule" }] }),
+    makeWireMessage({ threadId: "dm_opt_1", seq: 4, role: "user", at: NOW + 1, blocks: [{ kind: "text", text: "Keep it brief" }] }),
   ];
 
   const device = start(demosApp, {
@@ -3360,149 +3594,163 @@ test.each([false, true])("renders optimistic input, restores errors and times vi
     roles: ["coordinator"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, args) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "botsStatus") return { bots: [] };
-        if (call === "memoryList") return { memories: [] };
-        if (call === "routineList") return { routines: [] };
-        if (call === "list") return { jobs: [] };
-        if (call === "start") {
+      demos: async (call, args): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "threads-send") {
+          if (typeof args.threadId === "string" && args.threadId) {
+            if (args.text === "Add times") {
+              phase = "done";
+              return { threadId: "dm_opt_1", state: "running" };
+            }
+            return await new Promise<never>((_resolve, reject) => {
+              rejectSay = reject;
+            });
+          }
           await new Promise<void>((resolve) => {
             releaseStart = resolve;
           });
-          return { job: "dm_opt_1", state: "running", bot: "demos", owner: "did:zu:bob", role: "general" };
+          return { threadId: "dm_opt_1", state: "running" };
         }
-        if (call === "say") {
-          if (args.text === "Add times") {
-            phase = "done";
-            return { job: "dm_opt_1", state: "running" };
-          }
-          return await new Promise<never>((_resolve, reject) => {
-            rejectSay = reject;
-          });
-        }
-        if (call === "get") {
+        if (call === "threads-get") {
           if (phase === "running_verify") {
             return {
-              job: "dm_opt_1",
-              bot: "demos",
-              owner: "did:zu:bob",
-              role: "general",
-              state: "running",
-              ask: "Draft today’s schedule",
-              steps: 2,
-              tokens: 90,
-              plan: [],
-              checkpoints: [],
-              deliverables: [],
-              events: [
-                ...firstBatch,
-                {
-                  seq: 5,
-                  kind: short ? "tool_result" : "assistant",
-                  at: NOW + 5,
-                  data: JSON.stringify(
-                    short
-                      ? { tool: "pol_message_user", callId: "m", result: { ok: true }, visibleMessage: "I’m checking the times." }
-                      : { text: "Today’s schedule is ready.", awaitingVerification: true },
-                  ),
-                },
-              ],
-            };
+              thread: {
+                threadId: "dm_opt_1",
+                botId: "demos",
+                ownerDid: "did:zu:bob",
+                title: "Draft today’s schedule",
+                state: "running",
+                tokens: 90,
+                artifactCount: 0,
+                createdAt: NOW - 2,
+                updatedAt: NOW + 5,
+              },
+              messages: short
+                ? [
+                    ...firstBatch,
+                    makeWireMessage({
+                      threadId: "dm_opt_1",
+                      seq: 5,
+                      role: "bot",
+                      at: NOW + 5,
+                      blocks: [{ kind: "text", text: "I’m checking the times.", interim: true }],
+                    }),
+                  ]
+                : firstBatch,
+              cursor: short ? 5 : 4,
+              hasMoreBefore: false,
+              queued: [],
+              ...(short ? {} : { live: { phase: "streaming", text: "Today’s schedule is ready.\n\nDrafting details" } }),
+            } as unknown as ValueMap;
           }
-          finalCursor = Number(args.after);
+          finalCursor = Number(args.afterSeq ?? 0);
           return {
-            job: "dm_opt_1",
-            bot: "demos",
-            owner: "did:zu:bob",
-            role: "general",
-            state: "done",
-            ask: "Draft today’s schedule",
-            steps: 2,
-            tokens: 90,
-            text: "It starts at noon.",
-            plan: [],
-            checkpoints: [],
-            deliverables: [],
-            events: [
-              { seq: 6, kind: "steer", at: NOW + 6, data: '{"text":"Add times"}' },
-              { seq: 7, kind: "assistant", at: NOW + 7, data: JSON.stringify({ text: "It starts at noon.", verified: short }) },
-              { seq: 8, kind: "done", at: NOW + 8, data: "{}" },
+            thread: {
+              threadId: "dm_opt_1",
+              botId: "demos",
+              ownerDid: "did:zu:bob",
+              title: "Draft today’s schedule",
+              state: "idle",
+              tokens: 90,
+              artifactCount: 0,
+              createdAt: NOW - 2,
+              updatedAt: NOW + 8,
+            },
+            messages: [
+              makeWireMessage({ threadId: "dm_opt_1", seq: 6, role: "user", at: NOW + 6, blocks: [{ kind: "text", text: "Add times" }] }),
+              makeWireMessage({
+                threadId: "dm_opt_1",
+                seq: 7,
+                role: "bot",
+                at: NOW + 7,
+                blocks: [{ kind: "text", text: "It starts at noon." }],
+              }),
             ],
-          };
+            cursor: 7,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
-  await device.settle();
-  const model = device.model<DemosModel>("demos");
+  try {
+    await device.settle();
+    const model = device.model<DemosModel>("demos");
 
-  const activeRoot = new Context();
-  root = activeRoot;
-  await activeRoot.use(ViewService);
-  await activeRoot.use(renderer);
-  await activeRoot.use(locale);
-  const frame = await framed(activeRoot);
-  await activeRoot.use(client);
-  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
-  await app;
-  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+    const activeRoot = new Context();
+    root = activeRoot;
+    await activeRoot.use(ViewService);
+    await activeRoot.use(renderer);
+    await activeRoot.use(locale);
+    const frame = await framed(activeRoot);
+    await activeRoot.use(client);
+    const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+    await app;
+    await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
 
-  frame.open("demos");
-  const { box } = frame;
+    frame.open("demos");
+    const { box } = frame;
 
-  await typeRequest(box, "Draft today’s schedule");
-  const input = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
-  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await typeRequest(box, "Draft today’s schedule");
+    const input = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
-  await vi.waitFor(() => expect(input.value).toBe(""));
-  expect(box.querySelector(".dm-user-pill")?.textContent).toContain("Draft today’s schedule");
-  expect(releaseStart).toBeDefined();
-  expect(model.sources.state.getSnapshot().tasks).toHaveLength(0);
-  expect(model.sources.state.getSnapshot().active).toBeUndefined();
+    await vi.waitFor(() => expect(input.value).toBe(""));
+    expect(box.querySelector(".dm-user-pill")?.textContent).toContain("Draft today’s schedule");
+    expect(releaseStart).toBeDefined();
+    expect(model.sources.state.getSnapshot().tasks).toHaveLength(0);
+    expect(model.sources.state.getSnapshot().active).toBeUndefined();
 
-  expect(stage("frame")).toBeUndefined();
-  releaseStart?.();
-  await vi.waitFor(() => expect(box.textContent).toContain(short ? "I’m checking the times." : "Today’s schedule is ready."));
-  expect([...box.querySelectorAll(".dm-user-pill")].filter((node) => node.textContent === "Draft today’s schedule")).toHaveLength(1);
-  expect(box.querySelectorAll(".dm-thinking-row")).toHaveLength(1);
-  if (!short) expect(box.querySelector(".dm-thinking-row")?.textContent).toBe("Replying");
-  expect(box.textContent).not.toContain("Thinking carefully");
+    expect(stage("frame")).toBeUndefined();
+    releaseStart?.();
+    await vi.waitFor(() => expect(box.textContent).toContain(short ? "I’m checking the times." : "Today’s schedule is ready."));
+    expect([...box.querySelectorAll(".dm-user-pill")].filter((node) => node.textContent === "Draft today’s schedule")).toHaveLength(1);
+    expect(box.querySelectorAll(".dm-thinking-row")).toHaveLength(1);
+    if (!short) expect(box.querySelector(".dm-thinking-row")?.textContent).toBe("Replying");
+    expect(box.textContent).not.toContain("Thinking carefully");
 
-  await vi.waitFor(() => expect(stage("frame")).toMatchObject({ detail: { turn: expect.stringMatching(/^[a-f0-9]{16}$/) } }));
-  const timing = model.sources.state.getSnapshot().active?.timing;
-  expect(timing?.seq).toBe(3);
-  expect(stage("frame")).toMatchObject({ detail: { turn: timing?.turn, streaming: !short } });
-  if (short) expect(stage("frame")).toMatchObject({ detail: { phase: "interim" } });
-  expect(stage("final-frame")).toBeUndefined();
-  expect(JSON.stringify(stage("frame"))).not.toMatch(/bob|schedule|dm_opt_1/);
-  expect(stage("end")).toBeUndefined();
-  await typeRequest(box, "Add times");
-  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-  await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
+    await vi.waitFor(() => expect(stage("frame")).toMatchObject({ detail: { turn: expect.stringMatching(/^[a-f0-9]{16}$/) } }));
+    const timing = model.sources.state.getSnapshot().active?.timing;
+    expect(timing?.seq).toBe(3);
+    expect(stage("frame")).toMatchObject({ detail: { turn: timing?.turn, streaming: !short } });
+    if (short) expect(stage("frame")).toMatchObject({ detail: { phase: "interim" } });
+    expect(stage("final-frame")).toBeUndefined();
+    expect(JSON.stringify(stage("frame"))).not.toMatch(/bob|schedule|dm_opt_1/);
+    expect(stage("end")).toBeUndefined();
+    await typeRequest(box, "Add times");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
 
-  expect(finalCursor).toBe(5);
-  expect(model.sources.state.getSnapshot().active?.timing?.seq).toBe(3);
-  await vi.waitFor(() => expect(stage("end")).toMatchObject({ detail: { turn: timing?.turn, outcome: "done" } }));
-  if (short) await vi.waitFor(() => expect(stage("final-frame")).toMatchObject({ detail: { turn: timing?.turn, phase: "final" } }));
-  expect(measurements.mock.calls.filter(([name]) => name === "pol:agent:frame")).toHaveLength(1);
-  measurements.mockRestore();
-  await typeRequest(box, "Add lunch details");
-  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    expect(finalCursor).toBe(short ? 5 : 4);
+    expect(model.sources.state.getSnapshot().active?.timing?.seq).toBe(3);
+    await vi.waitFor(() => expect(stage("end")).toMatchObject({ detail: { turn: timing?.turn, outcome: "done" } }));
+    if (short) await vi.waitFor(() => expect(stage("final-frame")).toMatchObject({ detail: { turn: timing?.turn, phase: "final" } }));
+    expect(measurements.mock.calls.filter(([name]) => name === "pol:agent:frame")).toHaveLength(1);
+    measurements.mockRestore();
+    await typeRequest(box, "Add lunch details");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
-  await vi.waitFor(() => expect(input.value).toBe(""));
-  expect(box.textContent).toContain("Add lunch details");
-  expect(model.sources.state.getSnapshot().active?.entries?.at(-1)?.entryId).toBe(8);
-  await vi.waitFor(() => expect(rejectSay).toBeDefined());
+    await vi.waitFor(() => expect(input.value).toBe(""));
+    expect(box.textContent).toContain("Add lunch details");
+    expect(model.sources.state.getSnapshot().active?.entries?.at(-1)?.entryId).toBe(7);
+    await vi.waitFor(() => expect(rejectSay).toBeDefined());
 
-  rejectSay?.(new Error("Temporary network error"));
-  await vi.waitFor(() => expect(input.value).toBe("Add lunch details"));
-  await vi.waitFor(() => expect(box.querySelector('.dm-user-wrap[aria-busy="true"]')).toBeNull());
-  expect(box.textContent).toContain("Temporary network error");
+    rejectSay?.(new Error("Temporary network error"));
+    await vi.waitFor(() => expect(input.value).toBe("Add lunch details"));
+    await vi.waitFor(() => expect(box.querySelector('.dm-user-wrap[aria-busy="true"]')).toBeNull());
+    expect(box.textContent).toContain("Temporary network error");
 
-  await app.dispose();
-  device.dispose();
+    await app.dispose();
+  } finally {
+    measurements.mockRestore();
+    device.dispose();
+  }
 });
 
 test("composer supersedes pending tool approval naturally on Enter, keeps drawer and global settings memory-free, and manages Bot Knowledge", async () => {
@@ -3534,11 +3782,11 @@ test("composer supersedes pending tool approval naturally on Enter, keeps drawer
     roles: ["coordinator"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "bots-status") return { bots: [] };
-        if (call === "routine-list") return { routines: [] };
-        if (call === "skill-list") return { skills };
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "skills-list") return { skills };
         if (call === "memory-list") return { memories: memories.filter((item) => item.bot === String(input.bot)) };
         if (call === "memory-save") {
           const item = {
@@ -3552,78 +3800,82 @@ test("composer supersedes pending tool approval naturally on Enter, keeps drawer
           memories = [...memories, item];
           return { memory: item };
         }
-        if (call === "memory-delete") {
+        if (call === "memory-remove") {
           deletePayloads.push(input);
           memories = memories.filter((item) => !(item.id === String(input.id) && item.bot === String(input.bot)));
-          return { deleted: true };
+          return { removed: true };
         }
-        if (call === "list") {
+        if (call === "threads-list") {
           return {
-            jobs: [
+            threads: [
               {
-                job: "dm_wait_1",
-                bot: "demos",
-                owner: "did:zu:bob",
-                role: "general",
-                state: phase === "pending_tool" ? "waiting_approval" : "done",
-                ask: "Check workspace",
+                threadId: "dm_wait_1",
+                botId: "demos",
+                ownerDid: "did:zu:bob",
+                title: "Check workspace",
+                state: phase === "pending_tool" ? "waiting_input" : "idle",
+                tokens: 40,
+                artifactCount: 0,
+                createdAt: NOW,
                 updatedAt: NOW,
               },
             ],
           };
         }
-        if (call === "get") {
+        if (call === "threads-get") {
           if (phase === "pending_tool") {
-            return {
+            return threadSnapshotFromTest("dm_wait_1", {
               job: "dm_wait_1",
               bot: "demos",
               owner: "did:zu:bob",
               role: "general",
               state: "waiting_approval",
-              ask: "Check workspace",
               steps: 1,
               tokens: 40,
-              plan: [],
-              checkpoints: [],
-              deliverables: [],
               pending: { callId: "call_tool_1", tool: "sandbox_exec", input: JSON.stringify({ command: "ls -la" }) },
-              events: [
-                { seq: 1, kind: "user", at: NOW, data: '{"text":"Check workspace"}' },
-                { seq: 2, kind: "approval_req", at: NOW + 1, data: '{"callId":"call_tool_1","tool":"sandbox_exec"}' },
-              ],
-            };
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check workspace"}' }],
+            }) as unknown as ValueMap;
           }
-          return {
+          return threadSnapshotFromTest("dm_wait_1", {
             job: "dm_wait_1",
             bot: "demos",
             owner: "did:zu:bob",
             role: "general",
             state: "done",
-            ask: "Check workspace",
             steps: 2,
             tokens: 60,
             text: "Summarized without running the command.",
-            plan: [],
-            checkpoints: [],
-            deliverables: [],
             events: [
               { seq: 1, kind: "user", at: NOW, data: '{"text":"Check workspace"}' },
               { seq: 2, kind: "user", at: NOW + 5, data: '{"text":"Skip the command and summarize"}' },
               { seq: 3, kind: "assistant", at: NOW + 6, data: '{"text":"Summarized without running the command."}' },
             ],
+          }) as unknown as ValueMap;
+        }
+        if (call === "devices-submit") {
+          approvePayloads.push(input);
+          return {
+            item: {
+              workId: String(input.workId ?? "call_tool_1"),
+              threadId: "dm_wait_1",
+              botId: "demos",
+              connector: "device",
+              action: "sandbox_exec",
+              summary: "Check workspace",
+              payloadJson: JSON.stringify({ command: "ls -la" }),
+              status: "declined",
+              createdAt: NOW,
+              updatedAt: NOW + 4,
+            },
           };
         }
-        if (call === "approve") {
-          approvePayloads.push(input);
-          return { job: "dm_wait_1", state: "running" };
-        }
-        if (call === "say") {
+        if (call === "threads-send") {
           sayPayloads.push(input);
           phase = "done";
-          return { job: "dm_wait_1", state: "done" };
+          return { threadId: "dm_wait_1", state: "idle" };
         }
         return {};
-      }),
+      },
     },
   });
   await device.settle();
@@ -3650,16 +3902,8 @@ test("composer supersedes pending tool approval naturally on Enter, keeps drawer
   composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
   await vi.waitFor(() => expect(sayPayloads).toHaveLength(1));
-  expect(approvePayloads).toEqual([
-    {
-      requestId: expect.any(String),
-      job: "dm_wait_1",
-      callId: "call_tool_1",
-      allow: false,
-      botGrants: { bot: "demos", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["web"]) },
-    },
-  ]);
-  expect(sayPayloads[0]).toMatchObject({ job: "dm_wait_1", text: "Skip the command and summarize" });
+  expect(approvePayloads).toEqual([]);
+  expect(sayPayloads[0]).toMatchObject({ threadId: "dm_wait_1", text: "Skip the command and summarize" });
   await vi.waitFor(() => expect(box.textContent).toContain("Summarized without running the command."));
 
   (box.querySelector(".dm-roster-toggle") as HTMLButtonElement).click();
@@ -3815,41 +4059,39 @@ test("approving a personal_memory card in chat refreshes Knowledge cards automat
     roles: ["coordinator"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "bots-status") return { bots: [] };
-        if (call === "routine-list") return { routines: [] };
-        if (call === "skill-list") return { skills: [] };
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "skills-list") return { skills: [] };
         if (call === "memory-list") return { memories: input.bot === "shared" ? sharedMemories : [] };
-        if (call === "list") {
+        if (call === "threads-list") {
           return {
-            jobs: [
+            threads: [
               {
-                job: "dm_mem_approve_1",
-                bot: "demos",
-                owner: "did:zu:bob",
-                role: "general",
-                state: approved ? "done" : "waiting_approval",
-                ask: "Remember I prefer concise replies",
+                threadId: "dm_mem_approve_1",
+                botId: "demos",
+                ownerDid: "did:zu:bob",
+                title: "Remember I prefer concise replies",
+                state: approved ? "idle" : "waiting_input",
+                tokens: 30,
+                artifactCount: 0,
+                createdAt: NOW,
                 updatedAt: NOW,
               },
             ],
           };
         }
-        if (call === "get") {
+        if (call === "threads-get") {
           if (!approved) {
-            return {
+            return threadSnapshotFromTest("dm_mem_approve_1", {
               job: "dm_mem_approve_1",
               bot: "demos",
               owner: "did:zu:bob",
               role: "general",
               state: "waiting_approval",
-              ask: "Remember I prefer concise replies",
               steps: 1,
               tokens: 30,
-              plan: [],
-              checkpoints: [],
-              deliverables: [],
               pending: {
                 callId: "call_mem_1",
                 tool: "personal_memory",
@@ -3863,38 +4105,25 @@ test("approving a personal_memory card in chat refreshes Knowledge cards automat
                   shared: true,
                 }),
               },
-              events: [
-                { seq: 1, kind: "user", at: NOW, data: '{"text":"Remember I prefer concise replies"}' },
-                { seq: 2, kind: "approval_req", at: NOW + 1, data: '{"callId":"call_mem_1","tool":"personal_memory"}' },
-              ],
-            };
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Remember I prefer concise replies"}' }],
+            }) as unknown as ValueMap;
           }
-          return {
+          return threadSnapshotFromTest("dm_mem_approve_1", {
             job: "dm_mem_approve_1",
             bot: "demos",
             owner: "did:zu:bob",
             role: "general",
             state: "done",
-            ask: "Remember I prefer concise replies",
             steps: 2,
             tokens: 50,
             text: "Saved to your shared profile.",
-            plan: [],
-            checkpoints: [],
-            deliverables: [],
             events: [
               { seq: 1, kind: "user", at: NOW, data: '{"text":"Remember I prefer concise replies"}' },
-              {
-                seq: 2,
-                kind: "tool_result",
-                at: NOW + 2,
-                data: '{"callId":"call_mem_1","tool":"personal_memory","memorySynced":true,"result":{"saved":true}}',
-              },
-              { seq: 3, kind: "assistant", at: NOW + 3, data: '{"text":"Saved to your shared profile."}' },
+              { seq: 2, kind: "assistant", at: NOW + 3, data: '{"text":"Saved to your shared profile."}' },
             ],
-          };
+          }) as unknown as ValueMap;
         }
-        if (call === "approve") {
+        if (call === "devices-submit") {
           approved = true;
           sharedMemories = [
             {
@@ -3905,10 +4134,23 @@ test("approving a personal_memory card in chat refreshes Knowledge cards automat
               updatedAt: NOW + 2,
             },
           ];
-          return { job: "dm_mem_approve_1", state: "done" };
+          return {
+            item: {
+              workId: String(input.workId ?? "call_mem_1"),
+              threadId: "dm_mem_approve_1",
+              botId: "demos",
+              connector: "device",
+              action: "personal_memory",
+              summary: "Save Memory",
+              payloadJson: "{}",
+              status: "submitted",
+              createdAt: NOW,
+              updatedAt: NOW + 2,
+            },
+          };
         }
         return {};
-      }),
+      },
     },
   });
   await device.settle();
@@ -3982,24 +4224,34 @@ test("only an explicit private request opens the event draft skill, and every ac
     residents: ["did:zu:ada"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, input) => {
+      demos: async (call, input): Promise<ValueMap> => {
         calls.push(call);
-        if (call === "state") return { key: "ok" };
-        if (call === "bots-status") return { bots: [] };
-        if (call === "list") return { jobs: [] };
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "threads-list") return { threads: [] };
         if (call === "memory-list") return { memories: [] };
-        if (call === "routine-list") return { routines: rule ? [rule] : [] };
-        if (call === "routine-save") {
+        if (call === "routines-list") return { routines: rule ? [rule] : [] };
+        if (call === "routines-save") {
           steps.push(input.enabled ? "enable" : "pause");
-          rule = { ...input, id: "event-rule", triggerKind: "schedule", createdAt: NOW, updatedAt: NOW + steps.length };
+          rule = {
+            id: "event-rule",
+            botId: String(input.bot),
+            ownerDid: String(input.owner),
+            name: String(input.name),
+            prompt: String(input.prompt),
+            enabled: input.enabled !== false,
+            ...(typeof input.schedule === "string" ? { schedule: input.schedule } : {}),
+            createdAt: NOW,
+            updatedAt: NOW + steps.length,
+          };
           return { routine: rule };
         }
-        if (call === "routine-run") {
+        if (call === "routines-run") {
           steps.push("preview");
-          return { skipped: true, state: "done", reason: "waiting" };
+          return { skipped: true, state: "idle", reason: "waiting" };
         }
         return {};
-      }),
+      },
     },
   });
   seedCoordinatorRole(device);
@@ -4037,7 +4289,8 @@ test("only an explicit private request opens the event draft skill, and every ac
   action("Preview")?.click();
   await vi.waitFor(() => expect(action("Enable")).toBeDefined());
   expect(steps).toEqual(["pause", "preview"]);
-  expect(rule).toMatchObject({ enabled: false, bot: "demos", plugins: ["archive", "post"] });
+  expect(rule).toMatchObject({ enabled: false, botId: "demos" });
+  expect(model.sources.state.getSnapshot().routines[0]?.plugins).toEqual(["archive", "post"]);
   const title = document.querySelector<HTMLInputElement>('[aria-label="Event title contains"]');
   if (!title) throw new Error("Expected a title filter");
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(title, "Workshop");
@@ -4066,7 +4319,7 @@ test("only an explicit private request opens the event draft skill, and every ac
   await enter("暂停活动自动成稿");
   await vi.waitFor(() => expect(rule?.enabled).toBe(false));
   expect(steps.slice(-5)).toEqual(["pause", "pause", "preview", "enable", "pause"]);
-  expect(calls).not.toContain("start");
+  expect(calls).not.toContain("threads-send");
   device.dispose();
 }, 20000);
 
@@ -4080,22 +4333,26 @@ test("chat accepts rapid pastes and dropped files, preserves text and sends only
     residents: ["did:zu:writer"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "upload") {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "artifacts-upload") {
+          const size = (input.bytes as Uint8Array).byteLength;
           return {
             uploadId: "upl_00000000000000000000000000000001",
-            size: (input.bytes as Uint8Array).byteLength,
+            artifactId: "art_00000000000000000000000000000001",
+            size,
             mime: String(input.mime),
+            offset: size,
+            complete: true,
           };
         }
-        if (call === "start") {
+        if (call === "threads-send") {
           starts.push(input);
           throw new Error("Offline");
         }
         return {};
-      }),
+      },
     },
   });
   try {
@@ -4174,11 +4431,9 @@ test("chat accepts rapid pastes and dropped files, preserves text and sends only
     await vi.waitFor(() =>
       expect(starts).toMatchObject([
         {
-          ask: expect.stringMatching(/\S/),
-          attachments: [
-            { name: "image (2).png", mime: "image/png", uploadId: "upl_00000000000000000000000000000001" },
-            { name: "note.txt", text: "hello" },
-          ],
+          text: expect.stringMatching(/\S/),
+          artifactIds: ["art_00000000000000000000000000000001"],
+          inlineAttachments: [{ name: "note.txt", text: "hello" }],
         },
       ]),
     );
@@ -4230,27 +4485,62 @@ test("HomeChatStage renders live background child Recap writing activity while p
     residents: ["did:zu:ada"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "get") {
-          if (input.job === parentJob) return parentSnap;
-          if (input.job === childJob) {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "threads-get") {
+          if (input.threadId === parentJob) return threadSnapshotFromTest(parentJob, parentSnap) as unknown as ValueMap;
+          if (input.threadId === childJob) {
             return {
-              job: childJob,
-              bot: "demos",
-              owner: "did:zu:ada",
-              role: "editor",
-              profile: "writing",
-              state: childState,
-              steps: 1,
-              tokens: 50,
-              events: childEvents,
-            };
+              thread: {
+                threadId: childJob,
+                botId: "demos",
+                ownerDid: "did:zu:ada",
+                title: "Prepare private recap",
+                state: wireStateFromTest(childState),
+                tokens: 50,
+                artifactCount: 0,
+                origin: {
+                  kind: "routine",
+                  triggerJson: childEvents[1]?.data,
+                  verified: false,
+                },
+                createdAt: NOW + 2,
+                updatedAt: NOW + 10,
+              },
+              messages: [
+                makeWireMessage({
+                  threadId: childJob,
+                  seq: 1,
+                  role: "user",
+                  at: NOW + 2,
+                  blocks: [{ kind: "text", text: "Prepare private recap" }],
+                }),
+              ],
+              cursor: childEvents.length,
+              hasMoreBefore: false,
+              queued: [],
+              ...(childState === "queued"
+                ? { live: { phase: "queued" } }
+                : {
+                    live: {
+                      phase: "tool",
+                      tools: childEvents
+                        .filter((e) => e.kind === "tool_call")
+                        .map((e) => {
+                          const p = JSON.parse(e.data) as { callId: string; tool: string };
+                          const done = childEvents.some(
+                            (r) => r.kind === "tool_result" && (JSON.parse(r.data) as { callId?: string }).callId === p.callId,
+                          );
+                          return { callId: p.callId, name: p.tool, status: done ? "done" : "running" };
+                        }),
+                    },
+                  }),
+            } as unknown as ValueMap;
           }
         }
         return {};
-      }),
+      },
     },
   });
   seedCoordinatorRole(device);
@@ -4306,4 +4596,406 @@ test("HomeChatStage renders live background child Recap writing activity while p
   } finally {
     device.dispose();
   }
+});
+
+test("composer keeps draft and shows server refusal when multi-card conflict rejects revision without double-writing devices-submit", async () => {
+  const approvePayloads: ValueMap[] = [];
+  const sayPayloads: ValueMap[] = [];
+  let blockedByMultiCard = true;
+  let phase: "pending_fri" | "pending_sat" | "done" = "pending_fri";
+
+  const device = start(demosApp, {
+    me: "did:zu:bob",
+    city: "did:zu:city",
+    residents: ["did:zu:bob"],
+    now: NOW,
+    services: {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+        if (call === "threads-list") {
+          return {
+            threads: [
+              {
+                threadId: "dm_f8_ui",
+                botId: "demos",
+                ownerDid: "did:zu:bob",
+                title: "发周五活动通知",
+                state: phase === "done" ? "idle" : "waiting_input",
+                tokens: 50,
+                artifactCount: 0,
+                createdAt: NOW,
+                updatedAt: NOW,
+              },
+            ],
+          };
+        }
+        if (call === "threads-get") {
+          if (phase === "pending_fri") {
+            return threadSnapshotFromTest("dm_f8_ui", {
+              job: "dm_f8_ui",
+              bot: "demos",
+              owner: "did:zu:bob",
+              role: "general",
+              state: "waiting_approval",
+              steps: 1,
+              tokens: 50,
+              pending: { callId: "dw_ui_fri", tool: "service_call", input: JSON.stringify({ day: "周五" }) },
+              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"发周五活动通知"}' }],
+            }) as unknown as ValueMap;
+          }
+          if (phase === "pending_sat") {
+            return threadSnapshotFromTest("dm_f8_ui", {
+              job: "dm_f8_ui",
+              bot: "demos",
+              owner: "did:zu:bob",
+              role: "general",
+              state: "waiting_approval",
+              steps: 2,
+              tokens: 80,
+              pending: { callId: "dw_ui_sat", tool: "service_call", input: JSON.stringify({ day: "周六" }) },
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"发周五活动通知"}' },
+                { seq: 2, kind: "user", at: NOW + 5, data: '{"text":"改成周六"}' },
+              ],
+            }) as unknown as ValueMap;
+          }
+          return threadSnapshotFromTest("dm_f8_ui", {
+            job: "dm_f8_ui",
+            bot: "demos",
+            owner: "did:zu:bob",
+            role: "general",
+            state: "done",
+            steps: 3,
+            tokens: 100,
+            text: "Published Saturday notice.",
+            events: [
+              { seq: 1, kind: "user", at: NOW, data: '{"text":"发周五活动通知"}' },
+              { seq: 2, kind: "user", at: NOW + 5, data: '{"text":"改成周六"}' },
+              { seq: 3, kind: "assistant", at: NOW + 10, data: '{"text":"Published Saturday notice."}' },
+            ],
+          }) as unknown as ValueMap;
+        }
+        if (call === "devices-submit") {
+          approvePayloads.push(input);
+          phase = "done";
+          return {
+            item: {
+              workId: String(input.workId),
+              threadId: "dm_f8_ui",
+              botId: "demos",
+              connector: "pol",
+              action: "service_call",
+              summary: "Publish Saturday",
+              payloadJson: JSON.stringify({ day: "周六" }),
+              status: input.outcome === "approved" ? "submitted" : "declined",
+              createdAt: NOW,
+              updatedAt: NOW + 10,
+            },
+          };
+        }
+        if (call === "threads-send") {
+          sayPayloads.push(input);
+          if (blockedByMultiCard) {
+            const msg =
+              "There are multiple pending approvals for this assistant in this thread. Handle the other pending approvals first, then try again.";
+            throw Object.assign(new Error("Idempotency key already used with different input."), {
+              word: "conflict",
+              status: 400,
+              service: "demos",
+              call: "threads-send",
+              detail: `demos/threads-send answered 400: ${msg}`,
+            });
+          }
+          phase = "pending_sat";
+          return { threadId: "dm_f8_ui", state: "idle" };
+        }
+        return {};
+      },
+    },
+  });
+
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+  frame.open("demos");
+  const { box } = frame;
+
+  await vi.waitFor(() => expect(box.querySelector('[data-control="permission"]')).not.toBeNull());
+  const composer = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+  await typeRequest(box, "改成周六");
+  composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+
+  await vi.waitFor(() => expect(sayPayloads).toHaveLength(1));
+  expect(approvePayloads).toEqual([]);
+  await vi.waitFor(() => expect(composer.value).toBe("改成周六"));
+  expect(box.textContent).toContain("multiple pending approvals");
+  expect(box.querySelector('[data-control="permission"]')).not.toBeNull();
+
+  blockedByMultiCard = false;
+  composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(sayPayloads).toHaveLength(2));
+  expect(approvePayloads).toEqual([]);
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.pending?.callId).toBe("dw_ui_sat"));
+
+  await app.dispose();
+  device.dispose();
+});
+
+test("original chat page shows declined old card and clickable new card under strict afterSeq polling and approves Saturday once", async () => {
+  await applyLanguages(["en"]);
+  const approvePayloads: ValueMap[] = [];
+  const sayPayloads: ValueMap[] = [];
+  const getProbes: Array<number | undefined> = [];
+  const executedDays: string[] = [];
+  let stage: "initial" | "steer_1" | "steer_2" | "steer_final" | "approved" = "initial";
+
+  const makeMessages = () => {
+    const msgs = [
+      makeWireMessage({
+        threadId: "dm_f8_poll_dom",
+        seq: 1,
+        eventSeq: 1,
+        role: "user",
+        at: NOW,
+        blocks: [{ kind: "text", text: "发周五活动通知" }],
+      }),
+      makeWireMessage({
+        threadId: "dm_f8_poll_dom",
+        seq: 2,
+        eventSeq: stage === "initial" ? 2 : 4,
+        role: "bot",
+        at: NOW + 1,
+        blocks: [
+          {
+            kind: "device_work",
+            workId: "dw_dom_fri",
+            connector: "pol",
+            action: "service_call",
+            summary: "Publish Friday notice",
+            payloadJson: JSON.stringify({ service: "notice", call: "publish", arguments: { day: "周五" } }),
+            status: stage === "initial" ? "pending" : "declined",
+          },
+        ],
+      }),
+      makeWireMessage({
+        threadId: "dm_f8_poll_dom",
+        seq: 3,
+        eventSeq: 3,
+        role: "bot",
+        at: NOW + 2,
+        blocks: [{ kind: "text", text: "Confirm Friday notice below." }],
+      }),
+    ];
+    if (stage !== "initial") {
+      msgs.push(
+        makeWireMessage({
+          threadId: "dm_f8_poll_dom",
+          seq: 4,
+          eventSeq: 5,
+          role: "user",
+          at: NOW + 5,
+          blocks: [{ kind: "text", text: "改成周六" }],
+        }),
+      );
+    }
+    if (stage === "steer_2" || stage === "steer_final" || stage === "approved") {
+      msgs.push(
+        makeWireMessage({
+          threadId: "dm_f8_poll_dom",
+          seq: 5,
+          eventSeq: stage === "approved" ? 8 : 6,
+          role: "bot",
+          at: NOW + 6,
+          blocks: [
+            {
+              kind: "device_work",
+              workId: "dw_dom_sat",
+              connector: "pol",
+              action: "service_call",
+              summary: "Publish Saturday notice",
+              payloadJson: JSON.stringify({ service: "notice", call: "publish", arguments: { day: "周六" } }),
+              status: stage === "approved" ? "submitted" : "pending",
+            },
+          ],
+        }),
+      );
+    }
+    if (stage === "steer_final" || stage === "approved") {
+      msgs.push(
+        makeWireMessage({
+          threadId: "dm_f8_poll_dom",
+          seq: 6,
+          eventSeq: 7,
+          role: "bot",
+          at: NOW + 7,
+          blocks: [{ kind: "text", text: "Updated to Saturday. Confirm below." }],
+        }),
+      );
+    }
+    if (stage === "approved") {
+      msgs.push(
+        makeWireMessage({
+          threadId: "dm_f8_poll_dom",
+          seq: 7,
+          eventSeq: 9,
+          role: "bot",
+          at: NOW + 8,
+          blocks: [{ kind: "text", text: "Saturday notice published." }],
+        }),
+      );
+    }
+    return msgs;
+  };
+
+  const device = start(demosApp, {
+    me: "did:zu:bob",
+    city: "did:zu:city",
+    residents: ["did:zu:bob"],
+    now: NOW,
+    services: {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+        if (call === "threads-list") {
+          return {
+            threads: [
+              {
+                threadId: "dm_f8_poll_dom",
+                botId: "demos",
+                ownerDid: "did:zu:bob",
+                title: "发周五活动通知",
+                state: "idle",
+                tokens: 50,
+                artifactCount: 0,
+                createdAt: NOW,
+                updatedAt: NOW + 2,
+              },
+            ],
+          };
+        }
+        if (call === "threads-send") {
+          sayPayloads.push(input);
+          stage = "steer_1";
+          return { threadId: "dm_f8_poll_dom", state: "running" };
+        }
+        if (call === "threads-get") {
+          const afterSeq = input.afterSeq !== undefined ? Number(input.afterSeq) : undefined;
+          getProbes.push(afterSeq);
+          const allMsgs = makeMessages();
+          const running = stage === "steer_1" || stage === "steer_2";
+          const filtered = afterSeq !== undefined && afterSeq > 0 ? allMsgs.filter((m) => Number(m.seq) > afterSeq) : allMsgs;
+          const cursor = Math.max(0, ...allMsgs.map((m) => Number(m.eventSeq ?? m.seq)));
+          if (stage === "steer_1") stage = "steer_2";
+          else if (stage === "steer_2") stage = "steer_final";
+          return {
+            thread: {
+              threadId: "dm_f8_poll_dom",
+              botId: "demos",
+              ownerDid: "did:zu:bob",
+              title: "发周五活动通知",
+              state: running ? "running" : "idle",
+              tokens: 90,
+              artifactCount: 0,
+              createdAt: NOW,
+              updatedAt: NOW + 10,
+            },
+            messages: filtered,
+            cursor,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
+        }
+        if (call === "devices-submit") {
+          approvePayloads.push(input);
+          if (input.workId === "dw_dom_sat" && input.outcome === "approved") {
+            executedDays.push("周六");
+            stage = "approved";
+          }
+          return {
+            item: {
+              workId: String(input.workId),
+              threadId: "dm_f8_poll_dom",
+              botId: "demos",
+              connector: "pol",
+              action: "service_call",
+              summary: "Publish Saturday notice",
+              payloadJson: JSON.stringify({ day: "周六" }),
+              status: "submitted",
+              createdAt: NOW,
+              updatedAt: NOW + 10,
+            },
+          };
+        }
+        return {};
+      },
+    },
+  });
+  (device.ctx.clock as { pause: (ms?: number) => Promise<void> }).pause = (ms = 0) =>
+    new Promise<void>((resolve) => setTimeout(resolve, Math.min(ms, 10)));
+
+  await device.settle();
+  const model = device.model<DemosModel>("demos");
+
+  const activeRoot = new Context();
+  root = activeRoot;
+  await activeRoot.use(ViewService);
+  await activeRoot.use(renderer);
+  await activeRoot.use(locale);
+  const frame = await framed(activeRoot);
+  await activeRoot.use(client);
+  const app = activeRoot.use(guarded({ apply: (c: Context) => void c.provide("model.demos", model) }, "demos"));
+  await app;
+  await vi.waitFor(() => expect(hasMainEntry(activeRoot, "demos")).toBe(true));
+
+  frame.open("demos");
+  const { box } = frame;
+
+  await vi.waitFor(() => expect(box.querySelector('[data-control="permission"]:not([data-committed="true"]) button')).not.toBeNull());
+  expect(model.sources.state.getSnapshot().active?.pending?.callId).toBe("dw_dom_fri");
+
+  const composer = box.querySelector(".dm-capsule-input") as HTMLTextAreaElement;
+  await typeRequest(box, "改成周六");
+  composer.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+
+  await vi.waitFor(() => expect(sayPayloads).toHaveLength(1));
+  expect(approvePayloads).toEqual([]);
+
+  await vi.waitFor(() => {
+    const active = model.sources.state.getSnapshot().active;
+    expect(active?.state).toBe("waiting_approval");
+    expect(active?.pending?.callId).toBe("dw_dom_sat");
+    expect(box.querySelector('[data-control="permission"][data-status="denied"]')).not.toBeNull();
+    expect(box.querySelector('[data-control="permission"]:not([data-committed="true"]) button')).not.toBeNull();
+  });
+  expect(getProbes.some((p) => p === 5)).toBe(true);
+  expect(approvePayloads).toEqual([]);
+
+  const satApproveBtn = box.querySelector<HTMLButtonElement>('[data-control="permission"]:not([data-committed="true"]) button');
+  expect(satApproveBtn).not.toBeNull();
+  satApproveBtn?.click();
+
+  await vi.waitFor(() => expect(approvePayloads).toHaveLength(1));
+  expect(approvePayloads[0]).toMatchObject({ workId: "dw_dom_sat", outcome: "approved" });
+  expect(executedDays).toEqual(["周六"]);
+
+  await vi.waitFor(() => {
+    const active = model.sources.state.getSnapshot().active;
+    expect(active?.state).toBe("done");
+    expect(active?.pending).toBeUndefined();
+    expect(box.querySelector('[data-control="permission"][data-status="denied"]')).not.toBeNull();
+    expect(box.querySelector('[data-control="permission"][data-status="approved"]')).not.toBeNull();
+  });
+
+  await app.dispose();
+  device.dispose();
 });

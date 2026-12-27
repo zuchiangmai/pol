@@ -8,8 +8,6 @@ import {
   type DemosBotStatus,
   type DemosCheckpoint,
   type DemosDeliverable,
-  type DemosImChannel,
-  type DemosImPlatformId,
   type DemosMemoryItem,
   type DemosPending,
   type DemosPlanStatus,
@@ -22,8 +20,6 @@ import {
   type DemosTurnEntry,
   isAgentRole,
   isDeliverableKind,
-  isImChannelStatus,
-  isImPlatformId,
   isPlainRecord,
   isRoutineTriggerKind,
   MEMORY_KINDS,
@@ -292,11 +288,12 @@ export function cacheMemory(scope: string, item: DemosMemoryItem, localOnly = fa
 export function parseRoutineItem(raw: unknown, fallbackKey?: string): DemosRoutineItem | undefined {
   if (!isPlainRecord(raw)) return undefined;
   const id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : (fallbackKey ?? "");
-  const bot = typeof raw.bot === "string" && raw.bot.trim() ? raw.bot.trim() : "";
+  const botRaw = typeof raw.botId === "string" && raw.botId.trim() ? raw.botId : typeof raw.bot === "string" ? raw.bot : "";
+  const bot = botRaw.trim();
   const name = typeof raw.name === "string" ? raw.name.trim() : "";
   const prompt = typeof raw.prompt === "string" ? raw.prompt.trim() : "";
   if (!id || !bot || !name || !prompt) return undefined;
-  const owner = typeof raw.owner === "string" ? raw.owner : "";
+  const owner = typeof raw.ownerDid === "string" ? raw.ownerDid : typeof raw.owner === "string" ? raw.owner : "";
   const role: AgentRoleId = isAgentRole(raw.role) ? raw.role : "general";
   const triggerKind = isRoutineTriggerKind(raw.triggerKind)
     ? raw.triggerKind
@@ -309,7 +306,9 @@ export function parseRoutineItem(raw: unknown, fallbackKey?: string): DemosRouti
   const plugins = Array.isArray(raw.plugins) ? cleanPluginsList(raw.plugins) : undefined;
   const lastRunAt = raw.lastRunAt !== undefined ? Number(raw.lastRunAt) : undefined;
   const lastStatus = typeof raw.lastStatus === "string" && raw.lastStatus.trim() ? raw.lastStatus.trim() : undefined;
-  const lastJob = typeof raw.lastJob === "string" && raw.lastJob.trim() ? raw.lastJob.trim() : undefined;
+  const lastJobRaw =
+    typeof raw.lastThreadId === "string" && raw.lastThreadId.trim() ? raw.lastThreadId : typeof raw.lastJob === "string" ? raw.lastJob : "";
+  const lastJob = lastJobRaw.trim() || undefined;
   return {
     id,
     bot,
@@ -333,12 +332,26 @@ export function parseRoutineItem(raw: unknown, fallbackKey?: string): DemosRouti
 
 export function parseBotStatusItem(raw: unknown): DemosBotStatus | undefined {
   if (!isPlainRecord(raw)) return undefined;
-  const bot = typeof raw.bot === "string" ? raw.bot.trim() : "";
+  const botRaw = typeof raw.botId === "string" && raw.botId.trim() ? raw.botId : typeof raw.bot === "string" ? raw.bot : "";
+  const bot = botRaw.trim();
   if (!bot) return undefined;
-  const owner = typeof raw.owner === "string" ? raw.owner : "";
-  const jobRaw = typeof raw.job === "string" ? raw.job : typeof raw.latestJob === "string" ? raw.latestJob : "";
+  const owner = typeof raw.ownerDid === "string" ? raw.ownerDid : typeof raw.owner === "string" ? raw.owner : "";
+  const jobRaw =
+    typeof raw.homeThreadId === "string" && raw.homeThreadId.trim()
+      ? raw.homeThreadId
+      : typeof raw.job === "string"
+        ? raw.job
+        : typeof raw.latestJob === "string"
+          ? raw.latestJob
+          : "";
   const job = jobRaw.trim() || undefined;
-  const state = typeof raw.state === "string" && raw.state.trim() ? raw.state.trim() : undefined;
+  const rawState =
+    typeof raw.homeState === "string" && raw.homeState.trim()
+      ? raw.homeState.trim()
+      : typeof raw.state === "string" && raw.state.trim()
+        ? raw.state.trim()
+        : undefined;
+  const state = rawState === "idle" ? "done" : rawState === "waiting_input" ? "waiting_approval" : rawState;
   const sumRaw = typeof raw.lastSummary === "string" ? raw.lastSummary : typeof raw.summary === "string" ? raw.summary : "";
   const lastSummary = sumRaw.trim() || undefined;
   const workspaceSeq = raw.workspaceSeq !== undefined ? Number(raw.workspaceSeq) : undefined;
@@ -355,53 +368,5 @@ export function parseBotStatusItem(raw: unknown): DemosBotStatus | undefined {
     ...(workspaceSeq !== undefined && Number.isFinite(workspaceSeq) ? { workspaceSeq: Math.trunc(workspaceSeq) } : {}),
     ...(workspaceBytes !== undefined && Number.isFinite(workspaceBytes) ? { workspaceBytes: Math.trunc(workspaceBytes) } : {}),
     updatedAt: Number(raw.updatedAt ?? 0),
-  };
-}
-
-export function imChannelKey(owner: string, bot: string, platform: DemosImPlatformId): string {
-  return JSON.stringify([owner, bot, platform]);
-}
-
-function parseTelegramUrl(raw: unknown): string | undefined {
-  if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
-  return trimmed.startsWith("https://t.me/") ? trimmed : undefined;
-}
-
-export function parseImChannel(raw: unknown): DemosImChannel | undefined {
-  if (!isPlainRecord(raw)) return undefined;
-  if (!isImPlatformId(raw.platform) || !isImChannelStatus(raw.status)) return undefined;
-  const bot = typeof raw.bot === "string" ? raw.bot.trim() : "";
-  const owner = typeof raw.owner === "string" ? raw.owner.trim() : "";
-  if (!bot || !owner) return undefined;
-  const botUsername = typeof raw.botUsername === "string" ? raw.botUsername.trim().replace(/^@+/, "") : "";
-  const botDisplayName = typeof raw.botDisplayName === "string" ? raw.botDisplayName.trim() : "";
-  const linkedAccountLabel = typeof raw.linkedAccountLabel === "string" ? raw.linkedAccountLabel.trim() : "";
-  const chatTitle = typeof raw.chatTitle === "string" ? raw.chatTitle.trim() : "";
-  const claimUrl = parseTelegramUrl(raw.claimUrl);
-  const managedCreateUrl = parseTelegramUrl(raw.managedCreateUrl);
-  const lastError = typeof raw.lastError === "string" ? raw.lastError.trim() : "";
-  const claimExpiresAt = raw.claimExpiresAt !== undefined ? Number(raw.claimExpiresAt) : undefined;
-  const createdAt = raw.createdAt !== undefined ? Number(raw.createdAt) : undefined;
-  const updatedAt = Number(raw.updatedAt ?? 0);
-  return {
-    platform: raw.platform,
-    bot,
-    owner,
-    enabled: raw.enabled !== false,
-    status: raw.status,
-    ...(botUsername ? { botUsername } : {}),
-    ...(botDisplayName ? { botDisplayName } : {}),
-    ...(linkedAccountLabel ? { linkedAccountLabel } : {}),
-    ...(chatTitle ? { chatTitle } : {}),
-    ...(claimUrl ? { claimUrl } : {}),
-    ...(claimExpiresAt !== undefined && Number.isFinite(claimExpiresAt) ? { claimExpiresAt: Math.trunc(claimExpiresAt) } : {}),
-    ...(raw.notify === "review" || raw.notify === "all" || raw.notify === "reply" ? { notify: raw.notify } : {}),
-    ...(typeof raw.inlineApproval === "boolean" ? { inlineApproval: raw.inlineApproval } : {}),
-    ...(Array.isArray(raw.routedBots) ? { routedBots: raw.routedBots.filter((b): b is string => typeof b === "string") } : {}),
-    ...(managedCreateUrl ? { managedCreateUrl } : {}),
-    ...(lastError ? { lastError } : {}),
-    ...(createdAt !== undefined && Number.isFinite(createdAt) ? { createdAt: Math.trunc(createdAt) } : {}),
-    updatedAt: Number.isFinite(updatedAt) ? Math.trunc(updatedAt) : 0,
   };
 }

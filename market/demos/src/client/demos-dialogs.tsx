@@ -493,29 +493,29 @@ export function DemosSettingsDialog({
                 </div>
               </section>
 
-              <section className="dm-brain-section">
-                <div className="dm-brain-head">
-                  <span>Telegram</span>
-                </div>
-                <div className="dm-drawer-card">
-                  <div className="dm-drawer-routine-row">
-                    <span className="dm-drawer-glyph" aria-hidden="true">
-                      <DrawerIcon icon="telegram" />
-                    </span>
-                    <div className="dm-work-main">
-                      <strong className="dm-work-title">Telegram</strong>
-                      <span className="dm-work-sub" dir="auto">
-                        {connectedTelegram.length > 0
-                          ? connectedTelegram.map((c) => (c.botUsername ? `@${c.botUsername}` : c.bot)).join(", ")
-                          : t("Not connected")}
-                      </span>
-                    </div>
-                    <button type="button" className="dm-pill-btn" onClick={onOpenConnectors}>
-                      {t("Connect Apps")}
-                    </button>
+              {connectedTelegram.length > 0 ? (
+                <section className="dm-brain-section">
+                  <div className="dm-brain-head">
+                    <span>Telegram</span>
                   </div>
-                </div>
-              </section>
+                  <div className="dm-drawer-card">
+                    <div className="dm-drawer-routine-row">
+                      <span className="dm-drawer-glyph" aria-hidden="true">
+                        <DrawerIcon icon="telegram" />
+                      </span>
+                      <div className="dm-work-main">
+                        <strong className="dm-work-title">Telegram</strong>
+                        <span className="dm-work-sub" dir="auto">
+                          {connectedTelegram.map((c) => (c.botUsername ? `@${c.botUsername}` : c.bot)).join(", ")}
+                        </span>
+                      </div>
+                      <button type="button" className="dm-pill-btn" onClick={onOpenConnectors}>
+                        {t("Connect Apps")}
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
             </>
           ) : (
             <>

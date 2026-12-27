@@ -4,7 +4,7 @@ import type { DemosCtx } from "../src/bus.ts";
 import { gardenActions, hasGardenPreview } from "../src/garden.ts";
 import * as demos from "../src/index.ts";
 import { CORE_CITY_MCP_PLUGINS, type DemosModel, resolveBotConnectedPlugins } from "../src/model.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage, wireStateFromTest } from "./test-entries.ts";
 
 const me = "did:zu:creator";
 const ref = { job: "website", deliverableId: "edition" };
@@ -15,7 +15,7 @@ const blobs = [
   { path: "site/cover.jpg", mime: "image/jpeg", cid: "portrait", size: cover.length },
 ];
 
-async function setup(initialState: "done" | "failed" | "stopped" | "running" = "done") {
+async function setup(initialState: "done" | "failed" | "stopped" | "running" = "done", role: "coordinator" | "resident" = "coordinator") {
   const writes: unknown[] = [];
   let paths = blobs;
   let owner = me;
@@ -25,23 +25,31 @@ async function setup(initialState: "done" | "failed" | "stopped" | "running" = "
     me,
     city: "did:zu:city",
     residents: [me],
-    roles: ["coordinator"],
+    roles: role === "coordinator" ? ["coordinator"] : [],
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "bots-status") return { bots: [] };
-        if (call === "say") return { job: ref.job, state: "done" };
-        if (call === "get")
+      demos: async (call) => {
+        if (call === "settings-get") return { key: "ok", provider: "Fixture", rosterRevision: "r1", rosterState: "{}" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "threads-send") return { threadId: ref.job, state: "idle" };
+        if (call === "threads-get")
           return {
-            job: ref.job,
-            owner,
-            bot: "demos",
-            role: "general",
-            steps: 1,
-            tokens: 1,
-            state: taskState,
-            events: [{ kind: "user", seq: 1, at: 10, data: JSON.stringify({ text: "My garden", inChat: true }) }],
+            thread: {
+              threadId: ref.job,
+              ownerDid: owner,
+              botId: "demos",
+              title: "My garden",
+              state: wireStateFromTest(taskState),
+              tokens: 1,
+              artifactCount: 1,
+              createdAt: 10,
+              updatedAt: 11,
+            },
+            messages: [makeWireMessage({ threadId: ref.job, seq: 1, role: "user", at: 10, blocks: [{ kind: "text", text: "My garden" }] })],
+            cursor: 1,
+            hasMoreBefore: false,
+            queued: [],
             deliverables: [
               {
                 id: ref.deliverableId,
@@ -53,9 +61,9 @@ async function setup(initialState: "done" | "failed" | "stopped" | "running" = "
                 blobs: paths,
               },
             ],
-          };
+          } as unknown as import("@pol/zu").ValueMap;
         return {};
-      }),
+      },
     },
     commandBus: {
       async listApps() {
@@ -83,7 +91,7 @@ async function setup(initialState: "done" | "failed" | "stopped" | "running" = "
     key: "office",
     to: "did:zu:city",
     at: 1,
-    body: { who: me, kind: "coordinator", ok: true },
+    body: { who: me, kind: role, ok: true },
   });
   await device.settle();
   const commands = device.model<DemosModel>("demos").commands;
@@ -126,7 +134,26 @@ test("review and save only the selected website into the studio draft on this de
         ],
       },
     ]);
-    expect(device.calls.filter((c) => c.call === "say" || c.call === "start")).toHaveLength(0);
+    expect(device.calls.filter((c) => c.call === "threads-send")).toHaveLength(0);
+  } finally {
+    device.dispose();
+  }
+});
+
+test("ordinary resident without coordinator role can preview, save, and attach personal Garden canvas", async () => {
+  const { device, commands, writes } = await setup("done", "resident");
+  try {
+    const snap = device.model<DemosModel>("demos").sources.state.getSnapshot();
+    expect(snap.canManageCity).toBe(false);
+    expect(snap.canUseAssistant).toBe(true);
+    const preview = await commands.previewGarden.run(ref);
+    if (!preview.ok) throw new Error(preview.error.messageKey);
+    expect(preview.data).toMatchObject({ html: "<h1>Preview</h1>", rev: 4 });
+    const saved = await commands.saveGarden.run({ ...ref, expectedRev: preview.data.rev, version: preview.data.version });
+    expect(saved).toMatchObject({ ok: true, data: { rev: 5 } });
+    expect(writes).toHaveLength(1);
+    const local = await commands.gardenDraft.run({ bot: "demos" });
+    expect(local).toMatchObject({ ok: true, data: { draft: { rev: 5 } } });
   } finally {
     device.dispose();
   }
@@ -142,7 +169,7 @@ test("revisions recheck the original files and read private Studio files only on
     expect((await revise()).ok).toBe(false);
     setPaths(blobs);
     expect((await revise()).ok).toBe(true);
-    expect(device.calls.filter((c) => c.call === "say").map((c) => c.input.attachments)).toMatchObject([
+    expect(device.calls.filter((c) => c.call === "threads-send").map((c) => c.input.inlineAttachments)).toMatchObject([
       [{ name: "Selected-Garden.html", cid: "index" }, { name: "cover.jpg", cid: "portrait" }, { name: "Selected-Garden.json" }],
     ]);
     expect((await commands.gardenDraft.run({ bot: "different" })).ok).toBe(false);
@@ -171,7 +198,7 @@ test("a delivered four-file site is saved, revised and attached with every templ
     expect((await commands.saveGarden.run(input)).ok).toBe(true);
     expect(writes).toMatchObject([{ files: [...names, "cover.jpg"].map((name) => ({ path: `/${name}` })) }]);
     expect((await commands.steer.run({ job: ref.job, text: "Only the title", draftRef: ref })).ok).toBe(true);
-    const sent = device.calls.find((c) => c.call === "say")?.input.attachments as { name: string }[];
+    const sent = device.calls.find((c) => c.call === "threads-send")?.input.inlineAttachments as { name: string }[];
     expect(sent.map(({ name }) => name)).toEqual([
       "Selected-Garden.html",
       "post.html",
@@ -251,7 +278,7 @@ test("delivered garden drafts remain previewable and quotable after failed or st
       expect(preview).toMatchObject({ ok: true, data: { html: "<h1>Preview</h1>", rev: 4 } });
       const revised = await commands.steer.run({ job: ref.job, text: "Add header link", draftRef: ref });
       expect(revised.ok).toBe(true);
-      expect(device.calls.filter((c) => c.call === "say").map((c) => c.input.attachments)).toMatchObject([
+      expect(device.calls.filter((c) => c.call === "threads-send").map((c) => c.input.inlineAttachments)).toMatchObject([
         [{ name: "Selected-Garden.html", cid: "index" }, { name: "cover.jpg", cid: "portrait" }, { name: "Selected-Garden.json" }],
       ]);
     } finally {

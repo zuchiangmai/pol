@@ -1,6 +1,6 @@
 # Build, Verify, and Deliver a Garden Draft
 
-Work inside `` and set `SKILL_DIR` in each `bash` call to this `garden-creator-site` skill directory (where `scripts/files.mjs` and `scripts/capture.mjs` live). Use fresh working paths for every site (for example `work/site` and `work/screens`).
+Work inside the workspace and set `SKILL_DIR` in each `bash` call to this `garden-creator-site` skill directory (where `scripts/files.mjs` and `scripts/capture.mjs` live). Use fresh working paths for every site (for example `work/site` and `work/screens`).
 
 ## 1. Restore an Existing Site for Revision
 

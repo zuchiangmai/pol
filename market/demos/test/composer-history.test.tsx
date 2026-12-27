@@ -134,7 +134,15 @@ test("one visible draft follows the reader out of the drawer and clears after a 
         steps: 1,
         tokens: 10,
         events: [{ seq: 1, kind: "user", at: 1, data: JSON.stringify({ text: "Prepare both", inChat: true }) }],
-        deliverables: ["article", "source"].map((id) => ({ id, kind: "post_article", title: id, summary: "", body: "{}", createdAt: 1 })),
+        deliverables: ["article", "source"].map((id) => ({
+          id,
+          kind: "post_article" as const,
+          title: id,
+          summary: "",
+          body: "{}",
+          createdAt: 1,
+          blobs: [],
+        })),
       },
     });
     const render = (active = task, skip = false) => {

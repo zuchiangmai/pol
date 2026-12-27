@@ -143,13 +143,13 @@ test("the bilingual reader switches between English and Chinese and hands the se
   const { box, go, button } = paper;
   try {
     paper.select(story.id);
-    expect([...box.querySelectorAll("[data-lang]")].map((el) => el.textContent)).toEqual(["English", "中文"]);
+    expect([...box.querySelectorAll("[data-lang]")].map((el) => el.textContent)).toEqual(["English", "简体中文"]);
     expect(button("English")?.getAttribute("aria-pressed")).toBe("true");
     expect(box.textContent).toContain("The garden began at one kitchen table.");
     expect(box.querySelectorAll("figure")).toHaveLength(1);
     button("Open in Post")?.click();
     expect(go).toHaveBeenLastCalledWith("/post/recap/garden/en");
-    button("中文")?.click();
+    button("简体中文")?.click();
     expect(box.textContent).toContain("花园最初是从一张厨房餐桌开始的。");
     expect(box.textContent).not.toContain("The garden began at one kitchen table.");
     button("Open in Post")?.click();

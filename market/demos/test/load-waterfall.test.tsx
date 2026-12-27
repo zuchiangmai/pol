@@ -17,10 +17,11 @@ import * as client from "../src/client/index.ts";
 import { createTurnCache } from "../src/client/turn-cache.ts";
 import * as demosApp from "../src/index.ts";
 import type { CachedJobMeta, DemosModel, DemosTurnEntry } from "../src/model.ts";
-import { mergeRemoteViewSnapshot, type RemoteAgentViewPayload } from "../src/remote.ts";
+import { mergeRemoteThreadSnapshot, type RemoteThreadSnapshot, type RemoteThreadSubscribeSnapshot } from "../src/remote.ts";
 import { personalBotKey } from "../src/roster-sync.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { createTurnStore } from "../src/turn-store.ts";
+import { makeWireMessage, wireStateFromTest } from "./test-entries.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -79,44 +80,108 @@ function makeEntries(count: number, prefix: string, startId = 1): DemosTurnEntry
   return out;
 }
 
+function entriesToWireMessages(threadId: string, entries: readonly DemosTurnEntry[]) {
+  return entries.map((e) =>
+    makeWireMessage({
+      threadId,
+      seq: e.entryId,
+      role: e.kind === "user" ? "user" : "bot",
+      at: e.at,
+      blocks: [{ kind: "text", text: e.text ?? "" }],
+    }),
+  );
+}
+
+function makeBotStatus(botId: string, homeThreadId?: string, state = "done", updatedAt = NOW + 20) {
+  return {
+    botId,
+    ownerDid: ADA,
+    agentDid: `did:zu:agent-${botId}`,
+    memoryCount: 0,
+    routineCount: 0,
+    skillCount: 0,
+    ...(homeThreadId ? { homeThreadId, homeState: wireStateFromTest(state) } : {}),
+    unread: 0,
+    updatedAt,
+  };
+}
+
+function makeBotHome(botId: string, homeThreadId?: string, state = "done", updatedAt = NOW + 20) {
+  return {
+    bot: makeBotStatus(botId, homeThreadId, state, updatedAt),
+    soul: "",
+    memoriesJson: "[]",
+    skillsJson: "[]",
+  };
+}
+
+function makeThreadSummary(threadId: string, botId: string, title: string, state = "done", updatedAt = NOW + 20) {
+  return {
+    threadId,
+    botId,
+    ownerDid: ADA,
+    title,
+    state: wireStateFromTest(state),
+    tokens: 20,
+    artifactCount: 0,
+    createdAt: NOW,
+    updatedAt,
+  };
+}
+
 function makeViewFrame(
   job: string,
   bot: string,
-  conversationId: number,
   entries: readonly DemosTurnEntry[],
   opts?: {
-    readonly fromEntryId?: number;
+    readonly afterSeq?: number;
+    readonly beforeSeq?: number;
+    readonly limit?: number;
     readonly hasMoreBefore?: boolean;
     readonly ask?: string;
-    readonly text?: string;
+    readonly state?: string;
     readonly updatedAt?: number;
+    readonly live?: RemoteThreadSnapshot["live"];
+    readonly extraMessages?: RemoteThreadSnapshot["messages"];
   },
-): RemoteAgentViewPayload {
-  const from = opts?.fromEntryId;
-  const sliced = from !== undefined && from > 0 ? entries.filter((e) => e.entryId >= from) : entries;
+): RemoteThreadSnapshot {
+  const after = opts?.afterSeq;
+  const before = opts?.beforeSeq;
+  let sliced = entries;
+  if (after !== undefined && after > 0) sliced = sliced.filter((e) => e.entryId > after);
+  if (before !== undefined && before > 0) {
+    sliced = sliced.filter((e) => e.entryId < before);
+    if (opts?.limit !== undefined && sliced.length > opts.limit) sliced = sliced.slice(-opts.limit);
+  }
   const hasMoreBefore =
-    opts?.hasMoreBefore !== undefined ? opts.hasMoreBefore : from !== undefined && from > 0 ? entries.some((e) => e.entryId < from) : false;
+    opts?.hasMoreBefore !== undefined
+      ? opts.hasMoreBefore
+      : after !== undefined && after > 0
+        ? entries.some((e) => e.entryId <= after)
+        : before !== undefined && before > 0
+          ? entries.some((e) => e.entryId < (sliced[0]?.entryId ?? before))
+          : false;
+  const messages = [...entriesToWireMessages(job, sliced), ...(opts?.extraMessages ?? [])];
   const last = sliced.at(-1) ?? entries.at(-1);
+  const cursor = Number(messages.at(-1)?.eventSeq ?? last?.entryId ?? 0);
   return {
-    job,
-    conversationId,
-    revision: last?.entryId ?? 0,
-    meta: {
-      state: "done",
-      owner: ADA,
-      bot,
-      role: "general",
-      ask: opts?.ask ?? entries.find((e) => e.kind === "user")?.text ?? job,
-      text: opts?.text ?? entries.findLast((e) => e.kind === "assistant")?.text ?? "",
-      steps: 1,
+    thread: {
+      threadId: job,
+      botId: bot,
+      ownerDid: ADA,
+      title: opts?.ask ?? entries.find((e) => e.kind === "user")?.text ?? job,
+      state: wireStateFromTest(opts?.state ?? "done"),
       tokens: 40,
-      inChat: true,
+      artifactCount: 0,
       createdAt: NOW,
       updatedAt: opts?.updatedAt ?? last?.at ?? NOW + 100,
     },
-    entries: sliced,
-    ...(hasMoreBefore && sliced[0] ? { beforeEntryId: sliced[0].entryId } : {}),
+    messages,
+    cursor,
     hasMoreBefore,
+    ...(hasMoreBefore && messages[0] ? { beforeSeq: Number(messages[0].seq) } : {}),
+    queued: [],
+    ...(opts?.live ? { live: opts.live } : {}),
   };
 }
 
@@ -417,10 +482,11 @@ async function mountDemosPage(
 }
 
 describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and welcome-flash regressions", () => {
-  test("cold open waterfall: active bot view is not blocked by roster-read, routine-list, memory-list, or im-list", async () => {
+  test("cold open waterfall: active bot threads-get is not blocked by roster settings-get, routines-list, or memory-list", async () => {
     const t0 = performance.now();
     const events: Array<{ call: string; startMs: number; endMs: number; input: ValueMap }> = [];
     const entries = makeEntries(2, "Cold loaded");
+    let settingsCount = 0;
 
     const device = start(demosApp, {
       me: ADA,
@@ -430,66 +496,29 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       services: {
         demos: async (call, input): Promise<ValueMap> => {
           const startMs = Math.round(performance.now() - t0);
-          const isSide = call === "roster-read" || call === "routine-list" || call === "memory-list" || call === "im-list";
+          const isRosterSync = call === "settings-get" && settingsCount > 0;
+          if (call === "settings-get") settingsCount += 1;
+          const isSide = isRosterSync || call === "routines-list" || call === "memory-list";
           await delay(isSide ? 80 : 20);
           const endMs = Math.round(performance.now() - t0);
           events.push({ call, startMs, endMs, input });
-          if (call === "state") return { key: "ok" };
-          if (call === "roster-read") return { revision: "r1", state: "", conflict: false };
-          if (call === "bots-status") {
-            return {
-              bots: [
-                {
-                  bot: "demos",
-                  owner: ADA,
-                  job: "job-demos-cold",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 20,
-                },
-              ],
-            };
+          if (call === "settings-get") {
+            return isRosterSync ? { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false } : { key: "ok" };
           }
-          if (call === "bot-home") {
-            return {
-              bot: String(input.bot),
-              owner: ADA,
-              job: "job-demos-cold",
-              state: "done",
-              unread: 0,
-              memoryCount: 0,
-              routineCount: 0,
-              updatedAt: NOW + 20,
-            };
+          if (call === "bots-list") {
+            return { bots: [makeBotStatus("demos", "job-demos-cold", "done", NOW + 20)] };
           }
-          if (call === "list") {
-            return {
-              jobs: [
-                {
-                  job: "job-demos-cold",
-                  bot: "demos",
-                  owner: ADA,
-                  role: "general",
-                  state: "done",
-                  ask: "Cold loaded prompt #1",
-                  steps: 1,
-                  tokens: 20,
-                  deliverableCount: 0,
-                  checkpointCount: 0,
-                  createdAt: NOW,
-                  updatedAt: NOW + 20,
-                },
-              ],
-            };
+          if (call === "bots-get") {
+            return makeBotHome(String(input.bot), "job-demos-cold", "done", NOW + 20);
           }
-          if (call === "view") {
-            return makeViewFrame("job-demos-cold", "demos", 1, entries) as unknown as ValueMap;
+          if (call === "threads-list") {
+            return { threads: [makeThreadSummary("job-demos-cold", "demos", "Cold loaded prompt #1", "done", NOW + 20)] };
           }
-          if (call === "routine-list") return { routines: [] };
+          if (call === "threads-get") {
+            return makeViewFrame("job-demos-cold", "demos", entries) as unknown as ValueMap;
+          }
+          if (call === "routines-list") return { routines: [] };
           if (call === "memory-list") return { memories: [] };
-          if (call === "im-list") return { channels: [] };
           return {};
         },
       },
@@ -507,17 +536,15 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       );
       const turnsReadyMs = Math.round(performance.now() - t0);
       await vi.waitFor(() => {
-        expect(events.some((e) => e.call === "roster-read")).toBe(true);
-        expect(events.some((e) => e.call === "routine-list")).toBe(true);
+        expect(events.filter((e) => e.call === "settings-get").length).toBeGreaterThanOrEqual(2);
+        expect(events.some((e) => e.call === "routines-list")).toBe(true);
         expect(events.some((e) => e.call === "memory-list")).toBe(true);
-        expect(events.some((e) => e.call === "im-list")).toBe(true);
       });
 
-      const viewEv = events.find((e) => e.call === "view" && e.input.job === "job-demos-cold");
-      const rosterEv = events.find((e) => e.call === "roster-read");
-      const routineEv = events.find((e) => e.call === "routine-list");
+      const viewEv = events.find((e) => e.call === "threads-get" && e.input.threadId === "job-demos-cold");
+      const rosterEv = events.filter((e) => e.call === "settings-get")[1];
+      const routineEv = events.find((e) => e.call === "routines-list");
       const memoryEv = events.find((e) => e.call === "memory-list");
-      const imEv = events.find((e) => e.call === "im-list");
 
       console.log(
         `[waterfall] cold-open turnsReadyMs=${turnsReadyMs}ms stages=${events
@@ -529,12 +556,10 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       expect(rosterEv).toBeDefined();
       expect(routineEv).toBeDefined();
       expect(memoryEv).toBeDefined();
-      expect(imEv).toBeDefined();
-      if (viewEv && rosterEv && routineEv && memoryEv && imEv) {
+      if (viewEv && rosterEv && routineEv && memoryEv) {
         expect(viewEv.startMs).toBeLessThan(rosterEv.endMs);
         expect(viewEv.startMs).toBeLessThan(routineEv.endMs);
         expect(viewEv.startMs).toBeLessThan(memoryEv.endMs);
-        expect(viewEv.startMs).toBeLessThan(imEv.endMs);
       }
       expect(turnsReadyMs).toBeLessThan(140);
     } finally {
@@ -542,8 +567,8 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
     }
   });
 
-  test("personal-access non-coordinator reuses probe roster-read without double-fetching", async () => {
-    let rosterReads = 0;
+  test("personal-access non-coordinator reuses probed roster from settings-get without an extra roster fetch", async () => {
+    let settingsReads = 0;
     const device = start(demosApp, {
       me: ADA,
       city: CITY,
@@ -551,19 +576,17 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       residents: [ADA],
       now: NOW,
       services: {
-        demos: async (call): Promise<ValueMap> => {
-          if (call === "roster-read") {
-            rosterReads += 1;
+        demos: async (call, input): Promise<ValueMap> => {
+          if (call === "settings-get") {
+            settingsReads += 1;
             await delay(10);
-            return { revision: "rev-1", state: "", conflict: false };
+            return { key: "ok", rosterRevision: "rev-1", rosterState: "", conflict: false };
           }
-          if (call === "state") return { key: "ok" };
-          if (call === "list") return { jobs: [] };
-          if (call === "bots-status") return { bots: [] };
-          if (call === "bot-home") return { bot: "demos", owner: ADA, unread: 0, memoryCount: 0, routineCount: 0 };
-          if (call === "routine-list") return { routines: [] };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-list") return { bots: [] };
+          if (call === "bots-get") return makeBotHome(String(input.bot ?? "demos"));
+          if (call === "routines-list") return { routines: [] };
           if (call === "memory-list") return { memories: [] };
-          if (call === "im-list") return { channels: [] };
           return {};
         },
       },
@@ -572,8 +595,8 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       const model = device.model<DemosModel>("demos");
       await vi.waitFor(() => expect(model.sources.state.getSnapshot().connection).toBe("ready"));
       await delay(60);
-      console.log(`[waterfall] personal-access rosterReads=${rosterReads}`);
-      expect(rosterReads).toBe(1);
+      console.log(`[waterfall] personal-access settingsReads=${settingsReads}`);
+      expect(settingsReads).toBe(2);
     } finally {
       device.dispose();
     }
@@ -644,68 +667,34 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         services: {
           demos: async (call, input): Promise<ValueMap> => {
             const startMs = Math.round(performance.now() - t0);
-            if (call === "state") await delay(20);
-            else if (call === "list" || call === "bots-status") await delay(60);
-            else if (call === "view") await delay(20);
+            if (call === "settings-get") await delay(20);
+            else if (call === "threads-list" || call === "bots-list") await delay(60);
+            else if (call === "threads-get") await delay(20);
             else await delay(40);
             const endMs = Math.round(performance.now() - t0);
             rpcLog.push({ call, startMs, endMs, input });
-            if (call === "state") return { key: "ok" };
-            if (call === "list") {
-              return {
-                jobs: [
-                  {
-                    job: "job-active",
-                    bot: "demos",
-                    owner: ADA,
-                    role: "general",
-                    state: "done",
-                    ask: "Ask job-active",
-                    steps: 2,
-                    tokens: 40,
-                    deliverableCount: 0,
-                    checkpointCount: 0,
-                    createdAt: NOW,
-                    updatedAt: NOW + 30_000,
-                  },
-                ],
-              };
+            if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+            if (call === "threads-list") {
+              return { threads: [makeThreadSummary("job-active", "demos", "Ask job-active", "done", NOW + 30_000)] };
             }
-            if (call === "bots-status") {
-              return {
-                bots: [
-                  {
-                    bot: "demos",
-                    owner: ADA,
-                    job: "job-active",
-                    state: "done",
-                    unread: 0,
-                    memoryCount: 0,
-                    routineCount: 0,
-                    updatedAt: NOW + 30_000,
-                  },
-                ],
-              };
+            if (call === "bots-list") {
+              return { bots: [makeBotStatus("demos", "job-active", "done", NOW + 30_000)] };
             }
-            if (call === "bot-home")
-              return {
-                bot: "demos",
-                owner: ADA,
-                job: "job-active",
-                state: "done",
-                unread: 0,
-                memoryCount: 0,
-                routineCount: 0,
-                updatedAt: NOW + 30_000,
-              };
-            if (call === "view" && input.job === "job-active") {
-              const from = input.fromEntryId !== undefined ? Number(input.fromEntryId) : undefined;
-              return makeViewFrame("job-active", "demos", 120, allActiveEntries, {
-                ...(from !== undefined ? { fromEntryId: from } : {}),
+            if (call === "bots-get") {
+              return makeBotHome("demos", "job-active", "done", NOW + 30_000);
+            }
+            if (call === "threads-get" && input.threadId === "job-active") {
+              const before = input.beforeSeq !== undefined ? Number(input.beforeSeq) : undefined;
+              const after = input.afterSeq !== undefined ? Number(input.afterSeq) : undefined;
+              const limit = input.limit !== undefined ? Number(input.limit) : undefined;
+              return makeViewFrame("job-active", "demos", allActiveEntries, {
+                ...(before !== undefined ? { beforeSeq: before } : {}),
+                ...(after !== undefined ? { afterSeq: after } : {}),
+                ...(limit !== undefined ? { limit } : {}),
                 updatedAt: NOW + 30_000,
               }) as unknown as ValueMap;
             }
-            return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+            return { threads: [], bots: [], memories: [], routines: [] };
           },
         },
       });
@@ -740,17 +729,25 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.entries?.at(-1)?.entryId).toBe(104), {
           timeout: 2_000,
         });
-        await vi.waitFor(() => expect(rpcLog.some((r) => r.call === "list")).toBe(true), { timeout: 2_000 });
-        const viewCall = rpcLog.find((r) => r.call === "view" && r.input.job === "job-active");
-        const listCall = rpcLog.find((r) => r.call === "list");
+        await vi.waitFor(() => expect(rpcLog.some((r) => r.call === "threads-list")).toBe(true), { timeout: 2_000 });
+        const viewCall = rpcLog.find((r) => r.call === "threads-get" && r.input.threadId === "job-active");
+        const listCall = rpcLog.find((r) => r.call === "threads-list");
         console.log(
-          `[waterfall] warm-reconnect viewFrom=${String(viewCall?.input.fromEntryId)} viewStart=${viewCall?.startMs}ms listEnd=${listCall?.endMs}ms`,
+          `[waterfall] warm-reconnect afterSeq=${String(viewCall?.input.afterSeq)} viewStart=${viewCall?.startMs}ms listEnd=${listCall?.endMs}ms`,
         );
         expect(viewCall).toBeDefined();
-        expect(viewCall?.input.fromEntryId).toBe(102);
+        expect(viewCall?.input.afterSeq).toBe(102);
         expect(listCall).toBeDefined();
         if (viewCall && listCall) expect(viewCall.startMs).toBeLessThan(listCall.endMs);
         expect(model.sources.state.getSnapshot().active?.hasMoreBefore).toBe(true);
+
+        const loadedEarlier = await model.loadEarlier?.("job-active");
+        expect(loadedEarlier).toBe(true);
+        const earlierCall = rpcLog.find(
+          (r) => r.call === "threads-get" && r.input.threadId === "job-active" && r.input.beforeSeq !== undefined,
+        );
+        expect(earlierCall?.input).toEqual({ threadId: "job-active", beforeSeq: 53, limit: 50 });
+        expect(model.sources.state.getSnapshot().active?.entries?.[0]?.entryId).toBe(3);
       } finally {
         unsub();
         unreg?.();
@@ -761,7 +758,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
     }
   });
 
-  test("warm reconnect falls back cleanly to full view when server conversationId changed", async () => {
+  test("warm reconnect falls back cleanly to full threads-get when delta reports a gap", async () => {
     const cache = createTurnCache(() => ADA);
     await cache.putJob(makeJobMeta("job-fork", "demos", 10, NOW + 1_000));
     await cache.appendEntries(CITY, "job-fork", 10, makeEntries(6, "old-conv"));
@@ -776,57 +773,29 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       now: NOW + 2_000,
       services: {
         demos: async (call, input): Promise<ValueMap> => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") {
-            return {
-              jobs: [
-                {
-                  job: "job-fork",
-                  bot: "demos",
-                  owner: ADA,
-                  role: "general",
-                  state: "done",
-                  ask: "new-conv prompt #1",
-                  steps: 1,
-                  tokens: 10,
-                  deliverableCount: 0,
-                  checkpointCount: 0,
-                  createdAt: NOW,
-                  updatedAt: NOW + 2_000,
-                },
-              ],
-            };
+          if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+          if (call === "threads-list") {
+            return { threads: [makeThreadSummary("job-fork", "demos", "new-conv prompt #1", "done", NOW + 2_000)] };
           }
-          if (call === "bots-status") {
-            return {
-              bots: [
-                {
-                  bot: "demos",
-                  owner: ADA,
-                  job: "job-fork",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 2_000,
-                },
-              ],
-            };
+          if (call === "bots-list") {
+            return { bots: [makeBotStatus("demos", "job-fork", "done", NOW + 2_000)] };
           }
-          if (call === "view" && input.job === "job-fork") {
+          if (call === "bots-get") {
+            return makeBotHome("demos", "job-fork", "done", NOW + 2_000);
+          }
+          if (call === "threads-get" && input.threadId === "job-fork") {
             viewCalls.push(input);
-            const from = input.fromEntryId !== undefined ? Number(input.fromEntryId) : undefined;
-            if (from !== undefined && from > 2) {
-              return makeViewFrame("job-fork", "demos", 11, [], {
+            const after = input.afterSeq !== undefined ? Number(input.afterSeq) : undefined;
+            if (after !== undefined) {
+              return makeViewFrame("job-fork", "demos", makeEntries(2, "gapped-tail", 20), {
                 hasMoreBefore: true,
                 ask: "new-conv prompt #1",
-                text: "new-conv reply #2",
                 updatedAt: NOW + 2_000,
               }) as unknown as ValueMap;
             }
-            return makeViewFrame("job-fork", "demos", 11, newConvEntries, { updatedAt: NOW + 2_000 }) as unknown as ValueMap;
+            return makeViewFrame("job-fork", "demos", newConvEntries, { updatedAt: NOW + 2_000 }) as unknown as ValueMap;
           }
-          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+          return { threads: [], bots: [], memories: [], routines: [] };
         },
       },
     });
@@ -837,18 +806,17 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       device.as(ADA, ["coordinator"]);
       await vi.waitFor(() => {
         const snap = model.sources.state.getSnapshot();
-        expect(snap.active?.conversationId).toBe(11);
         expect(snap.active?.entries?.map((e) => e.text)).toEqual(["new-conv prompt #1", "new-conv reply #2"]);
       });
-      expect(viewCalls.some((c) => c.fromEntryId === 6)).toBe(true);
-      expect(viewCalls.some((c) => c.fromEntryId === undefined)).toBe(true);
+      expect(viewCalls.some((c) => c.afterSeq === 6)).toBe(true);
+      expect(viewCalls.some((c) => c.afterSeq === undefined)).toBe(true);
     } finally {
       unreg?.();
       device.dispose();
     }
   });
 
-  test("uncached bot switch: known job fires view immediately; unknown job waits only for bot-home (never routine-list/memory-list)", async () => {
+  test("uncached bot switch: known job fires threads-get immediately; unknown job waits only for bots-get (never routines-list/memory-list)", async () => {
     const switchEvents: Array<{ phase: string; call: string; startMs: number; endMs: number; input: ValueMap }> = [];
     let phase = "boot";
     let phaseStart = performance.now();
@@ -865,68 +833,31 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         demos: async (call, input): Promise<ValueMap> => {
           const startMs = Math.round(performance.now() - phaseStart);
           if (phase === "known") {
-            await delay(call === "view" ? 20 : 80);
+            await delay(call === "threads-get" ? 20 : 80);
           } else if (phase === "unknown") {
-            await delay(call === "routine-list" || call === "memory-list" ? 100 : 20);
+            await delay(call === "routines-list" || call === "memory-list" ? 100 : 20);
           }
           const endMs = Math.round(performance.now() - phaseStart);
           if (phase !== "boot") switchEvents.push({ phase, call, startMs, endMs, input });
 
-          if (call === "state") return { key: "ok" };
-          if (call === "bots-status") {
-            return {
-              bots: [
-                {
-                  bot: "garden",
-                  owner: ADA,
-                  job: "job-garden-1",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 100,
-                },
-              ],
-            };
+          if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+          if (call === "bots-list") {
+            return { bots: [makeBotStatus("garden", "job-garden-1", "done", NOW + 100)] };
           }
-          if (call === "list") return { jobs: [] };
-          if (call === "bot-home") {
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-get") {
             const bot = String(input.bot);
-            if (bot === "garden") {
-              return {
-                bot,
-                owner: ADA,
-                job: "job-garden-1",
-                state: "done",
-                unread: 0,
-                memoryCount: 0,
-                routineCount: 0,
-                updatedAt: NOW + 100,
-              };
-            }
-            if (bot === "research") {
-              return {
-                bot,
-                owner: ADA,
-                job: "job-research-2",
-                state: "done",
-                unread: 0,
-                memoryCount: 0,
-                routineCount: 0,
-                updatedAt: NOW + 200,
-              };
-            }
-            return { bot, owner: ADA, unread: 0, memoryCount: 0, routineCount: 0 };
+            if (bot === "garden") return makeBotHome(bot, "job-garden-1", "done", NOW + 100);
+            if (bot === "research") return makeBotHome(bot, "job-research-2", "done", NOW + 200);
+            return makeBotHome(bot);
           }
-          if (call === "view") {
-            if (input.job === "job-garden-1") return makeViewFrame("job-garden-1", "garden", 21, gardenEntries) as unknown as ValueMap;
-            if (input.job === "job-research-2")
-              return makeViewFrame("job-research-2", "research", 22, unknownEntries) as unknown as ValueMap;
+          if (call === "threads-get") {
+            if (input.threadId === "job-garden-1") return makeViewFrame("job-garden-1", "garden", gardenEntries) as unknown as ValueMap;
+            if (input.threadId === "job-research-2")
+              return makeViewFrame("job-research-2", "research", unknownEntries) as unknown as ValueMap;
           }
-          if (call === "routine-list") return { routines: [] };
+          if (call === "routines-list") return { routines: [] };
           if (call === "memory-list") return { memories: [] };
-          if (call === "im-list") return { channels: [] };
-          if (call === "roster-read") return { revision: "r1", state: "", conflict: false };
           return {};
         },
       },
@@ -949,9 +880,9 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       const knownReadyMs = Math.round(performance.now() - phaseStart);
       await delay(100);
 
-      const knownView = switchEvents.find((e) => e.phase === "known" && e.call === "view" && e.input.job === "job-garden-1");
-      const knownHome = switchEvents.find((e) => e.phase === "known" && e.call === "bot-home");
-      const knownRoutine = switchEvents.find((e) => e.phase === "known" && e.call === "routine-list");
+      const knownView = switchEvents.find((e) => e.phase === "known" && e.call === "threads-get" && e.input.threadId === "job-garden-1");
+      const knownHome = switchEvents.find((e) => e.phase === "known" && e.call === "bots-get");
+      const knownRoutine = switchEvents.find((e) => e.phase === "known" && e.call === "routines-list");
       const knownMemory = switchEvents.find((e) => e.phase === "known" && e.call === "memory-list");
       console.log(
         `[waterfall] switch-known readyMs=${knownReadyMs}ms stages=${switchEvents
@@ -974,9 +905,11 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       const unknownReadyMs = Math.round(performance.now() - phaseStart);
       await delay(120);
 
-      const unknownView = switchEvents.find((e) => e.phase === "unknown" && e.call === "view" && e.input.job === "job-research-2");
-      const unknownHome = switchEvents.find((e) => e.phase === "unknown" && e.call === "bot-home");
-      const unknownRoutine = switchEvents.find((e) => e.phase === "unknown" && e.call === "routine-list");
+      const unknownView = switchEvents.find(
+        (e) => e.phase === "unknown" && e.call === "threads-get" && e.input.threadId === "job-research-2",
+      );
+      const unknownHome = switchEvents.find((e) => e.phase === "unknown" && e.call === "bots-get");
+      const unknownRoutine = switchEvents.find((e) => e.phase === "unknown" && e.call === "routines-list");
       const unknownMemory = switchEvents.find((e) => e.phase === "unknown" && e.call === "memory-list");
       console.log(
         `[waterfall] switch-unknown readyMs=${unknownReadyMs}ms stages=${switchEvents
@@ -995,7 +928,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
     }
   });
 
-  test("hovering or focusing a sidebar bot triggers debounced, deduped background view prefetch", async () => {
+  test("hovering or focusing a sidebar bot triggers debounced, deduped background threads-get prefetch", async () => {
     const viewCalls: string[] = [];
     const gardenEntries = makeEntries(2, "Prefetched garden");
 
@@ -1006,30 +939,18 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       now: NOW,
       services: {
         demos: async (call, input): Promise<ValueMap> => {
-          if (call === "state") return { key: "ok" };
-          if (call === "bots-status") {
-            return {
-              bots: [
-                {
-                  bot: "garden",
-                  owner: ADA,
-                  job: "job-garden-prefetch",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 50,
-                },
-              ],
-            };
+          if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+          if (call === "bots-list") {
+            return { bots: [makeBotStatus("garden", "job-garden-prefetch", "done", NOW + 50)] };
           }
-          if (call === "list") return { jobs: [] };
-          if (call === "view" && input.job === "job-garden-prefetch") {
-            viewCalls.push(String(input.job));
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-get") return makeBotHome(String(input.bot ?? "demos"));
+          if (call === "threads-get" && input.threadId === "job-garden-prefetch") {
+            viewCalls.push(String(input.threadId));
             await delay(10);
-            return makeViewFrame("job-garden-prefetch", "garden", 31, gardenEntries) as unknown as ValueMap;
+            return makeViewFrame("job-garden-prefetch", "garden", gardenEntries) as unknown as ValueMap;
           }
-          return { bots: [], jobs: [], routines: [], memories: [], channels: [], revision: "r1", state: "", conflict: false };
+          return { bots: [], threads: [], routines: [], memories: [] };
         },
       },
     });
@@ -1120,74 +1041,37 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         now: NOW,
         services: {
           demos: async (call, input): Promise<ValueMap> => {
-            if (call === "state") {
+            if (call === "settings-get") {
               await delay(25);
-              return { key: "ok" };
+              return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
             }
-            if (call === "list") {
+            if (call === "threads-list") {
               await delay(10);
-              return {
-                jobs: [
-                  {
-                    job: "job-demos-gap",
-                    bot: "demos",
-                    owner: ADA,
-                    role: "general",
-                    state: "done",
-                    ask: "Demos history prompt #1",
-                    steps: 1,
-                    tokens: 20,
-                    deliverableCount: 0,
-                    checkpointCount: 0,
-                    createdAt: NOW,
-                    updatedAt: NOW + 50,
-                  },
-                ],
-              };
+              return { threads: [makeThreadSummary("job-demos-gap", "demos", "Demos history prompt #1", "done", NOW + 50)] };
             }
-            if (call === "bots-status") {
+            if (call === "bots-list") {
               await delay(15);
               return {
                 bots: [
-                  {
-                    bot: "demos",
-                    owner: ADA,
-                    job: "job-demos-gap",
-                    state: "done",
-                    unread: 0,
-                    memoryCount: 0,
-                    routineCount: 0,
-                    updatedAt: NOW + 50,
-                  },
-                  {
-                    bot: "garden",
-                    owner: ADA,
-                    job: "job-garden-switch",
-                    state: "done",
-                    unread: 0,
-                    memoryCount: 0,
-                    routineCount: 0,
-                    updatedAt: NOW + 60,
-                  },
+                  makeBotStatus("demos", "job-demos-gap", "done", NOW + 50),
+                  makeBotStatus("garden", "job-garden-switch", "done", NOW + 60),
                 ],
               };
             }
-            if (call === "view") {
+            if (call === "threads-get") {
               await delay(50);
-              if (input.job === "job-demos-gap") return makeViewFrame("job-demos-gap", "demos", 51, demosEntries) as unknown as ValueMap;
-              if (input.job === "job-garden-switch")
-                return makeViewFrame("job-garden-switch", "garden", 52, gardenEntries) as unknown as ValueMap;
+              if (input.threadId === "job-demos-gap") return makeViewFrame("job-demos-gap", "demos", demosEntries) as unknown as ValueMap;
+              if (input.threadId === "job-garden-switch")
+                return makeViewFrame("job-garden-switch", "garden", gardenEntries) as unknown as ValueMap;
             }
-            if (call === "bot-home") {
+            if (call === "bots-get") {
               await delay(40);
               const bot = String(input.bot);
-              if (bot === "demos")
-                return { bot, owner: ADA, job: "job-demos-gap", state: "done", unread: 0, memoryCount: 0, routineCount: 0 };
-              if (bot === "garden")
-                return { bot, owner: ADA, job: "job-garden-switch", state: "done", unread: 0, memoryCount: 0, routineCount: 0 };
-              return { bot, owner: ADA, unread: 0, memoryCount: 0, routineCount: 0 };
+              if (bot === "demos") return makeBotHome(bot, "job-demos-gap");
+              if (bot === "garden") return makeBotHome(bot, "job-garden-switch");
+              return makeBotHome(bot);
             }
-            return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+            return { threads: [], bots: [], memories: [], routines: [] };
           },
         },
       });
@@ -1231,39 +1115,24 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         now: NOW,
         services: {
           demos: async (call, input): Promise<ValueMap> => {
-            if (call === "state") {
+            if (call === "settings-get") {
               await delay(10);
-              return { key: "ok" };
+              return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
             }
-            if (call === "list") return { jobs: [] };
-            if (call === "bots-status") {
-              return {
-                bots: [
-                  {
-                    bot: "garden",
-                    owner: ADA,
-                    job: "job-garden-url",
-                    state: "done",
-                    unread: 0,
-                    memoryCount: 0,
-                    routineCount: 0,
-                    updatedAt: NOW + 60,
-                  },
-                ],
-              };
+            if (call === "threads-list") return { threads: [] };
+            if (call === "bots-list") {
+              return { bots: [makeBotStatus("garden", "job-garden-url", "done", NOW + 60)] };
             }
-            if (call === "bot-home") {
+            if (call === "bots-get") {
               await delay(20);
               const bot = String(input.bot);
-              return bot === "garden"
-                ? { bot, owner: ADA, job: "job-garden-url", state: "done", unread: 0, memoryCount: 0, routineCount: 0 }
-                : { bot, owner: ADA, unread: 0, memoryCount: 0, routineCount: 0 };
+              return bot === "garden" ? makeBotHome(bot, "job-garden-url") : makeBotHome(bot);
             }
-            if (call === "view" && input.job === "job-garden-url") {
+            if (call === "threads-get" && input.threadId === "job-garden-url") {
               await delay(30);
-              return makeViewFrame("job-garden-url", "garden", 61, gardenEntries) as unknown as ValueMap;
+              return makeViewFrame("job-garden-url", "garden", gardenEntries) as unknown as ValueMap;
             }
-            return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+            return { threads: [], bots: [], memories: [], routines: [] };
           },
         },
       });
@@ -1289,11 +1158,11 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         now: NOW,
         services: {
           demos: async (call, input): Promise<ValueMap> => {
-            if (call === "state") return { key: "ok" };
-            if (call === "list") return { jobs: [] };
-            if (call === "bots-status") return { bots: [] };
-            if (call === "bot-home") return { bot: String(input.bot), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0 };
-            return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+            if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+            if (call === "threads-list") return { threads: [] };
+            if (call === "bots-list") return { bots: [] };
+            if (call === "bots-get") return makeBotHome(String(input.bot));
+            return { threads: [], bots: [], memories: [], routines: [] };
           },
         },
       });
@@ -1344,53 +1213,27 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       now: NOW,
       services: {
         demos: async (call, input): Promise<ValueMap> => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") return { jobs: [] };
-          if (call === "bots-status") {
+          if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-list") {
             return {
               bots: [
-                {
-                  bot: "demos",
-                  owner: ADA,
-                  job: "job-demos-url",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 50,
-                },
-                {
-                  bot: "garden",
-                  owner: ADA,
-                  job: "job-garden-url2",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 60,
-                },
+                makeBotStatus("demos", "job-demos-url", "done", NOW + 50),
+                makeBotStatus("garden", "job-garden-url2", "done", NOW + 60),
               ],
             };
           }
-          if (call === "bot-home") {
+          if (call === "bots-get") {
             const bot = String(input.bot);
-            return {
-              bot,
-              owner: ADA,
-              job: bot === "garden" ? "job-garden-url2" : "job-demos-url",
-              state: "done",
-              unread: 0,
-              memoryCount: 0,
-              routineCount: 0,
-            };
+            return makeBotHome(bot, bot === "garden" ? "job-garden-url2" : "job-demos-url");
           }
-          if (call === "view") {
+          if (call === "threads-get") {
             await delay(15);
-            if (input.job === "job-demos-url") return makeViewFrame("job-demos-url", "demos", 71, demosEntries) as unknown as ValueMap;
-            if (input.job === "job-garden-url2")
-              return makeViewFrame("job-garden-url2", "garden", 72, gardenEntries) as unknown as ValueMap;
+            if (input.threadId === "job-demos-url") return makeViewFrame("job-demos-url", "demos", demosEntries) as unknown as ValueMap;
+            if (input.threadId === "job-garden-url2")
+              return makeViewFrame("job-garden-url2", "garden", gardenEntries) as unknown as ValueMap;
           }
-          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+          return { threads: [], bots: [], memories: [], routines: [] };
         },
       },
     });
@@ -1424,6 +1267,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       main: "",
       groups: {},
     });
+    let device2SettingsCalls = 0;
     const device2 = start(demosApp, {
       me: "",
       city: CITY,
@@ -1431,42 +1275,28 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       now: NOW,
       services: {
         demos: async (call, input): Promise<ValueMap> => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") return { jobs: [] };
-          if (call === "bots-status") {
-            return {
-              bots: [
-                {
-                  bot: "custom",
-                  owner: ADA,
-                  job: "job-custom-late",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 70,
-                },
-              ],
-            };
-          }
-          if (call === "roster-read") {
+          if (call === "settings-get") {
+            device2SettingsCalls += 1;
+            if (device2SettingsCalls === 1) return { key: "ok" };
             await delay(70);
-            return { revision: "r2", state: remoteRoster, conflict: false };
+            return { key: "ok", rosterRevision: "r2", rosterState: remoteRoster, conflict: false };
           }
-          if (call === "roster-save") {
-            return { revision: "r3", state: String(input.state), conflict: false };
+          if (call === "settings-save") {
+            return { key: "ok", rosterRevision: "r3", rosterState: String(input.rosterState ?? ""), conflict: false };
           }
-          if (call === "bot-home") {
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-list") {
+            return { bots: [makeBotStatus("custom", "job-custom-late", "done", NOW + 70)] };
+          }
+          if (call === "bots-get") {
             const bot = String(input.bot);
-            return bot === "custom"
-              ? { bot, owner: ADA, job: "job-custom-late", state: "done", unread: 0, memoryCount: 0, routineCount: 0 }
-              : { bot, owner: ADA, unread: 0, memoryCount: 0, routineCount: 0 };
+            return bot === "custom" ? makeBotHome(bot, "job-custom-late") : makeBotHome(bot);
           }
-          if (call === "view" && input.job === "job-custom-late") {
+          if (call === "threads-get" && input.threadId === "job-custom-late") {
             await delay(20);
-            return makeViewFrame("job-custom-late", "custom", 73, customEntries) as unknown as ValueMap;
+            return makeViewFrame("job-custom-late", "custom", customEntries) as unknown as ValueMap;
           }
-          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r2", state: remoteRoster, conflict: false };
+          return { threads: [], bots: [], memories: [], routines: [] };
         },
       },
     });
@@ -1495,45 +1325,21 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       now: NOW,
       services: {
         demos: async (call, input): Promise<ValueMap> => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") return { jobs: [] };
-          if (call === "bots-status") {
-            return {
-              bots: [
-                {
-                  bot: "garden",
-                  owner: ADA,
-                  job: "job-garden-dedup",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 100,
-                },
-              ],
-            };
+          if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-list") {
+            return { bots: [makeBotStatus("garden", "job-garden-dedup", "done", NOW + 100)] };
           }
-          if (call === "bot-home") {
+          if (call === "bots-get") {
             const bot = String(input.bot);
-            return bot === "garden"
-              ? {
-                  bot,
-                  owner: ADA,
-                  job: "job-garden-dedup",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 100,
-                }
-              : { bot, owner: ADA, unread: 0, memoryCount: 0, routineCount: 0 };
+            return bot === "garden" ? makeBotHome(bot, "job-garden-dedup", "done", NOW + 100) : makeBotHome(bot);
           }
-          if (call === "view" && input.job === "job-garden-dedup") {
+          if (call === "threads-get" && input.threadId === "job-garden-dedup") {
             gardenViewCalls += 1;
             await delay(80);
-            return makeViewFrame("job-garden-dedup", "garden", 81, gardenEntries) as unknown as ValueMap;
+            return makeViewFrame("job-garden-dedup", "garden", gardenEntries) as unknown as ValueMap;
           }
-          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+          return { threads: [], bots: [], memories: [], routines: [] };
         },
       },
     });
@@ -1573,117 +1379,44 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       now: NOW,
       services: {
         demos: async (call, input): Promise<ValueMap> => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") {
+          if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+          if (call === "threads-list") {
             return {
-              jobs: [
-                {
-                  job: "job-demos-base",
-                  bot: "demos",
-                  owner: ADA,
-                  role: "general",
-                  state: "done",
-                  ask: "Demos base prompt #1",
-                  steps: 1,
-                  tokens: 20,
-                  deliverableCount: 0,
-                  checkpointCount: 0,
-                  createdAt: NOW,
-                  updatedAt: NOW + 10,
-                },
-                {
-                  job: "job-garden-slow",
-                  bot: "garden",
-                  owner: ADA,
-                  role: "general",
-                  state: "done",
-                  ask: "Slow garden prompt #1",
-                  steps: 1,
-                  tokens: 20,
-                  deliverableCount: 0,
-                  checkpointCount: 0,
-                  createdAt: NOW,
-                  updatedAt: NOW + 20,
-                },
+              threads: [
+                makeThreadSummary("job-demos-base", "demos", "Demos base prompt #1", "done", NOW + 10),
+                makeThreadSummary("job-garden-slow", "garden", "Slow garden prompt #1", "done", NOW + 20),
               ],
             };
           }
-          if (call === "bots-status") {
+          if (call === "bots-list") {
             return {
               bots: [
-                {
-                  bot: "demos",
-                  owner: ADA,
-                  job: "job-demos-base",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 10,
-                },
-                {
-                  bot: "garden",
-                  owner: ADA,
-                  job: "job-garden-slow",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 20,
-                },
+                makeBotStatus("demos", "job-demos-base", "done", NOW + 10),
+                makeBotStatus("garden", "job-garden-slow", "done", NOW + 20),
               ],
             };
           }
-          if (call === "bot-home") {
+          if (call === "bots-get") {
             const bot = String(input.bot);
             if (bot === "research") {
               await delay(40);
-              return {
-                bot,
-                owner: ADA,
-                job: "job-research-slow",
-                state: "done",
-                unread: 0,
-                memoryCount: 0,
-                routineCount: 0,
-                updatedAt: NOW + 30,
-              };
+              return makeBotHome(bot, "job-research-slow", "done", NOW + 30);
             }
-            if (bot === "garden") {
-              return {
-                bot,
-                owner: ADA,
-                job: "job-garden-slow",
-                state: "done",
-                unread: 0,
-                memoryCount: 0,
-                routineCount: 0,
-                updatedAt: NOW + 20,
-              };
-            }
-            return {
-              bot,
-              owner: ADA,
-              job: "job-demos-base",
-              state: "done",
-              unread: 0,
-              memoryCount: 0,
-              routineCount: 0,
-              updatedAt: NOW + 10,
-            };
+            if (bot === "garden") return makeBotHome(bot, "job-garden-slow", "done", NOW + 20);
+            return makeBotHome(bot, "job-demos-base", "done", NOW + 10);
           }
-          if (call === "view") {
-            if (input.job === "job-demos-base") return makeViewFrame("job-demos-base", "demos", 91, demosEntries) as unknown as ValueMap;
-            if (input.job === "job-garden-slow") {
+          if (call === "threads-get") {
+            if (input.threadId === "job-demos-base") return makeViewFrame("job-demos-base", "demos", demosEntries) as unknown as ValueMap;
+            if (input.threadId === "job-garden-slow") {
               await delay(200);
-              return makeViewFrame("job-garden-slow", "garden", 92, gardenEntries) as unknown as ValueMap;
+              return makeViewFrame("job-garden-slow", "garden", gardenEntries) as unknown as ValueMap;
             }
-            if (input.job === "job-research-slow") {
+            if (input.threadId === "job-research-slow") {
               await delay(200);
-              return makeViewFrame("job-research-slow", "research", 93, researchEntries) as unknown as ValueMap;
+              return makeViewFrame("job-research-slow", "research", researchEntries) as unknown as ValueMap;
             }
           }
-          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+          return { threads: [], bots: [], memories: [], routines: [] };
         },
       },
     });
@@ -1717,25 +1450,39 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
     }
   });
 
-  test("open running and waiting_approval summaryOnly jobs via list+watch never flash welcome bubble before first stream frame", async () => {
+  test("open running and waiting_approval summaryOnly jobs via threads-list+watch never flash welcome bubble before first stream frame", async () => {
     for (const openState of ["running", "waiting_approval"] as const) {
-      let pushFrame: ((view: RemoteAgentViewPayload) => void) | undefined;
+      let pushFrame: ((snap: RemoteThreadSubscribeSnapshot) => void) | undefined;
       const openJob = `job-open-${openState}`;
       const openEntries = makeEntries(1, `Open ${openState}`);
+      const questionMessages =
+        openState === "waiting_approval"
+          ? [
+              makeWireMessage({
+                threadId: openJob,
+                seq: 2,
+                role: "bot",
+                at: NOW + 50,
+                blocks: [{ kind: "question", questionId: "q-1", prompt: "Proceed?", options: ["Yes", "No"], status: "pending" }],
+              }),
+            ]
+          : [];
 
       const watchApp = {
         ...demosApp,
         apply(ctx: DemosCtx) {
           const agent = ctx["svc.demos"];
           if (!agent) throw new Error("Missing agent service");
+          const watch: NonNullable<typeof agent.watch> = (...args) => {
+            const next = args[2];
+            pushFrame = (snap) => void (next as (v: RemoteThreadSubscribeSnapshot) => void | Promise<void>)(snap);
+            return () => {};
+          };
           demosApp.apply({
             ...ctx,
             "svc.demos": {
               ...agent,
-              watch(_call, _input, next) {
-                pushFrame = (view) => void (next as (v: RemoteAgentViewPayload) => void | Promise<void>)(view);
-                return () => {};
-              },
+              watch,
             },
           });
         },
@@ -1747,48 +1494,26 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         roles: [],
         now: NOW,
         services: {
-          demos: async (call): Promise<ValueMap> => {
-            if (call === "state") return { key: "ok" };
-            if (call === "list") {
-              return {
-                jobs: [
-                  {
-                    job: openJob,
-                    bot: "demos",
-                    owner: ADA,
-                    role: "general",
-                    state: openState,
-                    ask: `Open ${openState} prompt #1`,
-                    steps: 1,
-                    tokens: 15,
-                    deliverableCount: 0,
-                    checkpointCount: 0,
-                    createdAt: NOW,
-                    updatedAt: NOW + 10,
-                  },
-                ],
-              };
+          demos: async (call, input): Promise<ValueMap> => {
+            if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+            if (call === "threads-list") {
+              return { threads: [makeThreadSummary(openJob, "demos", `Open ${openState} prompt #1`, openState, NOW + 10)] };
             }
-            if (call === "bots-status") {
-              return {
-                bots: [
-                  {
-                    bot: "demos",
-                    owner: ADA,
-                    job: openJob,
-                    state: openState,
-                    unread: 0,
-                    memoryCount: 0,
-                    routineCount: 0,
-                    updatedAt: NOW + 10,
-                  },
-                ],
-              };
+            if (call === "bots-list") {
+              return { bots: [makeBotStatus("demos", openJob, openState, NOW + 10)] };
             }
-            if (call === "bot-home") {
-              return { bot: "demos", owner: ADA, job: openJob, state: openState, unread: 0, memoryCount: 0, routineCount: 0 };
+            if (call === "bots-get") {
+              return makeBotHome("demos", openJob, openState, NOW + 10);
             }
-            return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+            if (call === "threads-get" && input.threadId === openJob) {
+              return makeViewFrame(openJob, "demos", openEntries, {
+                state: openState,
+                ask: `Open ${openState} prompt #1`,
+                updatedAt: NOW + 50,
+                ...(openState === "running" ? { live: { phase: "thinking" } } : { extraMessages: questionMessages }),
+              }) as unknown as ValueMap;
+            }
+            return { threads: [], bots: [], memories: [], routines: [] };
           },
         },
       });
@@ -1803,27 +1528,15 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         expect(model.sources.state.getSnapshot().activeChatLoading).toBe(true);
         expect(introFlashes()).toBe(0);
 
+        const wireMessages = [...entriesToWireMessages(openJob, openEntries), ...questionMessages];
         pushFrame?.({
-          job: openJob,
-          conversationId: 101,
-          revision: 1,
-          meta: {
-            state: openState,
-            owner: ADA,
-            bot: "demos",
-            role: "general",
-            ask: `Open ${openState} prompt #1`,
-            steps: 1,
-            tokens: 15,
-            inChat: true,
-            createdAt: NOW,
-            updatedAt: NOW + 50,
-          },
-          entries: openEntries,
-          hasMoreBefore: false,
-          ...(openState === "running"
-            ? { live: { phase: "thinking" } }
-            : { question: { callId: "q-1", prompt: "Proceed?", options: ["Yes", "No"] } }),
+          threadId: openJob,
+          state: wireStateFromTest(openState),
+          cursor: wireMessages.length,
+          messages: wireMessages,
+          events: [],
+          thread: makeThreadSummary(openJob, "demos", `Open ${openState} prompt #1`, openState, NOW + 50),
+          ...(openState === "running" ? { live: { phase: "thinking" } } : {}),
         });
 
         await vi.waitFor(() => expect(box.textContent).toContain(`Open ${openState} prompt #1`), { timeout: 2_000 });
@@ -1886,14 +1599,14 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       now: NOW,
       services: {
         demos: async (call, input): Promise<ValueMap> => {
-          if (call === "state") {
+          if (call === "settings-get") {
             if (failState) throw new Error("transient 503");
-            return { key: "ok" };
+            return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
           }
-          if (call === "list") return { jobs: [] };
-          if (call === "bots-status") return { bots: [] };
-          if (call === "bot-home") return { bot: String(input.bot), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0 };
-          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-list") return { bots: [] };
+          if (call === "bots-get") return makeBotHome(String(input.bot));
+          return { threads: [], bots: [], memories: [], routines: [] };
         },
       },
     });
@@ -1924,23 +1637,36 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
     }
   });
 
-  test("fromEntryId delta preserves hasMoreBefore without spurious coarseChanged, detects <50-entry mid-chat gap, and preserves cache when fork retry fails", async () => {
+  test("afterSeq delta preserves hasMoreBefore without spurious coarseChanged, detects <50-entry mid-chat gap, and preserves cache when gap retry fails", async () => {
     const store = createTurnStore();
     const initialEntries = makeEntries(6, "Delta base");
-    const fullView = makeViewFrame("job-delta-unit", "demos", 10, initialEntries, { hasMoreBefore: false });
-    const initialCandidate = mergeRemoteViewSnapshot({
+    const fullView = makeViewFrame("job-delta-unit", "demos", initialEntries, { hasMoreBefore: false });
+    const initialCandidate = mergeRemoteThreadSnapshot({
       jobId: "job-delta-unit",
-      view: fullView,
+      snapshot: fullView,
       cityDid: CITY,
       now: NOW,
       replaceEntries: true,
     });
-    store.applyView({ job: "job-delta-unit", view: fullView, candidate: initialCandidate, replaceEntries: true, immediateLive: true });
+    store.applyView({
+      job: "job-delta-unit",
+      view: {
+        revision: initialCandidate.revision ?? 0,
+        entries: initialCandidate.entries ?? [],
+        hasMoreBefore: initialCandidate.hasMoreBefore,
+        beforeEntryId: initialCandidate.beforeEntryId,
+        live: fullView.live,
+        queued: fullView.queued,
+      },
+      candidate: initialCandidate,
+      replaceEntries: true,
+      immediateLive: true,
+    });
 
-    const deltaSameView = makeViewFrame("job-delta-unit", "demos", 10, initialEntries, { fromEntryId: 6, hasMoreBefore: true });
-    const deltaSameCandidate = mergeRemoteViewSnapshot({
+    const deltaSameView = makeViewFrame("job-delta-unit", "demos", initialEntries, { afterSeq: 6, hasMoreBefore: true });
+    const deltaSameCandidate = mergeRemoteThreadSnapshot({
       jobId: "job-delta-unit",
-      view: deltaSameView,
+      snapshot: deltaSameView,
       existing: initialCandidate,
       cityDid: CITY,
       now: NOW + 10,
@@ -1948,7 +1674,14 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
     });
     const sameRes = store.applyView({
       job: "job-delta-unit",
-      view: deltaSameView,
+      view: {
+        revision: deltaSameCandidate.revision ?? 0,
+        entries: [],
+        hasMoreBefore: deltaSameCandidate.hasMoreBefore,
+        beforeEntryId: deltaSameCandidate.beforeEntryId,
+        live: deltaSameView.live,
+        queued: deltaSameView.queued,
+      },
       candidate: deltaSameCandidate,
       existing: initialCandidate,
       replaceEntries: false,
@@ -1971,41 +1704,19 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       now: NOW + 500,
       services: {
         demos: async (call, input): Promise<ValueMap> => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") return { jobs: [] };
-          if (call === "bots-status") {
-            return {
-              bots: [
-                {
-                  bot: "demos",
-                  owner: ADA,
-                  job: "job-gap",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 500,
-                },
-              ],
-            };
+          if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-list") {
+            return { bots: [makeBotStatus("demos", "job-gap", "done", NOW + 500)] };
           }
-          if (call === "bot-home") {
-            return {
-              bot: "demos",
-              owner: ADA,
-              job: "job-gap",
-              state: "done",
-              unread: 0,
-              memoryCount: 0,
-              routineCount: 0,
-              updatedAt: NOW + 500,
-            };
+          if (call === "bots-get") {
+            return makeBotHome("demos", "job-gap", "done", NOW + 500);
           }
-          if (call === "view" && input.job === "job-gap") {
+          if (call === "threads-get" && input.threadId === "job-gap") {
             gapViewCalls.push(input);
-            return makeViewFrame("job-gap", "demos", 20, gapTail, { hasMoreBefore: true, updatedAt: NOW + 500 }) as unknown as ValueMap;
+            return makeViewFrame("job-gap", "demos", gapTail, { hasMoreBefore: true, updatedAt: NOW + 500 }) as unknown as ValueMap;
           }
-          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+          return { threads: [], bots: [], memories: [], routines: [] };
         },
       },
     });
@@ -2020,8 +1731,8 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
         expect(active?.entries).toHaveLength(30);
         expect(active?.hasMoreBefore).toBe(true);
       });
-      expect(gapViewCalls.some((c) => c.fromEntryId === 10)).toBe(true);
-      expect(gapViewCalls.some((c) => c.fromEntryId === undefined)).toBe(true);
+      expect(gapViewCalls.some((c) => c.afterSeq === 10)).toBe(true);
+      expect(gapViewCalls.some((c) => c.afterSeq === undefined)).toBe(true);
     } finally {
       unregGap?.();
       gapDevice.dispose();
@@ -2039,44 +1750,25 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       now: NOW + 600,
       services: {
         demos: async (call, input): Promise<ValueMap> => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") return { jobs: [] };
-          if (call === "bots-status") {
-            return {
-              bots: [
-                {
-                  bot: "demos",
-                  owner: ADA,
-                  job: "job-fork-fail",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 600,
-                },
-              ],
-            };
+          if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-list") {
+            return { bots: [makeBotStatus("demos", "job-fork-fail", "done", NOW + 600)] };
           }
-          if (call === "bot-home") {
-            return {
-              bot: "demos",
-              owner: ADA,
-              job: "job-fork-fail",
-              state: "done",
-              unread: 0,
-              memoryCount: 0,
-              routineCount: 0,
-              updatedAt: NOW + 600,
-            };
+          if (call === "bots-get") {
+            return makeBotHome("demos", "job-fork-fail", "done", NOW + 600);
           }
-          if (call === "view" && input.job === "job-fork-fail") {
-            if (input.fromEntryId !== undefined) {
-              return makeViewFrame("job-fork-fail", "demos", 31, [], { hasMoreBefore: true, updatedAt: NOW + 600 }) as unknown as ValueMap;
+          if (call === "threads-get" && input.threadId === "job-fork-fail") {
+            if (input.afterSeq !== undefined) {
+              return makeViewFrame("job-fork-fail", "demos", makeEntries(2, "gapped-fail", 20), {
+                hasMoreBefore: true,
+                updatedAt: NOW + 600,
+              }) as unknown as ValueMap;
             }
             forkRetryAttempted = true;
             throw new Error("fork retry failed");
           }
-          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+          return { threads: [], bots: [], memories: [], routines: [] };
         },
       },
     });
@@ -2097,7 +1789,7 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
     }
   });
 
-  test("slow IDB cache read resolving after remote view never clobbers fresher remote turns, and wedged IDB open falls back cleanly", async () => {
+  test("slow IDB cache read resolving after remote threads-get never clobbers fresher remote turns, and wedged IDB open falls back cleanly", async () => {
     const staleEntries = makeEntries(2, "Stale cache");
     const freshEntries = makeEntries(4, "Fresh remote");
     let resolveSlowRead: ((entries: readonly DemosTurnEntry[]) => void) | undefined;
@@ -2123,60 +1815,21 @@ describe("demos chat load waterfall, warm IDB cache, bot switch, prefetch, and w
       now: NOW + 100,
       services: {
         demos: async (call, input): Promise<ValueMap> => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") {
-            return {
-              jobs: [
-                {
-                  job: "job-race",
-                  bot: "demos",
-                  owner: ADA,
-                  role: "general",
-                  state: "done",
-                  ask: "Fresh remote prompt #1",
-                  steps: 2,
-                  tokens: 40,
-                  deliverableCount: 0,
-                  checkpointCount: 0,
-                  createdAt: NOW,
-                  updatedAt: NOW + 100,
-                },
-              ],
-            };
+          if (call === "settings-get") return { key: "ok", rosterRevision: "r1", rosterState: "", conflict: false };
+          if (call === "threads-list") {
+            return { threads: [makeThreadSummary("job-race", "demos", "Fresh remote prompt #1", "done", NOW + 100)] };
           }
-          if (call === "bots-status") {
-            return {
-              bots: [
-                {
-                  bot: "demos",
-                  owner: ADA,
-                  job: "job-race",
-                  state: "done",
-                  unread: 0,
-                  memoryCount: 0,
-                  routineCount: 0,
-                  updatedAt: NOW + 100,
-                },
-              ],
-            };
+          if (call === "bots-list") {
+            return { bots: [makeBotStatus("demos", "job-race", "done", NOW + 100)] };
           }
-          if (call === "bot-home") {
-            return {
-              bot: "demos",
-              owner: ADA,
-              job: "job-race",
-              state: "done",
-              unread: 0,
-              memoryCount: 0,
-              routineCount: 0,
-              updatedAt: NOW + 100,
-            };
+          if (call === "bots-get") {
+            return makeBotHome("demos", "job-race", "done", NOW + 100);
           }
-          if (call === "view" && input.job === "job-race") {
+          if (call === "threads-get" && input.threadId === "job-race") {
             await delay(15);
-            return makeViewFrame("job-race", "demos", 40, freshEntries, { updatedAt: NOW + 100 }) as unknown as ValueMap;
+            return makeViewFrame("job-race", "demos", freshEntries, { updatedAt: NOW + 100 }) as unknown as ValueMap;
           }
-          return { jobs: [], bots: [], memories: [], routines: [], channels: [], revision: "r1", state: "", conflict: false };
+          return { threads: [], bots: [], memories: [], routines: [] };
         },
       },
     });

@@ -15,38 +15,47 @@ import * as client from "../src/client/index.ts";
 import * as demosApp from "../src/index.ts";
 import { libraryItems } from "../src/library.ts";
 import type { DemosModel } from "../src/model.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import type { RemoteThreadSnapshot } from "../src/remote.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const NOW = Date.UTC(2026, 11, 10, 12, 0);
 const CITY = "did:zu:city";
 const ME = "did:zu:alex";
 
-function cachedTask(job: string, bot = "demos", owner = ME, media = false): ValueMap {
-  const file = { text: job, attachments: ["archive/report.csv", ...(media ? ["clip.MP4"] : []), "local-test.json"], localContext: true };
+function cachedThread(job: string, bot = "demos", owner = ME, media = false): RemoteThreadSnapshot {
+  const blocks = [
+    { kind: "text" as const, text: job },
+    { kind: "file" as const, name: "archive/report.csv", mime: "text/csv", sizeBytes: 12 },
+    ...(media ? [{ kind: "file" as const, name: "clip.MP4", mime: "video/mp4", sizeBytes: 1024 }] : []),
+    { kind: "file" as const, name: "local-test.json", mime: "application/json", sizeBytes: 16 },
+  ];
   return {
-    historyVersion: 1,
-    cityDid: CITY,
-    job,
-    bot,
-    owner,
-    ask: job,
-    role: "general",
-    state: "done",
-    updatedAt: NOW,
-    createdAt: NOW,
-    events: [
-      { seq: 1, kind: "user", data: JSON.stringify(file), at: NOW - 2 },
-      { seq: 2, kind: "steer", data: JSON.stringify(file), at: NOW - 1 },
+    thread: {
+      threadId: job,
+      botId: bot,
+      ownerDid: owner,
+      title: job,
+      state: "idle",
+      tokens: 10,
+      artifactCount: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+    },
+    messages: [
+      makeWireMessage({ threadId: job, seq: 1, role: "user", at: NOW - 2, blocks }),
+      makeWireMessage({ threadId: job, seq: 2, role: "user", at: NOW - 1, blocks }),
     ],
+    cursor: 2,
+    hasMoreBefore: false,
+    queued: [],
     deliverables: [
       {
         id: "draft",
         kind: "report",
         title: job,
         summary: "Outline",
-        body: job === "today" ? JSON.stringify({ markdown: "x".repeat(20_000) + "🙂 Last line." }) : "{}",
+        body: job === "today" ? JSON.stringify({ markdown: `${"x".repeat(20_000)}🙂 Last line.` }) : "{}",
         createdAt: NOW,
-        blobs: [],
       },
     ],
   };
@@ -54,10 +63,10 @@ function cachedTask(job: string, bot = "demos", owner = ME, media = false): Valu
 
 async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] = [], me = ME, media = false) {
   const seeded = [
-    cachedTask("older"),
-    cachedTask("today", "demos", ME, media),
-    cachedTask("post", "content"),
-    cachedTask("private", "demos", "did:zu:other"),
+    cachedThread("older"),
+    cachedThread("today", "demos", ME, media),
+    cachedThread("post", "content"),
+    cachedThread("private", "demos", "did:zu:other"),
   ];
   const app: typeof demosApp = {
     ...demosApp,
@@ -80,12 +89,17 @@ async function offlineLibrary(kept: readonly { key: string; value: ValueMap }[] 
     roles: ["coordinator"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, args) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: seeded };
-        if (call === "get") return seeded.find((item) => item.job === args.job) ?? {};
+      demos: async (call, args): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: seeded.map((item) => item.thread) } as unknown as ValueMap;
+        if (call === "threads-get") {
+          return (seeded.find((item) => item.thread.threadId === args.threadId) ?? {}) as unknown as ValueMap;
+        }
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
         return {};
-      }),
+      },
     },
   });
   device.seed(CITY, {

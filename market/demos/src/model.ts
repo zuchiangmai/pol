@@ -3,6 +3,7 @@ import {
   type AppCommandSummary,
   type ArchiveTextKind,
   type DeliveryPhase,
+  detectArticleLang,
   type ExecutionPhase,
   isArchiveText,
   isRecapBold,
@@ -17,14 +18,9 @@ import {
   requiresSecretInput,
   type ServiceReadinessState,
   type Source,
+  translationLang,
 } from "@pol/app-kit";
-import type {
-  AgentDeliverableKind,
-  AgentImChannelStatus,
-  AgentImPlatformId,
-  AgentRoleId,
-  AgentRoutineTriggerKind,
-} from "@pol/contract/svc/demos";
+import type { AgentDeliverableKind, AgentRoleId, AgentRoutineTriggerKind } from "@pol/contract/svc/demos";
 import type { SlideSource } from "./adopt.ts";
 import type { DemosCommands, EventReminderSettings } from "./commands.ts";
 import type { CalendarEntry } from "./event-calendar.ts";
@@ -304,8 +300,8 @@ export function isDemosReceiptTarget(value: unknown): value is DemosReceiptTarge
   return isAdoptTarget(value) || value === "plugin_command";
 }
 
-export type DemosImPlatformId = AgentImPlatformId;
-export type DemosImChannelStatus = AgentImChannelStatus;
+export type DemosImPlatformId = "telegram";
+export type DemosImChannelStatus = "pending_claim" | "connected" | "error";
 
 export interface DemosImChannel {
   readonly platform: DemosImPlatformId;
@@ -395,12 +391,15 @@ export interface DemosAttachment {
   readonly cid?: string;
   readonly localId?: string;
   readonly uploadId?: string;
+  readonly artifactId?: string;
 }
 
 export interface UploadAttachmentInput {
   readonly name: string;
   readonly mime: string;
   readonly bytes: Uint8Array;
+  readonly bot?: string;
+  readonly threadId?: string;
   readonly clientNonce?: string;
   readonly uploadId?: string;
   readonly offset?: number;
@@ -410,6 +409,7 @@ export interface UploadAttachmentInput {
 
 export interface UploadAttachmentResult {
   readonly uploadId: string;
+  readonly artifactId?: string;
   readonly size: number;
   readonly mime: string;
   readonly offset?: number;
@@ -672,8 +672,10 @@ export interface DemosTaskDetail {
   readonly live?: DemosLiveState;
   readonly queued?: readonly DemosQueuedInputItem[];
   readonly recapProvenance?: DemosRecapProvenance;
+  readonly eventCursor?: number;
   readonly beforeEntryId?: number;
   readonly hasMoreBefore?: boolean;
+  readonly hasMoreAfter?: boolean;
   readonly entries?: readonly DemosTurnEntry[];
   readonly plan: readonly DemosPlanStep[];
   readonly checkpoints: readonly DemosCheckpoint[];
@@ -1333,6 +1335,122 @@ export function postArticleMetaOf(d: Pick<DemosDeliverable, "kind" | "body">): P
   };
 }
 
+export function normalizeDeliverableWork(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw
+    .trim()
+    .replace(/^work:/i, "")
+    .toLowerCase();
+  const slug = trimmed
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[^a-z0-9]+/, "")
+    .replace(/[-_]+$/, "");
+  if (slug.length < 2) return undefined;
+  return slug.slice(0, 80);
+}
+
+export function deliverableWorkOf(d: Pick<DemosDeliverable, "kind" | "body">): string | undefined {
+  if (d.kind !== "post_article") return undefined;
+  const parsed = parseBodyJson(d.body);
+  if (!parsed || parsed.edition === "manuscript" || parsed.verbatim === true) return undefined;
+  return normalizeDeliverableWork(parsed.work);
+}
+
+export function deliverableLangOf(d: Pick<DemosDeliverable, "kind" | "body">): string {
+  const data = parseBodyJson(d.body);
+  const blocks = Array.isArray(data?.blocks)
+    ? data.blocks.flatMap((b) => {
+        if (!b || typeof b !== "object" || !("kind" in b) || typeof b.kind !== "string") return [];
+        const text = "text" in b && typeof b.text === "string" ? b.text : undefined;
+        return [{ kind: b.kind, ...(text !== undefined ? { text } : {}) }];
+      })
+    : [];
+  const lead = typeof data?.lead === "string" ? data.lead : undefined;
+  const explicitLang = typeof data?.lang === "string" && data.lang.trim() ? data.lang.trim() : undefined;
+  return translationLang(detectArticleLang(blocks, lead, explicitLang));
+}
+
+export function workEditionsOf(
+  deliverables: readonly DemosDeliverable[],
+  selected: DemosDeliverable,
+  override?: { readonly id: string; readonly deliverable: DemosDeliverable },
+): readonly DemosDeliverable[] {
+  const effectiveSelected = override && selected.id === override.id ? override.deliverable : selected;
+  const work = deliverableWorkOf(effectiveSelected);
+  if (!work) return [];
+  const langOrder: string[] = [];
+  const latestByLang = new Map<string, { readonly item: DemosDeliverable; readonly index: number }>();
+
+  for (const [index, raw] of deliverables.entries()) {
+    const item = override && raw.id === override.id ? override.deliverable : raw;
+    if (deliverableWorkOf(item) !== work) continue;
+    const lang = deliverableLangOf(item);
+    const prev = latestByLang.get(lang);
+    if (!prev) {
+      langOrder.push(lang);
+      latestByLang.set(lang, { item, index });
+    } else if (item.createdAt >= prev.item.createdAt) {
+      latestByLang.set(lang, { item, index });
+    }
+  }
+
+  const selectedLang = deliverableLangOf(effectiveSelected);
+  const existing = latestByLang.get(selectedLang);
+  if (!existing) {
+    langOrder.push(selectedLang);
+    latestByLang.set(selectedLang, { item: effectiveSelected, index: -1 });
+  } else if (existing.item.id !== effectiveSelected.id) {
+    latestByLang.set(selectedLang, { item: effectiveSelected, index: existing.index });
+  }
+
+  return langOrder.flatMap((lang) => {
+    const entry = latestByLang.get(lang);
+    return entry ? [entry.item] : [];
+  });
+}
+
+export function selectCanvasDeliverables(
+  task: Pick<DemosTaskDetail, "deliverables" | "entries">,
+  selected: DemosDeliverable,
+): readonly DemosDeliverable[] {
+  if (task.deliverables.length <= 1) return task.deliverables;
+  const sameWork = workEditionsOf(task.deliverables, selected);
+  if (sameWork.length > 1) return sameWork;
+  const entries = task.entries ?? [];
+  let userTurns = 0;
+  const groups: Set<string>[] = [new Set()];
+  const addDeliverableRef = (group: Set<string> | undefined, rawId: string) => {
+    if (!group || !rawId) return;
+    group.add(rawId);
+    const prefix = `${rawId}:`;
+    for (const d of task.deliverables) {
+      if (d.id.startsWith(prefix)) group.add(d.id);
+    }
+  };
+  for (const entry of entries) {
+    if (entry.kind === "user" && entry.mode !== "steer") {
+      userTurns += 1;
+      if (userTurns > 1) groups.push(new Set());
+      continue;
+    }
+    if (entry.kind === "deliverable" && entry.data) {
+      const parsed = parseBodyJson(entry.data);
+      const ids = Array.isArray(parsed?.ids) ? parsed.ids : typeof parsed?.id === "string" ? [parsed.id] : [];
+      for (const id of ids) if (typeof id === "string") addDeliverableRef(groups[groups.length - 1], id);
+    } else if (entry.kind === "assistant" && entry.data) {
+      const parsed = parseBodyJson(entry.data);
+      if (Array.isArray(parsed?.artifacts)) {
+        for (const id of parsed.artifacts) if (typeof id === "string") addDeliverableRef(groups[groups.length - 1], id);
+      }
+    }
+  }
+  if (userTurns <= 1) return task.deliverables;
+  const matchedGroup = groups.find((g) => g.has(selected.id));
+  if (!matchedGroup) return [selected];
+  const scoped = task.deliverables.filter((d) => matchedGroup.has(d.id));
+  return scoped.length > 0 ? scoped : [selected];
+}
+
 export function isRecapPostArticle(d: Pick<DemosDeliverable, "kind" | "body">, hasRoutineRecap = false): boolean {
   if (d.kind !== "post_article") return false;
   const parsed = parseBodyJson(d.body);
@@ -1764,6 +1882,8 @@ export interface DemosSnapshot {
   readonly managedTelegramBotUsername?: string;
   readonly maxAttachmentBytes?: number;
   readonly maxAttachmentChunkBytes?: number;
+  readonly maxAttachmentHttpStreamBytes?: number;
+  readonly maxAttachmentInlineBytes?: number;
   readonly maxAttachments?: number;
   readonly plugins: readonly AppCommandSummary[];
   readonly disabledPlugins: readonly string[];

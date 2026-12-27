@@ -1,8 +1,7 @@
 import { type FieldShape, type Ret, service } from "@pol/zu";
 import { KEY_CALL, STATE_CALL } from "./keyed.ts";
-import { confirmTelegram, guideTelegram } from "./telegram.ts";
 
-/** Lifecycle states of an asynchronous cloud agent job. */
+/** Lifecycle states of an asynchronous cloud agent job (non-RPC internal state used by city-work / workflow). */
 export type AgentJobState = "queued" | "running" | "waiting_approval" | "done" | "stopped" | "failed";
 
 /** Specialist role profile identifiers for personal and community tasks. */
@@ -14,254 +13,12 @@ export type AgentDeliverableKind = "post_article" | "archive_batch" | "bulletin_
 /** Trigger kinds for persistent bot routines. */
 export type AgentRoutineTriggerKind = "schedule" | "event";
 
-export type AgentImPlatformId = "telegram";
-
-export type AgentImChannelStatus = "pending_claim" | "connected" | "error";
-
-export type PolTurnEntryKind =
-  | "user"
-  | "assistant"
-  | "tool_call"
-  | "tool_result"
-  | "approval"
-  | "question"
-  | "routine"
-  | "delegation"
-  | "deliverable"
-  | "checkpoint"
-  | "status";
-
-const POL_TURN_ENTRY_SHAPE = {
-  type: "map",
-  req: ["entryId", "kind", "at"],
-  fields: {
-    entryId: { type: "integer", doc: "Native pi-durable EntryId (monotonic, fork-scoped)." },
-    kind: {
-      type: "string",
-      doc: "user|assistant|tool_call|tool_result|approval|question|routine|delegation|deliverable|checkpoint|status",
-    },
-    at: { type: "integer" },
-    requestId: { type: "string", doc: "Client idempotency key for ReliableOutbox join." },
-    text: { type: "string", doc: "Visible user/assistant/status text." },
-    mode: { type: "string", doc: "steer|followUp|messages|interim|final" },
-    callId: { type: "string" },
-    tool: { type: "string" },
-    isError: { type: "boolean" },
-    data: { type: "string", doc: "Sanitized JSON card payload (never raw tool output/secrets)." },
-  },
-} as const satisfies FieldShape;
-
-const AGENT_VIEW_META_SHAPE = {
-  type: "map",
-  req: ["state", "owner", "role", "steps", "tokens", "createdAt", "updatedAt"],
-  fields: {
-    state: { type: "string" },
-    owner: { type: "string" },
-    role: { type: "string" },
-    steps: { type: "integer" },
-    tokens: { type: "integer" },
-    createdAt: { type: "integer" },
-    updatedAt: { type: "integer" },
-    bot: { type: "string" },
-    projectId: { type: "string" },
-    roomId: { type: "string" },
-    holder: { type: "string" },
-    cap: { type: "string" },
-    profile: { type: "string" },
-    model: { type: "string" },
-    replyMode: { type: "string" },
-    ask: { type: "string" },
-    text: { type: "string" },
-    stopReason: { type: "string" },
-    error: { type: "string" },
-    errorKind: { type: "string", doc: "daily|provider_setup|provider_payment|budget|price|no_progress|context|settlement" },
-    unread: { type: "integer" },
-    pollMs: { type: "integer", doc: "Omitted on SSE stream frames." },
-    inChat: { type: "boolean" },
-    hasBackgroundOrigin: { type: "boolean" },
-    delegatedChildren: { type: "list", items: { type: "string" } },
-  },
-} as const satisfies FieldShape;
-
-const LIVE_TOOL_SLOT_SHAPE = {
-  type: "map",
-  req: ["callId", "name", "status"],
-  fields: {
-    callId: { type: "string" },
-    name: { type: "string" },
-    status: { type: "string", doc: "pending|running|sleeping|waiting|done" },
-    app: { type: "string" },
-    detail: { type: "string", doc: "Owner-only single-line summary <= 600 chars." },
-    participants: { type: "list", items: { type: "string" } },
-  },
-} as const satisfies FieldShape;
-
-const AGENT_LIVE_SHAPE = {
-  type: "map",
-  req: ["phase"],
-  fields: {
-    phase: { type: "string", doc: "queued|thinking|streaming|tool|compacting" },
-    text: { type: "string", doc: "In-progress streaming assistant text (ephemeral; never cached)." },
-    tools: { type: "list", items: LIVE_TOOL_SLOT_SHAPE },
-    retryAt: { type: "integer" },
-    compacting: { type: "boolean" },
-  },
-} as const satisfies FieldShape;
-
-const QUEUED_INPUT_SHAPE = {
-  type: "map",
-  req: ["submissionId", "mode"],
-  fields: {
-    submissionId: { type: "integer" },
-    mode: { type: "string", doc: "steer|followUp" },
-    requestId: { type: "string", doc: "Caller-scoped client requestId stripped from clientSubmissionKey." },
-    text: { type: "string" },
-  },
-} as const satisfies FieldShape;
-
-const RECAP_PROVENANCE_SHAPE = {
-  type: "map",
-  req: ["triggerJson", "verified"],
-  fields: {
-    triggerJson: { type: "string", doc: "Latest routine trigger JSON (recapSource/cityArticle/automaticArticle/manual)." },
-    verified: { type: "boolean", doc: "True iff verified done settlement committed after latest routine trigger." },
-    cityEditorial: { type: "boolean" },
-    manual: { type: "boolean" },
-    eventTitle: { type: "string" },
-    eventPath: { type: "string" },
-    waitingFor: { type: "string", doc: "JSON RecapWait while queued for Archive materials." },
-  },
-} as const satisfies FieldShape;
-
-const PENDING_SHAPE = {
-  type: "map",
-  req: ["callId", "tool", "input"],
-  fields: {
-    callId: { type: "string", doc: "Identifier of the tool call awaiting approval." },
-    tool: { type: "string", doc: "Name of the tool awaiting approval." },
-    input: { type: "string", doc: "JSON-encoded arguments proposed by the model." },
-  },
-} as const satisfies FieldShape;
-
-const ATTACHMENT_SHAPE = {
-  type: "map",
-  req: ["name", "mime"],
-  fields: {
-    name: { type: "string", doc: "Filename staged under /workspace/inputs/." },
-    mime: { type: "string", doc: "MIME media type of the attachment." },
-    text: { type: "string", doc: "Optional UTF-8 text payload." },
-    base64: { type: "string", doc: "Optional base64-encoded binary payload." },
-    cid: { type: "string", doc: "Optional host blob CID string to stage directly." },
-    uploadId: { type: "string", doc: "Optional host-staged upload identifier returned by agent/upload." },
-  },
-} as const satisfies FieldShape;
-
-const PLAN_STEP_SHAPE = {
-  type: "map",
-  req: ["title", "status"],
-  fields: {
-    title: { type: "string", doc: "Short step label." },
-    status: { type: "string", doc: "Step status: pending, in_progress, done, or skipped." },
-  },
-} as const satisfies FieldShape;
-
-const CHECKPOINT_SHAPE = {
-  type: "map",
-  req: ["seq", "label", "createdAt", "bytes"],
-  fields: {
-    seq: { type: "integer", doc: "Monotonic checkpoint sequence number within the job." },
-    label: { type: "string", doc: "Short summary of what changed at this checkpoint." },
-    createdAt: { type: "integer", doc: "Creation timestamp in epoch milliseconds." },
-    bytes: { type: "integer", doc: "Compressed .tar.zst archive byte size." },
-  },
-} as const satisfies FieldShape;
-
-const BLOB_ITEM_SHAPE = {
-  type: "map",
-  req: ["path", "cid", "mime", "size"],
-  fields: {
-    path: { type: "string", doc: "Relative workspace path that produced this blob." },
-    cid: { type: "string", doc: "Content-addressed blob CID string held by the city host." },
-    mime: { type: "string", doc: "Verified media MIME type." },
-    size: { type: "integer", doc: "Size in bytes." },
-    alt: { type: "string", doc: "Optional accessibility caption." },
-  },
-} as const satisfies FieldShape;
-
-const DELIVERABLE_SHAPE = {
-  type: "map",
-  req: ["id", "kind", "title", "summary", "body", "createdAt"],
-  fields: {
-    id: { type: "string", doc: "Stable deliverable identifier within the job." },
-    kind: { type: "string", doc: "Deliverable kind: post_article, archive_batch, bulletin_notice, or report." },
-    title: { type: "string", doc: "Human-readable deliverable title." },
-    summary: { type: "string", doc: "Brief summary for review cards." },
-    body: { type: "string", doc: "JSON-encoded structured deliverable payload ready for local signing." },
-    createdAt: { type: "integer", doc: "Creation timestamp in epoch milliseconds." },
-    blobs: { type: "list", items: BLOB_ITEM_SHAPE, doc: "Generated or promoted host blobs referenced by this deliverable." },
-  },
-} as const satisfies FieldShape;
-
-const QUESTION_SHAPE = {
-  type: "map",
-  req: ["callId", "prompt", "options"],
-  fields: {
-    callId: { type: "string", doc: "Pending callId to answer via approve." },
-    prompt: { type: "string", doc: "Clarifying question for the task owner." },
-    options: { type: "list", items: { type: "string" }, doc: "Suggested multiple-choice answers." },
-  },
-} as const satisfies FieldShape;
-
-const SUMMARY_SHAPE = {
-  type: "map",
-  req: ["job", "state", "ask", "steps", "tokens", "createdAt", "updatedAt"],
-  fields: {
-    job: { type: "string" },
-    projectId: { type: "string", doc: "Opaque project identifier for routing personal conversations and drafts." },
-    bot: { type: "string" },
-    owner: { type: "string" },
-    holder: { type: "string" },
-    cap: { type: "string" },
-    role: { type: "string" },
-    profile: { type: "string" },
-    state: { type: "string" },
-    ask: { type: "string" },
-    steps: { type: "integer" },
-    tokens: { type: "integer" },
-    model: { type: "string" },
-    deliverableCount: { type: "integer" },
-    checkpointCount: { type: "integer" },
-    createdAt: { type: "integer" },
-    updatedAt: { type: "integer" },
-  },
-} as const satisfies FieldShape;
-
-const CITY_PASS_SHAPE = {
-  type: "map",
-  req: ["bot", "key", "who", "cap", "can", "active", "createdAt", "updatedAt"],
-  fields: {
-    bot: { type: "string", doc: "City bot identifier bound to this pass." },
-    key: { type: "string", doc: "Record key of the city-signed cap/grant record." },
-    who: { type: "string", doc: "Agent Ed25519 did:key public identity." },
-    cap: { type: "string", doc: "CID of the current city-signed cap/grant record." },
-    can: { type: "list", items: { type: "string" }, doc: "Granted service call scopes (<service>/<call> or <service>/*)." },
-    end: { type: "integer", doc: "Optional expiry timestamp in epoch milliseconds." },
-    active: { type: "boolean", doc: "Whether the cap/grant record is currently live and unexpired in city storage." },
-    createdAt: { type: "integer", doc: "Creation timestamp in epoch milliseconds." },
-    updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
-  },
-} as const satisfies FieldShape;
-
-const SKILL_FIELDS = {
-  name: { type: "string" },
-  summary: { type: "string" },
-  steps: { type: "list", items: { type: "string" } },
-} as const;
 export const CITY_NOTE_LIMITS = { topic: 64, text: 240 } as const;
 export const AGENT_ATTACHMENT_MAX_BYTES = 512 * 1024 * 1024;
 export const AGENT_ATTACHMENT_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
 export const AGENT_ATTACHMENT_CHUNK_BYTES = 4 * 1024 * 1024;
 export const AGENT_ATTACHMENT_INLINE_MAX_BYTES = 10 * 1024 * 1024;
+export const AGENT_ATTACHMENT_HTTP_STREAM_MAX_BYTES = 32 * 1024 * 1024;
 export const AGENT_ATTACHMENT_MAX_COUNT = 20;
 export const AGENT_ATTACHMENT_IMAGE_MAX_EDGE = 1_600;
 export const AGENT_ATTACHMENT_IMAGE_QUALITY = 0.7;
@@ -284,200 +41,30 @@ export function agentAttachmentMaxCount(config?: { readonly maxAttachments?: num
   return typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 && raw <= 100 ? raw : AGENT_ATTACHMENT_MAX_COUNT;
 }
 
-const BOT_SCOPE = {
-  bot: { type: "string" },
-  cityBot: { type: "boolean", doc: "Select an active city bot instead of your personal bot." },
-} as const;
-const SKILL_ID = {
-  slug: { type: "string", doc: "Stable skill identity. Empty to create." },
-  revision: { type: "string", doc: "Version last read. Empty to create." },
-} as const;
-const SKILL_SHAPE = {
-  type: "map",
-  req: ["slug", "revision", "name", "summary", "steps", "learned", "canRestore"],
-  fields: {
-    ...SKILL_ID,
-    ...SKILL_FIELDS,
-    learned: { type: "boolean" },
-    canRestore: { type: "boolean" },
-  },
-} as const satisfies FieldShape;
-export type AgentSkill = Ret<typeof description, "skill-list">["skills"][number];
-const SKILL_LIST = {
-  type: "map",
-  req: ["skills"],
-  fields: { skills: { type: "list", items: SKILL_SHAPE } },
-} as const satisfies FieldShape;
-
-const MEMORY_SHAPE = {
-  type: "map",
-  req: ["id", "bot", "topic", "text", "updatedAt"],
-  fields: {
-    id: { type: "string", doc: "Stable memory entry identifier." },
-    bot: { type: "string", doc: "Persistent bot identifier." },
-    topic: { type: "string", doc: "Memory topic category." },
-    text: { type: "string", doc: "Memory entry text." },
-    origin: { type: "string", doc: "Server-recorded save channel (owner or agent). Omitted for unknown sources." },
-    kind: { type: "string", doc: "Owner-selected use (general, profile, project or article)." },
-    updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
-  },
-} as const satisfies FieldShape;
-
-const ROUTINE_SHAPE = {
-  type: "map",
-  req: ["id", "bot", "owner", "role", "name", "prompt", "enabled", "triggerKind", "createdAt", "updatedAt"],
-  fields: {
-    id: { type: "string", doc: "Stable routine identifier." },
-    bot: { type: "string", doc: "Target persistent bot identifier." },
-    owner: { type: "string", doc: "Owner DID of the routine." },
-    role: { type: "string", doc: "Specialist role for routine turns." },
-    name: { type: "string", doc: "Human-readable routine label." },
-    prompt: { type: "string", doc: "Instruction prompt executed when triggered." },
-    enabled: { type: "boolean", doc: "Whether automatic routine ticks are active." },
-    triggerKind: { type: "string", doc: "Trigger kind: schedule or event." },
-    schedule: { type: "string", doc: "Schedule specification (once:<epochMs>, daily:HH:MM, weekdays:HH:MM, weekly:<0-6>:HH:MM)." },
-    timezone: { type: "string", doc: "IANA timezone identifier (defaults to UTC)." },
-    eventType: { type: "string", doc: "City record type watched by an event routine." },
-    plugins: { type: "list", items: { type: "string" }, doc: "Optional granted city plugin identifiers." },
-    lastRunAt: { type: "integer", doc: "Timestamp of the most recent run or precheck in epoch milliseconds." },
-    lastStatus: { type: "string", doc: "Most recent execution or precheck status." },
-    lastJob: { type: "string", doc: "Job identifier of the most recent execution." },
-    createdAt: { type: "integer", doc: "Creation timestamp in epoch milliseconds." },
-    updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
-  },
-} as const satisfies FieldShape;
-
-const ROSTER_SHAPE = {
-  type: "map",
-  req: ["revision", "state", "conflict"],
-  fields: { revision: { type: "string" }, state: { type: "string" }, conflict: { type: "boolean" } },
-} as const satisfies FieldShape;
-
-const STUDY_SHAPE = {
-  type: "map",
-  req: ["revision", "state", "learned", "pending", "conflict"],
-  fields: {
-    revision: { type: "string" },
-    state: { type: "string" },
-    learned: { type: "string" },
-    pending: { type: "boolean" },
-    conflict: { type: "boolean" },
-  },
-} as const satisfies FieldShape;
-
-const BOT_STATUS_SHAPE = {
-  type: "map",
-  req: ["bot", "owner", "unread", "memoryCount", "routineCount", "updatedAt"],
-  fields: {
-    bot: { type: "string" },
-    hasStudy: { type: "boolean", doc: "The owner has private projects or learning settings for this assistant." },
-    owner: { type: "string" },
-    job: { type: "string" },
-    state: { type: "string" },
-    unread: { type: "integer" },
-    memoryCount: { type: "integer" },
-    routineCount: { type: "integer" },
-    lastSummary: { type: "string" },
-    updatedAt: { type: "integer" },
-  },
-} as const satisfies FieldShape;
-
-const IM_CHANNEL_SHAPE = {
-  type: "map",
-  req: ["platform", "bot", "owner", "enabled", "status", "updatedAt"],
-  fields: {
-    platform: { type: "string", doc: "Messaging platform identifier (telegram)." },
-    bot: { type: "string", doc: "Bound persistent Demos bot identifier (or city for city-owned channel)." },
-    owner: { type: "string", doc: "Owner DID (caller DID for personal bots, city DID for city bots)." },
-    enabled: { type: "boolean", doc: "Whether inbound wakeup and outbound notifications are active." },
-    status: { type: "string", doc: "Channel status: pending_claim, connected, or error." },
-    botUsername: { type: "string", doc: "Verified platform bot handle without leading @." },
-    botDisplayName: { type: "string", doc: "Verified platform bot display name." },
-    linkedAccountLabel: { type: "string", doc: "Bound owner handle or display label." },
-    chatTitle: { type: "string", doc: "Bound chat or forum topic title." },
-    claimUrl: { type: "string", doc: "One-time Telegram deep link while status is pending_claim." },
-    claimExpiresAt: { type: "integer", doc: "Expiry timestamp of the active claim link in epoch milliseconds." },
-    notify: { type: "string" },
-    inlineApproval: { type: "boolean" },
-    routedBots: { type: "list", items: { type: "string" } },
-    managedCreateUrl: { type: "string", doc: "Optional Telegram Managed Bot creation URL when configured." },
-    lastError: { type: "string", doc: "Redacted last delivery or webhook error summary." },
-    createdAt: { type: "integer" },
-    updatedAt: { type: "integer" },
-  },
-} as const satisfies FieldShape;
-
-const CHAT_ACCESS = {
-  botGrants: {
-    type: "map",
-    doc: "Current device permissions for the owner's conversation with this Bot.",
-    req: ["bot", "plugins", "uses"],
-    fields: {
-      bot: { type: "string" },
-      plugins: { type: "list", items: { type: "string" } },
-      uses: { type: "list", items: { type: "string" } },
-    },
-  },
-  pluginSchemas: { type: "string", doc: "Optional refreshed device plugin command schemas." },
-} as const;
-
-const MAIL_SHAPE = {
-  type: "map",
-  req: ["id", "from", "to", "kind", "text", "state", "job", "bot", "answer", "reply", "createdAt", "updatedAt"],
-  fields: {
-    id: { type: "string" },
-    from: { type: "string" },
-    to: { type: "string" },
-    kind: { type: "string", doc: "notice, ask or handoff." },
-    text: { type: "string" },
-    state: {
-      type: "string",
-      doc: "draft, sent, pending, running, ready, replied, declined, withdrawn, check (verify billing before retrying) or failed.",
-    },
-    job: { type: "string", doc: "Private task reference for the recipient only." },
-    bot: { type: "string" },
-    answer: { type: "string", doc: "Private result, visible to the recipient only." },
-    reply: { type: "string", doc: "Only the recipient's approved reply goes back to the sender." },
-    createdAt: { type: "integer" },
-    updatedAt: { type: "integer" },
-  },
-} as const satisfies FieldShape;
-
-export type AgentMail = Ret<typeof description, "mail-act">["item"];
-
-const TURN_CONTEXT = {
-  selectedApps: {
-    type: "list",
-    items: { type: "string" },
-    doc: "Optional connected app IDs selected for the primary personal assistant for this turn only. Never grants tool access or approves an action.",
-  },
-  collaborators: {
-    type: "string",
-    doc: "JSON list of up to three owner-selected personal assistants for this turn only. Each item has id, name and instructions. No private history, app grants or authority to act.",
-  },
-  replyMode: { type: "string", doc: "Reply style for a new personal chat turn (chat or messages). Steering keeps the current style." },
-  interactionContext: {
-    type: "string",
-    doc: "Optional personal card feedback for this turn only. JSON with bot, job and entries. Never grants permission or confirms a write.",
-  },
-  articleStyles: { type: "list", items: { type: "string" }, doc: "Optional owner-selected writing styles for a personal article." },
-  projectContext: { type: "string", doc: "Optional selected project summary for this request only, up to 4096 UTF-8 bytes." },
-} as const;
-
-const UI_LANG = { type: "string", doc: "Optional UI language tag for replies when no conversation language is available." } as const;
-
 export type DemosThreadState = "idle" | "running" | "waiting_input" | "failed" | "stopped";
 
-export type MessageBlock =
+export type DemosDeviceWorkStatus = "pending" | "submitted" | "declined" | "sign_failed" | "expired";
+
+export type DemosQuestionStatus = "pending" | "answered" | "expired";
+
+export type DemosMessageBlock =
   | { readonly kind: "text"; readonly text: string; readonly interim?: boolean }
   | {
-      readonly kind: "steps";
-      readonly steps: readonly {
-        readonly callId: string;
-        readonly tool: string;
-        readonly summary: string;
-        readonly failed?: boolean;
-      }[];
+      readonly kind: "image";
+      readonly artifactId?: string;
+      readonly name?: string;
+      readonly mime: string;
+      readonly sizeBytes?: number;
+      readonly alt?: string;
+      readonly skipModel?: boolean;
+    }
+  | {
+      readonly kind: "file";
+      readonly artifactId?: string;
+      readonly name: string;
+      readonly mime: string;
+      readonly sizeBytes: number;
+      readonly path?: string;
     }
   | {
       readonly kind: "artifact";
@@ -489,13 +76,23 @@ export type MessageBlock =
       readonly description: string;
       readonly sizeBytes: number;
     }
+  | { readonly kind: "thinking"; readonly text: string }
+  | {
+      readonly kind: "tool";
+      readonly callId: string;
+      readonly tool: string;
+      readonly summary?: string;
+      readonly status?: "pending" | "running" | "sleeping" | "waiting" | "done" | "error";
+      readonly failed?: boolean;
+      readonly detail?: string;
+    }
   | {
       readonly kind: "question";
       readonly questionId: string;
       readonly prompt: string;
       readonly options?: readonly string[];
       readonly multiSelect?: boolean;
-      readonly status: "pending" | "answered";
+      readonly status: DemosQuestionStatus;
       readonly answer?: string;
     }
   | {
@@ -505,25 +102,221 @@ export type MessageBlock =
       readonly action: string;
       readonly summary: string;
       readonly payloadJson: string;
-      readonly status: "pending" | "submitted" | "declined";
+      readonly status: DemosDeviceWorkStatus;
+      readonly errorReason?: string;
     }
   | {
-      readonly kind: "bot_message";
-      readonly direction: "sent" | "received";
-      readonly peerBotId: string;
-      readonly peerOwnerDid: string;
-      readonly text: string;
+      readonly kind: "card_feedback";
+      readonly cardId?: string;
+      readonly action?: string;
+      readonly summary?: string;
+      readonly text?: string;
+      readonly payloadJson?: string;
+    }
+  | {
+      readonly kind: "error";
+      readonly summary: string;
+      readonly details?: string;
+      readonly reason?: string;
+      readonly recovery?: "connection" | "model" | "plan";
+      readonly retryMayHelp?: boolean;
+      readonly errorKind?: string;
+      readonly status?: number;
+      readonly resetAt?: number;
     };
+
+/** Losslessly normalizes stored SQLite block arrays or JSON strings (including legacy `steps` and `bot_message`) into canonical `DemosMessageBlock[]`. */
+export function normalizeDemosMessageBlocks(raw: unknown): DemosMessageBlock[] {
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: DemosMessageBlock[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const block = item as Record<string, unknown>;
+    const kind = block.kind;
+    if (kind === "text" && typeof block.text === "string") {
+      out.push({
+        kind: "text",
+        text: block.text,
+        ...(block.interim === true ? { interim: true } : {}),
+      });
+    } else if (kind === "image" && typeof block.mime === "string") {
+      out.push({
+        kind: "image",
+        mime: block.mime,
+        ...(typeof block.artifactId === "string" ? { artifactId: block.artifactId } : {}),
+        ...(typeof block.name === "string" ? { name: block.name } : {}),
+        ...(typeof block.sizeBytes === "number" ? { sizeBytes: block.sizeBytes } : {}),
+        ...(typeof block.alt === "string" ? { alt: block.alt } : {}),
+        ...(block.skipModel === true ? { skipModel: true } : {}),
+      });
+    } else if (kind === "file" && typeof block.name === "string" && typeof block.mime === "string") {
+      out.push({
+        kind: "file",
+        name: block.name,
+        mime: block.mime,
+        sizeBytes: typeof block.sizeBytes === "number" ? block.sizeBytes : 0,
+        ...(typeof block.artifactId === "string" ? { artifactId: block.artifactId } : {}),
+        ...(typeof block.path === "string" ? { path: block.path } : {}),
+      });
+    } else if (kind === "artifact" && typeof block.artifactId === "string") {
+      out.push({
+        kind: "artifact",
+        artifactId: block.artifactId,
+        name: String(block.name ?? ""),
+        version: Number(block.version ?? 1),
+        mime: String(block.mime ?? "application/octet-stream"),
+        artifactKind: String(block.artifactKind ?? "output"),
+        description: String(block.description ?? ""),
+        sizeBytes: Number(block.sizeBytes ?? 0),
+      });
+    } else if (kind === "thinking" && typeof block.text === "string") {
+      out.push({ kind: "thinking", text: block.text });
+    } else if (kind === "tool" && typeof block.callId === "string") {
+      const status =
+        block.status === "pending" ||
+        block.status === "running" ||
+        block.status === "sleeping" ||
+        block.status === "waiting" ||
+        block.status === "done" ||
+        block.status === "error"
+          ? block.status
+          : block.failed === true
+            ? "error"
+            : "done";
+      out.push({
+        kind: "tool",
+        callId: block.callId,
+        tool: String(block.tool ?? ""),
+        ...(typeof block.summary === "string" ? { summary: block.summary } : {}),
+        status,
+        ...(block.failed === true ? { failed: true } : {}),
+        ...(typeof block.detail === "string" ? { detail: block.detail } : {}),
+      });
+    } else if (kind === "steps" && Array.isArray(block.steps)) {
+      for (const stepRaw of block.steps) {
+        if (!stepRaw || typeof stepRaw !== "object") continue;
+        const st = stepRaw as Record<string, unknown>;
+        const failed = st.failed === true;
+        out.push({
+          kind: "tool",
+          callId: String(st.callId ?? ""),
+          tool: String(st.tool ?? ""),
+          ...(typeof st.summary === "string" ? { summary: st.summary } : {}),
+          status: failed ? "error" : "done",
+          ...(failed ? { failed: true } : {}),
+        });
+      }
+    } else if (kind === "question" && typeof block.questionId === "string") {
+      const status: DemosQuestionStatus = block.status === "answered" ? "answered" : block.status === "expired" ? "expired" : "pending";
+      out.push({
+        kind: "question",
+        questionId: block.questionId,
+        prompt: String(block.prompt ?? ""),
+        ...(Array.isArray(block.options) ? { options: block.options.map(String) } : {}),
+        ...(block.multiSelect === true ? { multiSelect: true } : {}),
+        status,
+        ...(typeof block.answer === "string" ? { answer: block.answer } : {}),
+      });
+    } else if (kind === "device_work" && typeof block.workId === "string") {
+      const status: DemosDeviceWorkStatus =
+        block.status === "submitted"
+          ? "submitted"
+          : block.status === "declined"
+            ? "declined"
+            : block.status === "sign_failed"
+              ? "sign_failed"
+              : block.status === "expired"
+                ? "expired"
+                : "pending";
+      out.push({
+        kind: "device_work",
+        workId: block.workId,
+        connector: String(block.connector ?? ""),
+        action: String(block.action ?? ""),
+        summary: String(block.summary ?? ""),
+        payloadJson: String(block.payloadJson ?? "{}"),
+        status,
+        ...(typeof block.errorReason === "string" ? { errorReason: block.errorReason } : {}),
+      });
+    } else if (kind === "card_feedback" && (typeof block.payloadJson === "string" || typeof block.text === "string")) {
+      out.push({
+        kind: "card_feedback",
+        ...(typeof block.cardId === "string" ? { cardId: block.cardId } : {}),
+        ...(typeof block.action === "string" ? { action: block.action } : {}),
+        ...(typeof block.summary === "string" ? { summary: block.summary } : {}),
+        ...(typeof block.text === "string" ? { text: block.text } : {}),
+        ...(typeof block.payloadJson === "string" ? { payloadJson: block.payloadJson } : {}),
+      });
+    } else if (kind === "bot_message" && typeof block.text === "string") {
+      const direction = block.direction === "sent" ? "sent" : "received";
+      const peerBotId = String(block.peerBotId ?? "");
+      const peerOwnerDid = String(block.peerOwnerDid ?? block.peerOwnerId ?? "");
+      out.push({
+        kind: "card_feedback",
+        summary: `${direction === "sent" ? "To" : "From"} ${peerBotId || peerOwnerDid}`,
+        payloadJson: JSON.stringify({
+          kind: "bot_message",
+          direction,
+          peerBotId,
+          peerOwnerDid,
+          text: block.text,
+        }),
+      });
+    } else if (kind === "error" && typeof block.summary === "string") {
+      out.push({
+        kind: "error",
+        summary: block.summary,
+        ...(typeof block.details === "string" ? { details: block.details } : {}),
+        ...(typeof block.reason === "string" ? { reason: block.reason } : {}),
+        ...(block.recovery === "connection" || block.recovery === "model" || block.recovery === "plan" ? { recovery: block.recovery } : {}),
+        ...(typeof block.retryMayHelp === "boolean" ? { retryMayHelp: block.retryMayHelp } : {}),
+        ...(typeof block.errorKind === "string" ? { errorKind: block.errorKind } : {}),
+        ...(typeof block.status === "number" ? { status: block.status } : {}),
+        ...(typeof block.resetAt === "number" ? { resetAt: block.resetAt } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+export type MessageBlock = DemosMessageBlock;
+
+export interface DemosThreadOrigin {
+  readonly kind: "chat" | "routine" | "event";
+  readonly routineId?: string;
+  readonly triggerJson?: string;
+  readonly verified: boolean;
+}
 
 export interface DemosThreadMessage {
   readonly seq: number;
+  readonly eventSeq: number;
   readonly messageId: string;
   readonly threadId: string;
   readonly role: "user" | "bot" | "system";
   readonly authorDid?: string;
   readonly authorBotId?: string;
+  readonly requestId?: string;
   readonly createdAt: number;
-  readonly blocks: readonly MessageBlock[];
+  readonly blocks: readonly DemosMessageBlock[];
+}
+
+export interface DemosThreadEvent {
+  readonly eventSeq: number;
+  readonly type: "message.created" | "message.updated" | "thread.state";
+  readonly threadId: string;
+  readonly seq?: number;
+  readonly message?: DemosThreadMessage;
+  readonly state?: DemosThreadState;
+  readonly at: number;
 }
 
 export interface DemosThreadSummary {
@@ -533,6 +326,11 @@ export interface DemosThreadSummary {
   readonly title: string;
   readonly state: DemosThreadState;
   readonly tokens: number;
+  readonly artifactCount: number;
+  readonly origin?: DemosThreadOrigin;
+  readonly unread?: number;
+  readonly error?: string;
+  readonly errorKind?: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -541,9 +339,15 @@ export interface DemosBotSummary {
   readonly botId: string;
   readonly ownerDid: string;
   readonly agentDid: string;
+  readonly displayName?: string;
+  readonly botOnly?: boolean;
   readonly memoryCount: number;
   readonly routineCount: number;
   readonly skillCount: number;
+  readonly homeThreadId?: string;
+  readonly homeState?: DemosThreadState;
+  readonly unread?: number;
+  readonly grantedScopes?: readonly string[];
   readonly updatedAt: number;
 }
 
@@ -571,6 +375,7 @@ export interface DemosRoutineSummary {
   readonly timezone?: string;
   readonly eventType?: string;
   readonly lastRunAt?: number;
+  readonly lastThreadId?: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -583,14 +388,143 @@ export interface DemosDeviceWorkItem {
   readonly action: string;
   readonly summary: string;
   readonly payloadJson: string;
-  readonly status: "pending" | "submitted" | "declined";
+  readonly status: DemosDeviceWorkStatus;
+  readonly errorReason?: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
 
+export interface DemosDeviceGrantItem {
+  readonly grantId: string;
+  readonly botId: string;
+  readonly ownerDid: string;
+  readonly agentDid: string;
+  readonly source: "cap_grant" | "local";
+  readonly can: string[];
+  readonly active: boolean;
+  readonly key?: string;
+  readonly cap?: string;
+  readonly connector?: string;
+  readonly end?: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+export const LIVE_TOOL_SLOT_SHAPE = {
+  type: "map",
+  req: ["callId", "name", "status"],
+  fields: {
+    callId: { type: "string" },
+    name: { type: "string" },
+    status: { type: "string", doc: "pending|running|sleeping|waiting|done" },
+    app: { type: "string" },
+    detail: { type: "string", doc: "Owner-only single-line summary <= 600 chars." },
+    participants: { type: "list", items: { type: "string" } },
+  },
+} as const satisfies FieldShape;
+
+export const LIVE_SHAPE = {
+  type: "map",
+  req: ["phase"],
+  fields: {
+    phase: { type: "string", doc: "queued|thinking|streaming|tool|compacting" },
+    text: { type: "string", doc: "In-progress streaming assistant text (ephemeral; never cached)." },
+    tools: { type: "list", items: LIVE_TOOL_SLOT_SHAPE },
+    retryAt: { type: "integer" },
+    compacting: { type: "boolean" },
+  },
+} as const satisfies FieldShape;
+
+export const QUEUED_DISPATCH_SHAPE = {
+  type: "map",
+  req: ["dispatchId", "requestId", "triggerKind", "createdAt"],
+  fields: {
+    dispatchId: { type: "string" },
+    requestId: { type: "string" },
+    triggerKind: { type: "string" },
+    askerDid: { type: "string" },
+    mode: { type: "string", doc: "steer|followUp" },
+    text: { type: "string" },
+    createdAt: { type: "integer" },
+  },
+} as const satisfies FieldShape;
+
+export const BLOB_ITEM_SHAPE = {
+  type: "map",
+  req: ["path", "cid", "mime", "size"],
+  fields: {
+    path: { type: "string", doc: "Relative workspace path that produced this blob." },
+    cid: { type: "string", doc: "Content-addressed blob CID string held by the city host." },
+    mime: { type: "string", doc: "Verified media MIME type." },
+    size: { type: "integer", doc: "Size in bytes." },
+    alt: { type: "string", doc: "Optional accessibility caption." },
+  },
+} as const satisfies FieldShape;
+
+export const DELIVERABLE_SHAPE = {
+  type: "map",
+  req: ["id", "kind", "title", "summary", "body", "createdAt"],
+  fields: {
+    id: { type: "string", doc: "Stable deliverable identifier within the thread." },
+    kind: { type: "string", doc: "Deliverable kind: post_article, archive_batch, bulletin_notice, report, or plugin_actions." },
+    title: { type: "string", doc: "Human-readable deliverable title." },
+    summary: { type: "string", doc: "Brief summary for review cards." },
+    body: { type: "string", doc: "JSON-encoded structured deliverable payload ready for local signing." },
+    createdAt: { type: "integer", doc: "Creation timestamp in epoch milliseconds." },
+    blobs: { type: "list", items: BLOB_ITEM_SHAPE, doc: "Generated or promoted host blobs referenced by this deliverable." },
+  },
+} as const satisfies FieldShape;
+
+export const INLINE_ATTACHMENT_SHAPE = {
+  type: "map",
+  req: ["name", "mime"],
+  fields: {
+    name: { type: "string", doc: "Filename staged under /workspace/inputs/." },
+    mime: { type: "string", doc: "MIME media type of the attachment." },
+    text: { type: "string", doc: "Optional UTF-8 text payload (<= 10 MiB)." },
+    base64: { type: "string", doc: "Optional base64-encoded binary payload (<= 10 MiB)." },
+    cid: { type: "string", doc: "Optional host blob CID string to stage directly." },
+  },
+} as const satisfies FieldShape;
+
+export const THREAD_MEMBER_INPUT_SHAPE = {
+  type: "map",
+  req: ["memberKind", "ownerDid"],
+  fields: {
+    memberKind: { type: "string", doc: "user | bot" },
+    ownerDid: { type: "string" },
+    botId: { type: "string" },
+    displayName: { type: "string" },
+  },
+} as const satisfies FieldShape;
+
+export const THREAD_MEMBER_SHAPE = {
+  type: "map",
+  req: ["threadId", "memberKind", "ownerDid", "displayName", "joinedAt"],
+  fields: {
+    threadId: { type: "string" },
+    memberKind: { type: "string", doc: "user | bot" },
+    ownerDid: { type: "string" },
+    botId: { type: "string" },
+    displayName: { type: "string" },
+    joinedAt: { type: "integer" },
+  },
+} as const satisfies FieldShape;
+
+export const THREAD_ORIGIN_SHAPE = {
+  type: "map",
+  req: ["kind", "verified"],
+  fields: {
+    kind: { type: "string", doc: "chat | routine | event" },
+    routineId: { type: "string" },
+    triggerJson: { type: "string", doc: "Trigger metadata JSON associated with routine/event origin." },
+    verified: { type: "boolean", doc: "True iff host verified done settlement and source records after latest trigger." },
+  },
+} as const satisfies FieldShape;
+
 export const THREAD_SUMMARY_SHAPE = {
   type: "map",
-  req: ["threadId", "botId", "ownerDid", "title", "state", "tokens", "createdAt", "updatedAt"],
+  req: ["threadId", "botId", "ownerDid", "title", "state", "tokens", "artifactCount", "createdAt", "updatedAt"],
   fields: {
     threadId: { type: "string" },
     botId: { type: "string" },
@@ -598,6 +532,11 @@ export const THREAD_SUMMARY_SHAPE = {
     title: { type: "string" },
     state: { type: "string", doc: "Thread lifecycle state: idle, running, waiting_input, failed, or stopped." },
     tokens: { type: "integer" },
+    artifactCount: { type: "integer" },
+    origin: THREAD_ORIGIN_SHAPE,
+    unread: { type: "integer" },
+    error: { type: "string" },
+    errorKind: { type: "string" },
     createdAt: { type: "integer" },
     updatedAt: { type: "integer" },
   },
@@ -605,16 +544,32 @@ export const THREAD_SUMMARY_SHAPE = {
 
 export const MESSAGE_SHAPE = {
   type: "map",
-  req: ["seq", "messageId", "threadId", "role", "createdAt", "blocksJson"],
+  req: ["seq", "eventSeq", "messageId", "threadId", "role", "createdAt", "blocksJson"],
   fields: {
     seq: { type: "integer" },
+    eventSeq: { type: "integer" },
     messageId: { type: "string" },
     threadId: { type: "string" },
     role: { type: "string", doc: "Message author role: user, bot, or system." },
     authorDid: { type: "string" },
     authorBotId: { type: "string" },
+    requestId: { type: "string" },
     createdAt: { type: "integer" },
-    blocksJson: { type: "string", doc: "JSON-encoded MessageBlock array." },
+    blocksJson: { type: "string", doc: "JSON-encoded DemosMessageBlock array." },
+  },
+} as const satisfies FieldShape;
+
+export const THREAD_EVENT_SHAPE = {
+  type: "map",
+  req: ["eventSeq", "type", "threadId", "at"],
+  fields: {
+    eventSeq: { type: "integer" },
+    type: { type: "string", doc: "message.created | message.updated | thread.state" },
+    threadId: { type: "string" },
+    seq: { type: "integer" },
+    message: MESSAGE_SHAPE,
+    state: { type: "string" },
+    at: { type: "integer" },
   },
 } as const satisfies FieldShape;
 
@@ -625,10 +580,46 @@ export const BOT_SHAPE = {
     botId: { type: "string" },
     ownerDid: { type: "string" },
     agentDid: { type: "string" },
+    displayName: { type: "string" },
+    botOnly: { type: "boolean" },
     memoryCount: { type: "integer" },
     routineCount: { type: "integer" },
     skillCount: { type: "integer" },
+    homeThreadId: { type: "string" },
+    homeState: { type: "string" },
+    unread: { type: "integer" },
+    grantedScopes: { type: "list", items: { type: "string" } },
     updatedAt: { type: "integer" },
+  },
+} as const satisfies FieldShape;
+
+export const SKILL_SHAPE = {
+  type: "map",
+  req: ["slug", "revision", "name", "summary", "steps", "learned", "canRestore"],
+  fields: {
+    slug: { type: "string" },
+    revision: { type: "string" },
+    name: { type: "string" },
+    summary: { type: "string" },
+    steps: { type: "list", items: { type: "string" } },
+    markdown: { type: "string" },
+    learned: { type: "boolean" },
+    canRestore: { type: "boolean" },
+  },
+} as const satisfies FieldShape;
+
+export const MEMORY_SHAPE = {
+  type: "map",
+  req: ["id", "bot", "topic", "text", "updatedAt"],
+  fields: {
+    id: { type: "string", doc: "Stable memory entry identifier." },
+    bot: { type: "string", doc: "Persistent bot identifier." },
+    scope: { type: "string", doc: "bot | user" },
+    topic: { type: "string", doc: "Memory topic category." },
+    text: { type: "string", doc: "Memory entry text." },
+    origin: { type: "string", doc: "Server-recorded save channel (owner or agent)." },
+    kind: { type: "string", doc: "Owner-selected use (general, profile, project or article)." },
+    updatedAt: { type: "integer", doc: "Last update timestamp in epoch milliseconds." },
   },
 } as const satisfies FieldShape;
 
@@ -663,6 +654,7 @@ export const DEMOS_ROUTINE_SHAPE = {
     timezone: { type: "string", doc: "Optional IANA timezone identifier." },
     eventType: { type: "string", doc: "Optional external webhook or connector trigger identifier." },
     lastRunAt: { type: "integer" },
+    lastThreadId: { type: "string" },
     createdAt: { type: "integer" },
     updatedAt: { type: "integer" },
   },
@@ -679,17 +671,58 @@ export const DEVICE_WORK_SHAPE = {
     action: { type: "string" },
     summary: { type: "string" },
     payloadJson: { type: "string" },
-    status: { type: "string", doc: "Device task state: pending, submitted, or declined." },
+    status: { type: "string", doc: "Device task state: pending, submitted, declined, sign_failed, or expired." },
+    errorReason: { type: "string" },
     createdAt: { type: "integer" },
     updatedAt: { type: "integer" },
   },
 } as const satisfies FieldShape;
 
+export const DEVICE_GRANT_SHAPE = {
+  type: "map",
+  req: ["grantId", "botId", "ownerDid", "agentDid", "source", "can", "active", "createdAt", "updatedAt"],
+  fields: {
+    grantId: { type: "string" },
+    botId: { type: "string" },
+    ownerDid: { type: "string" },
+    agentDid: { type: "string" },
+    source: { type: "string", doc: "cap_grant | local" },
+    can: { type: "list", items: { type: "string" } },
+    active: { type: "boolean" },
+    key: { type: "string" },
+    cap: { type: "string" },
+    connector: { type: "string" },
+    end: { type: "integer" },
+    createdAt: { type: "integer" },
+    updatedAt: { type: "integer" },
+  },
+} as const satisfies FieldShape;
+
+const SETTINGS_RET_SHAPE = {
+  ...STATE_CALL.ret,
+  fields: {
+    ...STATE_CALL.ret.fields,
+    shortTexts: { type: "boolean", doc: "Personal chats support short texts." },
+    maxAttachmentBytes: { type: "integer", doc: "Maximum bytes accepted per uploaded chat attachment (512 MiB)." },
+    maxAttachmentChunkBytes: { type: "integer", doc: "Maximum bytes accepted per upload chunk (4 MiB)." },
+    maxAttachmentHttpStreamBytes: { type: "integer", doc: "Maximum bytes accepted per single non-chunked HTTP stream upload (32 MiB)." },
+    maxAttachmentInlineBytes: { type: "integer", doc: "Maximum bytes accepted for inline attachments or model images (10 MiB)." },
+    maxAttachments: { type: "integer", doc: "Maximum number of attachments accepted per chat message." },
+    rosterRevision: { type: "string", doc: "Current personal roster revision for the signed-in caller." },
+    rosterState: { type: "string", doc: "Current personal roster JSON state for the signed-in caller." },
+    conflict: { type: "boolean", doc: "True when optimistic rosterBase check conflicted." },
+  },
+} as const satisfies FieldShape;
+
+/**
+ * Orthogonal 8-group, 33-call `svc.demos` contract:
+ * threads(8) · bots(5) · skills(3) · memory(3) · artifacts(4) · routines(4) · devices(4) · settings(2)
+ */
 export const description = service({
   $type: "svc",
   v: 1,
   name: "demos",
-  doc: "Host-managed assistant with durable conversations, approvals, steering, checkpoints, and on-demand cloud computing.",
+  doc: "Host-managed assistant with durable threads, structured blocks, chunked artifacts, device approvals, and city grants.",
   calls: {
     "threads-list": {
       doc: "Lists agent threads for the caller or an authorized shared scope.",
@@ -709,27 +742,56 @@ export const description = service({
         },
       },
     },
+    "threads-create": {
+      doc: "Creates a new conversation thread or returns the bot's persistent Home thread.",
+      args: {
+        type: "map",
+        fields: {
+          owner: { type: "string" },
+          bot: { type: "string" },
+          title: { type: "string" },
+          isHome: { type: "boolean" },
+          members: { type: "list", items: THREAD_MEMBER_INPUT_SHAPE },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["thread"],
+        fields: {
+          thread: THREAD_SUMMARY_SHAPE,
+        },
+      },
+    },
     "threads-get": {
-      doc: "Returns thread summary metadata and structured block messages.",
+      doc: "Returns thread summary metadata, bidirectional paged messages, live progress, queued inputs, and compiled deliverables.",
       args: {
         type: "map",
         req: ["threadId"],
         fields: {
           threadId: { type: "string" },
-          limit: { type: "integer" },
+          limit: { type: "integer", doc: "Page size (0..500; 0 skips transcript and returns summary + deliverables)." },
+          beforeSeq: { type: "integer", doc: "Exclusive upper message seq bound for paging backward." },
+          afterSeq: { type: "integer", doc: "Exclusive lower message seq bound for paging forward." },
         },
       },
       ret: {
         type: "map",
-        req: ["thread", "messages"],
+        req: ["thread", "messages", "cursor", "hasMoreBefore", "queued"],
         fields: {
           thread: THREAD_SUMMARY_SHAPE,
           messages: { type: "list", items: MESSAGE_SHAPE },
+          cursor: { type: "integer", doc: "Latest monotonic eventSeq cursor for incremental subscription." },
+          hasMoreBefore: { type: "boolean" },
+          hasMoreAfter: { type: "boolean" },
+          beforeSeq: { type: "integer", doc: "Oldest returned message seq to pass as next beforeSeq." },
+          live: LIVE_SHAPE,
+          queued: { type: "list", items: QUEUED_DISPATCH_SHAPE },
+          deliverables: { type: "list", items: DELIVERABLE_SHAPE },
         },
       },
     },
     "threads-send": {
-      doc: "Sends a user message to an existing thread or starts a new thread on a target bot.",
+      doc: "Sends a user message with optional staged or inline attachments and card feedback to a thread.",
       args: {
         type: "map",
         req: ["text"],
@@ -738,7 +800,40 @@ export const description = service({
           threadId: { type: "string" },
           bot: { type: "string" },
           owner: { type: "string" },
+          title: { type: "string" },
           soul: { type: "string" },
+          requestId: { type: "string" },
+          artifactIds: { type: "list", items: { type: "string" }, doc: "Previously uploaded artifact IDs to attach to this turn." },
+          inlineAttachments: {
+            type: "list",
+            items: INLINE_ATTACHMENT_SHAPE,
+            doc: "Small inline attachments (<= 10 MiB each) staged directly with this turn.",
+          },
+          cardFeedback: { type: "string", doc: "Optional structured card feedback JSON for this turn only." },
+          uiLang: { type: "string", doc: "Optional UI language tag for replies when no conversation language is set." },
+          replyMode: { type: "string", doc: "Optional reply style hint (chat or messages)." },
+          whenBusy: { type: "string", doc: "Optional busy handling hint (steer or followUp)." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["threadId", "state"],
+        fields: {
+          threadId: { type: "string" },
+          state: { type: "string" },
+          seq: { type: "integer" },
+          eventSeq: { type: "integer" },
+        },
+      },
+      errs: { conflict: "The requestId was already used with different arguments." },
+    },
+    "threads-stop": {
+      doc: "Stops an active run and cancels queued dispatches on a thread.",
+      args: {
+        type: "map",
+        req: ["threadId"],
+        fields: {
+          threadId: { type: "string" },
           requestId: { type: "string" },
         },
       },
@@ -751,26 +846,8 @@ export const description = service({
         },
       },
     },
-    "threads-stop": {
-      doc: "Stops an active run on a thread.",
-      args: {
-        type: "map",
-        req: ["threadId"],
-        fields: {
-          threadId: { type: "string" },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["threadId", "state"],
-        fields: {
-          threadId: { type: "string" },
-          state: { type: "string" },
-        },
-      },
-    },
     "threads-answer": {
-      doc: "Submits an answer to a pending structured question block on a thread.",
+      doc: "Submits an answer or skips a pending structured question block on a thread.",
       args: {
         type: "map",
         req: ["threadId", "questionId", "answer"],
@@ -778,6 +855,8 @@ export const description = service({
           threadId: { type: "string" },
           questionId: { type: "string" },
           answer: { type: "string" },
+          skip: { type: "boolean" },
+          requestId: { type: "string" },
         },
       },
       ret: {
@@ -789,29 +868,53 @@ export const description = service({
         },
       },
     },
-    "threads-subscribe": {
-      doc: "Reads or streams incremental thread message updates after a sequence cursor.",
+    "threads-members": {
+      doc: "Lists thread participants and optionally adds authorized users or bots to a thread.",
       args: {
         type: "map",
         req: ["threadId"],
         fields: {
           threadId: { type: "string" },
-          afterSeq: { type: "integer" },
+          add: { type: "list", items: THREAD_MEMBER_INPUT_SHAPE },
         },
       },
       ret: {
         type: "map",
-        req: ["threadId", "state", "cursor", "messages"],
+        req: ["members"],
         fields: {
-          threadId: { type: "string" },
-          state: { type: "string" },
-          cursor: { type: "integer" },
-          messages: { type: "list", items: MESSAGE_SHAPE },
+          members: { type: "list", items: THREAD_MEMBER_SHAPE },
         },
       },
     },
+    "threads-subscribe": {
+      doc: "Reads or SSE-streams incremental thread events and message updates after a monotonic eventSeq cursor.",
+      args: {
+        type: "map",
+        req: ["threadId"],
+        fields: {
+          threadId: { type: "string" },
+          afterSeq: { type: "integer", doc: "Legacy message seq lower bound when afterEventSeq is omitted." },
+          afterEventSeq: { type: "integer", doc: "Exclusive lower monotonic eventSeq cursor." },
+          limit: { type: "integer" },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["threadId", "state", "cursor", "messages", "events"],
+        fields: {
+          threadId: { type: "string" },
+          state: { type: "string" },
+          cursor: { type: "integer", doc: "Latest monotonic eventSeq cursor." },
+          messages: { type: "list", items: MESSAGE_SHAPE },
+          events: { type: "list", items: THREAD_EVENT_SHAPE },
+          live: LIVE_SHAPE,
+          thread: THREAD_SUMMARY_SHAPE,
+        },
+      },
+    },
+
     "bots-list": {
-      doc: "Lists bots in the caller's personal scope or a shared scope.",
+      doc: "Lists bots in the caller's personal scope or a shared city scope.",
       args: {
         type: "map",
         fields: {
@@ -827,13 +930,14 @@ export const description = service({
       },
     },
     "bots-get": {
-      doc: "Returns bot summary counts, soul instructions, memories, and installed skills.",
+      doc: "Returns bot summary counts, soul instructions, memories, installed skills, and active city grants.",
       args: {
         type: "map",
         req: ["bot"],
         fields: {
           bot: { type: "string" },
           owner: { type: "string" },
+          markRead: { type: "boolean", doc: "Reset unread count on the bot's Home thread." },
         },
       },
       ret: {
@@ -844,20 +948,29 @@ export const description = service({
           soul: { type: "string" },
           memoriesJson: { type: "string" },
           skillsJson: { type: "string" },
+          grantedScopes: { type: "list", items: { type: "string" } },
         },
       },
     },
-    "bots-update": {
-      doc: "Updates a bot's soul, memories, or skills, and optionally promotes it into another authorized scope.",
+    "bots-save": {
+      doc: "Creates or updates a bot's displayName, soul, memories, skills, and (for city bots by coordinators) reconciles city cap/grant scopes.",
       args: {
         type: "map",
         req: ["bot"],
         fields: {
           bot: { type: "string" },
           owner: { type: "string" },
+          displayName: { type: "string" },
           soul: { type: "string" },
           memoryOpsJson: { type: "string" },
           skillChangeJson: { type: "string" },
+          grantedScopes: {
+            type: "list",
+            items: { type: "string" },
+            doc: "Coordinator-selected city cap/grant scopes (<service>/<call> or <service>/*). Empty array revokes the city pass.",
+          },
+          grantTtlSeconds: { type: "integer", doc: "Optional time-to-live in seconds for the city cap/grant." },
+          grantEnd: { type: "integer", doc: "Optional expiry timestamp in epoch milliseconds for the city cap/grant." },
           promoteToOwner: { type: "string" },
           promoteAsBot: { type: "string" },
         },
@@ -867,6 +980,26 @@ export const description = service({
         req: ["bot"],
         fields: {
           bot: BOT_SHAPE,
+          grantedScopes: { type: "list", items: { type: "string" } },
+          grant: DEVICE_GRANT_SHAPE,
+        },
+      },
+    },
+    "bots-remove": {
+      doc: "Removes a non-default persistent bot from an authorized scope.",
+      args: {
+        type: "map",
+        req: ["bot"],
+        fields: {
+          bot: { type: "string" },
+          owner: { type: "string" },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["removed"],
+        fields: {
+          removed: { type: "boolean" },
         },
       },
     },
@@ -881,6 +1014,7 @@ export const description = service({
           targetBot: { type: "string" },
           targetOwner: { type: "string" },
           name: { type: "string" },
+          copyRoutines: { type: "boolean" },
         },
       },
       ret: {
@@ -891,6 +1025,136 @@ export const description = service({
         },
       },
     },
+
+    "skills-list": {
+      doc: "Lists built-in and custom skills installed on a bot.",
+      args: {
+        type: "map",
+        req: ["bot"],
+        fields: {
+          bot: { type: "string" },
+          owner: { type: "string" },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["skills"],
+        fields: {
+          skills: { type: "list", items: SKILL_SHAPE },
+        },
+      },
+    },
+    "skills-save": {
+      doc: "Creates, updates, or restores a skill on a bot.",
+      args: {
+        type: "map",
+        req: ["bot", "slug"],
+        fields: {
+          bot: { type: "string" },
+          owner: { type: "string" },
+          slug: { type: "string", doc: "Stable skill slug; empty string allocates a new slug." },
+          revision: { type: "string" },
+          name: { type: "string" },
+          summary: { type: "string" },
+          steps: { type: "list", items: { type: "string" } },
+          markdown: { type: "string" },
+          restore: { type: "boolean", doc: "Restore a customized built-in skill to its default definition." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["skills"],
+        fields: {
+          skills: { type: "list", items: SKILL_SHAPE },
+        },
+      },
+    },
+    "skills-remove": {
+      doc: "Removes a custom skill from a bot.",
+      args: {
+        type: "map",
+        req: ["bot", "slug"],
+        fields: {
+          bot: { type: "string" },
+          owner: { type: "string" },
+          slug: { type: "string" },
+          revision: { type: "string" },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["skills"],
+        fields: {
+          skills: { type: "list", items: SKILL_SHAPE },
+        },
+      },
+    },
+
+    "memory-list": {
+      doc: "Lists persistent transparent memory entries for a bot.",
+      args: {
+        type: "map",
+        req: ["bot"],
+        fields: {
+          bot: { type: "string" },
+          owner: { type: "string" },
+          notesOnly: { type: "boolean" },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["memories"],
+        fields: {
+          memories: { type: "list", items: MEMORY_SHAPE },
+        },
+      },
+    },
+    "memory-save": {
+      doc: "Creates or updates a persistent memory entry for a bot.",
+      args: {
+        type: "map",
+        req: ["bot", "text"],
+        fields: {
+          bot: { type: "string" },
+          owner: { type: "string" },
+          id: { type: "string" },
+          expectedUpdatedAt: { type: "integer" },
+          topic: { type: "string" },
+          text: { type: "string" },
+          scope: { type: "string", doc: "bot | user" },
+          kind: { type: "string" },
+          until: { type: "string" },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["memory"],
+        fields: {
+          memory: MEMORY_SHAPE,
+        },
+      },
+    },
+    "memory-remove": {
+      doc: "Removes a persistent memory entry from a bot.",
+      args: {
+        type: "map",
+        req: ["bot", "id"],
+        fields: {
+          bot: { type: "string" },
+          owner: { type: "string" },
+          id: { type: "string" },
+          expectedUpdatedAt: { type: "integer" },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["removed"],
+        fields: {
+          removed: { type: "boolean" },
+        },
+      },
+    },
+
     "artifacts-list": {
       doc: "Lists versioned artifacts produced across threads or by a specific bot.",
       args: {
@@ -951,6 +1215,40 @@ export const description = service({
         },
       },
     },
+    "artifacts-upload": {
+      doc: "Uploads a private binary attachment in one call or sequential <= 4 MiB chunks up to 512 MiB and returns uploadId/artifactId.",
+      args: {
+        type: "map",
+        req: ["name", "mime", "bytes"],
+        fields: {
+          name: { type: "string", doc: "Filename staged under /workspace/inputs/." },
+          mime: { type: "string", doc: "MIME media type of the attachment." },
+          bytes: { type: "bytes", doc: "Raw binary payload of the attachment or current sequential chunk (<= 4 MiB)." },
+          owner: { type: "string" },
+          bot: { type: "string" },
+          threadId: { type: "string" },
+          clientNonce: { type: "string", doc: "Optional client-chosen deduplication nonce scoped to the caller." },
+          uploadId: { type: "string", doc: "Existing upload identifier when appending subsequent chunks." },
+          offset: { type: "integer", doc: "Zero-based byte offset of this chunk within the attachment." },
+          totalSize: { type: "integer", doc: "Declared total file size in bytes (<= 512 MiB)." },
+          done: { type: "boolean", doc: "False for intermediate chunks; true (default) finalizes the upload." },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["uploadId", "size", "mime", "offset", "complete"],
+        fields: {
+          uploadId: { type: "string", doc: "Opaque host-staged upload identifier." },
+          artifactId: { type: "string", doc: "Finalized artifact identifier when complete is true." },
+          size: { type: "integer", doc: "Bytes written so far or final staged size in bytes." },
+          mime: { type: "string", doc: "Normalized MIME media type." },
+          offset: { type: "integer", doc: "Next expected byte offset for resumable chunked uploads." },
+          complete: { type: "boolean", doc: "Whether the staged upload has been finalized." },
+          artifact: ARTIFACT_SHAPE,
+        },
+      },
+    },
+
     "routines-list": {
       doc: "Lists scheduled or webhook-triggered routines for an owner and optional bot.",
       args: {
@@ -968,7 +1266,7 @@ export const description = service({
         },
       },
     },
-    "routines-upsert": {
+    "routines-save": {
       doc: "Creates or updates a scheduled or event-driven routine on a bot.",
       args: {
         type: "map",
@@ -1011,6 +1309,28 @@ export const description = service({
         },
       },
     },
+    "routines-run": {
+      doc: "Executes an immediate run of a saved routine.",
+      args: {
+        type: "map",
+        req: ["id"],
+        fields: {
+          id: { type: "string" },
+          owner: { type: "string" },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["state"],
+        fields: {
+          threadId: { type: "string" },
+          state: { type: "string" },
+          skipped: { type: "boolean" },
+          reason: { type: "string" },
+        },
+      },
+    },
+
     "devices-pending": {
       doc: "Lists pending client-side device signing or local connector actions awaiting user approval.",
       args: {
@@ -1029,14 +1349,18 @@ export const description = service({
       },
     },
     "devices-submit": {
-      doc: "Submits client approval and optional signed payload or declines a pending device work item.",
+      doc: "Submits client approval, decline, or local signing failure (sign_failed) for a pending device work item.",
       args: {
         type: "map",
-        req: ["workId", "approve"],
+        req: ["workId"],
         fields: {
           workId: { type: "string" },
-          approve: { type: "boolean" },
+          approve: { type: "boolean", doc: "Shorthand for outcome approved/declined." },
+          outcome: { type: "string", doc: "approved | declined | sign_failed" },
           signedPayloadJson: { type: "string" },
+          errorReason: { type: "string", doc: "Sanitized local signing failure reason when outcome is sign_failed." },
+          grantScope: { type: "string" },
+          requestId: { type: "string" },
         },
       },
       ret: {
@@ -1047,611 +1371,31 @@ export const description = service({
         },
       },
     },
-    upload: {
-      doc: "Stage a private binary chat attachment for the signed-in caller in one call or sequential chunks and return an uploadId.",
+    "devices-grants": {
+      doc: "Lists verified city cap/grant passes and active local connector grants for an owner or bot.",
       args: {
         type: "map",
-        req: ["name", "mime", "bytes"],
         fields: {
-          name: { type: "string", doc: "Filename staged under /workspace/inputs/." },
-          mime: { type: "string", doc: "MIME media type of the attachment." },
-          bytes: { type: "bytes", doc: "Raw binary payload of the attachment or current sequential chunk." },
-          clientNonce: { type: "string", doc: "Optional client-chosen deduplication nonce scoped to the caller." },
-          uploadId: { type: "string", doc: "Existing upload identifier when appending subsequent chunks." },
-          offset: { type: "integer", doc: "Zero-based byte offset of this chunk within the attachment." },
-          totalSize: { type: "integer", doc: "Declared total file size in bytes for a chunked upload." },
-          done: { type: "boolean", doc: "False for intermediate chunks; true (default) finalizes the upload." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["uploadId", "size", "mime"],
-        fields: {
-          uploadId: { type: "string", doc: "Opaque host-staged upload identifier." },
-          size: { type: "integer", doc: "Bytes written so far or final staged attachment size in bytes." },
-          mime: { type: "string", doc: "Normalized MIME media type." },
-          offset: { type: "integer", doc: "Next expected byte offset for resumable chunked uploads." },
-          complete: { type: "boolean", doc: "Whether the staged upload has been finalized." },
-        },
-      },
-    },
-    start: {
-      doc: "Queues a new cloud agent job under personal or city ownership and returns its job id immediately.",
-      args: {
-        type: "map",
-        req: ["ask"],
-        fields: {
-          id: { type: "string", doc: "Optional client-chosen idempotency key." },
-          requestId: { type: "string", doc: "Optional client-chosen idempotency key." },
-          bot: { type: "string", doc: "Optional persistent Demos bot identifier." },
-          soul: { type: "string", doc: "Optional system-layer bot persona and standing rules." },
-          ...TURN_CONTEXT,
-          continueBot: { type: "boolean", doc: "Continue or seed workspace and history from this bot's persistent Home Session." },
-          owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
-          role: { type: "string", doc: "Optional specialist role: general, editor, curator, or clerk." },
-          profile: {
-            type: "string",
-            doc: "Optional Embassy-governed AI capability profile: writing, assistant, curation, or operations.",
-          },
-          uses: {
-            type: "list",
-            items: { type: "string" },
-            doc: "Optional caller-requested atomic sub-capabilities (records, blobs, vision, web, art) narrowed against the capability profile.",
-          },
-          ask: { type: "string", doc: "The user prompt to execute." },
-          uiLang: UI_LANG,
-          plugins: {
-            type: "list",
-            items: { type: "string" },
-            doc: "Optional granted plugin names for semantic reads and action proposals.",
-          },
-          pluginSchemas: { type: "string", doc: "Optional JSON-encoded command schemas of granted device plugins." },
-          attachments: { type: "list", items: ATTACHMENT_SHAPE, doc: "Optional input files staged into /workspace/inputs/." },
-          fromJob: { type: "string", doc: "Optional source job identifier when branching from a checkpoint." },
-          fromCheckpoint: { type: "integer", doc: "Optional checkpoint sequence number to restore before running." },
-          slot: { type: "string", doc: "Optional AI router slot: main, fast, vision, or writing." },
-          think: { type: "boolean", doc: "Enable model reasoning mode when supported." },
-          maxSteps: { type: "integer", doc: "Optional step cap clamped by the host's volatile maxSteps limit." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["job", "state"],
-        fields: {
-          job: { type: "string" },
-          state: { type: "string" },
-          bot: { type: "string" },
           owner: { type: "string" },
-          role: { type: "string" },
-          profile: { type: "string" },
-        },
-      },
-      errs: { conflict: "The requestId was already used with different arguments." },
-    },
-    view: {
-      doc: "Returns native pi-durable conversation view window, metadata, live streaming state, approvals, queued inputs, and provenance.",
-      args: {
-        type: "map",
-        req: ["job"],
-        fields: {
-          job: { type: "string" },
-          fromEntryId: { type: "integer", doc: "Optional inclusive native entryId cursor for initial window." },
-          limit: { type: "integer", doc: "Window minimum size (default 50, clamped 1..200)." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["job", "revision", "meta", "entries", "hasMoreBefore"],
-        fields: {
-          job: { type: "string" },
-          conversationId: { type: "integer" },
-          revision: { type: "integer" },
-          meta: AGENT_VIEW_META_SHAPE,
-          entries: { type: "list", items: POL_TURN_ENTRY_SHAPE },
-          beforeEntryId: { type: "integer" },
-          hasMoreBefore: { type: "boolean" },
-          live: AGENT_LIVE_SHAPE,
-          pending: PENDING_SHAPE,
-          question: QUESTION_SHAPE,
-          queued: { type: "list", items: QUEUED_INPUT_SHAPE },
-          deliverables: { type: "list", items: DELIVERABLE_SHAPE },
-          checkpoints: { type: "list", items: CHECKPOINT_SHAPE },
-          plan: { type: "list", items: PLAN_STEP_SHAPE },
-          recapProvenance: RECAP_PROVENANCE_SHAPE,
-        },
-      },
-    },
-    entries: {
-      doc: "Returns a paginated slice of committed native pi-durable entries in ascending entryId order.",
-      args: {
-        type: "map",
-        req: ["job"],
-        fields: {
-          job: { type: "string" },
-          beforeEntryId: { type: "integer", doc: "Exclusive upper entryId bound." },
-          afterEntryId: { type: "integer", doc: "Exclusive lower entryId bound." },
-          limit: { type: "integer", doc: "Page size (default 50, clamped 1..200)." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["job", "entries", "hasMoreBefore"],
-        fields: {
-          job: { type: "string" },
-          entries: { type: "list", items: POL_TURN_ENTRY_SHAPE },
-          beforeEntryId: { type: "integer" },
-          hasMoreBefore: { type: "boolean" },
-          hasMoreAfter: { type: "boolean" },
-        },
-      },
-    },
-    approve: {
-      doc: "Approves, answers, or rejects a paused tool call or owner question and resumes the job.",
-      args: {
-        type: "map",
-        req: ["job", "callId", "allow"],
-        fields: {
-          ...CHAT_ACCESS,
-          requestId: { type: "string", doc: "Optional client-chosen idempotency key." },
-          job: { type: "string" },
-          callId: { type: "string" },
-          allow: { type: "boolean" },
-          input: { type: "string", doc: "Optional JSON object overriding the tool arguments or answering a question." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["job", "state"],
-        fields: {
-          job: { type: "string" },
-          state: { type: "string" },
-        },
-      },
-      errs: { conflict: "The requestId was already used with different arguments." },
-    },
-    say: {
-      doc: "Injects a mid-run steering message or starts a follow-up turn on a finished job.",
-      args: {
-        type: "map",
-        req: ["job", "text"],
-        fields: {
-          ...CHAT_ACCESS,
-          requestId: { type: "string", doc: "Optional client-chosen idempotency key." },
-          job: { type: "string" },
-          text: { type: "string" },
-          ...TURN_CONTEXT,
-          uiLang: UI_LANG,
-          attachments: { type: "list", items: ATTACHMENT_SHAPE, doc: "Optional follow-up files staged into /workspace/inputs/." },
-          soul: { type: "string", doc: "Optional updated system-layer bot persona." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["job", "state"],
-        fields: {
-          job: { type: "string" },
-          state: { type: "string" },
-        },
-      },
-      errs: { conflict: "The requestId was already used with different arguments." },
-    },
-    stop: {
-      doc: "Requests cancellation of an active or paused job.",
-      args: {
-        type: "map",
-        req: ["job"],
-        fields: {
-          requestId: { type: "string", doc: "Optional client-chosen idempotency key." },
-          job: { type: "string" },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["job", "state"],
-        fields: {
-          job: { type: "string" },
-          state: { type: "string" },
-        },
-      },
-      errs: { conflict: "The requestId was already used with different arguments." },
-    },
-    list: {
-      doc: "Lists recent cloud agent jobs owned by the caller or by the city (for coordinators).",
-      args: {
-        type: "map",
-        fields: {
-          owner: { type: "string", doc: "Optional owner DID filter (defaults to caller)." },
-          bot: { type: "string", doc: "Optional Demos bot identifier filter." },
-          limit: { type: "integer", doc: "Maximum number of jobs to return (1 to 100)." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["jobs"],
-        fields: {
-          jobs: { type: "list", items: SUMMARY_SHAPE },
-        },
-      },
-    },
-    checkpoints: {
-      doc: "Lists saved workspace and session checkpoints for a job.",
-      args: {
-        type: "map",
-        req: ["job"],
-        fields: {
-          job: { type: "string" },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["job", "checkpoints"],
-        fields: {
-          job: { type: "string" },
-          checkpoints: { type: "list", items: CHECKPOINT_SHAPE },
-        },
-      },
-    },
-    restore: {
-      doc: "Restores a job from a saved checkpoint archive and optionally queues a follow-up instruction.",
-      args: {
-        type: "map",
-        req: ["job", "seq"],
-        fields: {
-          ...CHAT_ACCESS,
-          requestId: { type: "string", doc: "Optional client-chosen idempotency key." },
-          job: { type: "string" },
-          seq: { type: "integer" },
-          ask: { type: "string", doc: "Optional new instruction to execute immediately after restoring." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["job", "state", "restoredSeq"],
-        fields: {
-          job: { type: "string" },
-          state: { type: "string" },
-          restoredSeq: { type: "integer" },
-        },
-      },
-      errs: { conflict: "The requestId was already used with different arguments." },
-    },
-    receipt: {
-      doc: "Looks up the recorded outcome of a prior mutation by its client requestId.",
-      args: {
-        type: "map",
-        req: ["requestId"],
-        fields: {
-          requestId: { type: "string" },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["found"],
-        fields: {
-          found: { type: "boolean" },
-          operation: { type: "string" },
-          job: { type: "string" },
-          state: { type: "string" },
-          entryId: { type: "integer" },
-          restoredSeq: { type: "integer" },
-          item: MAIL_SHAPE,
-          createdAt: { type: "integer" },
-        },
-      },
-    },
-    "bot-home": {
-      doc: "Returns persistent Home Session state, unread count, memory and routine counts, and workspace status for a bot.",
-      args: {
-        type: "map",
-        req: ["bot"],
-        fields: {
-          bot: { type: "string", doc: "Persistent bot identifier." },
-          owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
-          markRead: { type: "boolean", doc: "Reset unread count to zero when opening Home Chat." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["bot", "owner", "unread", "memoryCount", "routineCount"],
-        fields: {
           bot: { type: "string" },
+        },
+      },
+      ret: {
+        type: "map",
+        req: ["grants"],
+        fields: {
+          grants: { type: "list", items: DEVICE_GRANT_SHAPE },
+        },
+      },
+    },
+    "devices-revoke": {
+      doc: "Immediately revokes a city bot's cap/grant pass or a local connector grant.",
+      args: {
+        type: "map",
+        fields: {
           owner: { type: "string" },
-          job: { type: "string" },
-          state: { type: "string" },
-          unread: { type: "integer" },
-          memoryCount: { type: "integer" },
-          routineCount: { type: "integer" },
-          workspaceSeq: { type: "integer" },
-          workspaceBytes: { type: "integer" },
-          maxAttachmentBytes: { type: "integer", doc: "Maximum bytes accepted per uploaded chat attachment." },
-          maxAttachmentChunkBytes: { type: "integer", doc: "Maximum bytes accepted per upload chunk." },
-          maxAttachments: { type: "integer", doc: "Maximum number of attachments accepted per chat message." },
-          updatedAt: { type: "integer" },
-        },
-      },
-    },
-    "bots-status": {
-      doc: "Lists status summaries for all persistent bots owned by the caller or city.",
-      args: {
-        type: "map",
-        fields: {
-          owner: { type: "string", doc: "Optional owner DID filter (defaults to caller)." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["bots"],
-        fields: {
-          bots: { type: "list", items: BOT_STATUS_SHAPE },
-        },
-      },
-    },
-    "mail-list": {
-      doc: "List the caller's personal requests and drafts in this city.",
-      args: { type: "map", fields: {} },
-      ret: { type: "map", req: ["items"], fields: { items: { type: "list", items: MAIL_SHAPE } } },
-    },
-    "mail-act": {
-      doc: "Send a brief, approve a draft, accept one paid private analysis, decline, withdraw or share a reviewed reply.",
-      args: {
-        type: "map",
-        req: ["action"],
-        fields: {
-          action: { type: "string", doc: "send, approve, accept, decline, withdraw or reply." },
-          requestId: { type: "string", doc: "Optional client-chosen idempotency key for any mail action." },
-          id: { type: "string" },
-          to: { type: "string", doc: "Recipient DID in this city." },
-          kind: { type: "string" },
-          text: { type: "string" },
-          bot: { type: "string", doc: "The caller's own specialist on accept or self-assignment." },
-        },
-      },
-      ret: { type: "map", req: ["item"], fields: { item: MAIL_SHAPE } },
-      errs: { conflict: "The requestId was already used with different arguments." },
-    },
-    "roster-read": {
-      doc: "Read the signed-in coordinator's private assistant profiles, groups and main assistant.",
-      args: { type: "map", fields: {} },
-      ret: ROSTER_SHAPE,
-    },
-    "roster-save": {
-      doc: "Save personal assistant profiles and preferences without device permissions at a known revision.",
-      args: {
-        type: "map",
-        req: ["base", "state"],
-        fields: {
-          base: { type: "string", doc: "Last revision this owner read. Empty for a new roster." },
-          state: { type: "string", doc: "Validated private assistant profiles, groups and main assistant as JSON." },
-        },
-      },
-      ret: ROSTER_SHAPE,
-    },
-    "study-read": {
-      doc: "Read the signed-in owner's private projects and writing preferences for one personal assistant.",
-      args: { type: "map", req: ["bot"], fields: { bot: { type: "string" } } },
-      ret: STUDY_SHAPE,
-    },
-    "study-save": {
-      doc: "Save private projects and writing signals at a known revision. Draft bodies are never accepted.",
-      args: {
-        type: "map",
-        req: ["bot", "base", "state"],
-        fields: {
+          grantId: { type: "string" },
           bot: { type: "string" },
-          base: { type: "string", doc: "Last revision read by this owner. Empty for a new assistant." },
-          state: { type: "string", doc: "Validated projects, writing choices and fixed style signals as JSON." },
-        },
-      },
-      ret: STUDY_SHAPE,
-    },
-    "skill-list": {
-      doc: "List saved and learned skills of a single assistant.",
-      args: { type: "map", req: ["bot"], fields: BOT_SCOPE },
-      ret: SKILL_LIST,
-    },
-    "skill-change": {
-      doc: "Save, restore or explicitly delete a skill. Manual changes protect the skill from automatic updates.",
-      args: {
-        type: "map",
-        req: ["bot", "slug", "revision", "action"],
-        fields: {
-          ...BOT_SCOPE,
-          ...SKILL_ID,
-          ...SKILL_FIELDS,
-          action: { type: "string", doc: "save, restore or delete" },
-        },
-      },
-      ret: SKILL_LIST,
-    },
-    "memory-list": {
-      doc: "Lists transparent persistent memories for a bot.",
-      args: {
-        type: "map",
-        req: ["bot"],
-        fields: {
-          ...BOT_SCOPE,
-          notesOnly: { type: "boolean", doc: "Exclude skill cards when displaying the separate skill list." },
-          owner: { type: "string", doc: "Optional personal owner DID. Omit for city assistants." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["memories"],
-        fields: {
-          memories: { type: "list", items: MEMORY_SHAPE },
-        },
-      },
-    },
-    "memory-save": {
-      doc: "Creates or updates a transparent persistent memory entry for a bot.",
-      args: {
-        type: "map",
-        req: ["bot", "text"],
-        fields: {
-          ...BOT_SCOPE,
-          owner: { type: "string", doc: "Optional personal owner DID. Omit for city assistants." },
-          expectedUpdatedAt: { type: "integer", doc: "Required when changing or deleting an existing city assistant note." },
-          id: { type: "string", doc: "Optional existing memory identifier to update." },
-          topic: { type: "string", doc: "Optional memory topic label." },
-          text: { type: "string", doc: "Memory fact or standing preference." },
-          kind: { type: "string", doc: "Optional use (general, profile, project or article). City assistants accept general notes only." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["memory"],
-        fields: {
-          memory: MEMORY_SHAPE,
-        },
-      },
-    },
-    "memory-delete": {
-      doc: "Deletes a persistent memory entry from a bot.",
-      args: {
-        type: "map",
-        req: ["bot", "id"],
-        fields: {
-          ...BOT_SCOPE,
-          owner: { type: "string", doc: "Optional personal owner DID. Omit for city assistants." },
-          expectedUpdatedAt: { type: "integer", doc: "Required when changing or deleting an existing city assistant note." },
-          id: { type: "string", doc: "Memory entry identifier to remove." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["deleted"],
-        fields: {
-          deleted: { type: "boolean" },
-        },
-      },
-    },
-    "routine-list": {
-      doc: "Lists scheduled and record-triggered routines for an owner or specific bot.",
-      args: {
-        type: "map",
-        fields: {
-          bot: { type: "string", doc: "Optional persistent bot identifier filter." },
-          owner: { type: "string", doc: "Optional owner DID filter (defaults to caller)." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["routines"],
-        fields: {
-          routines: { type: "list", items: ROUTINE_SHAPE },
-        },
-      },
-    },
-    "routine-save": {
-      doc: "Creates or updates a scheduled or record-triggered bot routine.",
-      args: {
-        type: "map",
-        req: ["bot", "name", "prompt"],
-        fields: {
-          id: { type: "string", doc: "Optional existing routine identifier to update." },
-          bot: { type: "string", doc: "Target persistent bot identifier." },
-          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
-          role: { type: "string", doc: "Optional specialist role: general, editor, curator, or clerk." },
-          name: { type: "string", doc: "Human-readable routine label." },
-          prompt: { type: "string", doc: "Instruction prompt executed when triggered." },
-          enabled: { type: "boolean", doc: "Whether automatic routine ticks are active." },
-          schedule: { type: "string", doc: "Optional schedule trigger specification." },
-          timezone: { type: "string", doc: "Optional IANA timezone identifier (defaults to UTC)." },
-          eventType: { type: "string", doc: "Optional city record type trigger." },
-          plugins: { type: "list", items: { type: "string" }, doc: "Optional granted city plugin identifiers." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["routine"],
-        fields: {
-          routine: ROUTINE_SHAPE,
-        },
-      },
-    },
-    "routine-delete": {
-      doc: "Deletes a saved bot routine.",
-      args: {
-        type: "map",
-        req: ["id"],
-        fields: {
-          id: { type: "string", doc: "Routine identifier to delete." },
-          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["deleted"],
-        fields: {
-          deleted: { type: "boolean" },
-        },
-      },
-    },
-    "routine-run": {
-      doc: "Executes an immediate run of a saved bot routine on the bot's Home Session.",
-      args: {
-        type: "map",
-        req: ["id"],
-        fields: {
-          id: { type: "string", doc: "Routine identifier to trigger." },
-          owner: { type: "string", doc: "Optional owner DID (defaults to caller)." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["state"],
-        fields: {
-          job: { type: "string" },
-          state: { type: "string" },
-          skipped: { type: "boolean" },
-          reason: { type: "string" },
-        },
-      },
-    },
-    "pass-grant": {
-      doc: "Signs a city-issued cap/grant pass for a city assistant's independent did:key.",
-      args: {
-        type: "map",
-        req: ["bot", "can"],
-        fields: {
-          bot: { type: "string", doc: "City bot identifier." },
-          can: { type: "list", items: { type: "string" }, doc: "Allowed service call scopes (<service>/<call> or <service>/*)." },
-          ttlSeconds: { type: "integer", doc: "Optional time-to-live in seconds from now." },
-          end: { type: "integer", doc: "Optional expiry timestamp in epoch milliseconds." },
-          key: { type: "string", doc: "Optional cap/grant record key override." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["pass"],
-        fields: {
-          pass: CITY_PASS_SHAPE,
-        },
-      },
-    },
-    "pass-list": {
-      doc: "Lists city-signed cap/grant passes with live validity status.",
-      args: {
-        type: "map",
-        fields: {
-          bot: { type: "string", doc: "Optional city bot identifier filter." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["passes"],
-        fields: {
-          passes: { type: "list", items: CITY_PASS_SHAPE },
-        },
-      },
-    },
-    "pass-revoke": {
-      doc: "Revokes a city assistant's cap/grant pass by signing a tombstone record.",
-      args: {
-        type: "map",
-        req: ["bot"],
-        fields: {
-          bot: { type: "string", doc: "City bot identifier whose pass should be revoked." },
         },
       },
       ret: {
@@ -1663,164 +1407,42 @@ export const description = service({
         },
       },
     },
-    "publish-notice": {
-      doc: "Publishes a city-signed notice/post record when authorized by a city cap/grant pass or coordinator.",
-      args: {
-        type: "map",
-        req: ["text"],
-        fields: {
-          title: { type: "string", doc: "Optional notice title (max 80 chars)." },
-          text: { type: "string", doc: "Notice body text (max 4000 chars)." },
-          pinned: { type: "boolean", doc: "Optional pin flag." },
-          key: { type: "string", doc: "Optional record key." },
-          bot: { type: "string", doc: "Optional originating bot id." },
-          job: { type: "string", doc: "Optional originating job id." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["key", "cid", "type"],
-        fields: {
-          key: { type: "string" },
-          cid: { type: "string" },
-          type: { type: "string" },
-        },
-      },
-    },
-    "publish-archive": {
-      doc: "Publishes a city-signed arc/item record when authorized by a city cap/grant pass or coordinator.",
-      args: {
-        type: "map",
-        req: ["title"],
-        fields: {
-          title: { type: "string", doc: "Archive item title (max 120 chars)." },
-          kind: { type: "string", doc: "Choose text (default), transcript, questions, or link." },
-          text: { type: "string", doc: "Required for text, transcripts, and sign-up questions. Up to 300,000 UTF-16 code units." },
-          url: { type: "string", doc: "Optional URL (max 2000 chars)." },
-          about: { type: "string", doc: "Optional summary (max 1000 chars)." },
-          desc: { type: "string", doc: "Optional short description (max 400 chars)." },
-          tags: { type: "list", items: { type: "string" }, doc: "Optional tag list." },
-          key: { type: "string", doc: "Optional record key." },
-          bot: { type: "string", doc: "Optional originating bot id." },
-          job: { type: "string", doc: "Optional originating job id." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["key", "cid", "type"],
-        fields: {
-          key: { type: "string" },
-          cid: { type: "string" },
-          type: { type: "string" },
-        },
-      },
-    },
-    "im-guide": guideTelegram,
-    "im-confirm": confirmTelegram,
-    "im-list": {
-      doc: "Lists external messaging channel bindings without exposing vaulted bot tokens or webhook secrets.",
+
+    "settings-get": {
+      doc: "Returns service key status, active provider/model, attachment upload limits, and personal roster state.",
       args: {
         type: "map",
         fields: {
-          bot: { type: "string", doc: "Optional persistent bot identifier filter." },
-          owner: { type: "string", doc: "Optional owner DID filter (defaults to caller; city DID requires coordinator role)." },
+          ...STATE_CALL.args.fields,
+          scope: { type: "string", doc: "Optional scope selector (city or personal)." },
         },
       },
-      ret: {
-        type: "map",
-        req: ["channels"],
-        fields: {
-          channels: { type: "list", items: IM_CHANNEL_SHAPE },
-          managedTelegramBotUsername: { type: "string", doc: "Optional city-configured Telegram Manager Bot username without @." },
-        },
-      },
+      ret: SETTINGS_RET_SHAPE,
     },
-    "im-connect": {
-      doc: "Connects or refreshes an external messaging bot channel using a write-only token, managed bot provisioning, or reclaim link.",
+    "settings-save": {
+      doc: "Updates the city provider key (coordinator only) or saves the caller's personal roster state.",
       args: {
         type: "map",
-        req: ["platform", "bot"],
         fields: {
-          platform: { type: "string", doc: "Messaging platform identifier (telegram)." },
-          bot: { type: "string", doc: "Target persistent bot identifier (or city for city-owned channel)." },
-          owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
-          token: { type: "string", doc: "Write-only BotFather token when connecting a user-created bot." },
-          mode: { type: "string", doc: "Provisioning mode: token (default), managed, or reclaim." },
-          username: { type: "string" },
-          botLabel: { type: "string", doc: "Optional display name suggestion for managed bot creation." },
+          key: KEY_CALL.args.fields.key,
+          rosterBase: { type: "string", doc: "Expected prior roster revision for optimistic personal roster save." },
+          rosterState: { type: "string", doc: "Validated personal roster JSON state." },
         },
       },
-      ret: {
-        type: "map",
-        req: ["channel"],
-        fields: {
-          channel: IM_CHANNEL_SHAPE,
-        },
-      },
+      ret: SETTINGS_RET_SHAPE,
     },
-    "im-toggle": {
-      doc: "Pauses or resumes inbound wakeup and outbound notifications for a messaging channel.",
-      args: {
-        type: "map",
-        req: ["platform", "bot", "enabled"],
-        fields: {
-          platform: { type: "string", doc: "Messaging platform identifier (telegram)." },
-          bot: { type: "string", doc: "Target persistent bot identifier." },
-          owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
-          enabled: { type: "boolean", doc: "Whether inbound wakeup and outbound notifications are enabled." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["channel"],
-        fields: {
-          channel: IM_CHANNEL_SHAPE,
-        },
-      },
-    },
-    "im-disconnect": {
-      doc: "Disconnects an external messaging channel, removes its webhook best-effort, and wipes vaulted secrets.",
-      args: {
-        type: "map",
-        req: ["platform", "bot"],
-        fields: {
-          platform: { type: "string", doc: "Messaging platform identifier (telegram)." },
-          bot: { type: "string", doc: "Target persistent bot identifier." },
-          owner: { type: "string", doc: "Optional owner DID (defaults to caller; city DID requires coordinator role)." },
-        },
-      },
-      ret: {
-        type: "map",
-        req: ["disconnected"],
-        fields: {
-          disconnected: { type: "boolean" },
-        },
-      },
-    },
-    state: {
-      ...STATE_CALL,
-      ret: {
-        ...STATE_CALL.ret,
-        fields: {
-          ...STATE_CALL.ret.fields,
-          shortTexts: { type: "boolean", doc: "Personal chats support short texts." },
-          maxAttachmentBytes: { type: "integer", doc: "Maximum bytes accepted per uploaded chat attachment." },
-          maxAttachmentChunkBytes: { type: "integer", doc: "Maximum bytes accepted per upload chunk." },
-          maxAttachments: { type: "integer", doc: "Maximum number of attachments accepted per chat message." },
-        },
-      },
-    },
-    key: KEY_CALL,
   },
 });
 
-export type PolTurnEntry = Ret<typeof description, "view">["entries"][number];
-export type AgentViewSnapshot = Ret<typeof description, "view">;
-export type AgentEntriesPage = Ret<typeof description, "entries">;
-export type AgentViewMeta = AgentViewSnapshot["meta"];
-export type AgentLiveState = NonNullable<AgentViewSnapshot["live"]>;
-export type LiveToolSlot = NonNullable<AgentLiveState["tools"]>[number];
-export type QueuedInputItem = NonNullable<AgentViewSnapshot["queued"]>[number];
-export type RecapProvenance = NonNullable<AgentViewSnapshot["recapProvenance"]>;
+export type DemosThreadSnapshot = Ret<typeof description, "threads-get">;
+export type DemosThreadSubscribeSnapshot = Ret<typeof description, "threads-subscribe">;
+export type DemosWireThreadSummary = DemosThreadSnapshot["thread"];
+export type DemosWireMessage = DemosThreadSnapshot["messages"][number];
+export type DemosWireThreadEvent = DemosThreadSubscribeSnapshot["events"][number];
+export type DemosLiveStateWire = NonNullable<DemosThreadSnapshot["live"]>;
+export type DemosQueuedDispatch = DemosThreadSnapshot["queued"][number];
+export type DemosCompiledDeliverable = NonNullable<DemosThreadSnapshot["deliverables"]>[number];
+export type DemosSkillSummary = Ret<typeof description, "skills-list">["skills"][number];
+export type DemosMemoryEntry = Ret<typeof description, "memory-list">["memories"][number];
+
 export const DEMOS_SERVICE = description;
-export const AGENT_SERVICE = description;

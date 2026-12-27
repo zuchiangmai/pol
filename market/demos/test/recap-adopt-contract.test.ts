@@ -6,7 +6,7 @@ import { archiveVerifiedRecap } from "../src/archive-recap.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel, DemosTaskDetail } from "../src/model.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const CITY_DID = "did:zu:cccccccccccccccccccccccc";
 const COORD_DID = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -31,6 +31,74 @@ async function readJsonBlob(device: ReturnType<typeof start>, cid: string) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
+function makeThreadSnapshot(opts: {
+  readonly threadId: string;
+  readonly botId?: string;
+  readonly ownerDid?: string;
+  readonly title: string;
+  readonly tokens?: number;
+  readonly origin?: { readonly kind: "chat" | "routine" | "event"; readonly triggerJson?: string; readonly verified: boolean };
+  readonly deliverables: readonly Record<string, unknown>[];
+  readonly userText?: string;
+  readonly createdAt?: number;
+  readonly updatedAt?: number;
+}): ValueMap {
+  const createdAt = opts.createdAt ?? NOW - 20;
+  const updatedAt = opts.updatedAt ?? NOW - 5;
+  const messages = [
+    ...(opts.userText
+      ? [
+          makeWireMessage({
+            threadId: opts.threadId,
+            seq: 1,
+            role: "user",
+            at: createdAt,
+            blocks: [{ kind: "text", text: opts.userText }],
+          }),
+        ]
+      : []),
+    ...opts.deliverables.map((d, index) =>
+      makeWireMessage({
+        threadId: opts.threadId,
+        seq: (opts.userText ? 2 : 1) + index,
+        role: "bot",
+        at: Number(d.createdAt ?? updatedAt),
+        blocks: [
+          {
+            kind: "artifact",
+            artifactId: String(d.id),
+            name: String(d.title ?? d.id),
+            version: 1,
+            mime: "application/json",
+            artifactKind: String(d.kind ?? "post_article"),
+            description: String(d.summary ?? ""),
+            sizeBytes: String(d.body ?? "").length,
+          },
+        ],
+      }),
+    ),
+  ];
+  return {
+    thread: {
+      threadId: opts.threadId,
+      botId: opts.botId ?? "demos",
+      ownerDid: opts.ownerDid ?? COORD_DID,
+      title: opts.title,
+      state: "idle",
+      tokens: opts.tokens ?? 120,
+      artifactCount: opts.deliverables.length,
+      ...(opts.origin ? { origin: opts.origin } : {}),
+      createdAt,
+      updatedAt,
+    },
+    messages,
+    cursor: messages.at(-1)?.eventSeq ?? 0,
+    hasMoreBefore: false,
+    queued: [],
+    deliverables: opts.deliverables,
+  } as unknown as ValueMap;
+}
+
 test("standalone Recap pins arc/article fields, promoted slide FileMaterials, probed cover dimensions, and canonical Archive href", async () => {
   const eventRef = `${CITY_DID}~longevity-symposium`;
   const audioRef = `${CITY_DID}~symposium-take`;
@@ -38,7 +106,7 @@ test("standalone Recap pins arc/article fields, promoted slide FileMaterials, pr
   const roomRef = `${CITY_DID}~symposium-room`;
   const slidesRef = `${CITY_DID}~symposium-slides`;
 
-  let remoteJob: ValueMap | undefined;
+  let remoteThread: ValueMap | undefined;
   let peer: PeerBusServices | undefined;
   const device = start(demos, {
     city: CITY_DID,
@@ -49,11 +117,14 @@ test("standalone Recap pins arc/article fields, promoted slide FileMaterials, pr
     now: NOW,
     commandBus: createPeerCommandBus(() => peer!),
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "get" && remoteJob) return remoteJob;
-        if (call === "list") return { jobs: [] };
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-get" && remoteThread) return remoteThread;
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
         return {};
-      }),
+      },
     },
   });
   peer = device.ctx;
@@ -175,22 +246,13 @@ test("standalone Recap pins arc/article fields, promoted slide FileMaterials, pr
       }),
     };
 
-    remoteJob = {
-      job: "job-symposium",
-      bot: "demos",
-      owner: COORD_DID,
-      role: "editor",
-      profile: "writing",
-      state: "done",
-      steps: 2,
+    remoteThread = makeThreadSnapshot({
+      threadId: "job-symposium",
+      title: "肌力与代谢储备",
       tokens: 180,
+      origin: { kind: "routine", triggerJson: JSON.stringify({ manual: true, recap: recapSourcePayload }), verified: true },
       deliverables: [recapDraft],
-      events: [
-        { seq: 1, at: NOW - 20, kind: "routine", data: JSON.stringify({ manual: true, recap: recapSourcePayload }) },
-        { seq: 2, at: NOW - 10, kind: "deliverable", data: JSON.stringify({ ...recapDraft, model: "writer-v1", botOwner: COORD_DID }) },
-        { seq: 3, at: NOW - 5, kind: "done", data: JSON.stringify({ verified: true }) },
-      ],
-    };
+    });
 
     await device.settle();
     const model = device.model<DemosModel>("demos");
@@ -241,7 +303,7 @@ test("standalone Recap pins arc/article fields, promoted slide FileMaterials, pr
       pages: 8,
       cover: { cid: coverKept.cid, type: "image/png", size: coverKept.size, w: 2, h: 1 },
       creator: [{ did: SPEAKER_DID, name: "Dr. Lin", roleName: "Speaker" }],
-      agent: [{ name: "Demos", roleName: "Drafting", model: "writer-v1", operator: { did: COORD_DID, type: "Person" } }],
+      agent: [{ name: "Demos", roleName: "Drafting" }],
       lang: "zh-Hans",
     });
     expect(articles[0]?.body?.contributor).toBeUndefined();
@@ -325,33 +387,24 @@ test("0209 and 0211 byline invariants suppress city/staff/agent from creator and
     now: NOW,
     commandBus: createPeerCommandBus(() => peer!),
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "get") {
-          return {
-            job: "job-byline",
-            bot: "demos",
-            owner: COORD_DID,
-            role: "editor",
-            profile: "writing",
-            state: "done",
-            steps: 1,
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-get") {
+          return makeThreadSnapshot({
+            threadId: "job-byline",
+            title: "Polycentric Water Commons",
             tokens: 90,
+            origin: { kind: "routine", triggerJson: JSON.stringify({ manual: true, recap: recapSourcePayload }), verified: true },
             deliverables: [currentDraft],
-            events: [
-              { seq: 1, at: NOW - 10, kind: "routine", data: JSON.stringify({ manual: true, recap: recapSourcePayload }) },
-              {
-                seq: 2,
-                at: NOW - 5,
-                kind: "deliverable",
-                data: JSON.stringify({ ...currentDraft, model: "writer-v2", botOwner: COORD_DID }),
-              },
-              { seq: 3, at: NOW - 1, kind: "done", data: JSON.stringify({ verified: true }) },
-            ],
-          };
+            createdAt: NOW - 10,
+            updatedAt: NOW - 1,
+          });
         }
-        if (call === "list") return { jobs: [] };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
         return {};
-      }),
+      },
     },
   });
   peer = device.ctx;
@@ -422,9 +475,7 @@ test("0209 and 0211 byline invariants suppress city/staff/agent from creator and
     const article1 = device.records("arc/article")[0];
     expect(article1?.body?.creator).toEqual([{ did: SPEAKER_DID, name: "Dr. Lin", roleName: "Speaker" }]);
     expect(article1?.body?.contributor).toBeUndefined();
-    expect(article1?.body?.agent).toEqual([
-      { name: "Demos", roleName: "Drafting", model: "writer-v2", operator: { did: COORD_DID, type: "Person" } },
-    ]);
+    expect(article1?.body?.agent).toEqual([{ name: "Demos", roleName: "Drafting" }]);
 
     const ref = `${COORD_DID}~${article1?.header.key}`;
     const creditKey = archiveCreatorKey(ref, true);
@@ -448,9 +499,7 @@ test("0209 and 0211 byline invariants suppress city/staff/agent from creator and
     const article2 = device.records("arc/article")[0];
     expect(article2?.body?.creator).toEqual([{ did: SPEAKER_DID, name: "Dr. Lin", roleName: "Speaker" }]);
     expect(article2?.body?.contributor).toEqual([{ did: COORD_DID, roleName: "Editor" }]);
-    expect(article2?.body?.agent).toEqual([
-      { name: "Demos", roleName: "Drafting", model: "writer-v2", operator: { did: COORD_DID, type: "Person" }, with: [COORD_DID] },
-    ]);
+    expect(article2?.body?.agent).toEqual([{ name: "Demos", roleName: "Drafting", with: [COORD_DID] }]);
 
     device.seed(OTHER_COORD_DID, {
       type: ArchiveCredits.type,
@@ -526,7 +575,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
     }),
   };
 
-  let agentGetCalls = 0;
+  let threadGetCalls = 0;
   let peer: PeerBusServices | undefined;
   const coordDevice = start(demos, {
     city: CITY_DID,
@@ -537,57 +586,45 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
     now: NOW,
     commandBus: createPeerCommandBus(() => peer!),
     services: {
-      demos: adaptAgentView(async (call, args) => {
-        if (call === "get") {
-          agentGetCalls++;
-          if (args.job === "city-scope-assistant") {
-            return {
-              job: "city-scope-assistant",
-              bot: "demos",
-              owner: COORD_DID,
-              role: "general",
-              profile: "assistant",
-              state: "done",
-              steps: 1,
+      demos: async (call, args): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-get") {
+          threadGetCalls++;
+          if (args.threadId === "city-scope-assistant") {
+            return makeThreadSnapshot({
+              threadId: "city-scope-assistant",
+              title: "Compile the forum Recap",
               tokens: 80,
               deliverables: [draft],
-              events: [
-                { seq: 1, at: NOW - 8, kind: "user", data: JSON.stringify({ text: "Compile the forum Recap" }) },
-                { seq: 2, at: NOW - 4, kind: "deliverable", data: JSON.stringify({ ...draft, model: "city-model", botOwner: COORD_DID }) },
-                { seq: 3, at: NOW - 1, kind: "done", data: JSON.stringify({ ok: true }) },
-              ],
-            };
+              userText: "Compile the forum Recap",
+              createdAt: NOW - 8,
+              updatedAt: NOW - 1,
+            });
           }
-          return {
-            job: "city-recap-assigned",
-            bot: "demos",
-            owner: COORD_DID,
-            role: "editor",
-            profile: "writing",
-            state: "done",
-            steps: 2,
+          return makeThreadSnapshot({
+            threadId: "city-recap-assigned",
+            title: "Forum on Civic Archives",
             tokens: 120,
+            origin: {
+              kind: "routine",
+              triggerJson: JSON.stringify({
+                cityEditorial: true,
+                manual: false,
+                article: { language: "en", subtitleLanguages: [] },
+                recap: recapSourcePayload,
+              }),
+              verified: true,
+            },
             deliverables: [draft],
-            events: [
-              {
-                seq: 1,
-                at: NOW - 10,
-                kind: "routine",
-                data: JSON.stringify({
-                  cityEditorial: true,
-                  manual: false,
-                  article: { language: "en", subtitleLanguages: [] },
-                  recap: recapSourcePayload,
-                }),
-              },
-              { seq: 2, at: NOW - 5, kind: "deliverable", data: JSON.stringify({ ...draft, model: "city-writer", botOwner: COORD_DID }) },
-              { seq: 3, at: NOW - 2, kind: "done", data: JSON.stringify({ verified: true }) },
-            ],
-          };
+            createdAt: NOW - 10,
+            updatedAt: NOW - 2,
+          });
         }
-        if (call === "list") return { jobs: [] };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
         return {};
-      }),
+      },
     },
   });
   peer = coordDevice.ctx;
@@ -604,7 +641,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
     const coordModel = coordDevice.model<DemosModel>("demos");
 
     const filesBeforeCityScope = coordDevice.files.size;
-    const callsBeforeCityScope = agentGetCalls;
+    const callsBeforeCityScope = threadGetCalls;
     const cityScopedTask: DemosTaskDetail = {
       job: "city-scope-assistant",
       bot: "demos",
@@ -619,11 +656,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
       plan: [],
       checkpoints: [],
       deliverables: [draft],
-      events: [
-        { seq: 1, at: NOW - 8, kind: "user", data: JSON.stringify({ text: "Compile the forum Recap" }) },
-        { seq: 2, at: NOW - 4, kind: "deliverable", data: JSON.stringify({ ...draft, model: "city-model", botOwner: COORD_DID }) },
-        { seq: 3, at: NOW - 1, kind: "done", data: JSON.stringify({ ok: true }) },
-      ],
+      events: [],
       createdAt: NOW - 8,
       updatedAt: NOW - 1,
     };
@@ -635,7 +668,7 @@ test("0220 cityEditorial assigned Recap confirms in coordinator session while ci
       onLocalReceipt: () => {},
     });
     expect(cityScopeDenied).toMatchObject({ ok: false, error: { code: "forbidden" } });
-    expect(agentGetCalls).toBe(callsBeforeCityScope);
+    expect(threadGetCalls).toBe(callsBeforeCityScope);
     expect(coordDevice.files.size).toBe(filesBeforeCityScope);
     expect(coordDevice.records("arc/article")).toHaveLength(0);
 
@@ -776,46 +809,37 @@ test("adopt pins post_draft Recap/Article slots, room-photo caption stripping, a
       },
     }),
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "get") {
-          if (input.job === "job-routine-recap") {
-            return {
-              job: "job-routine-recap",
-              bot: "demos",
-              owner: COORD_DID,
-              role: "editor",
-              profile: "writing",
-              state: "done",
-              steps: 1,
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-get") {
+          if (input.threadId === "job-routine-recap") {
+            return makeThreadSnapshot({
+              threadId: "job-routine-recap",
+              title: "Seed Saving Protocols",
               tokens: 50,
+              origin: { kind: "routine", triggerJson: JSON.stringify({ manual: true, recap: recapSourcePayload }), verified: true },
               deliverables: [recapEn, manuscriptEn],
-              events: [
-                { seq: 1, at: NOW - 10, kind: "routine", data: JSON.stringify({ manual: true, recap: recapSourcePayload }) },
-                { seq: 2, at: NOW - 1, kind: "done", data: JSON.stringify({ verified: true }) },
-              ],
-            };
+              createdAt: NOW - 10,
+              updatedAt: NOW - 1,
+            });
           }
-          if (input.job === "job-adopt-suite") {
-            return {
-              job: "job-adopt-suite",
-              bot: "demos",
-              owner: COORD_DID,
-              role: "general",
-              profile: "assistant",
-              state: "done",
-              steps: 1,
+          if (input.threadId === "job-adopt-suite") {
+            return makeThreadSnapshot({
+              threadId: "job-adopt-suite",
+              title: "Prepare drafts",
               tokens: 80,
               deliverables: [recapEn, manuscriptEn, essayZh, archiveBatchWithSlides],
-              events: [
-                { seq: 1, at: NOW - 10, kind: "user", data: JSON.stringify({ text: "Prepare drafts" }) },
-                { seq: 2, at: NOW - 1, kind: "done", data: JSON.stringify({ ok: true }) },
-              ],
-            };
+              userText: "Prepare drafts",
+              createdAt: NOW - 10,
+              updatedAt: NOW - 1,
+            });
           }
         }
-        if (call === "list") return { jobs: [] };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
         return {};
-      }),
+      },
     },
   });
   peer = device.ctx;

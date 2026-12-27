@@ -15,8 +15,8 @@ Use this skill for zero-omission translation of standalone `Recap` works (`workK
 
 1. Execute every translation in four distinct stages: (1) full read & glossary lock, (2) batched zero-omission translation, (3) 1:1 block & completeness audit, and (4) Sepia prose polish.
 2. Read the entire source work from first line to final line before translating anything:
-   - For workspace files (`transcript-cues.json`, JSON blocks, or Markdown drafts under ``), read through the final line using `read` line ranges.
-   - For city or personal records, query via `codemode` using `await mcp({ action: "call", server: "pol", tool: "records_query", args: { type: "arc/article" | "arc/item", keyPrefix?, query?, limit? } })` and inspect existing language editions first.
+   - For workspace files (`transcript-cues.json`, JSON blocks, or Markdown drafts under `inputs/`, `work/`, or `outputs/`), read through the final line using `read` line ranges.
+   - For city or personal records, query via `codemode` using `await mcp({ action: "call", server: "pol", tool: "records_query", args: { type: "arc/article" | "arc/item", keyPrefix?, query?, limit? } })` and fetch source blobs via `blobs_read`. If a required source transcript, slide deck, or article blob is missing from `blobs_read`, stop and report the missing material directly — never fabricate or reconstruct missing prose from an event blurb or external web pages.
 3. Write `work/translation-glossary.json` locking:
    - **Voice & register**: speaker or author tone, level of formality, and rhetorical rhythm;
    - **Terminology table**: exact source-to-target mappings for technical terms, protocol primitives, organization names, and proper nouns (keep established identifiers intact; add a brief first-mention parenthetical source term only when needed for clarity);
@@ -53,8 +53,10 @@ Read the assembled translation end-to-end and strip translationese and AI tells 
   - Cut AI filler and throat-clearing (`delve`, `tapestry`, `it is worth noting`, `moreover`, `in conclusion`, `underscores`, `not X, but Y` clusters).
   - Prefer active verbs, concrete nouns, and natural sentence-length variation over wooden literalism.
 
-## 5. Deliver & Publish
+## 5. Deliver & Canvas Co-Signing
 
-- Write the verified translated `Recap`, standalone `Article`, or `Replay` transcript to `outputs/<slug>-<lang>.md` (or `.json` for cue files), locking block order, rendered slide captions, and omitted room-photo captions 1:1 with the source edition.
-- Deliver the finished file via `attach_artifact({ path, name, kind, description })` (re-attaching the same `name` after revisions creates `v2`, `v3`, etc.).
-- When explicitly asked to publish the translated edition to city or personal records, call `await mcp({ action: "call", server: "pol", tool: "records_publish", args: { type: "arc/article" | "arc/item", key?, body: { ... } } })`.
+- Keep the exact same shared `work` identifier across all language editions of a `Recap` or `Article`. Write either:
+  - a single multilingual bundle `outputs/<slug>-recap.json` (`workKind`, `work`, `eventRef`, `speakers`, `editions: [{ lang, title, subtitle?, lead?, markdown | blocks }, ...]`), or
+  - per-language Markdown files `outputs/<slug>-<lang>.md` carrying the same `work` frontmatter (or `.json` for `Replay` cue files), locking block order, rendered slide captions, and omitted room-photo captions 1:1 with the source edition.
+- Deliver the finished file via `attach_artifact({ path, name, kind, description })` (re-attaching the same `name` after revisions creates `v2`, `v3`, etc.) so the user reviews all languages and co-signs them in one click in Canvas (`Add to Archive`).
+- **Never call `pol/records_publish` for interactive `arc/article` drafts.** Only autonomous background runs holding an active `cap/grant` may call `pol/records_publish` directly.

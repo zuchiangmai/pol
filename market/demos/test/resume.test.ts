@@ -1,36 +1,85 @@
 import type { AppServices } from "@pol/app-kit";
 import { type FakeService, start } from "@pol/app-kit/testing";
+import type { DemosThreadState } from "@pol/contract/svc/demos";
 import { blobRef, type ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as demosApp from "../src/index.ts";
-import type { DemosModel } from "../src/model.ts";
+import type { DemosModel, DemosTaskDetail } from "../src/model.ts";
+import { recoveryFor, savedTimeoutDraft } from "../src/recovery.ts";
+import type { WireMessageLike } from "../src/remote.ts";
 import { seedContent } from "./legacy-bot.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { eventsToEntries, makeWireMessage } from "./test-entries.ts";
 
 const CITY = "did:zu:city";
 const ME = "did:zu:ari";
 const JOB = "planning";
-const botGrants = { bot: "demos", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) };
 const NOW = Date.UTC(2026, 1, 5, 14);
 const MIDNIGHT = Date.UTC(2026, 1, 6);
 const DAILY = "Your daily assistant limit has been reached. Try again after midnight UTC.";
-const stopped = { seq: 3, at: NOW, kind: "stopped", data: JSON.stringify({ reason: "stopped by user" }) };
-const user = { seq: 1, at: NOW - 500, kind: "user", data: JSON.stringify({ text: "Draft a brief", attachments: ["notes.md"] }) };
-const progress = { seq: 2, at: NOW - 100, kind: "assistant", data: JSON.stringify({ text: "Drafting the brief." }) };
 
-function interrupted(changes: ValueMap = {}): ValueMap {
+const userMsg = makeWireMessage({
+  threadId: JOB,
+  seq: 1,
+  role: "user",
+  at: NOW - 500,
+  blocks: [
+    { kind: "text", text: "Draft a brief" },
+    { kind: "file", name: "notes.md", mime: "text/markdown", sizeBytes: 120 },
+  ],
+});
+const progressMsg = makeWireMessage({
+  threadId: JOB,
+  seq: 2,
+  role: "bot",
+  at: NOW - 100,
+  blocks: [{ kind: "text", text: "Drafting the brief." }],
+});
+const interruptedMsg = makeWireMessage({
+  threadId: JOB,
+  seq: 3,
+  role: "bot",
+  at: NOW,
+  blocks: [{ kind: "error", summary: "Run interrupted" }],
+});
+
+function interrupted(
+  opts: {
+    readonly threadId?: string;
+    readonly botId?: string;
+    readonly ownerDid?: string;
+    readonly state?: DemosThreadState;
+    readonly error?: string;
+    readonly errorKind?: string;
+    readonly origin?: { readonly kind: "chat" | "routine" | "event"; readonly triggerJson?: string; readonly verified: boolean };
+    readonly messages?: readonly WireMessageLike[];
+    readonly deliverables?: readonly Record<string, unknown>[];
+  } = {},
+): ValueMap {
+  const threadId = opts.threadId ?? JOB;
+  const messages = opts.messages ?? [userMsg, progressMsg, interruptedMsg];
+  const deliverables = opts.deliverables ?? [];
   return {
-    job: JOB,
-    bot: "demos",
-    owner: ME,
-    role: "general",
-    steps: 2,
-    tokens: 12,
-    state: "stopped",
-    events: [user, progress, stopped],
-    ...changes,
-  };
+    thread: {
+      threadId,
+      botId: opts.botId ?? "demos",
+      ownerDid: opts.ownerDid ?? ME,
+      title: "Draft a brief",
+      state: opts.state ?? "failed",
+      tokens: 12,
+      artifactCount: deliverables.length,
+      ...(opts.origin ? { origin: opts.origin } : {}),
+      ...(opts.error !== undefined ? { error: opts.error } : {}),
+      ...(opts.errorKind !== undefined ? { errorKind: opts.errorKind } : {}),
+      createdAt: NOW - 500,
+      updatedAt: Number(messages.at(-1)?.createdAt ?? NOW),
+    },
+    messages,
+    cursor: Number(messages.at(-1)?.eventSeq ?? 0),
+    hasMoreBefore: false,
+    queued: [],
+    ...(deliverables.length > 0 ? { deliverables } : {}),
+  } as unknown as ValueMap;
 }
 
 async function session(agent: FakeService, now = NOW, commandBus?: AppServices["commandBus"]) {
@@ -41,13 +90,14 @@ async function session(agent: FakeService, now = NOW, commandBus?: AppServices["
     roles: ["coordinator"],
     now,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "bots-status") return { bots: [] };
-        if (call === "pass-list") return { passes: [] };
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
         return agent(call, input);
-      }),
+      },
     },
   });
   device.seed(CITY, { type: "city/role", key: "coord", to: CITY, at: 1, body: { who: ME, kind: "coordinator", ok: true } });
@@ -55,26 +105,31 @@ async function session(agent: FakeService, now = NOW, commandBus?: AppServices["
   await device.settle();
   const model = device.model<DemosModel>("demos");
   const opened = await model.commands.open.run({ job: JOB });
-  const serviceWrites = () => device.calls.filter(({ call }) => ["say", "start", "approve", "restore"].includes(call));
+  const serviceWrites = () => device.calls.filter(({ call }) => ["threads-send", "threads-answer", "devices-submit"].includes(call));
   return { device, state: () => model.sources.state.getSnapshot(), commands: model.commands, opened, serviceWrites };
 }
 
 test("a follow-up that prepares a pair tracks the returned job without rewriting the first turn", async () => {
   const question = "Please prepare both drafts from the event.";
   const { device, state, commands } = await session(async (call, input) => {
-    if (call === "say") return { job: "pair", state: "queued" };
-    if (call === "get")
-      return input.job === "pair"
+    if (call === "threads-send") return { threadId: "pair", state: "running" };
+    if (call === "threads-get")
+      return input.threadId === "pair"
         ? interrupted({
-            job: "pair",
-            state: "done",
-            text: "Ready for review",
-            events: [
-              { seq: 1, at: NOW + 1, kind: "user", data: JSON.stringify({ text: question }) },
-              { seq: 2, at: NOW + 2, kind: "done", data: JSON.stringify({ text: "Ready for review", verified: true }) },
+            threadId: "pair",
+            state: "idle",
+            messages: [
+              makeWireMessage({ threadId: "pair", seq: 1, role: "user", at: NOW + 1, blocks: [{ kind: "text", text: question }] }),
+              makeWireMessage({
+                threadId: "pair",
+                seq: 2,
+                role: "bot",
+                at: NOW + 2,
+                blocks: [{ kind: "text", text: "Ready for review" }],
+              }),
             ],
           })
-        : interrupted({ state: "done", events: [user] });
+        : interrupted({ state: "idle", messages: [userMsg] });
     return {};
   });
   try {
@@ -99,24 +154,32 @@ test("a follow-up quotes only the selected article after rechecking its availabi
   });
   const ref = { job: "older", deliverableId: "edited" };
   const input = { job: JOB, text: "Shorter, please.", draftRef: ref };
-  let changes: ValueMap = {};
+  let changes: Parameters<typeof interrupted>[0] = {};
   const { device, commands, serviceWrites } = await session(async (call, args) => {
-    if (call === "say") return { job: JOB, state: "done" };
-    if (call === "get")
+    if (call === "threads-send") return { threadId: JOB, state: "idle" };
+    if (call === "threads-get") {
+      const threadId = String(args.threadId);
       return interrupted({
-        job: String(args.job),
-        state: "done",
-        events: [{ ...user, data: JSON.stringify({ text: "Draft it", inChat: true }) }],
-        ...(args.job === ref.job
+        threadId,
+        state: "idle",
+        messages: [makeWireMessage({ threadId, seq: 1, role: "user", at: NOW - 500, blocks: [{ kind: "text", text: "Draft it" }] })],
+        ...(threadId === ref.job
           ? { deliverables: [draft("edited", "Use this earlier draft."), draft("source", "Original transcript.")], ...changes }
           : { deliverables: [draft("latest", "A different story.")] }),
       });
+    }
     return {};
   });
   try {
     await commands.open.run({ job: ref.job });
     await commands.open.run({ job: JOB });
-    for (changes of [{ bot: "other" }, { owner: "another" }, { events: [user] }, { deliverables: [] }, { state: "running" }]) {
+    for (changes of [
+      { botId: "other" },
+      { ownerDid: "another" },
+      { origin: { kind: "routine" as const, verified: false } },
+      { deliverables: [] },
+      { state: "running" as const },
+    ]) {
       expect((await commands.steer.run(input)).ok).toBe(false);
     }
     expect(serviceWrites()).toHaveLength(0);
@@ -124,9 +187,9 @@ test("a follow-up quotes only the selected article after rechecking its availabi
     expect((await commands.steer.run(input)).ok).toBe(true);
     expect(serviceWrites()).toHaveLength(1);
     expect(serviceWrites()[0]?.input).toMatchObject({
-      job: JOB,
+      threadId: JOB,
       text: "Shorter, please.",
-      attachments: [{ text: "# edited\n\nUse this earlier draft." }],
+      inlineAttachments: [{ name: "Selected-draft.md", mime: "text/plain", text: "# edited\n\nUse this earlier draft." }],
     });
   } finally {
     device.dispose();
@@ -140,24 +203,25 @@ test("resume addresses one interrupted turn and leaves later Bot selection alone
   });
   let sent = false;
   const { device, commands, state, opened, serviceWrites } = await session(async (call, input) => {
-    if (call === "get") {
+    if (call === "threads-get") {
       if (!sent) return interrupted();
+      const afterSeq = Number(input.afterSeq ?? 0);
+      const all = [
+        userMsg,
+        progressMsg,
+        interruptedMsg,
+        makeWireMessage({ threadId: JOB, seq: 4, role: "user", at: NOW + 1, blocks: [{ kind: "text", text: "/resume 3" }] }),
+        makeWireMessage({ threadId: JOB, seq: 5, role: "bot", at: NOW + 2, blocks: [{ kind: "text", text: "Finished" }] }),
+      ];
       return interrupted({
-        state: "done",
-        text: "Finished",
-        events: [
-          user,
-          progress,
-          stopped,
-          { seq: 4, at: NOW + 1, kind: "user", data: JSON.stringify({ text: "Resume", resumeSeq: 3 }) },
-          { seq: 5, at: NOW + 2, kind: "done", data: JSON.stringify({ text: "Finished", verified: true }) },
-        ].filter((e) => e.seq > Number(input.after)),
+        state: "idle",
+        messages: all.filter((m) => Number(m.seq) > afterSeq),
       });
     }
-    if (call === "say") {
+    if (call === "threads-send") {
       await response;
       sent = true;
-      return { job: JOB, state: "queued" };
+      return { threadId: JOB, state: "running" };
     }
     return {};
   });
@@ -166,7 +230,14 @@ test("resume addresses one interrupted turn and leaves later Bot selection alone
     const request = { job: JOB, seq: 3 };
     const sending = commands.resume.run(request);
     await vi.waitFor(() => expect(serviceWrites()).toHaveLength(1));
-    expect(serviceWrites()[0]?.input).toEqual({ requestId: expect.any(String), job: JOB, text: "/resume 3", soul: "", botGrants });
+    expect(serviceWrites()[0]?.input).toEqual({
+      requestId: expect.any(String),
+      threadId: JOB,
+      owner: ME,
+      bot: "demos",
+      text: "/resume 3",
+      soul: "",
+    });
     expect((await commands.resume.run(request)).ok).toBe(false);
     await commands.configure.run({ bot: "content" });
     finish();
@@ -184,12 +255,32 @@ test("resume addresses one interrupted turn and leaves later Bot selection alone
 test("resume refreshes a stale approval and never sends a steering or approval message", async () => {
   let changed = false;
   const { device, commands, state, serviceWrites } = await session(async (call) => {
-    if (call !== "get") return {};
+    if (call !== "threads-get") return {};
     if (!changed) return interrupted();
     return interrupted({
-      state: "waiting_approval",
-      pending: { tool: "publish_city_notice", callId: "pending", input: "{}" },
-      events: [user, progress, stopped, { seq: 4, kind: "approval_req", at: NOW + 10, data: "{}" }],
+      state: "waiting_input",
+      messages: [
+        userMsg,
+        progressMsg,
+        interruptedMsg,
+        makeWireMessage({
+          threadId: JOB,
+          seq: 4,
+          role: "bot",
+          at: NOW + 10,
+          blocks: [
+            {
+              kind: "device_work",
+              workId: "pending",
+              connector: "device",
+              action: "publish_city_notice",
+              summary: "Publish notice",
+              payloadJson: "{}",
+              status: "pending",
+            },
+          ],
+        }),
+      ],
     });
   });
   try {
@@ -203,14 +294,22 @@ test("resume refreshes a stale approval and never sends a steering or approval m
 });
 
 test("one missing receipt, an offline server or a later interruption cannot restart previous work", async () => {
-  for (const latest of ["offline", "newer", "foreign"]) {
+  for (const latest of ["offline", "newer", "foreign"] as const) {
     let changed = false;
     const { device, commands, state, serviceWrites } = await session(async (call) => {
-      if (call !== "get") return {};
+      if (call !== "threads-get") return {};
       if (!changed) return interrupted();
       if (latest === "offline") throw new Error("offline");
-      if (latest === "foreign") return interrupted({ owner: "did:zu:other" });
-      return interrupted({ events: [user, progress, stopped, { ...user, seq: 4 }, { ...stopped, seq: 5 }] });
+      if (latest === "foreign") return interrupted({ ownerDid: "did:zu:other" });
+      return interrupted({
+        messages: [
+          userMsg,
+          progressMsg,
+          interruptedMsg,
+          makeWireMessage({ threadId: JOB, seq: 4, role: "user", at: NOW + 1, blocks: [{ kind: "text", text: "Draft a brief" }] }),
+          makeWireMessage({ threadId: JOB, seq: 5, role: "bot", at: NOW + 2, blocks: [{ kind: "error", summary: "Interrupted again" }] }),
+        ],
+      });
     });
     try {
       changed = true;
@@ -223,16 +322,30 @@ test("one missing receipt, an offline server or a later interruption cannot rest
   }
 });
 
-test.each(["same", "newer", "approval", "different evidence", "switched back"])(
+test.each(["same", "newer", "approval", "different evidence", "switched back"] as const)(
   "resume rechecks a racing history refresh (%s)",
   async (change) => {
-    const events = [
-      user,
-      { seq: 2, at: NOW, kind: "routine", data: "{}" },
-      ...Array.from({ length: 136 }, (_, i) => ({ seq: i + 3, at: NOW, kind: "tool_result", data: "{}" })),
-      { ...stopped, seq: 139 },
+    const messages: WireMessageLike[] = [
+      userMsg,
+      ...Array.from({ length: 137 }, (_, i) =>
+        makeWireMessage({
+          threadId: JOB,
+          seq: i + 2,
+          role: "bot",
+          at: NOW,
+          blocks: [{ kind: "tool", callId: `c_${i + 2}`, tool: "read_file", status: "done" }],
+        }),
+      ),
+      makeWireMessage({
+        threadId: JOB,
+        seq: 139,
+        role: "bot",
+        at: NOW,
+        blocks: [{ kind: "error", summary: "Run interrupted" }],
+      }),
     ];
-    const full = interrupted({ role: "editor", events });
+    const origin = { kind: "routine" as const, triggerJson: "{}", verified: false };
+    const full = interrupted({ origin, messages });
     let finishRefresh = () => {};
     let finishCheck = () => {};
     const refresh = new Promise<void>((resolve) => {
@@ -243,19 +356,35 @@ test.each(["same", "newer", "approval", "different evidence", "switched back"])(
     });
     let reads = 0;
     const { device, commands, opened, serviceWrites } = await session(async (call) => {
-      if (call === "say") return { job: JOB, state: "queued" };
-      if (call !== "get") return {};
+      if (call === "threads-send") return { threadId: JOB, state: "running" };
+      if (call !== "threads-get") return {};
       reads++;
-      if (reads === 1) return { ...full, events: [user, ...events.slice(-119)] };
+      if (reads === 1) return interrupted({ origin, messages: [userMsg, ...messages.slice(-119)] });
       if (reads === 3) {
         await check;
         return full;
       }
       await refresh;
-      if (change === "newer") return { ...full, events: [...events, { ...user, seq: 140 }, { ...stopped, seq: 141 }] };
-      if (change === "approval") return { ...full, state: "waiting_approval" };
-      if (change === "different evidence")
-        return { ...full, events: [{ ...user, data: '{"text":"Different request"}' }, ...events.slice(1)] };
+      if (change === "newer") {
+        return interrupted({
+          origin,
+          messages: [
+            ...messages,
+            makeWireMessage({ threadId: JOB, seq: 140, role: "user", at: NOW + 1, blocks: [{ kind: "text", text: "Next" }] }),
+            makeWireMessage({ threadId: JOB, seq: 141, role: "bot", at: NOW + 2, blocks: [{ kind: "error", summary: "Stopped again" }] }),
+          ],
+        });
+      }
+      if (change === "approval") return interrupted({ origin, state: "waiting_input", messages });
+      if (change === "different evidence") {
+        return interrupted({
+          origin,
+          messages: [
+            makeWireMessage({ threadId: JOB, seq: 1, role: "user", at: NOW - 500, blocks: [{ kind: "text", text: "Different request" }] }),
+            ...messages.slice(1),
+          ],
+        });
+      }
       return full;
     });
     try {
@@ -277,7 +406,7 @@ test.each(["same", "newer", "approval", "different evidence", "switched back"])(
       finishCheck();
       expect((await sending).ok).toBe(change === "same");
       expect(serviceWrites().map(({ input }) => input)).toEqual(
-        change === "same" ? [{ requestId: expect.any(String), job: JOB, text: "/resume 139", soul: "" }] : [],
+        change === "same" ? [{ requestId: expect.any(String), threadId: JOB, owner: ME, bot: "demos", text: "/resume 139", soul: "" }] : [],
       );
     } finally {
       finishRefresh();
@@ -288,19 +417,41 @@ test.each(["same", "newer", "approval", "different evidence", "switched back"])(
 );
 
 test("a saved checkpoint does not replace the turn to resume", async () => {
+  const checkpointedDetail: DemosTaskDetail = {
+    job: JOB,
+    bot: "demos",
+    owner: ME,
+    scope: "self",
+    role: "general",
+    state: "stopped",
+    ask: "Draft a brief",
+    steps: 2,
+    tokens: 12,
+    plan: [],
+    checkpoints: [{ seq: 1, label: "Draft saved", createdAt: NOW + 1, bytes: 100 }],
+    deliverables: [],
+    events: [],
+    entries: eventsToEntries([
+      { seq: 1, at: NOW - 500, kind: "user", data: JSON.stringify({ text: "Draft a brief" }) },
+      { seq: 2, at: NOW - 100, kind: "assistant", data: JSON.stringify({ text: "Drafting the brief." }) },
+      { seq: 3, at: NOW, kind: "stopped", data: JSON.stringify({ reason: "stopped by user" }) },
+      { seq: 4, at: NOW + 1, kind: "checkpoint", data: '{"label":"Draft saved"}' },
+    ]),
+    createdAt: NOW - 500,
+    updatedAt: NOW + 1,
+  };
+  expect(recoveryFor(checkpointedDetail)).toEqual({ kind: "resume", seq: 3 });
+
   const { device, commands, opened, serviceWrites } = await session(async (call) => {
-    if (call === "get")
-      return interrupted({
-        events: [user, progress, stopped, { seq: 4, at: NOW + 1, kind: "checkpoint", data: '{"label":"Draft saved"}' }],
-      });
-    if (call === "say") return { job: JOB, state: "queued" };
+    if (call === "threads-get") return interrupted();
+    if (call === "threads-send") return { threadId: JOB, state: "running" };
     return {};
   });
   try {
     expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 3 } });
     expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(true);
     expect(serviceWrites().map(({ input }) => input)).toEqual([
-      { requestId: expect.any(String), job: JOB, text: "/resume 3", soul: "", botGrants },
+      { requestId: expect.any(String), threadId: JOB, owner: ME, bot: "demos", text: "/resume 3", soul: "" },
     ]);
   } finally {
     device.dispose();
@@ -310,21 +461,20 @@ test("a saved checkpoint does not replace the turn to resume", async () => {
 test("a lost resume acknowledgement refreshes the same Bot without another write", async () => {
   let sent = false;
   const { device, commands, state, serviceWrites } = await session(async (call) => {
-    if (call === "get")
+    if (call === "threads-get")
       return sent
         ? interrupted({
-            state: "done",
-            text: "Finished",
-            events: [
-              user,
-              progress,
-              stopped,
-              { seq: 4, at: NOW + 1, kind: "user", data: '{"text":"Resume","resumeSeq":3}' },
-              { seq: 5, at: NOW + 2, kind: "done", data: '{"text":"Finished"}' },
+            state: "idle",
+            messages: [
+              userMsg,
+              progressMsg,
+              interruptedMsg,
+              makeWireMessage({ threadId: JOB, seq: 4, role: "user", at: NOW + 1, blocks: [{ kind: "text", text: "/resume 3" }] }),
+              makeWireMessage({ threadId: JOB, seq: 5, role: "bot", at: NOW + 2, blocks: [{ kind: "text", text: "Finished" }] }),
             ],
           })
         : interrupted();
-    if (call === "say") {
+    if (call === "threads-send") {
       sent = true;
       throw new Error("private /resume 3 diagnostics");
     }
@@ -343,8 +493,8 @@ test("a lost resume acknowledgement refreshes the same Bot without another write
 test("a refused resume keeps the task, never exposes technical details and never resends", async () => {
   for (const reason of ["This task has changed. Open it again.", "This task can’t be resumed.", "private /resume 3 diagnostics"]) {
     const { device, commands, state, serviceWrites } = await session(async (call) => {
-      if (call === "get") return interrupted();
-      if (call === "say") throw new Error(reason);
+      if (call === "threads-get") return interrupted();
+      if (call === "threads-send") throw new Error(reason);
       return {};
     });
     try {
@@ -354,7 +504,7 @@ test("a refused resume keeps the task, never exposes technical details and never
           messageKey: reason.startsWith("This task") ? reason : "Couldn’t resume. Check the task and try again.",
         },
       });
-      expect(state().active?.state).toBe("stopped");
+      expect(state().active?.state).toBe("failed");
       expect(serviceWrites()).toHaveLength(1);
     } finally {
       device.dispose();
@@ -363,11 +513,17 @@ test("a refused resume keeps the task, never exposes technical details and never
 });
 
 test("daily access unlocks only at the next UTC midnight after the interruption, even after reopening", async () => {
-  const daily = { ...stopped, data: JSON.stringify({ kind: "daily", reason: DAILY }) };
+  const dailyMsg = makeWireMessage({
+    threadId: JOB,
+    seq: 3,
+    role: "bot",
+    at: NOW,
+    blocks: [{ kind: "error", summary: DAILY, errorKind: "daily" }],
+  });
   for (const now of [MIDNIGHT - 1, MIDNIGHT]) {
     const { device, commands, opened, serviceWrites } = await session(async (call) => {
-      if (call === "get") return interrupted({ stopReason: DAILY, events: [user, progress, daily] });
-      if (call === "say") return { job: JOB, state: "queued" };
+      if (call === "threads-get") return interrupted({ error: DAILY, errorKind: "daily", messages: [userMsg, progressMsg, dailyMsg] });
+      if (call === "threads-send") return { threadId: JOB, state: "running" };
       return {};
     }, now);
     try {
@@ -382,33 +538,140 @@ test("daily access unlocks only at the next UTC midnight after the interruption,
 });
 
 test("resume excludes skipped questions, pending or completed writes, blocked configurations and older partial caches", async () => {
+  const restoredTask: DemosTaskDetail = {
+    job: JOB,
+    bot: "demos",
+    owner: ME,
+    scope: "self",
+    role: "general",
+    state: "stopped",
+    ask: "Draft a brief",
+    steps: 2,
+    tokens: 12,
+    plan: [],
+    checkpoints: [],
+    deliverables: [],
+    events: [],
+    entries: eventsToEntries([
+      { seq: 1, at: NOW - 500, kind: "user", data: '{"text":"Draft a brief"}' },
+      { seq: 2, at: NOW - 100, kind: "assistant", data: '{"text":"Drafting"}' },
+      { seq: 3, at: NOW, kind: "stopped", data: '{"reason":"stopped by user"}' },
+      { seq: 4, at: NOW + 1, kind: "checkpoint", data: '{"restoredSeq":2}' },
+    ]),
+    createdAt: NOW - 500,
+    updatedAt: NOW + 1,
+  };
+  expect(recoveryFor(restoredTask)).toEqual({ kind: "manual" });
+
   for (const item of [
-    interrupted({ events: [user, { ...progress, kind: "approval_res", data: JSON.stringify({ skipped: true, allow: false }) }, stopped] }),
-    interrupted({ events: [user, { ...progress, kind: "approval_req", data: JSON.stringify({ tool: "publish_city_notice" }) }, stopped] }),
     interrupted({
-      events: [user, { ...progress, kind: "approval_res", data: JSON.stringify({ tool: "publish_city_archive", allow: true }) }, stopped],
-    }),
-    interrupted({ events: [user, progress, stopped, { seq: 4, kind: "checkpoint", at: NOW + 1, data: '{"restoredSeq":2}' }] }),
-    interrupted({
-      stopReason: "Your daily assistant access is paused. Contact a coordinator.",
-      events: [
-        user,
-        progress,
-        { ...stopped, data: JSON.stringify({ kind: "daily", reason: "Your daily assistant access is paused. Contact a coordinator." }) },
+      messages: [
+        userMsg,
+        makeWireMessage({
+          threadId: JOB,
+          seq: 2,
+          role: "bot",
+          at: NOW - 100,
+          blocks: [{ kind: "question", questionId: "q1", prompt: "Choose", options: ["A"], status: "expired" }],
+        }),
+        interruptedMsg,
       ],
     }),
-    interrupted({ events: [user, progress], stopReason: "Task stopped." }),
-    interrupted({ events: [stopped] }),
     interrupted({
-      events: [
-        user,
-        { ...progress, kind: "approval_req", data: '{"callId":"publish","tool":"publish_city_notice"}' },
-        { ...progress, seq: 3, kind: "approval_res", data: '{"callId":"question","tool":"ask_owner","allow":true}' },
-        { ...stopped, seq: 4 },
+      messages: [
+        userMsg,
+        makeWireMessage({
+          threadId: JOB,
+          seq: 2,
+          role: "bot",
+          at: NOW - 100,
+          blocks: [
+            {
+              kind: "device_work",
+              workId: "w1",
+              connector: "device",
+              action: "publish_city_notice",
+              summary: "Publish",
+              payloadJson: "{}",
+              status: "pending",
+            },
+          ],
+        }),
+        interruptedMsg,
+      ],
+    }),
+    interrupted({
+      messages: [
+        userMsg,
+        makeWireMessage({
+          threadId: JOB,
+          seq: 2,
+          role: "bot",
+          at: NOW - 100,
+          blocks: [
+            {
+              kind: "device_work",
+              workId: "w2",
+              connector: "device",
+              action: "publish_city_archive",
+              summary: "Archive",
+              payloadJson: "{}",
+              status: "submitted",
+            },
+          ],
+        }),
+        interruptedMsg,
+      ],
+    }),
+    interrupted({
+      error: "Your daily assistant access is paused. Contact a coordinator.",
+      errorKind: "daily",
+      messages: [
+        userMsg,
+        progressMsg,
+        makeWireMessage({
+          threadId: JOB,
+          seq: 3,
+          role: "bot",
+          at: NOW,
+          blocks: [{ kind: "error", summary: "Your daily assistant access is paused. Contact a coordinator.", errorKind: "daily" }],
+        }),
+      ],
+    }),
+    interrupted({ messages: [userMsg, progressMsg] }),
+    interrupted({ messages: [interruptedMsg] }),
+    interrupted({
+      messages: [
+        userMsg,
+        makeWireMessage({
+          threadId: JOB,
+          seq: 2,
+          role: "bot",
+          at: NOW - 100,
+          blocks: [
+            {
+              kind: "device_work",
+              workId: "publish",
+              connector: "device",
+              action: "publish_city_notice",
+              summary: "Publish",
+              payloadJson: "{}",
+              status: "pending",
+            },
+          ],
+        }),
+        makeWireMessage({
+          threadId: JOB,
+          seq: 3,
+          role: "bot",
+          at: NOW - 50,
+          blocks: [{ kind: "question", questionId: "question", prompt: "Ok?", status: "answered", answer: "Yes" }],
+        }),
+        makeWireMessage({ threadId: JOB, seq: 4, role: "bot", at: NOW, blocks: [{ kind: "error", summary: "Run interrupted" }] }),
       ],
     }),
   ]) {
-    const { device, commands, opened, serviceWrites } = await session(async (call) => (call === "get" ? item : {}));
+    const { device, commands, opened, serviceWrites } = await session(async (call) => (call === "threads-get" ? item : {}));
     try {
       expect(opened.ok && opened.data.resumeSeq).toBeUndefined();
       expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(false);
@@ -419,44 +682,46 @@ test("resume excludes skipped questions, pending or completed writes, blocked co
   }
 });
 
-test("resume binds late, checkpointed delivery after a timeout to the last observed event", async () => {
+test("resume binds late, checkpointed delivery after a timeout to the last observed event", () => {
   const archive = {
     id: "draft",
-    kind: "archive_batch",
+    kind: "archive_batch" as const,
     title: "Talk",
     summary: "",
     body: JSON.stringify({ markdown: "Transcript" }),
     createdAt: NOW,
+    blobs: [],
   };
   const checkpoint = { seq: 2, label: "Draft", createdAt: NOW + 4, bytes: 200 };
-  const events = [
-    user,
-    progress,
-    { ...stopped, data: '{"reason":"wall time limit reached"}' },
-    { seq: 4, at: NOW + 1, kind: "plan", data: "{}" },
-    { seq: 5, at: NOW + 2, kind: "deliverable", data: JSON.stringify(archive) },
-    { seq: 6, at: NOW + 4, kind: "checkpoint", data: JSON.stringify(checkpoint) },
-    { seq: 7, at: NOW + 5, kind: "plan", data: "{}" },
-  ];
-  const detail = interrupted({
-    events,
-    deliverables: [archive],
-    checkpoints: [checkpoint],
+  const detail: DemosTaskDetail = {
+    job: JOB,
+    bot: "demos",
+    owner: ME,
+    scope: "self",
+    role: "general",
+    state: "stopped",
+    ask: "Draft a brief",
+    steps: 2,
+    tokens: 12,
     stopReason: "This turn reached its time limit. Send a new message with a smaller step.",
-  });
-  const { device, commands, opened, serviceWrites } = await session(async (call) =>
-    call === "get" ? detail : call === "say" ? { job: JOB, state: "queued" } : {},
-  );
-  try {
-    expect(opened).toMatchObject({ ok: true, data: { resumeSeq: 7 } });
-    expect((await commands.resume.run({ job: JOB, seq: 3 })).ok).toBe(false);
-    expect((await commands.resume.run({ job: JOB, seq: 7 })).ok).toBe(true);
-    expect(serviceWrites().map((write) => write.input)).toEqual([
-      { requestId: expect.any(String), job: JOB, text: "/resume 7", soul: "", botGrants },
-    ]);
-  } finally {
-    device.dispose();
-  }
+    plan: [],
+    checkpoints: [checkpoint],
+    deliverables: [archive],
+    events: [],
+    entries: eventsToEntries([
+      { seq: 1, at: NOW - 500, kind: "user", data: JSON.stringify({ text: "Draft a brief", attachments: ["notes.md"] }) },
+      { seq: 2, at: NOW - 100, kind: "assistant", data: JSON.stringify({ text: "Drafting the brief." }) },
+      { seq: 3, at: NOW, kind: "stopped", data: '{"reason":"wall time limit reached"}' },
+      { seq: 4, at: NOW + 1, kind: "plan", data: "{}" },
+      { seq: 5, at: NOW + 2, kind: "deliverable", data: JSON.stringify(archive) },
+      { seq: 6, at: NOW + 4, kind: "checkpoint", data: JSON.stringify(checkpoint) },
+      { seq: 7, at: NOW + 5, kind: "plan", data: "{}" },
+    ]),
+    createdAt: NOW - 500,
+    updatedAt: NOW + 5,
+  };
+  expect(savedTimeoutDraft(detail, true)?.id).toBe("draft");
+  expect(recoveryFor(detail)).toEqual({ kind: "resume", seq: 7 });
 });
 
 test("a reopened stopped conversation reads only the deck belonging to its own draft", async () => {
@@ -470,7 +735,9 @@ test("a reopened stopped conversation reads only the deck belonging to its own d
     createdAt: NOW,
     blobs: [deck, { ...deck, cid: "text", mime: "text/markdown" }],
   };
-  const { device, serviceWrites } = await session(async (call) => (call === "get" ? interrupted({ deliverables: [draft] }) : {}));
+  const { device, serviceWrites } = await session(async (call) =>
+    call === "threads-get" ? interrupted({ state: "stopped", deliverables: [draft] }) : {},
+  );
   try {
     const model = device.model<DemosModel>("demos");
     const read = vi.spyOn(device.ctx.files, "read").mockResolvedValue(new Uint8Array([1, 2, 3]));
@@ -499,7 +766,7 @@ test("Save Draft in the original conversation renders its bound deck and request
   const calls: string[] = [];
   let peer: PeerBusServices | undefined;
   const { device, commands, serviceWrites } = await session(
-    async (call) => (call === "get" ? interrupted({ deliverables: [draft] }) : {}),
+    async (call) => (call === "threads-get" ? interrupted({ state: "stopped", deliverables: [draft] }) : {}),
     NOW,
     createPeerCommandBus(() => peer!, {
       fallback: {

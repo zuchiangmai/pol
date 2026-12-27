@@ -5,9 +5,11 @@ import type { CodemodeGlobal } from "@earendil-works/pi-durable/codemode";
 import { McpClient, type Tool as McpTool, type McpTransport, StdioTransport, StreamableHttpTransport } from "@earendil-works/pi-mcp";
 import { fromHex, multikeyToDidKey, randomSecretKey, secretKeySigner, toHex, utf8 } from "@pol/zu";
 import { redactKeptToolText } from "rakazo-context";
-import type { ConversationScope, MessageBlock } from "./collab.ts";
+import type { ConversationScope, MessageBlock, SqliteWriteGate } from "./collab.ts";
 import { type HttpFetchNet, httpFetch } from "./http-fetch.ts";
 import type { AgentSecretVault } from "./vm-pool.ts";
+
+export const DEVICE_WORK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface AgentIdentity {
   readonly agentDid: string;
@@ -78,8 +80,9 @@ export interface DemosDeviceWorkRecord {
   readonly action: string;
   readonly summary: string;
   readonly payloadJson: string;
-  readonly status: "pending" | "submitted" | "declined";
+  readonly status: "pending" | "submitted" | "declined" | "expired" | "sign_failed";
   readonly signedPayloadJson?: string;
+  readonly errorReason?: string;
   readonly result?: DeviceWorkResult;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -127,6 +130,11 @@ const INTERRUPTED: DeviceWorkResult = {
   ok: false,
   text: "The server stopped while this ran, so it may or may not have taken effect. Check before you try it again.",
 };
+const SUPERSEDED_APPROVAL: JsonValue = {
+  status: "superseded",
+  superseded: true,
+  reason: "A newer message from the owner arrived before this approval was created, so this outdated action was skipped.",
+};
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -150,8 +158,14 @@ export class ToolGate {
     updater: (b: MessageBlock) => MessageBlock,
   ) => void;
   readonly #onSigned: ((item: DemosDeviceWorkRecord, signedPayloadJson: string) => Promise<DeviceWorkResult>) | undefined;
+  readonly #onCommitDecision: ((item: DemosDeviceWorkRecord) => void) | undefined;
   readonly #onDecided: (item: DemosDeviceWorkRecord) => Promise<void> | void;
+  readonly #captureTurnRevision: ((scope: CallerScope) => number) | undefined;
+  readonly #hasUnconsumedRevision: ((scope: CallerScope) => Promise<boolean>) | undefined;
+  readonly #isTurnSuperseded: ((scope: CallerScope, startedRevision: number) => boolean) | undefined;
   readonly #httpNet: HttpFetchNet | undefined;
+  readonly #writeGate: SqliteWriteGate | undefined;
+  readonly #now: () => number;
 
   constructor(opts: {
     db: DatabaseSync;
@@ -159,16 +173,28 @@ export class ToolGate {
     appendThreadBlock: (threadId: string, ownerId: string, botId: string, block: MessageBlock) => void;
     updateThreadBlock: (threadId: string, predicate: (b: MessageBlock) => boolean, updater: (b: MessageBlock) => MessageBlock) => void;
     onSigned?: (item: DemosDeviceWorkRecord, signedPayloadJson: string) => Promise<DeviceWorkResult>;
+    onCommitDecision?: (item: DemosDeviceWorkRecord) => void;
     onDecided?: (item: DemosDeviceWorkRecord) => Promise<void> | void;
+    captureTurnRevision?: (scope: CallerScope) => number;
+    hasUnconsumedRevision?: (scope: CallerScope) => Promise<boolean>;
+    isTurnSuperseded?: (scope: CallerScope, startedRevision: number) => boolean;
     httpNet?: HttpFetchNet;
+    writeGate?: SqliteWriteGate;
+    now?: () => number;
   }) {
     this.#db = opts.db;
     this.#vault = opts.vault;
     this.#appendThreadBlock = opts.appendThreadBlock;
     this.#updateThreadBlock = opts.updateThreadBlock;
     this.#onSigned = opts.onSigned;
+    this.#onCommitDecision = opts.onCommitDecision;
     this.#onDecided = opts.onDecided ?? (() => undefined);
+    this.#captureTurnRevision = opts.captureTurnRevision;
+    this.#hasUnconsumedRevision = opts.hasUnconsumedRevision;
+    this.#isTurnSuperseded = opts.isTurnSuperseded;
     this.#httpNet = opts.httpNet;
+    this.#writeGate = opts.writeGate;
+    this.#now = opts.now ?? Date.now;
     this.#db.exec(`
       CREATE TABLE IF NOT EXISTS demos_device_works (
         work_id TEXT PRIMARY KEY,
@@ -314,6 +340,7 @@ export class ToolGate {
     scope: CallerScope;
     approved?: boolean;
   }): Promise<JsonValue> {
+    const startedRevision = this.#captureTurnRevision?.(opts.scope) ?? 0;
     const { entry, client } = await this.#connectServer(opts.server);
     if (!entry.tools) {
       entry.tools = await client.listTools();
@@ -329,14 +356,18 @@ export class ToolGate {
     const asks = entry.spec.requireGrantForWrites === true || (!opts.scope.forOwner && !decidesItself);
 
     if (!isReadOnly && asks && !localGranted) {
-      return this.#askOwner(opts.scope, {
-        connector: opts.server,
-        action: opts.tool,
-        summary: `Authorize ${opts.server}/${opts.tool}`,
-        payload: { server: opts.server, tool: opts.tool, args: opts.args, agentDid: identity.agentDid },
-        requested: call,
-        call,
-      });
+      return await this.#askOwner(
+        opts.scope,
+        {
+          connector: opts.server,
+          action: opts.tool,
+          summary: `Authorize ${opts.server}/${opts.tool}`,
+          payload: { server: opts.server, tool: opts.tool, args: opts.args, agentDid: identity.agentDid },
+          requested: call,
+          call,
+        },
+        startedRevision,
+      );
     }
 
     const timestamp = Date.now();
@@ -392,15 +423,19 @@ export class ToolGate {
       if (opts.approved) return { ok: false, error: `${opts.server}/${opts.tool} asked for approval again after it was given.` };
       const reqObj = reqDevice as { summary?: unknown; payload?: unknown; args?: unknown; signature?: unknown };
       const args = reqObj.args && typeof reqObj.args === "object" ? (reqObj.args as Record<string, unknown>) : opts.args;
-      return this.#askOwner(opts.scope, {
-        connector: opts.server,
-        action: opts.tool,
-        summary: typeof reqObj.summary === "string" ? reqObj.summary : `Sign or approve ${opts.server}/${opts.tool}`,
-        payload: reqObj.payload ?? { server: opts.server, tool: opts.tool, args: opts.args, agentDid: identity.agentDid },
-        requested: call,
-        call: { ...call, args },
-        needsSignature: reqObj.signature === true,
-      });
+      return await this.#askOwner(
+        opts.scope,
+        {
+          connector: opts.server,
+          action: opts.tool,
+          summary: typeof reqObj.summary === "string" ? reqObj.summary : `Sign or approve ${opts.server}/${opts.tool}`,
+          payload: reqObj.payload ?? { server: opts.server, tool: opts.tool, args: opts.args, agentDid: identity.agentDid },
+          requested: call,
+          call: { ...call, args },
+          needsSignature: reqObj.signature === true,
+        },
+        startedRevision,
+      );
     }
 
     if (result.isError) {
@@ -423,7 +458,7 @@ export class ToolGate {
     };
   }
 
-  #askOwner(
+  async #askOwner(
     scope: CallerScope,
     ask: {
       connector: string;
@@ -434,13 +469,23 @@ export class ToolGate {
       call: GatedCall;
       needsSignature?: boolean;
     },
-  ): JsonValue {
-    const requestKey = createHash("sha256").update(JSON.stringify(ask.requested)).digest("hex");
-    const pending = this.#db
-      .prepare("SELECT * FROM demos_device_works WHERE conversation_id = ? AND request_key = ? AND status = 'pending' LIMIT 1")
-      .get(scope.conversationId, requestKey) as Record<string, unknown> | undefined;
-    const work = pending ? mapDeviceWorkRow(pending) : this.#createDeviceWork(scope, { ...ask, requestKey });
-    return { status: "pending_device_work", workId: work.workId, summary: work.summary };
+    startedRevision: number,
+  ): Promise<JsonValue> {
+    if (await this.#hasUnconsumedRevision?.(scope)) {
+      return SUPERSEDED_APPROVAL;
+    }
+    return await this.#runWrite(() => {
+      if (this.#isTurnSuperseded?.(scope, startedRevision)) {
+        return SUPERSEDED_APPROVAL;
+      }
+      this.expireStaleDeviceWork({ threadId: scope.threadId });
+      const requestKey = createHash("sha256").update(JSON.stringify(ask.requested)).digest("hex");
+      const pending = this.#db
+        .prepare("SELECT * FROM demos_device_works WHERE conversation_id = ? AND request_key = ? AND status = 'pending' LIMIT 1")
+        .get(scope.conversationId, requestKey) as Record<string, unknown> | undefined;
+      const work = pending ? mapDeviceWorkRow(pending) : this.#createDeviceWork(scope, { ...ask, requestKey });
+      return { status: "pending_device_work", workId: work.workId, summary: work.summary };
+    });
   }
 
   #createDeviceWork(
@@ -456,7 +501,7 @@ export class ToolGate {
     },
   ): DemosDeviceWorkRecord {
     const workId = `dw_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
-    const now = Date.now();
+    const now = this.#now();
     const payloadJson = JSON.stringify(opts.payload ?? {});
     this.#db
       .prepare(
@@ -499,17 +544,141 @@ export class ToolGate {
     return work;
   }
 
+  async #runWrite<T>(work: () => T): Promise<T> {
+    if (this.#writeGate) return await this.#writeGate(work);
+    this.#db.exec("SAVEPOINT demos_tool_gate_tx");
+    try {
+      const result = work();
+      this.#db.exec("RELEASE SAVEPOINT demos_tool_gate_tx");
+      return result;
+    } catch (err) {
+      this.#db.exec("ROLLBACK TO SAVEPOINT demos_tool_gate_tx; RELEASE SAVEPOINT demos_tool_gate_tx");
+      throw err;
+    }
+  }
+
+  expireStaleDeviceWork(opts?: { readonly threadId?: string; readonly now?: number; readonly ttlMs?: number }): DemosDeviceWorkRecord[] {
+    const now = opts?.now ?? this.#now();
+    const cutoff = now - (opts?.ttlMs ?? DEVICE_WORK_TTL_MS);
+    const rows = (
+      opts?.threadId
+        ? this.#db
+            .prepare("SELECT * FROM demos_device_works WHERE thread_id = ? AND status = 'pending' AND created_at <= ?")
+            .all(opts.threadId, cutoff)
+        : this.#db.prepare("SELECT * FROM demos_device_works WHERE status = 'pending' AND created_at <= ?").all(cutoff)
+    ) as Record<string, unknown>[];
+    if (rows.length === 0) return [];
+    const expired = rows.map(mapDeviceWorkRow);
+    this.#db.exec("SAVEPOINT demos_expire_dw");
+    try {
+      for (const work of expired) {
+        this.#db
+          .prepare(
+            "UPDATE demos_device_works SET status = 'expired', reported = 1, updated_at = ? WHERE work_id = ? AND status = 'pending'",
+          )
+          .run(now, work.workId);
+        this.#showDecision(work, "expired");
+      }
+      this.#db.exec("RELEASE SAVEPOINT demos_expire_dw");
+    } catch (err) {
+      this.#db.exec("ROLLBACK TO SAVEPOINT demos_expire_dw; RELEASE SAVEPOINT demos_expire_dw");
+      throw err;
+    }
+    return expired.map((w) => ({ ...w, status: "expired", updatedAt: now }));
+  }
+
+  hasStalePendingDeviceWork(threadId?: string, now = this.#now(), ttlMs = DEVICE_WORK_TTL_MS): boolean {
+    const cutoff = now - ttlMs;
+    const row = threadId
+      ? this.#db
+          .prepare("SELECT 1 FROM demos_device_works WHERE thread_id = ? AND status = 'pending' AND created_at <= ? LIMIT 1")
+          .get(threadId, cutoff)
+      : this.#db.prepare("SELECT 1 FROM demos_device_works WHERE status = 'pending' AND created_at <= ? LIMIT 1").get(cutoff);
+    return row !== undefined;
+  }
+
   listPendingDeviceWork(ownerId: string, threadId?: string): DemosDeviceWorkRecord[] {
+    const cutoff = this.#now() - DEVICE_WORK_TTL_MS;
     const rows = (
       threadId
         ? this.#db
-            .prepare("SELECT * FROM demos_device_works WHERE owner_id = ? AND thread_id = ? AND status = 'pending' ORDER BY created_at ASC")
-            .all(ownerId, threadId)
+            .prepare(
+              "SELECT * FROM demos_device_works WHERE owner_id = ? AND thread_id = ? AND status = 'pending' AND created_at > ? ORDER BY created_at ASC",
+            )
+            .all(ownerId, threadId, cutoff)
         : this.#db
-            .prepare("SELECT * FROM demos_device_works WHERE owner_id = ? AND status = 'pending' ORDER BY created_at ASC")
-            .all(ownerId)
+            .prepare(
+              "SELECT * FROM demos_device_works WHERE owner_id = ? AND status = 'pending' AND created_at > ? ORDER BY created_at ASC",
+            )
+            .all(ownerId, cutoff)
     ) as Record<string, unknown>[];
     return rows.map(mapDeviceWorkRow);
+  }
+
+  listMatchingPendingDeviceWork(opts: {
+    readonly threadId: string;
+    readonly targets: readonly { readonly ownerId: string; readonly botId: string }[];
+    readonly now?: number;
+  }): {
+    readonly pending: DemosDeviceWorkRecord[];
+    readonly signingInProgress: DemosDeviceWorkRecord[];
+  } {
+    if (opts.targets.length === 0) return { pending: [], signingInProgress: [] };
+    const now = opts.now ?? this.#now();
+    const cutoff = now - DEVICE_WORK_TTL_MS;
+    const seen = new Set<string>();
+    const pending: DemosDeviceWorkRecord[] = [];
+    const signingInProgress: DemosDeviceWorkRecord[] = [];
+    const pendingStmt = this.#db.prepare(
+      `SELECT * FROM demos_device_works
+       WHERE thread_id = ? AND owner_id = ? AND bot_id = ? AND status = 'pending' AND created_at > ?
+       ORDER BY created_at ASC`,
+    );
+    const signingStmt = this.#db.prepare(
+      `SELECT * FROM demos_device_works
+       WHERE thread_id = ? AND owner_id = ? AND bot_id = ? AND status = 'submitted' AND needs_signature = 1 AND result_json IS NULL
+       ORDER BY created_at ASC`,
+    );
+    for (const target of opts.targets) {
+      const key = JSON.stringify([target.ownerId, target.botId]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (const row of pendingStmt.all(opts.threadId, target.ownerId, target.botId, cutoff) as Record<string, unknown>[]) {
+        pending.push(mapDeviceWorkRow(row));
+      }
+      for (const row of signingStmt.all(opts.threadId, target.ownerId, target.botId) as Record<string, unknown>[]) {
+        signingInProgress.push(mapDeviceWorkRow(row));
+      }
+    }
+    return { pending, signingInProgress };
+  }
+
+  #applyDeclineInTx(asked: DemosDeviceWorkRecord, now: number): DemosDeviceWorkRecord | undefined {
+    const claimed = this.#db
+      .prepare(
+        "UPDATE demos_device_works SET status = 'declined', signed_payload_json = NULL, updated_at = ? WHERE work_id = ? AND status = 'pending'",
+      )
+      .run(now, asked.workId);
+    if (claimed.changes === 0) return undefined;
+    this.#showDecision(asked, "declined");
+    const declined = this.#work(asked.workId);
+    if (this.#onCommitDecision) {
+      this.#db.prepare("UPDATE demos_device_works SET reported = 1 WHERE work_id = ?").run(asked.workId);
+      this.#onCommitDecision(declined);
+    }
+    return declined;
+  }
+
+  /**
+   * Declines a single non-expired pending device work synchronously inside the caller's active SQLite write transaction.
+   * Updates the card block, marks reported when `#onCommitDecision` enqueues the decision dispatch, and leaves waking to the caller.
+   */
+  declinePendingDeviceWorkSync(workId: string, now = this.#now()): DemosDeviceWorkRecord | undefined {
+    const asked = this.getDeviceWork(workId);
+    if (asked?.status !== "pending" || now - asked.createdAt >= DEVICE_WORK_TTL_MS) {
+      return undefined;
+    }
+    return this.#applyDeclineInTx(asked, now);
   }
 
   expireThreadPendingDeviceWork(threadId: string): number {
@@ -518,7 +687,7 @@ export class ToolGate {
       unknown
     >[];
     if (rows.length === 0) return 0;
-    const now = Date.now();
+    const now = this.#now();
     this.#db
       .prepare("UPDATE demos_device_works SET status = 'declined', reported = 1, updated_at = ? WHERE thread_id = ? AND status = 'pending'")
       .run(now, threadId);
@@ -540,32 +709,94 @@ export class ToolGate {
    */
   async submitDeviceWork(opts: {
     workId: string;
-    approve: boolean;
+    approve?: boolean;
+    outcome?: "approved" | "declined" | "sign_failed";
     signedPayloadJson?: string;
     grantScope?: string;
     actorId?: string;
+    errorReason?: string;
   }): Promise<DemosDeviceWorkRecord> {
-    const asked = this.#work(opts.workId);
-    if (opts.approve && asked.needsSignature && asked.status === "pending" && !opts.signedPayloadJson) {
-      throw new Error("This needs a signature made on the owner's own device. Nothing was published.");
+    const resolvedOutcome = opts.outcome ?? (opts.approve ? "approved" : "declined");
+    const decision: "submitted" | "declined" | "sign_failed" =
+      resolvedOutcome === "approved" ? "submitted" : resolvedOutcome === "sign_failed" ? "sign_failed" : "declined";
+    const claimResult = await this.#runWrite(() => {
+      const initial = this.#work(opts.workId);
+      const now = this.#now();
+      if (initial.status === "pending" && now - initial.createdAt >= DEVICE_WORK_TTL_MS) {
+        this.expireStaleDeviceWork({ threadId: initial.threadId, now });
+      }
+      const asked = this.#work(opts.workId);
+      if (asked.status === "expired") {
+        return { kind: "expired" as const, work: asked };
+      }
+      if (decision === "submitted" && asked.needsSignature && asked.status === "pending" && !opts.signedPayloadJson) {
+        throw new Error("This needs a signature made on the owner's own device. Nothing was published.");
+      }
+      if (decision === "declined") {
+        const declined = this.#applyDeclineInTx(asked, now);
+        if (declined) {
+          return { kind: "settled" as const, work: declined };
+        }
+        const decided = this.#work(opts.workId);
+        if (decided.status === "expired") return { kind: "expired" as const, work: decided };
+        if (decided.status !== decision) {
+          const label = decided.status === "sign_failed" ? "failed to sign" : "approved";
+          throw new Error(`This was already ${label}.`);
+        }
+        return { kind: "already" as const, work: decided };
+      }
+      const claimed = this.#db
+        .prepare(
+          "UPDATE demos_device_works SET status = ?, signed_payload_json = ?, updated_at = ? WHERE work_id = ? AND status = 'pending'",
+        )
+        .run(decision, opts.signedPayloadJson ?? null, now, opts.workId);
+      if (claimed.changes === 0) {
+        const decided = this.#work(opts.workId);
+        if (decided.status === "expired") return { kind: "expired" as const, work: decided };
+        if (decided.status !== decision) {
+          const label = decided.status === "declined" ? "declined" : decided.status === "sign_failed" ? "failed to sign" : "approved";
+          throw new Error(`This was already ${label}.`);
+        }
+        return { kind: "already" as const, work: decided };
+      }
+      if (decision === "sign_failed") {
+        const reason = opts.errorReason?.trim() || "Device signing failed.";
+        this.#saveResult(opts.workId, { ok: false, text: reason });
+        this.#showDecision(asked, "sign_failed", reason);
+        const failed = this.#work(opts.workId);
+        if (this.#onCommitDecision) {
+          this.#db.prepare("UPDATE demos_device_works SET reported = 1 WHERE work_id = ?").run(opts.workId);
+          this.#onCommitDecision(failed);
+        }
+        return { kind: "settled" as const, work: failed };
+      }
+      if (!asked.needsSignature) this.#showDecision(asked, "submitted");
+      return { kind: "approved" as const, work: asked };
+    });
+
+    if (claimResult.kind === "expired") {
+      throw new Error("This request expired after 7 days without a decision.");
     }
-    const decision = opts.approve ? "submitted" : "declined";
-    const claimed = this.#db
-      .prepare("UPDATE demos_device_works SET status = ?, signed_payload_json = ?, updated_at = ? WHERE work_id = ? AND status = 'pending'")
-      .run(decision, opts.signedPayloadJson ?? null, Date.now(), opts.workId);
-    if (claimed.changes === 0) {
-      const decided = this.#work(opts.workId);
-      if (decided.status !== decision) throw new Error(`This was already ${decided.status === "declined" ? "declined" : "approved"}.`);
-      return decided;
+    if (claimResult.kind === "already") return claimResult.work;
+    if (claimResult.kind === "settled") {
+      if (this.#onCommitDecision) {
+        await Promise.resolve(this.#onDecided(claimResult.work)).catch(() => undefined);
+      } else {
+        await this.#report(opts.workId).catch(() => undefined);
+      }
+      return this.#work(opts.workId);
     }
 
-    if (!asked.needsSignature) this.#showDecision(asked, decision);
-    if (opts.approve) {
-      const result = await this.#runApproved(asked, opts.actorId ?? asked.ownerId, opts.signedPayloadJson);
-      if (asked.needsSignature && !result.ok) {
+    const asked = claimResult.work;
+    const result = await this.#runApproved(asked, opts.actorId ?? asked.ownerId, opts.signedPayloadJson);
+    if (asked.needsSignature && !result.ok) {
+      await this.#runWrite(() => {
         this.#reopen(opts.workId);
-        throw new Error(result.text);
-      }
+      });
+      throw new Error(result.text);
+    }
+
+    const finalized = await this.#runWrite(() => {
       this.#saveResult(opts.workId, result);
       if (opts.grantScope) {
         this.grantCapability({
@@ -576,17 +807,28 @@ export class ToolGate {
           ...(opts.signedPayloadJson ? { proofJson: opts.signedPayloadJson } : {}),
         });
       }
+      if (asked.needsSignature) this.#showDecision(asked, "submitted");
+      const current = this.#work(opts.workId);
+      if (this.#onCommitDecision) {
+        this.#db.prepare("UPDATE demos_device_works SET reported = 1 WHERE work_id = ?").run(opts.workId);
+        this.#onCommitDecision(current);
+      }
+      return current;
+    });
+
+    if (this.#onCommitDecision) {
+      await Promise.resolve(this.#onDecided(finalized)).catch(() => undefined);
+    } else {
+      await this.#report(opts.workId).catch(() => undefined);
     }
-    if (asked.needsSignature) this.#showDecision(asked, decision);
-    await this.#report(opts.workId).catch(() => undefined);
     return this.#work(opts.workId);
   }
 
-  #showDecision(work: DemosDeviceWorkRecord, status: "submitted" | "declined"): void {
+  #showDecision(work: DemosDeviceWorkRecord, status: "submitted" | "declined" | "expired" | "sign_failed", errorReason?: string): void {
     this.#updateThreadBlock(
       work.threadId,
       (b) => b.kind === "device_work" && b.workId === work.workId,
-      (b) => (b.kind === "device_work" ? { ...b, status } : b),
+      (b) => (b.kind === "device_work" ? { ...b, status, ...(errorReason !== undefined ? { errorReason } : {}) } : b),
     );
   }
 
@@ -612,13 +854,13 @@ export class ToolGate {
   #saveResult(workId: string, result: DeviceWorkResult): void {
     this.#db
       .prepare("UPDATE demos_device_works SET result_json = ?, updated_at = ? WHERE work_id = ?")
-      .run(JSON.stringify(result), Date.now(), workId);
+      .run(JSON.stringify(result), this.#now(), workId);
   }
 
   #reopen(workId: string): void {
     this.#db
       .prepare("UPDATE demos_device_works SET status = 'pending', signed_payload_json = NULL, updated_at = ? WHERE work_id = ?")
-      .run(Date.now(), workId);
+      .run(this.#now(), workId);
   }
 
   async #report(workId: string): Promise<void> {
@@ -631,20 +873,39 @@ export class ToolGate {
    * delivered twice without harm, so that one waits for the owner again.
    */
   async recoverDeviceWork(): Promise<void> {
-    const rows = this.#db
-      .prepare("SELECT * FROM demos_device_works WHERE status != 'pending' AND reported = 0 ORDER BY updated_at")
-      .all() as Record<string, unknown>[];
-    for (const work of rows.map(mapDeviceWorkRow)) {
-      if (work.status === "pending") continue;
-      if (work.status === "submitted" && !work.result) {
-        if (work.needsSignature) {
-          this.#reopen(work.workId);
-          continue;
+    const readyToWake = await this.#runWrite(() => {
+      this.expireStaleDeviceWork();
+      const rows = this.#db
+        .prepare(
+          "SELECT * FROM demos_device_works WHERE status IN ('submitted', 'declined', 'sign_failed') AND reported = 0 ORDER BY updated_at",
+        )
+        .all() as Record<string, unknown>[];
+      const toWake: DemosDeviceWorkRecord[] = [];
+      for (const work of rows.map(mapDeviceWorkRow)) {
+        if (work.status === "pending" || work.status === "expired") continue;
+        if (work.status === "submitted" && !work.result) {
+          if (work.needsSignature) {
+            this.#reopen(work.workId);
+            continue;
+          }
+          this.#saveResult(work.workId, INTERRUPTED);
         }
-        this.#saveResult(work.workId, INTERRUPTED);
+        this.#showDecision(work, work.status, work.errorReason);
+        const current = this.#work(work.workId);
+        if (this.#onCommitDecision) {
+          this.#db.prepare("UPDATE demos_device_works SET reported = 1 WHERE work_id = ?").run(work.workId);
+          this.#onCommitDecision(current);
+        }
+        toWake.push(current);
       }
-      this.#showDecision(work, work.status);
-      await this.#report(work.workId);
+      return toWake;
+    });
+    for (const work of readyToWake) {
+      if (this.#onCommitDecision) {
+        await Promise.resolve(this.#onDecided(work)).catch(() => undefined);
+      } else {
+        await this.#report(work.workId);
+      }
     }
   }
 
@@ -755,7 +1016,8 @@ export class ToolGate {
     return [mcpGlobal, httpFetchGlobal];
   }
 
-  #fetchOrAsk(request: HttpCall, scope: CallerScope): Promise<JsonValue> | JsonValue {
+  async #fetchOrAsk(request: HttpCall, scope: CallerScope): Promise<JsonValue> {
+    const startedRevision = this.#captureTurnRevision?.(scope) ?? 0;
     let origin: string;
     try {
       origin = new URL(request.url).origin;
@@ -769,14 +1031,18 @@ export class ToolGate {
     if (!asks || granted) return this.#runHttp(request, scope);
     if (request.secretEnvName !== undefined && this.#secret(request.secretEnvName, scope) === undefined) return missingSecret(request);
     const call: GatedCall = { kind: "http", request };
-    return this.#askOwner(scope, {
-      connector: HTTP_CONNECTOR,
-      action: origin,
-      summary: `${request.method} ${request.url}${keyed ? ` with ${request.secretEnvName}` : ""}`,
-      payload: request,
-      requested: call,
-      call,
-    });
+    return await this.#askOwner(
+      scope,
+      {
+        connector: HTTP_CONNECTOR,
+        action: origin,
+        summary: `${request.method} ${request.url}${keyed ? ` with ${request.secretEnvName}` : ""}`,
+        payload: request,
+        requested: call,
+        call,
+      },
+      startedRevision,
+    );
   }
 
   #secret(name: string, scope: Pick<ConversationScope, "ownerId" | "botId">): string | undefined {
@@ -840,7 +1106,9 @@ function missingSecret(request: HttpCall): JsonValue {
 
 function mapDeviceWorkRow(r: Record<string, unknown>): DemosDeviceWorkRecord {
   const st = String(r.status);
-  const status: "pending" | "submitted" | "declined" = st === "submitted" ? "submitted" : st === "declined" ? "declined" : "pending";
+  const status: DemosDeviceWorkRecord["status"] =
+    st === "submitted" || st === "declined" || st === "expired" || st === "sign_failed" ? st : "pending";
+  const result = typeof r.result_json === "string" ? (JSON.parse(r.result_json) as DeviceWorkResult) : undefined;
   return {
     workId: String(r.work_id),
     ownerId: String(r.owner_id),
@@ -855,7 +1123,8 @@ function mapDeviceWorkRow(r: Record<string, unknown>): DemosDeviceWorkRecord {
     payloadJson: String(r.payload_json),
     status,
     ...(typeof r.signed_payload_json === "string" ? { signedPayloadJson: r.signed_payload_json } : {}),
-    ...(typeof r.result_json === "string" ? { result: JSON.parse(r.result_json) as DeviceWorkResult } : {}),
+    ...(status === "sign_failed" && result?.text ? { errorReason: result.text } : {}),
+    ...(result !== undefined ? { result } : {}),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   };

@@ -177,7 +177,7 @@ export function gardenActions(
   const connected = (snap: DemosSnapshot) =>
     snap.me &&
     snap.city &&
-    snap.canManageCity &&
+    (snap.canUseAssistant || snap.canManageCity) &&
     resolveBotConnectedPlugins(snap.activeBot, snap.plugins, snap.disabledPlugins).includes("garden");
   function site(ref: DemosDraftRef) {
     const snap = snapshot();

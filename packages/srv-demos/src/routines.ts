@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { loadSkillCatalog, manifest, parseSkill, type SkillManifestEntry } from "agents/skills";
 import { Cron } from "croner";
 import { buildSkillMd, parseSkillMd } from "rakazo-context/agent-skill";
-import type { DemosThreadState } from "./collab.ts";
+import type { DemosThreadState, DemosTriggerKind, SqliteWriteGate } from "./collab.ts";
 import { formatSenderHeader } from "./senders.ts";
 import { wrapUntrustedDataFence } from "./tool-gate.ts";
 
@@ -65,32 +65,48 @@ function checkSchedule(schedule: string, timezone: string): void {
   if (!next) throw new Error(`Schedule "${schedule}" (${timezone}) has no next run.`);
 }
 
+export interface RoutineTurnSubmission {
+  readonly ownerId: string;
+  readonly botId: string;
+  readonly prompt: string;
+  readonly requestId: string;
+  readonly triggerKind?: DemosTriggerKind;
+  readonly originKind?: string;
+  readonly originRoutineId?: string;
+  readonly originTriggerJson?: string;
+  readonly threadId?: string;
+}
+
 export class RoutineAndSkillManager {
   readonly #db: DatabaseSync;
   readonly #builtins = new Map<string, { name: string; summary: string; body: string; markdown: string; steps: string[] }>();
   readonly #crons = new Map<string, Cron>();
   readonly #onCustomSkillSaved: ((ownerId: string, botId: string, slug: string, markdown: string) => void) | undefined;
-  readonly #submitRoutineTurn: (req: {
-    ownerId: string;
-    botId: string;
-    prompt: string;
-    requestId: string;
-  }) => Promise<{ threadId: string; state: DemosThreadState }>;
+  readonly #submitRoutineTurn: (req: RoutineTurnSubmission) => Promise<{ threadId: string; state: DemosThreadState }>;
+  readonly #prepareWebhookTurn: ((req: RoutineTurnSubmission) => { threadId: string }) | undefined;
+  readonly #wakeWebhookTurns:
+    | ((requestPrefix: string, targets?: readonly { threadId: string; ownerId: string; botId: string }[]) => Promise<void>)
+    | undefined;
+  readonly #writeGate: SqliteWriteGate | undefined;
+  readonly #now: () => number;
 
   constructor(opts: {
     db: DatabaseSync;
     skillsDir?: string;
     onCustomSkillSaved?: (ownerId: string, botId: string, slug: string, markdown: string) => void;
-    submitRoutineTurn: (req: {
-      ownerId: string;
-      botId: string;
-      prompt: string;
-      requestId: string;
-    }) => Promise<{ threadId: string; state: DemosThreadState }>;
+    submitRoutineTurn: (req: RoutineTurnSubmission) => Promise<{ threadId: string; state: DemosThreadState }>;
+    prepareWebhookTurn?: (req: RoutineTurnSubmission) => { threadId: string };
+    wakeWebhookTurns?: (requestPrefix: string, targets?: readonly { threadId: string; ownerId: string; botId: string }[]) => Promise<void>;
+    writeGate?: SqliteWriteGate;
+    now?: () => number;
   }) {
     this.#db = opts.db;
     this.#onCustomSkillSaved = opts.onCustomSkillSaved;
     this.#submitRoutineTurn = opts.submitRoutineTurn;
+    this.#prepareWebhookTurn = opts.prepareWebhookTurn;
+    this.#wakeWebhookTurns = opts.wakeWebhookTurns;
+    this.#writeGate = opts.writeGate;
+    this.#now = opts.now ?? Date.now;
     this.#db.exec(`
       CREATE TABLE IF NOT EXISTS demos_custom_skills (
         owner_id TEXT NOT NULL,
@@ -341,17 +357,28 @@ export class RoutineAndSkillManager {
     return true;
   }
 
-  async runRoutineNow(ownerId: string, id: string): Promise<{ threadId?: string; state: DemosThreadState; skipped?: boolean }> {
+  async runRoutineNow(
+    ownerId: string,
+    id: string,
+    opts?: { readonly triggerJson?: string; readonly threadId?: string },
+  ): Promise<{ threadId?: string; state: DemosThreadState; skipped?: boolean; reason?: string }> {
     const r = this.getRoutine(id);
-    if (!r || r.ownerId !== ownerId) return { state: "failed", skipped: true };
-    const slotKey = `routine:${r.id}:${Date.now()}`;
+    if (!r || r.ownerId !== ownerId) return { state: "failed", skipped: true, reason: "Routine not found." };
+    const now = this.#now();
+    const slotKey = `routine:${r.id}:${now}`;
+    const originTriggerJson = opts?.triggerJson ?? JSON.stringify({ kind: "manual", routineId: r.id, slotKey, triggeredAt: now });
     const res = await this.#submitRoutineTurn({
       ownerId: r.ownerId,
       botId: r.botId,
       prompt: r.prompt,
       requestId: slotKey,
+      triggerKind: "routine",
+      originKind: "routine",
+      originRoutineId: r.id,
+      originTriggerJson,
+      ...(opts?.threadId ? { threadId: opts.threadId } : {}),
     });
-    this.#db.prepare("UPDATE demos_routines SET last_run_at = ?, last_thread_id = ? WHERE id = ?").run(Date.now(), res.threadId, id);
+    this.#db.prepare("UPDATE demos_routines SET last_run_at = ?, last_thread_id = ? WHERE id = ?").run(this.#now(), res.threadId, id);
     return { threadId: res.threadId, state: res.state };
   }
 
@@ -364,12 +391,83 @@ export class RoutineAndSkillManager {
     payload: unknown;
   }): Promise<{ accepted: boolean; matchedCount: number }> {
     const cleanId = opts.eventId.trim() || `ev_${randomUUID()}`;
+    const prefix = `wh:${cleanId}:`;
+    const payloadText = typeof opts.payload === "string" ? opts.payload : JSON.stringify(opts.payload ?? {}, null, 2);
+    const fencedPayload = wrapUntrustedDataFence(`webhook:${opts.eventType}`, payloadText);
+    const sender = formatSenderHeader({ kind: "webhook", id: cleanId, name: opts.eventType });
+
+    if (this.#prepareWebhookTurn) {
+      const prepareTurn = this.#prepareWebhookTurn;
+      const runTx = () => {
+        this.#db.exec("SAVEPOINT demos_ingest_webhook");
+        try {
+          const existing = this.#db.prepare("SELECT event_id FROM demos_webhook_events WHERE event_id = ?").get(cleanId) as
+            | { event_id: string }
+            | undefined;
+          if (existing) {
+            this.#db.exec("RELEASE SAVEPOINT demos_ingest_webhook");
+            return { accepted: false, matchedCount: 0, targets: [] as { threadId: string; ownerId: string; botId: string }[] };
+          }
+          const now = this.#now();
+          this.#db
+            .prepare("INSERT INTO demos_webhook_events (event_id, event_type, seq, received_at) VALUES (?, ?, ?, ?)")
+            .run(cleanId, opts.eventType, opts.seq ?? null, now);
+          const rows = (
+            opts.targetOwnerId
+              ? this.#db
+                  .prepare("SELECT * FROM demos_routines WHERE enabled = 1 AND event_type = ? AND owner_id = ?")
+                  .all(opts.eventType, opts.targetOwnerId)
+              : this.#db.prepare("SELECT * FROM demos_routines WHERE enabled = 1 AND event_type = ?").all(opts.eventType)
+          ) as Record<string, unknown>[];
+          const targets: { threadId: string; ownerId: string; botId: string }[] = [];
+          let matchedCount = 0;
+          for (const row of rows) {
+            const r = mapRoutineRow(row);
+            if (opts.targetBotId && r.botId !== opts.targetBotId) continue;
+            matchedCount += 1;
+            const originTriggerJson = JSON.stringify({
+              kind: "event",
+              routineId: r.id,
+              eventId: cleanId,
+              eventType: opts.eventType,
+              ...(opts.seq !== undefined ? { seq: opts.seq } : {}),
+            });
+            const prepared = prepareTurn({
+              ownerId: r.ownerId,
+              botId: r.botId,
+              prompt: `${sender}\n${r.prompt}\n\n${fencedPayload}`,
+              requestId: `wh:${cleanId}:${r.id}`,
+              triggerKind: "webhook",
+              originKind: "event",
+              originRoutineId: r.id,
+              originTriggerJson,
+            });
+            this.#db
+              .prepare("UPDATE demos_routines SET last_run_at = ?, last_thread_id = ? WHERE id = ?")
+              .run(now, prepared.threadId, r.id);
+            targets.push({ threadId: prepared.threadId, ownerId: r.ownerId, botId: r.botId });
+          }
+          this.#db.exec("RELEASE SAVEPOINT demos_ingest_webhook");
+          return { accepted: true, matchedCount, targets };
+        } catch (err) {
+          this.#db.exec("ROLLBACK TO SAVEPOINT demos_ingest_webhook; RELEASE SAVEPOINT demos_ingest_webhook");
+          throw err;
+        }
+      };
+
+      const outcome = this.#writeGate ? await this.#writeGate(runTx) : runTx();
+      if (this.#wakeWebhookTurns) {
+        await this.#wakeWebhookTurns(prefix, outcome.targets);
+      }
+      return { accepted: outcome.accepted, matchedCount: outcome.matchedCount };
+    }
+
     const existing = this.#db.prepare("SELECT event_id FROM demos_webhook_events WHERE event_id = ?").get(cleanId) as
       | { event_id: string }
       | undefined;
     if (existing) return { accepted: false, matchedCount: 0 };
 
-    const now = Date.now();
+    const now = this.#now();
     this.#db
       .prepare("INSERT INTO demos_webhook_events (event_id, event_type, seq, received_at) VALUES (?, ?, ?, ?)")
       .run(cleanId, opts.eventType, opts.seq ?? null, now);
@@ -382,22 +480,29 @@ export class RoutineAndSkillManager {
         : this.#db.prepare("SELECT * FROM demos_routines WHERE enabled = 1 AND event_type = ?").all(opts.eventType)
     ) as Record<string, unknown>[];
 
-    const payloadText = typeof opts.payload === "string" ? opts.payload : JSON.stringify(opts.payload ?? {}, null, 2);
-    const fencedPayload = wrapUntrustedDataFence(`webhook:${opts.eventType}`, payloadText);
-    const sender = formatSenderHeader({ kind: "webhook", id: cleanId, name: opts.eventType });
-
     let matchedCount = 0;
     for (const row of rows) {
       const r = mapRoutineRow(row);
       if (opts.targetBotId && r.botId !== opts.targetBotId) continue;
       matchedCount += 1;
+      const originTriggerJson = JSON.stringify({
+        kind: "event",
+        routineId: r.id,
+        eventId: cleanId,
+        eventType: opts.eventType,
+        ...(opts.seq !== undefined ? { seq: opts.seq } : {}),
+      });
       const res = await this.#submitRoutineTurn({
         ownerId: r.ownerId,
         botId: r.botId,
         prompt: `${sender}\n${r.prompt}\n\n${fencedPayload}`,
         requestId: `wh:${cleanId}:${r.id}`,
+        triggerKind: "webhook",
+        originKind: "event",
+        originRoutineId: r.id,
+        originTriggerJson,
       });
-      this.#db.prepare("UPDATE demos_routines SET last_run_at = ?, last_thread_id = ? WHERE id = ?").run(Date.now(), res.threadId, r.id);
+      this.#db.prepare("UPDATE demos_routines SET last_run_at = ?, last_thread_id = ? WHERE id = ?").run(this.#now(), res.threadId, r.id);
     }
     return { accepted: true, matchedCount };
   }
@@ -421,17 +526,28 @@ export class RoutineAndSkillManager {
     if (!r?.enabled || !r.schedule) return;
     try {
       const job = new Cron(r.schedule, { timezone: r.timezone }, () => {
-        const minuteSlot = Math.floor(Date.now() / 60_000);
+        const now = this.#now();
+        const minuteSlot = Math.floor(now / 60_000);
+        const originTriggerJson = JSON.stringify({
+          kind: "schedule",
+          routineId: r.id,
+          schedule: r.schedule,
+          minuteSlot,
+        });
         void this.#submitRoutineTurn({
           ownerId: r.ownerId,
           botId: r.botId,
           prompt: r.prompt,
           requestId: `cron:${r.id}:${minuteSlot}`,
+          triggerKind: "routine",
+          originKind: "routine",
+          originRoutineId: r.id,
+          originTriggerJson,
         })
           .then((res) => {
             this.#db
               .prepare("UPDATE demos_routines SET last_run_at = ?, last_thread_id = ? WHERE id = ?")
-              .run(Date.now(), res.threadId, r.id);
+              .run(this.#now(), res.threadId, r.id);
           })
           .catch((err: unknown) => console.warn(JSON.stringify({ source: "demos.routine", id: r.id, error: String(err) })));
       });

@@ -53,7 +53,7 @@ export interface CityWorkService {
   acceptPractice?(requestId: string): void;
 }
 
-export function toAgentJobState(state: DemosThreadState, hasPendingDevice: boolean): AgentJobState {
+function toAgentJobState(state: DemosThreadState, hasPendingDevice: boolean): AgentJobState {
   if (hasPendingDevice || state === "waiting_input") return "waiting_approval";
   if (state === "running") return "running";
   if (state === "failed") return "failed";

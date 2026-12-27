@@ -33,6 +33,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     unzip \
     zip \
   && pip3 install --no-cache-dir --break-system-packages pymupdf \
+  && command -v pdftoppm >/dev/null \
+  && command -v pdftotext >/dev/null \
+  && python3 -c "import fitz" \
+  && mkdir -p /var/lib \
+  && printf 'ready\n' > /var/lib/demos-computer-ready \
   && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
   && rm -rf /var/lib/apt/lists/*
 

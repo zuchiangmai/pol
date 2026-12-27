@@ -391,89 +391,98 @@ test("HostLink coalesces synchronous and in-flight again() bursts into at most o
   }
 });
 
-function sampleView(
-  job: string,
+function sampleSubscribe(
+  threadId: string,
   state: string,
   extra: Partial<{
-    revision: number;
-    steps: number;
-    tokens: number;
-    text: string;
-    pollMs: number;
-    entries: Array<{ entryId: number; kind: string; at: number; data?: string }>;
+    cursor: number;
+    messages: Array<{
+      seq: number;
+      eventSeq: number;
+      messageId: string;
+      threadId: string;
+      role: string;
+      blocksJson: string;
+      createdAt: number;
+    }>;
     live: { phase: string; text?: string };
   }> = {},
 ) {
   return {
-    job,
-    revision: extra.revision ?? 0,
-    meta: {
-      state,
-      owner: ALICE,
-      role: "general",
-      steps: extra.steps ?? 0,
-      tokens: extra.tokens ?? 0,
-      createdAt: 1,
-      updatedAt: 1,
-      ...(extra.text !== undefined ? { text: extra.text } : {}),
-      ...(extra.pollMs !== undefined ? { pollMs: extra.pollMs } : {}),
-    },
-    entries: extra.entries ?? [],
-    hasMoreBefore: false,
+    threadId,
+    state,
+    cursor: extra.cursor ?? 0,
+    messages: extra.messages ?? [],
+    events: [],
     ...(extra.live !== undefined ? { live: extra.live } : {}),
   };
 }
 
-async function offerWatch(viewWatch: NonNullable<NonNullable<Provider["watches"]>["view"]>, allows = () => true) {
+async function offerWatch(subWatch: NonNullable<NonNullable<Provider["watches"]>["threads-subscribe"]>, allows = () => true) {
   await signedIn();
   host.svc.provide(CITY, {
     description: agent,
     allows: (asker) => asker === ALICE,
-    wards: { view: { allows } },
+    wards: { "threads-subscribe": { allows } },
     call: async () => {
       throw new Error("watch must not repeat a one-shot call");
     },
-    watches: { view: viewWatch },
+    watches: { "threads-subscribe": subWatch },
   });
   await device.host.refresh();
   await device.services.settled();
   seen = [];
 }
 
-test("one signed view streams cursor entries and live deltas to a compartment in order", async () => {
+test("one signed threads-subscribe streams cursor messages and live deltas to a compartment in order", async () => {
   await offerWatch(async function* (input, ctx) {
     expect([input, ctx]).toEqual([
-      { job: "j", fromEntryId: 3 },
+      { threadId: "thr_1", afterSeq: 2 },
       { asker: ALICE, to: CITY },
     ]);
-    yield sampleView("j", "running", {
-      revision: 3,
-      steps: 1,
+    yield sampleSubscribe("thr_1", "running", {
+      cursor: 3,
       live: { phase: "streaming", text: "Talk" },
-      entries: [{ entryId: 3, kind: "user", at: 3 }],
+      messages: [
+        {
+          seq: 3,
+          eventSeq: 3,
+          messageId: "m3",
+          threadId: "thr_1",
+          role: "user",
+          blocksJson: JSON.stringify([{ kind: "text", text: "Hi" }]),
+          createdAt: 3,
+        },
+      ],
     });
-    yield sampleView("j", "running", {
-      revision: 3,
-      steps: 1,
+    yield sampleSubscribe("thr_1", "running", {
+      cursor: 3,
       live: { phase: "streaming", text: "Talk 一" },
     });
-    yield sampleView("j", "running", {
-      revision: 3,
-      steps: 1,
+    yield sampleSubscribe("thr_1", "running", {
+      cursor: 3,
       live: { phase: "streaming", text: "Revised" },
     });
-    yield sampleView("j", "done", {
-      revision: 4,
-      steps: 1,
-      text: "Revised",
-      entries: [{ entryId: 4, kind: "status", at: 4, data: JSON.stringify({ state: "done" }) }],
+    yield sampleSubscribe("thr_1", "idle", {
+      cursor: 4,
+      messages: [
+        {
+          seq: 4,
+          eventSeq: 4,
+          messageId: "m4",
+          threadId: "thr_1",
+          role: "bot",
+          blocksJson: JSON.stringify([{ kind: "text", text: "Revised" }]),
+          createdAt: 4,
+        },
+      ],
     });
   });
   const app = await run(
     "studio",
     bundle(
       '["svc.demos"]',
-      `const stop = ctx["svc.demos"].watch("view", {job:"j", fromEntryId:3},
+      `const stop = ctx["svc.demos"].watch("threads-subscribe", {threadId:"thr_1", afterSeq:2},
          async value => { await Promise.resolve(); out(value); },
          err => out(err ? err.word : "complete"));
        ctx.effect(() => stop);`,
@@ -481,10 +490,10 @@ test("one signed view streams cursor entries and live deltas to a compartment in
   );
   await vi.waitFor(() => expect(app.at(-1)).toBe("complete"));
   expect(app).toMatchObject([
-    { live: { text: "Talk" }, entries: [{ entryId: 3 }] },
-    { live: { text: "Talk 一" }, entries: [] },
+    { live: { text: "Talk" }, messages: [{ seq: 3 }] },
+    { live: { text: "Talk 一" }, messages: [] },
     { live: { text: "Revised" } },
-    { meta: { state: "done", text: "Revised" }, entries: [{ entryId: 4 }] },
+    { state: "idle", messages: [{ seq: 4 }] },
     "complete",
   ]);
   expect(app[3]).not.toHaveProperty("live");
@@ -496,25 +505,25 @@ test("loss of the call ward stops a live answer before the next frame", async ()
   let allowed = true;
   await offerWatch(
     async function* () {
-      yield sampleView("j", "running");
+      yield sampleSubscribe("thr_1", "running");
       allowed = false;
-      yield sampleView("j", "running", { text: "not visible" });
+      yield sampleSubscribe("thr_1", "running", { live: { phase: "streaming", text: "not visible" } });
     },
     () => allowed,
   );
-  const seen: unknown[] = [];
+  const seenFrames: unknown[] = [];
   const done = new Promise((resolve) =>
     device.get("svc.demos").watch(
-      "view",
-      { job: "j" },
+      "threads-subscribe",
+      { threadId: "thr_1" },
       (snap: unknown) => {
-        seen.push(snap);
+        seenFrames.push(snap);
       },
       resolve,
     ),
   );
   await expect(done).resolves.toMatchObject({ word: "deny", status: 403 });
-  expect(seen).toHaveLength(1);
+  expect(seenFrames).toHaveLength(1);
 });
 
 test.each(["cancel", "unload", "reload"])("%s aborts an idle subscription and releases its provider", async (mode) => {
@@ -523,7 +532,7 @@ test.each(["cancel", "unload", "reload"])("%s aborts an idle subscription and re
   const next = vi.fn();
   await offerWatch(async function* (_input, _ctx, signal) {
     try {
-      yield sampleView("j", "running", { steps: 1, tokens: 2 });
+      yield sampleSubscribe("thr_1", "running", { cursor: 1 });
       await new Promise<void>((resolve) => {
         if (signal.aborted) resolve();
         else signal.addEventListener("abort", () => resolve(), { once: true });
@@ -532,7 +541,7 @@ test.each(["cancel", "unload", "reload"])("%s aborts an idle subscription and re
       released();
     }
   });
-  const stop = device.get("svc.demos").watch("view", { job: "j" }, next, end);
+  const stop = device.get("svc.demos").watch("threads-subscribe", { threadId: "thr_1" }, next, end);
   await vi.waitFor(() => expect(next).toHaveBeenCalledOnce());
   if (mode === "cancel") stop();
   else if (mode === "reload") device.keys.load({ did: ALICE, signer: alice });
@@ -542,38 +551,40 @@ test.each(["cancel", "unload", "reload"])("%s aborts an idle subscription and re
   else expect(end).toHaveBeenCalledWith(expect.objectContaining({ word: mode === "reload" ? "stale" : "auth" }));
 });
 
-test("an older host can answer the negotiated view once in CBOR", async () => {
-  const state = sampleView("j", "running", { pollMs: 100 });
+test("an older host can answer the negotiated threads-subscribe once in CBOR", async () => {
+  const state = sampleSubscribe("thr_1", "running", { cursor: 2 });
   const next = vi.fn();
   const fetch = vi.fn(async () => new Response(encode(state).slice(), { headers: { "content-type": "application/cbor" } }));
   const watch = agentWatch(() => ({ origin: ORIGIN, statement: async () => "signed", lifetime: new AbortController().signal, fetch }));
-  await expect(new Promise((end) => watch("view", { job: "j" }, next, end))).resolves.toBeUndefined();
+  await expect(new Promise((end) => watch("threads-subscribe", { threadId: "thr_1" }, next, end))).resolves.toBeUndefined();
   expect(next).toHaveBeenCalledWith(state);
   expect(fetch).toHaveBeenCalledOnce();
   expect(fetch.mock.contexts[0]).toBeUndefined();
 });
 
-test("an answer for another job never reaches the app", async () => {
+test("an answer for another thread never reaches the app", async () => {
   await offerWatch(async function* () {
-    yield sampleView("other", "running", { steps: 1, tokens: 2 });
+    yield sampleSubscribe("other", "running", { cursor: 2 });
   });
   const next = vi.fn();
-  const done = new Promise((end) => device.get("svc.demos").watch("view", { job: "j" }, next, end));
+  const done = new Promise((end) => device.get("svc.demos").watch("threads-subscribe", { threadId: "thr_1" }, next, end));
   await expect(done).resolves.toMatchObject({ word: "bad" });
   expect(next).not.toHaveBeenCalled();
 });
 
-test.each(["queued", "running", "waiting_approval", "empty"] as const)(
+test.each(["queued", "running", "waiting_input", "waiting_approval", "empty"] as const)(
   "SSE event: end while %s emits offline so clients reconnect",
   async (mode) => {
-    const state = mode === "empty" ? undefined : sampleView("j", mode);
+    const state = mode === "empty" ? undefined : sampleSubscribe("thr_1", mode);
     const fetch = vi.fn(async () => {
       const body = [...(state ? [`data: ${JSON.stringify([["r", state]])}\n\n`] : []), "event: end\n\n"].join("");
       return new Response(body, { headers: { "content-type": "text/event-stream" } });
     });
     const next = vi.fn();
     const watch = agentWatch(() => ({ origin: ORIGIN, statement: async () => "signed", lifetime: new AbortController().signal, fetch }));
-    await expect(new Promise((end) => watch("view", { job: "j" }, next, end))).resolves.toMatchObject({ word: "offline" });
+    await expect(new Promise((end) => watch("threads-subscribe", { threadId: "thr_1" }, next, end))).resolves.toMatchObject({
+      word: "offline",
+    });
   },
 );
 
@@ -583,7 +594,7 @@ test("streamServiceWatch and agentWatch stream non-get watchable calls using ret
     ...agent,
     calls: {
       ...agent.calls,
-      view: {
+      "custom-stream": {
         args: { type: "map", req: ["job"], fields: { job: { type: "string" } } },
         ret: {
           type: "map",
@@ -603,7 +614,7 @@ test("streamServiceWatch and agentWatch stream non-get watchable calls using ret
     allows: (asker) => asker === ALICE,
     call: async () => ({ job: "j", state: "done", seq: 2 }),
     watches: {
-      async *view(input) {
+      async *"custom-stream"(input) {
         const job = String(input.job);
         yield { job, state: "running", seq: 1, draftText: "Draft" };
         yield { job, state: "running", seq: 1, draftText: "Draft update" };
@@ -617,7 +628,7 @@ test("streamServiceWatch and agentWatch stream non-get watchable calls using ret
   const frames: unknown[] = [];
   const done = new Promise<Error | undefined>((resolve) =>
     device.get("svc.demos").watch(
-      "view",
+      "custom-stream",
       { job: "j" },
       (snap: unknown) => {
         frames.push(snap);

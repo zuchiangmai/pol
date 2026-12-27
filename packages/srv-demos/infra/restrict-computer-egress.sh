@@ -34,21 +34,27 @@
 
 set -Eeuo pipefail
 
-IPTABLES="${RAKAZO_IPTABLES:-iptables}"
-IP6TABLES="${RAKAZO_IP6TABLES:-ip6tables}"
-SYSTEMCTL="${RAKAZO_SYSTEMCTL:-systemctl}"
-IF_INET6="${RAKAZO_IF_INET6:-/proc/net/if_inet6}"
+IPTABLES="${DEMOS_IPTABLES:-${RAKAZO_IPTABLES:-iptables}}"
+IP6TABLES="${DEMOS_IP6TABLES:-${RAKAZO_IP6TABLES:-ip6tables}}"
+SYSTEMCTL="${DEMOS_SYSTEMCTL:-${RAKAZO_SYSTEMCTL:-systemctl}}"
+IF_INET6="${DEMOS_IF_INET6:-${RAKAZO_IF_INET6:-/proc/net/if_inet6}}"
 BRIDGE_PREFIX="rakazo-c"
+VM_CHAIN="DEMOS-VM-EGRESS"
 INSTALLED_PATH=/usr/local/sbin/rakazo-computer-egress
 UNIT_PATH=/etc/systemd/system/rakazo-computer-egress.service
 
 usage() {
   cat <<'EOF'
-Usage: restrict-computer-egress.sh [--install|--apply|--remove|--print]
-  (default)   apply the rules now and persist them across reboots via systemd
-  --apply     apply the rules now only (used by the systemd unit)
-  --remove    delete the rules and the systemd unit
-  --print     show the iptables commands without changing anything
+Usage: restrict-computer-egress.sh [--install|--apply|--remove|--print|--vm [--allow-public]|--vm-remove|--vm-print [--allow-public]]
+  (default)        apply Docker bridge rules now and persist them across reboots via systemd
+  --apply          apply Docker bridge rules now only (used by the systemd unit)
+  --remove         delete the Docker bridge rules and the systemd unit
+  --print          show the Docker bridge iptables commands without changing anything
+  --vm             apply standalone cloud-computer OUTPUT egress rules (blocks metadata, private ranges, and unsolicited public egress)
+  --vm --allow-public
+                   apply standalone cloud-computer OUTPUT rules blocking metadata and private ranges while allowing public egress
+  --vm-remove      remove standalone cloud-computer OUTPUT egress rules
+  --vm-print       show standalone cloud-computer OUTPUT iptables commands without changing anything
 EOF
 }
 
@@ -115,6 +121,86 @@ egress_rules_v6() {
   while IFS= read -r cidr; do
     printf 'DOCKER-USER -i %s+ -d %s -j DROP\n' "$BRIDGE_PREFIX" "$cidr"
   done < <(blocked_destinations_v6)
+}
+
+vm_egress_rules_v4() {
+  local allow_public="${1:-0}" cidr
+  printf '%s -o lo -j RETURN\n' "$VM_CHAIN"
+  printf '%s -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN\n' "$VM_CHAIN"
+  while IFS= read -r cidr; do
+    printf '%s -d %s -j DROP\n' "$VM_CHAIN" "$cidr"
+  done < <(blocked_destinations_v4)
+  if [[ "$allow_public" != "1" ]]; then
+    printf '%s -j DROP\n' "$VM_CHAIN"
+  fi
+}
+
+vm_egress_rules_v6() {
+  local allow_public="${1:-0}" cidr
+  printf '%s -o lo -j RETURN\n' "$VM_CHAIN"
+  printf '%s -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN\n' "$VM_CHAIN"
+  while IFS= read -r cidr; do
+    printf '%s -d %s -j DROP\n' "$VM_CHAIN" "$cidr"
+  done < <(blocked_destinations_v6)
+  if [[ "$allow_public" != "1" ]]; then
+    printf '%s -j DROP\n' "$VM_CHAIN"
+  fi
+}
+
+apply_vm_family() {
+  local cmd="$1" rules_fn="$2" allow_public="${3:-0}" line
+  command -v "$cmd" >/dev/null 2>&1 || return 0
+  "$cmd" -N "$VM_CHAIN" 2>/dev/null || true
+  "$cmd" -F "$VM_CHAIN"
+  while IFS= read -r line; do
+    local -a args
+    read -ra args <<<"$line"
+    "$cmd" -A "${args[@]}"
+  done < <("$rules_fn" "$allow_public")
+  if ! chain_has_prefix "$cmd" OUTPUT "-j $VM_CHAIN"; then
+    "$cmd" -I OUTPUT 1 -j "$VM_CHAIN"
+  fi
+  delete_stale_below_prefix "$cmd" OUTPUT "-j $VM_CHAIN"
+}
+
+remove_vm_family() {
+  local cmd="$1"
+  command -v "$cmd" >/dev/null 2>&1 || return 0
+  while "$cmd" -C OUTPUT -j "$VM_CHAIN" 2>/dev/null; do
+    "$cmd" -D OUTPUT -j "$VM_CHAIN"
+  done
+  "$cmd" -F "$VM_CHAIN" 2>/dev/null || true
+  "$cmd" -X "$VM_CHAIN" 2>/dev/null || true
+}
+
+apply_vm_rules() {
+  local allow_public="${1:-0}"
+  if ! command -v "$IPTABLES" >/dev/null 2>&1; then
+    echo "$IPTABLES not found — restricted VM egress needs iptables." >&2
+    exit 1
+  fi
+  apply_vm_family "$IPTABLES" vm_egress_rules_v4 "$allow_public"
+  if ! command -v "$IP6TABLES" >/dev/null 2>&1; then
+    if host_has_ipv6; then
+      echo "$IP6TABLES not found but the VM has global IPv6 — install ip6tables or disable IPv6." >&2
+      exit 1
+    fi
+  elif "$IP6TABLES" -L OUTPUT -n >/dev/null 2>&1; then
+    apply_vm_family "$IP6TABLES" vm_egress_rules_v6 "$allow_public"
+  elif host_has_ipv6; then
+    echo "$IP6TABLES OUTPUT chain is unavailable while global IPv6 is enabled." >&2
+    exit 1
+  fi
+}
+
+print_vm_family() {
+  local cmd="$1" rules_fn="$2" allow_public="${3:-0}" line
+  printf '%s -N %s\n' "$cmd" "$VM_CHAIN"
+  printf '%s -F %s\n' "$cmd" "$VM_CHAIN"
+  while IFS= read -r line; do
+    printf '%s -A %s\n' "$cmd" "$line"
+  done < <("$rules_fn" "$allow_public")
+  printf '%s -I OUTPUT 1 -j %s\n' "$cmd" "$VM_CHAIN"
 }
 
 wait_for_docker_user() {
@@ -366,6 +452,13 @@ remove_persistence() {
 }
 
 mode="${1:---install}"
+allow_public=0
+if [[ "${2:-}" == "--allow-public" ]]; then
+  allow_public=1
+elif [[ -n "${2:-}" ]]; then
+  usage >&2
+  exit 2
+fi
 case "$mode" in
   --install)
     require_root "$@"
@@ -386,6 +479,28 @@ case "$mode" in
   --print)
     print_family "$IPTABLES" egress_rules_v4
     print_family "$IP6TABLES" egress_rules_v6
+    ;;
+  --vm)
+    require_root "$@"
+    apply_vm_rules "$allow_public"
+    if [[ "$allow_public" == "1" ]]; then
+      echo "VM egress restricted: metadata and private ranges blocked, public internet allowed."
+    else
+      echo "VM egress restricted: metadata, private ranges, and unsolicited outbound internet blocked."
+    fi
+    ;;
+  --vm-apply)
+    apply_vm_rules "$allow_public"
+    ;;
+  --vm-remove)
+    require_root "$@"
+    remove_vm_family "$IPTABLES"
+    remove_vm_family "$IP6TABLES"
+    echo "VM egress rules removed."
+    ;;
+  --vm-print)
+    print_vm_family "$IPTABLES" vm_egress_rules_v4 "$allow_public"
+    print_vm_family "$IP6TABLES" vm_egress_rules_v6 "$allow_public"
     ;;
   -h | --help)
     usage

@@ -1,12 +1,5 @@
 import { cell, type QuestionStep, readQuestionSteps, type Source } from "@pol/app-kit";
-import type {
-  AgentEntriesPage,
-  AgentLiveState,
-  AgentViewSnapshot,
-  PolTurnEntry,
-  QueuedInputItem,
-  RecapProvenance,
-} from "@pol/contract/svc/demos";
+import type { DemosLiveStateWire, DemosQueuedDispatch } from "@pol/contract/svc/demos";
 import type * as M from "./model.ts";
 import { botPreviewText, isPlainRecord, parseBodyJson, stripStandingInstructionsPrefix } from "./model.ts";
 import { verifiedArticle } from "./recap-delivery.ts";
@@ -16,9 +9,22 @@ type R<T> = Readonly<T>;
 type RO<T> = { readonly [K in keyof T]: RO<T[K]> };
 type Rec = Record<string, unknown>;
 export const LIVE_THROTTLE_MS = 50;
-export type WireTurnEntryLike = PolTurnEntry | M.DemosTurnEntry;
-type WireViewSnapshotLike = RO<AgentViewSnapshot> | AgentViewSnapshot;
-type WireEntriesPageLike = Pick<RO<AgentEntriesPage>, "entries" | "hasMoreBefore" | "beforeEntryId">;
+export type WireTurnEntryLike = Omit<M.DemosTurnEntry, "entryId" | "at"> & {
+  readonly entryId: number | bigint;
+  readonly at: number | bigint;
+};
+export interface WireWindowLike {
+  readonly conversationId?: number | bigint | undefined;
+  readonly revision?: number | bigint | undefined;
+  readonly entries: readonly WireTurnEntryLike[];
+  readonly beforeEntryId?: number | bigint | undefined;
+  readonly hasMoreBefore?: boolean | undefined;
+  readonly live?: RO<DemosLiveStateWire> | DemosLiveStateWire | M.DemosLiveState | undefined;
+  readonly queued?: readonly (RO<DemosQueuedDispatch> | DemosQueuedDispatch | M.DemosQueuedInputItem)[] | undefined;
+  readonly pending?: M.DemosPending | undefined;
+  readonly question?: M.DemosQuestion | undefined;
+}
+type WireEntriesPageLike = Pick<WireWindowLike, "entries" | "hasMoreBefore" | "beforeEntryId">;
 export type LiveTurnSnapshot = R<{
   job: string;
   revision: number;
@@ -57,7 +63,7 @@ type PartStatus = T.CollaborationTurn["participants"][number]["status"];
 type TaskCtx = Pick<M.DemosTaskDetail, "scope" | "owner" | "bot">;
 type ApplyParams = R<{
   job: string;
-  view: WireViewSnapshotLike;
+  view: WireWindowLike;
   candidate: M.DemosTaskDetail;
   existing?: M.DemosTaskDetail | undefined;
   immediateLive?: boolean;
@@ -88,7 +94,12 @@ const pubType = (t: unknown) => {
   return /^(?:pol_)?publish_city_notice$/.test(s) ? "notice/post" : /^(?:pol_)?publish_city_archive$/.test(s) ? "arc/item" : undefined;
 };
 const dSig = (l: readonly M.DemosDeliverable[]) =>
-  l.map((d) => `${d.id}:${d.kind}:${d.title.length}:${d.body.length}:${d.createdAt}`).join("|");
+  l
+    .map(
+      (d) =>
+        `${d.id}:${d.kind}:${d.title.length}:${d.body.length}:${d.createdAt}:${d.blobs.map((b) => `${b.path}=${b.cid}:${b.size}`).join(",")}`,
+    )
+    .join("|");
 const cSig = (l: readonly M.DemosCheckpoint[]) => l.map((c) => `${c.seq}:${c.label}:${c.bytes}:${c.createdAt}`).join("|");
 const COARSE = (
   "state scope owner bot ask error errorKind stopReason text unread conversationId hasMoreBefore beforeEntryId " +
@@ -118,12 +129,30 @@ const EMPTY_LIVE = {
 const emptySnap = (job: string, revision = 0): LiveTurnSnapshot => ({ job, revision, ...EMPTY_LIVE });
 
 export const normalizeTurnEntry = (r: WireTurnEntryLike): M.DemosTurnEntry => ({ ...r, entryId: Number(r.entryId), at: Number(r.at) });
-export const normalizeQueuedItems = (r: readonly (RO<QueuedInputItem> | M.DemosQueuedInputItem)[] | undefined) =>
-  r?.length ? r.map((q): M.DemosQueuedInputItem => ({ ...q, submissionId: Number(q.submissionId) })) : EMPTY;
-export const normalizeRecapProvenance = (
-  r: RO<RecapProvenance> | M.DemosRecapProvenance | undefined,
-): M.DemosRecapProvenance | undefined => (r ? { ...r } : undefined);
-export const normalizeLiveState = (r: RO<AgentLiveState> | AgentLiveState | M.DemosLiveState | undefined): M.DemosLiveState | undefined => {
+export const normalizeQueuedItems = (
+  r: readonly (RO<DemosQueuedDispatch> | DemosQueuedDispatch | M.DemosQueuedInputItem)[] | undefined,
+): readonly M.DemosQueuedInputItem[] =>
+  r?.length
+    ? r.map((q, index): M.DemosQueuedInputItem => {
+        if ("submissionId" in q) {
+          return {
+            submissionId: Number(q.submissionId),
+            mode: q.mode,
+            ...(q.requestId !== undefined ? { requestId: q.requestId } : {}),
+            ...(q.text !== undefined ? { text: q.text } : {}),
+          };
+        }
+        return {
+          submissionId: Number(q.createdAt ?? index + 1),
+          mode: q.mode ?? q.triggerKind,
+          ...(q.requestId !== undefined ? { requestId: q.requestId } : {}),
+          ...(q.text !== undefined ? { text: q.text } : {}),
+        };
+      })
+    : EMPTY;
+export const normalizeLiveState = (
+  r: RO<DemosLiveStateWire> | DemosLiveStateWire | M.DemosLiveState | undefined,
+): M.DemosLiveState | undefined => {
   if (!r) return undefined;
   const tools = r.tools?.map((t) => ({ ...t, ...(t.participants ? { participants: [...t.participants] } : {}) }));
   const startedAt = "startedAt" in r ? num(r.startedAt) : undefined;
@@ -140,14 +169,25 @@ function parseResponses(steps: readonly QuestionStep[] | undefined, text: string
   return out.every(Boolean) ? (out as { prompt: string; answer: string }[]) : undefined;
 }
 
-function readyInputs(ready: unknown, answer: string, req?: Rec) {
+function readyInputs(ready: unknown, answer: string, req?: Rec, callId?: string) {
   if (isPlainRecord(ready) && Array.isArray(ready.apps) && Array.isArray(ready.files)) {
     const [apps, files] = [strs(ready.apps), strs(ready.files)];
     if (apps.length === ready.apps.length && files.length === ready.files.length && (apps.length || files.length)) return { apps, files };
   }
   const apps = strs(req?.waitForApps);
   const ok = Array.isArray(req?.waitForApps) && apps.length > 0 && apps.length === req.waitForApps.length;
-  return ok && answer === `Connected apps: ${apps.join(", ")}. No action was approved.` ? { apps, files: [] } : undefined;
+  if (ok && answer === `Connected apps: ${apps.join(", ")}. No action was approved.`) return { apps, files: [] };
+  if (callId?.startsWith("inputs-")) {
+    const matched = /^Connected apps: ([a-z0-9-]+(?:,\s*[a-z0-9-]+)*)\. No action was approved\.$/.exec(answer.trim());
+    if (matched?.[1]) {
+      const parsedApps = matched[1]
+        .split(",")
+        .map((a) => a.trim())
+        .filter(Boolean);
+      if (parsedApps.length > 0) return { apps: parsedApps, files: [] };
+    }
+  }
+  return undefined;
 }
 
 function peerRounds(raw: Rec | undefined): readonly T.PeerExchangeRound[] {
@@ -576,19 +616,64 @@ function createCommitted(initial: M.DemosTaskDetail) {
       if (tool === "routine_save" && data?.revised === true && data.allow === false && callId) return void s.idx.set(`rev:${callId}`, -1);
       if (!callId || !tool) return;
       if (pubType(tool) && typeof data?.allow === "boolean") return recordPub(callId, tool, seq, at, data.allow ? "approved" : "denied");
-      const q = tool === "ask_owner" ? s.inputs.get(callId) : undefined;
-      const answer = typeof data?.answer === "string" ? data.answer : "";
-      if (!q || s.idx.has(`q:${callId}`) || typeof q.prompt !== "string" || (!answer && data?.allow !== false)) return;
-      s.idx.set(`q:${callId}`, -1);
-      const meta = s.qMeta.get(callId);
-      if (meta?.sig) s.idx.set(`q:${meta.sig}`, -1);
-      const ready = data?.allow === true ? readyInputs(data.ready, answer, meta?.sig ? s.inputs.get(meta.sig) : undefined) : undefined;
-      [s.t.text, s.t.nar] = ["", ""];
-      setAnchor(seq, at);
-      s.unmatched.clear();
-      const [id, prompt, options, skipped] = [`question-${seq}`, q.prompt, strs(q.options), data?.allow === false];
-      const responses = parseResponses(meta?.steps, answer);
-      return push(opt({ id, kind: "ask_card" as const, seq, at, callId, prompt, options, answer, skipped }, { responses, ready }));
+      if (tool === "ask_owner") {
+        const q = s.inputs.get(callId) ?? (typeof data?.prompt === "string" ? data : undefined);
+        const answer = typeof data?.answer === "string" ? data.answer : "";
+        const expired = data?.expired === true;
+        if (!q || s.idx.has(`q:${callId}`) || typeof q.prompt !== "string" || (!answer && data?.allow !== false && !expired)) return;
+        s.idx.set(`q:${callId}`, -1);
+        const meta = s.qMeta.get(callId);
+        if (meta?.sig) s.idx.set(`q:${meta.sig}`, -1);
+        const ready =
+          data?.allow === true
+            ? readyInputs(data.ready, answer, meta?.sig ? s.inputs.get(meta.sig) : s.inputs.get(callId), callId)
+            : undefined;
+        [s.t.text, s.t.nar] = ["", ""];
+        setAnchor(seq, at);
+        s.unmatched.clear();
+        const [id, prompt, options, skipped] = [`question-${seq}`, q.prompt, strs(q.options), !expired && data?.allow === false];
+        const responses = parseResponses(meta?.steps, answer);
+        return push(
+          opt(
+            { id, kind: "ask_card" as const, seq, at, callId, prompt, options, answer, skipped },
+            { responses, ready, expired: expired ? true : undefined },
+          ),
+        );
+      }
+      if (typeof data?.status === "string" && data.status !== "pending") {
+        const rawStatus = data.status;
+        const status: PermStatus =
+          rawStatus === "submitted"
+            ? tool === "records_publish"
+              ? "published"
+              : "approved"
+            : rawStatus === "sign_failed"
+              ? "sign_failed"
+              : rawStatus === "expired"
+                ? "expired"
+                : rawStatus === "declined"
+                  ? "denied"
+                  : "unconfirmed";
+        const k = `dw:${callId}`;
+        const i = s.idx.get(k) ?? s.turns.length;
+        s.idx.set(k, i);
+        const title = str(data.summary) || e.text?.trim() || tool;
+        const summary = rawStatus === "sign_failed" ? str(data.errorReason) || title : "";
+        s.turns[i] = {
+          id: `device-work-${callId}`,
+          kind: "permission_card",
+          seq,
+          at,
+          variant: "approval",
+          tool,
+          title,
+          summary,
+          status,
+        };
+        s.f.turn = true;
+        return;
+      }
+      return;
     }
     if (e.kind === "routine") {
       clearCollab();
@@ -679,9 +764,12 @@ function createCommitted(initial: M.DemosTaskDetail) {
       if (rSeq !== undefined) s.idx.set(`res:${rSeq}`, -1);
       if (!isSteer) {
         if (s.f.msg || replyMode === "messages") s.citations.clear();
-        s.f.msg = replyMode === "messages";
+        s.f.msg = replyMode === "messages" || ctx.replyMode === "messages";
       }
-      const skipFirst = !isSteer && seq === 1 && (rt.delegated || (rt.cityEditorial && self.entries[idx + 1]?.kind === "routine"));
+      const skipFirst =
+        !isSteer &&
+        seq === 1 &&
+        (rt.delegated || (rt.cityEditorial && (self.entries[idx + 1]?.kind === "routine" || ctx.recapProvenance !== undefined)));
       if (skipFirst || (rt.delegated && resumed)) return;
       if (s.f.skipRt && !isSteer && stripped.startsWith("[Routine:")) {
         s.f.skipRt = false;
@@ -728,34 +816,73 @@ function createCommitted(initial: M.DemosTaskDetail) {
     }
     if (e.kind === "tool_result") return reduceToolResult(e, data);
     if (e.kind === "assistant") {
+      const emitAttachedDeliverables = () => {
+        if (!Array.isArray(data?.artifacts)) return;
+        for (const rawId of data.artifacts) {
+          const targetId = str(rawId);
+          if (!targetId) continue;
+          const m = delivs.get(targetId);
+          if (m && !s.idx.has(`d:${m.id}`)) {
+            s.idx.set(`d:${m.id}`, -1);
+            push({ id: `deliv-${m.id}`, kind: "deliverable", seq, at, deliverable: m }, false);
+          } else {
+            const prefix = `${targetId}:`;
+            for (const item of delivs.values()) {
+              if (item.id.startsWith(prefix) && !s.idx.has(`d:${item.id}`)) {
+                s.idx.set(`d:${item.id}`, -1);
+                push({ id: `deliv-${item.id}`, kind: "deliverable", seq, at, deliverable: item }, false);
+              }
+            }
+          }
+        }
+      };
       const text = e.text?.trim() ?? "";
       if (e.mode === "interim" && T.isMessageTool(e.tool)) {
         if (text && ctx.scope === "self" && !s.f.recap) {
           s.f.msg = true;
           commitMsg(e, text, "interim");
         }
+        emitAttachedDeliverables();
         return;
       }
       if (data?.replyMode === "messages") s.f.msg = true;
-      if (!text || (s.t.pub === "published" && text === "Published.") || s.f.recap) return;
+      if (!text || (s.t.pub === "published" && text === "Published.") || s.f.recap) {
+        emitAttachedDeliverables();
+        return;
+      }
       if (data?.awaitingVerification === true || e.mode === "interim") {
         if (ctx.state !== "done") s.suppressed.add(text);
         if (!s.f.msg) s.pendingAsst = { seq, at, text, citations: cites() };
+        emitAttachedDeliverables();
         return;
       }
       if (s.f.msg) {
         if (data?.verified === true || (data?.legacy !== true && e.mode === "final")) commitMsg(e, text, "final");
+        emitAttachedDeliverables();
         return;
       }
       s.pendingAsst = undefined;
       const eid = data?.entryId;
-      return emitAsst(e, text, typeof eid === "number" && Number.isFinite(eid) ? String(Math.trunc(eid)) : str(eid) || undefined);
+      emitAsst(e, text, typeof eid === "number" && Number.isFinite(eid) ? String(Math.trunc(eid)) : str(eid) || undefined);
+      emitAttachedDeliverables();
+      return;
     }
     if (e.kind === "deliverable") {
-      const m = delivs.get(str(data?.id));
-      if (m && !s.idx.has(`d:${m.id}`)) {
-        s.idx.set(`d:${m.id}`, -1);
-        push({ id: `deliv-${m.id}`, kind: "deliverable", seq, at, deliverable: m }, false);
+      const targetIds = Array.isArray(data?.ids) ? strs(data.ids) : str(data?.id) ? [str(data?.id)] : [];
+      for (const targetId of targetIds) {
+        const m = delivs.get(targetId);
+        if (m && !s.idx.has(`d:${m.id}`)) {
+          s.idx.set(`d:${m.id}`, -1);
+          push({ id: `deliv-${m.id}`, kind: "deliverable", seq, at, deliverable: m }, false);
+        } else if (targetId) {
+          const prefix = `${targetId}:`;
+          for (const item of delivs.values()) {
+            if (item.id.startsWith(prefix) && !s.idx.has(`d:${item.id}`)) {
+              s.idx.set(`d:${item.id}`, -1);
+              push({ id: `deliv-${item.id}`, kind: "deliverable", seq, at, deliverable: item }, false);
+            }
+          }
+        }
       }
       return;
     }
@@ -896,7 +1023,25 @@ function createCommitted(initial: M.DemosTaskDetail) {
     let [maxSeen, outOfOrder] = [lastId(), reset];
     for (const raw of rawEntries) {
       const e = normalizeTurnEntry(raw);
-      if (byId.has(e.entryId)) continue;
+      const prev = byId.get(e.entryId);
+      if (prev) {
+        const unchanged =
+          prev.kind === e.kind &&
+          prev.at === e.at &&
+          prev.text === e.text &&
+          prev.mode === e.mode &&
+          prev.callId === e.callId &&
+          prev.tool === e.tool &&
+          prev.isError === e.isError &&
+          prev.requestId === e.requestId &&
+          prev.data === e.data;
+        if (unchanged) continue;
+        byId.set(e.entryId, e);
+        if (e.requestId) reqIds.add(e.requestId);
+        added.push(e);
+        outOfOrder = true;
+        continue;
+      }
       byId.set(e.entryId, e);
       if (e.requestId) reqIds.add(e.requestId);
       added.push(e);
@@ -947,7 +1092,7 @@ function createCommitted(initial: M.DemosTaskDetail) {
       };
     },
     applyWindow(
-      view: Pick<WireViewSnapshotLike, "conversationId" | "entries" | "beforeEntryId" | "hasMoreBefore">,
+      view: Pick<WireWindowLike, "conversationId" | "entries" | "beforeEntryId" | "hasMoreBefore">,
       context: M.DemosTaskDetail,
       replace?: boolean,
     ) {
@@ -1023,7 +1168,7 @@ export function createTurnStore(options?: { readonly pause?: (ms?: number) => Pr
       }
     });
   };
-  const updateLive = (job: string, view: WireViewSnapshotLike, candidate: M.DemosTaskDetail, c: Committed, immediate: boolean) => {
+  const updateLive = (job: string, view: WireWindowLike, candidate: M.DemosTaskDetail, c: Committed, immediate: boolean) => {
     const slot = slots.get(job) ?? { snap: emptySnap(job), sig: "", resting: false, gen: 0 };
     if (!slots.has(job)) slots.set(job, slot);
     const [prev, state] = [slot.snap, candidate.state];

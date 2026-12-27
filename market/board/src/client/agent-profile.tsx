@@ -21,7 +21,7 @@ import {
 
 type SubTab = "overview" | "knowledge" | "capabilities";
 
-const STANDARD_SCOPES = ["ai/*", "stt/*", "art/*", "link/*", "demos/publish-archive", "demos/publish-notice"] as const;
+const STANDARD_SCOPES = ["ai/*", "stt/*", "art/*", "link/*", "arc/*", "notice/post"] as const;
 
 const EMPTY_SKILL: CitySkill = {
   slug: "",

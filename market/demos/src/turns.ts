@@ -10,7 +10,7 @@ type Viewer = { owner: string; bot: string };
 type Trigger = R<{ triggerKind: "schedule" | "event"; schedule?: string; eventType?: string }>;
 type SkillSnap = R<{ name?: string; summary?: string; steps?: readonly string[] }>;
 type PartStatus = "working" | "waiting" | "completed" | "failed" | "aborted" | "skipped";
-type PermStatus = "blocked" | "approved" | "published" | "denied" | "unconfirmed" | "saved" | "removed";
+type PermStatus = "blocked" | "approved" | "published" | "denied" | "unconfirmed" | "saved" | "removed" | "expired" | "sign_failed";
 
 export type DemosWebCitation = R<{ index: number; url: string; site: string; title: string; snippet?: string }>;
 export type PeerExchangeRound = R<{ request: string; answer: string }>;
@@ -49,6 +49,7 @@ export type DemosHomeTurn =
         answer: string;
         responses?: readonly R<{ prompt: string; answer: string }>[];
         skipped?: boolean;
+        expired?: boolean;
         ready?: R<{ apps: readonly string[]; files: readonly string[] }>;
       }>)
   | (Base & Trigger & R<{ kind: "routine_card"; routineId: string; bot: string; name: string; prompt: string; enabled: boolean }>)
@@ -160,9 +161,12 @@ export function messageTurnStart(entries?: readonly M.DemosTurnEntry[]): number 
   if (!entries?.length) return undefined;
   const st = entries.findLast((e) => e.kind === "user" || e.kind === "routine");
   const isMsgData = (d?: string) => parseEventJson(d ?? "")?.replyMode === "messages";
-  if (st) return st.kind === "user" && (st.mode === "messages" || isMsgData(st.data)) ? st.entryId : undefined;
   const hit = (e: M.DemosTurnEntry) =>
     e.kind === "assistant" && (e.mode === "interim" && isMessageTool(e.tool) ? Boolean(e.text?.trim()) : isMsgData(e.data));
+  if (st) {
+    if (st.kind === "user" && (st.mode === "messages" || isMsgData(st.data))) return st.entryId;
+    return entries.some((e) => e.entryId > st.entryId && hit(e)) ? st.entryId : undefined;
+  }
   return entries.some(hit) ? 0 : undefined;
 }
 

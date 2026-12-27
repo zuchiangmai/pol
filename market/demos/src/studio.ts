@@ -14,13 +14,16 @@ import {
   recapSource,
   type ServiceReadinessState,
 } from "@pol/app-kit";
-import type { description as agentDescription } from "@pol/contract/svc/demos";
+import type { description as demosDescription } from "@pol/contract/svc/demos";
 import {
+  AGENT_ATTACHMENT_HTTP_STREAM_MAX_BYTES,
+  AGENT_ATTACHMENT_INLINE_MAX_BYTES,
   AGENT_ATTACHMENT_MAX_BYTES,
   AGENT_ATTACHMENT_MAX_COUNT,
   agentAttachmentChunkBytes,
   agentAttachmentMaxBytes,
   agentAttachmentMaxCount,
+  normalizeDemosMessageBlocks,
 } from "@pol/contract/svc/demos";
 import { containsTelegramToken } from "@pol/contract/svc/telegram";
 import { type Args, sha256, toHex, utf8, type ValueMap } from "@pol/zu";
@@ -112,18 +115,28 @@ import {
   type TurnCachePort,
   type UploadAttachmentInput,
   type UploadAttachmentResult,
+  workEditionsOf,
 } from "./model.ts";
 import {
   assertServicePreflight,
   type DemosOutboxMeta,
   executionForJobState,
   lookupAgentJobMutationReceipt,
-  probeAgentReceipt,
+  lookupThreadSendReceipt,
 } from "./outbox-sync.ts";
 import { canReceiveInPost, childDrafts, sameArticle, verifiedArticle } from "./recap-delivery.ts";
 import { signRequested } from "./record-sign.ts";
 import { recoveryFor } from "./recovery.ts";
-import { callAgentView, mergeListedJobSummary, mergeRemoteViewSnapshot, type RemoteAgentViewPayload } from "./remote.ts";
+import {
+  callThreadGet,
+  extractSubscribeMessages,
+  mapThreadState,
+  mergeListedThreadSummary,
+  mergeRemoteThreadSnapshot,
+  messagesToTurnEntries,
+  type RemoteThreadSnapshot,
+  subscribeSnapshotToThreadSnapshot,
+} from "./remote.ts";
 import { createRosterSync, personalBotKey, preferredApps } from "./roster-sync.ts";
 import { searchMessages } from "./search.ts";
 import {
@@ -138,7 +151,7 @@ import {
   raceClockPause,
   toSummary,
 } from "./storage.ts";
-import { committedTurnsForTask, createTurnStore, liveTurnForTask, normalizeTurnEntry } from "./turn-store.ts";
+import { committedTurnsForTask, createTurnStore, liveTurnForTask, type WireWindowLike } from "./turn-store.ts";
 import { type DemosAssistantTurn, parseEventJson } from "./turns.ts";
 import { isRunning, taskSubscriptions } from "./watch.ts";
 import { createWork } from "./work.ts";
@@ -149,6 +162,45 @@ const NON_WEB_USES = ["records", "blobs", "vision", "art"] as const;
 const WITH_WEB_USES = ["records", "blobs", "vision", "web", "art"] as const;
 const CONNECTORS_STORE_TYPE = "demos/connectors";
 const DEVICE_BOTS = "demos/bots";
+
+function splitWireAttachments(attachments: readonly DemosAttachment[]): {
+  readonly artifactIds: string[];
+  readonly inlineAttachments: Array<{
+    readonly name: string;
+    readonly mime: string;
+    readonly text?: string;
+    readonly base64?: string;
+    readonly cid?: string;
+  }>;
+} {
+  const artifactIds: string[] = [];
+  const inlineAttachments: Array<{
+    readonly name: string;
+    readonly mime: string;
+    readonly text?: string;
+    readonly base64?: string;
+    readonly cid?: string;
+  }> = [];
+  for (const att of attachments) {
+    const artId =
+      att.artifactId?.trim() ||
+      (att.text === undefined && att.base64 === undefined && att.cid === undefined ? att.uploadId?.trim() : undefined);
+    if (artId) {
+      artifactIds.push(artId);
+      continue;
+    }
+    if (att.text !== undefined || att.base64 !== undefined || att.cid !== undefined) {
+      inlineAttachments.push({
+        name: att.name,
+        mime: att.mime,
+        ...(att.text !== undefined ? { text: att.text } : {}),
+        ...(att.base64 !== undefined ? { base64: att.base64 } : {}),
+        ...(att.cid !== undefined ? { cid: att.cid } : {}),
+      });
+    }
+  }
+  return { artifactIds, inlineAttachments };
+}
 
 function prefsKey(cityDid: string, me: string): string {
   return `prefs.${hashCommandInput({ cityDid, me })}`;
@@ -323,6 +375,8 @@ interface LocalDemosState {
   readonly managedTelegramBotUsername?: string;
   readonly maxAttachmentBytes: number;
   readonly maxAttachmentChunkBytes?: number;
+  readonly maxAttachmentHttpStreamBytes?: number;
+  readonly maxAttachmentInlineBytes?: number;
   readonly maxAttachments: number;
   readonly plugins: readonly AppCommandSummary[];
   readonly approvalGrants: readonly ScopedApprovalGrant[];
@@ -488,7 +542,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
   const safeMetaText = (raw: string): string => (utf8(raw).byteLength <= 4_096 ? raw : raw.slice(0, 1_024));
   const isRetryableOutboxDelivery = (entry: { readonly delivery: string; readonly errorCode?: string | undefined }): boolean =>
-    entry.delivery === "unknown" || (entry.delivery === "unsent" && (!entry.errorCode || entry.errorCode === "not_delivered"));
+    entry.delivery === "unknown" ||
+    (entry.delivery === "unsent" && (!entry.errorCode || entry.errorCode === "not_delivered")) ||
+    (entry.delivery === "rejected" && entry.errorCode === "rate_limited");
   const cardQueue = interactionQueue();
   let identity: string | undefined;
   let lastAccountMe: string | undefined;
@@ -529,6 +585,39 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   };
   const turnStore = createTurnStore({ ...(ctx.clock.pause ? { pause: ctx.clock.pause } : {}) });
   const inFlightAfterEntryId = new Map<string, number>();
+  const staleApprovalSync = new Map<string, { readonly callId: string; readonly entrySeq: number }>();
+  const findPendingDeviceWorkForSync = (
+    task: DemosTaskDetail | undefined,
+  ): { readonly callId: string; readonly entrySeq: number } | undefined => {
+    if (!task) return undefined;
+    if (task.pending && !task.question && task.pending.tool !== "ask_owner") {
+      const entrySeq =
+        task.entries?.findLast((e) => e.kind === "approval" && e.callId === task.pending?.callId)?.entryId ?? entryCursor(task);
+      return { callId: task.pending.callId, entrySeq };
+    }
+    const entries = task.entries;
+    if (!entries?.length) return undefined;
+    const resolved = new Set<string>();
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i];
+      if (!entry) continue;
+      if (entry.kind === "user") break;
+      if (entry.kind !== "approval" || !entry.data) continue;
+      const data = parseEventJson(entry.data);
+      const tool = typeof data?.tool === "string" ? data.tool : (entry.tool ?? "");
+      if (!tool || tool === "ask_owner") continue;
+      const callId = typeof data?.callId === "string" ? data.callId : (entry.callId ?? "");
+      if (!callId) continue;
+      if (typeof data?.status === "string" && data.status !== "pending") {
+        resolved.add(callId);
+        continue;
+      }
+      if (data?.phase === "req" && data.status === "pending" && !resolved.has(callId)) {
+        return { callId, entrySeq: entry.entryId };
+      }
+    }
+    return undefined;
+  };
   const fallbackDeletedStore = new Map<string, string>();
 
   const deletedStorageKey = (cityDid: string, me: string): string => `demos.deleted.${hashCommandInput({ cityDid, me })}`;
@@ -589,20 +678,30 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (pendingTurns.size > MAX_CACHED_TASKS_ITEMS) pendingTurns.delete(pendingTurns.keys().next().value ?? "");
   };
   const subscriptions = taskSubscriptions(ctx, {
-    onEcho: async (remote, newEntries) => {
+    onEcho: async (frame, newEntries) => {
       const cityDid = ctx.city.source.getSnapshot().did;
-      const owner = remote.meta.owner;
+      const threadId = frame.kind === "get" ? frame.snapshot.thread.threadId : frame.snapshot.threadId;
+      const existing = localState.getSnapshot().byJob.get(threadId);
+      const owner =
+        frame.kind === "get"
+          ? frame.snapshot.thread.ownerDid
+          : (frame.snapshot.thread?.ownerDid ?? existing?.owner ?? ctx.city.source.getSnapshot().me);
       if (!cityDid || !owner) return;
-      const exec = executionForJobState(remote.meta.state);
-      const receipt = { job: remote.job, state: remote.meta.state };
-      const botScope = remote.meta.bot ? formatOutboxScope(cityDid, owner, `bot:${remote.meta.bot}`) : undefined;
-      const jobScope = formatOutboxScope(cityDid, owner, `job:${remote.job}`);
+      const rawState = frame.kind === "get" ? frame.snapshot.thread.state : frame.snapshot.state;
+      const mappedState = mapThreadState(rawState);
+      const exec = executionForJobState(mappedState);
+      const receipt = { job: threadId, state: mappedState };
+      const botId = frame.kind === "get" ? frame.snapshot.thread.botId : (frame.snapshot.thread?.botId ?? existing?.bot);
+      const botScope = botId ? formatOutboxScope(cityDid, owner, `bot:${botId}`) : undefined;
+      const jobScope = formatOutboxScope(cityDid, owner, `job:${threadId}`);
       const seenReqIds = new Set<string>();
       for (const entry of newEntries) {
         if (typeof entry.requestId === "string" && entry.requestId !== "") seenReqIds.add(entry.requestId);
       }
-      for (const item of remote.queued ?? []) {
-        if (typeof item.requestId === "string" && item.requestId !== "") seenReqIds.add(item.requestId);
+      if (frame.kind === "get") {
+        for (const item of frame.snapshot.queued) {
+          if (typeof item.requestId === "string" && item.requestId !== "") seenReqIds.add(item.requestId);
+        }
       }
       for (const reqId of seenReqIds) {
         inFlightAfterEntryId.delete(reqId);
@@ -1010,41 +1109,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       entries,
       events: [],
     };
-    const syntheticView: RemoteAgentViewPayload = {
-      job: detail.job,
+    const syntheticView: WireWindowLike = {
       ...(detail.conversationId !== undefined ? { conversationId: detail.conversationId } : {}),
       revision: detail.revision ?? 0,
-      meta: {
-        state: detail.state,
-        owner: detail.owner,
-        role: detail.role,
-        bot: detail.bot,
-        steps: detail.steps,
-        tokens: detail.tokens,
-        createdAt: detail.createdAt,
-        updatedAt: detail.updatedAt,
-        ask: detail.ask,
-        ...(detail.text !== undefined ? { text: detail.text } : {}),
-        ...(detail.stopReason !== undefined ? { stopReason: detail.stopReason } : {}),
-        ...(detail.error !== undefined ? { error: detail.error } : {}),
-        ...(detail.errorKind !== undefined ? { errorKind: detail.errorKind } : {}),
-        ...(detail.unread !== undefined ? { unread: detail.unread } : {}),
-        ...(detail.profile !== undefined ? { profile: detail.profile } : {}),
-        ...(detail.roomId !== undefined ? { roomId: detail.roomId } : {}),
-        ...(detail.replyMode !== undefined ? { replyMode: detail.replyMode } : {}),
-        ...(detail.inChat !== undefined ? { inChat: detail.inChat } : {}),
-        ...(detail.hasBackgroundOrigin !== undefined ? { hasBackgroundOrigin: detail.hasBackgroundOrigin } : {}),
-        ...(detail.delegatedChildren ? { delegatedChildren: detail.delegatedChildren } : {}),
-      },
       entries,
       ...(beforeEntryId !== undefined ? { beforeEntryId } : {}),
       hasMoreBefore,
-      ...(detail.plan.length ? { plan: detail.plan } : {}),
-      ...(detail.checkpoints.length ? { checkpoints: detail.checkpoints } : {}),
-      ...(detail.deliverables.length ? { deliverables: detail.deliverables } : {}),
-      ...(detail.recapProvenance
-        ? { recapProvenance: { ...detail.recapProvenance, verified: Boolean(detail.recapProvenance.verified) } }
-        : {}),
+      ...(detail.pending ? { pending: detail.pending } : {}),
+      ...(detail.question ? { question: detail.question } : {}),
     };
     turnStore.applyView({
       job: detail.job,
@@ -1509,6 +1581,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       subscriptions.cancelAll();
       turnStore.clear();
       inFlightAfterEntryId.clear();
+      staleApprovalSync.clear();
       if (accountChanged) void turnCache?.clearAccount?.(prevAccountMe).catch(() => undefined);
       pluginsLoadedRevision = -1;
       pluginsInFlight = undefined;
@@ -1754,13 +1827,15 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           if (entry.delivery === "accepted") {
             if (entry.execution === "failed") return true;
             if (entry.execution !== "running") return false;
-            if (entry.operation === "agent.start" || entry.operation === "agent.say") {
+            if (entry.operation === "demos.send" || entry.operation === "agent.start" || entry.operation === "agent.say") {
               const targetJob =
-                typeof entry.receipt?.job === "string"
-                  ? entry.receipt.job
-                  : typeof entry.meta.job === "string"
-                    ? entry.meta.job
-                    : undefined;
+                typeof entry.receipt?.threadId === "string"
+                  ? entry.receipt.threadId
+                  : typeof entry.receipt?.job === "string"
+                    ? entry.receipt.job
+                    : typeof entry.meta.job === "string"
+                      ? entry.meta.job
+                      : undefined;
               if (targetJob) {
                 if (turnStore.hasCommittedRequestId(targetJob, entry.requestId)) return false;
                 if (turnStore.hasQueuedRequestId(targetJob, entry.requestId)) return false;
@@ -1778,7 +1853,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         })
         .map((entry) => {
           const metaJob =
-            typeof entry.meta.job === "string" ? entry.meta.job : typeof entry.receipt?.job === "string" ? entry.receipt.job : undefined;
+            typeof entry.meta.job === "string"
+              ? entry.meta.job
+              : typeof entry.receipt?.threadId === "string"
+                ? entry.receipt.threadId
+                : typeof entry.receipt?.job === "string"
+                  ? entry.receipt.job
+                  : undefined;
           const metaText = typeof entry.meta.text === "string" ? entry.meta.text : undefined;
           const metaAfterSeq =
             inFlightAfterEntryId.get(entry.requestId) ?? (typeof entry.meta.afterSeq === "number" ? entry.meta.afterSeq : undefined);
@@ -1834,6 +1915,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         ...(local.managedTelegramBotUsername ? { managedTelegramBotUsername: local.managedTelegramBotUsername } : {}),
         maxAttachmentBytes: local.maxAttachmentBytes,
         ...(local.maxAttachmentChunkBytes !== undefined ? { maxAttachmentChunkBytes: local.maxAttachmentChunkBytes } : {}),
+        ...(local.maxAttachmentHttpStreamBytes !== undefined ? { maxAttachmentHttpStreamBytes: local.maxAttachmentHttpStreamBytes } : {}),
+        ...(local.maxAttachmentInlineBytes !== undefined ? { maxAttachmentInlineBytes: local.maxAttachmentInlineBytes } : {}),
         maxAttachments: local.maxAttachments,
         plugins: local.plugins,
         disabledPlugins: local.disabledPlugins,
@@ -2003,13 +2086,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     updatedAt: task.updatedAt,
   });
 
-  const followParent = (child: DemosTaskDetail, remoteView: RemoteAgentViewPayload) => {
-    if (child.scope !== "self" || child.state === "running" || remoteView.meta.holder !== undefined || remoteView.meta.cap !== undefined)
-      return;
+  const followParent = (child: DemosTaskDetail) => {
+    if (child.scope !== "self") return;
     const childEntries = child.entries ?? [];
     const trigger = childEntries.findLast((entry) => entry.kind === "routine");
-    const link = trigger?.data ? parseEventJson(trigger.data) : undefined;
-    if (!trigger || link?.manual !== true || link.followUp !== true || typeof link.parentJob !== "string") return;
+    const rawTrigger = trigger?.data ?? child.recapProvenance?.triggerJson;
+    const link = rawTrigger ? parseEventJson(rawTrigger) : undefined;
+    if (!rawTrigger || link?.manual !== true || link.followUp !== true || typeof link.parentJob !== "string") return;
+    const wait =
+      (child.state === "queued" || child.state === "running") && isPlainRecord(link.waitingFor) ? link.waitingFor.status : undefined;
+    if (child.state === "running" && !wait) return;
     const current = localState.getSnapshot();
     const parent = current.byJob.get(link.parentJob);
     if (
@@ -2023,9 +2109,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       current.byJob.get(child.job) !== child
     )
       return;
-    const wait = child.state === "queued" && isPlainRecord(link.waitingFor) ? link.waitingFor.status : undefined;
     if (!wait && !["done", "stopped", "failed", "waiting_approval"].includes(child.state)) return;
-    const seq = wait ? trigger.entryId : entryCursor(child);
+    const seq = wait ? (trigger?.entryId ?? entryCursor(child)) : entryCursor(child);
     const key = wait ? `wait:${wait}` : `${child.state}:${seq}`;
     if (childReports.get(child.job) === key) return;
     childReports.set(child.job, key);
@@ -2042,17 +2127,23 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     void followJob(parent.job, { parent });
   };
 
-  const applyRemoteView = async (jobId: string, remoteView: RemoteAgentViewPayload, replaceEntries: boolean): Promise<DemosTaskDetail> => {
+  const applyRemoteSnapshot = async (
+    jobId: string,
+    remoteSnap: RemoteThreadSnapshot,
+    replaceEntries: boolean,
+  ): Promise<DemosTaskDetail> => {
     const view = ctx.city.source.getSnapshot();
-    const meta = remoteView.meta;
-    if (!requireMember().ok || !meta.owner || meta.owner !== view.me || remoteView.job !== jobId)
+    const thread = remoteSnap.thread;
+    if (!requireMember().ok || !thread.ownerDid || thread.ownerDid !== view.me || thread.threadId !== jobId)
       throw Object.assign(new Error("This conversation is unavailable."), { word: "deny" });
     const existing = localState.getSnapshot().byJob.get(jobId);
+    const mappedState = mapThreadState(thread.state);
+    const incomingEntries = messagesToTurnEntries(remoteSnap.messages);
     const timing = pendingTurns.get(jobId);
     if (timing) {
       if (timing.seq === undefined) {
         let awaitingPrompt = true;
-        for (const entry of remoteView.entries) {
+        for (const entry of incomingEntries) {
           const seq = Number(entry.entryId);
           if (seq <= timing.after) continue;
           if (entry.kind === "status" && (entry.mode === "done" || entry.mode === "failed" || entry.mode === "stopped"))
@@ -2063,10 +2154,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           }
         }
       }
-      if (!isRunning(meta)) pendingTurns.delete(jobId);
+      if (!isRunning({ state: mappedState })) pendingTurns.delete(jobId);
     }
     const now = ctx.clock.now();
-    const candidate = mergeRemoteViewSnapshot({
+    const candidate = mergeRemoteThreadSnapshot({
       ...(timing?.seq
         ? {
             timing: {
@@ -2078,7 +2169,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           }
         : {}),
       jobId,
-      view: remoteView,
+      snapshot: remoteSnap,
       existing,
       cityDid: view.did,
       now,
@@ -2087,7 +2178,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
 
     const applied = turnStore.applyView({
       job: jobId,
-      view: remoteView,
+      view: {
+        revision: candidate.revision ?? 0,
+        entries: incomingEntries,
+        hasMoreBefore: candidate.hasMoreBefore,
+        beforeEntryId: candidate.beforeEntryId,
+        live: remoteSnap.live,
+        queued: remoteSnap.queued,
+        pending: candidate.pending,
+        question: candidate.question,
+      },
       candidate,
       ...(existing ? { existing } : {}),
       replaceEntries,
@@ -2111,24 +2211,22 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       : candidate;
 
     const detail =
-      existing?.postDraftId && meta.profile === "writing" && verifiedArticle(withEntries) && sameArticle(existing, withEntries)
+      existing?.postDraftId && candidate.profile === "writing" && verifiedArticle(withEntries) && sameArticle(existing, withEntries)
         ? { ...withEntries, postDraftId: existing.postDraftId }
         : withEntries;
 
     const revision = revisionId;
-    const children =
-      meta.holder === undefined && meta.cap === undefined && directChat(detail) ? delegatedJobs(detail) : childDrafts(detail);
+    const children = directChat(detail) ? delegatedJobs(detail) : childDrafts(detail);
     await upsertTask(detail, true);
     if (turnCache && applied.addedEntries.length > 0) {
-      const convId = remoteView.conversationId !== undefined ? Number(remoteView.conversationId) : undefined;
-      void turnCache.appendEntries(view.did, jobId, convId, applied.addedEntries).catch(() => undefined);
+      void turnCache.appendEntries(view.did, jobId, detail.conversationId, applied.addedEntries).catch(() => undefined);
     }
     if (turnCache && applied.coarseChanged) {
       void turnCache.putJob(toCachedJobMeta(view.did, detail)).catch(() => undefined);
     }
     if (revision !== revisionId || disposed) return detail;
-    followParent(detail, remoteView);
-    if (meta.profile === "writing") void receiveInPost(detail);
+    followParent(detail);
+    if (detail.profile === "writing") void receiveInPost(detail);
     if (detail.state === "waiting_approval") {
       void resumeConnectedTask(detail);
       void autoClearGrantedPrompt(detail);
@@ -2148,7 +2246,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const botScope = formatOutboxScope(view.did, view.me, `bot:${detail.bot}`);
       const jobScope = formatOutboxScope(view.did, view.me, `job:${jobId}`);
       for (const entry of [...outbox.entries(botScope), ...outbox.entries(jobScope)]) {
-        const entryJob = typeof entry.receipt?.job === "string" ? entry.receipt.job : entry.meta.job;
+        const entryJob =
+          typeof entry.receipt?.threadId === "string"
+            ? entry.receipt.threadId
+            : typeof entry.receipt?.job === "string"
+              ? entry.receipt.job
+              : entry.meta.job;
         if (entry.delivery === "accepted" && entryJob === jobId && entry.execution !== nextExec) {
           void outbox.updateExecution(entry.scope, entry.requestId, nextExec, execErr);
         }
@@ -2179,50 +2282,85 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     try {
       await subscriptions.follow(
         jobId,
-        () => entryCursor(localState.getSnapshot().byJob.get(jobId)),
-        async (snap, after, replaceEntries) => {
+        () => {
+          const curTask = localState.getSnapshot().byJob.get(jobId);
+          const needsFullTail = !ctx["svc.demos"]?.watch && staleApprovalSync.has(jobId);
+          return { seq: needsFullTail ? 0 : entryCursor(curTask), eventSeq: curTask?.eventCursor ?? 0 };
+        },
+        async (frame, afterSeq, replaceEntries) => {
           try {
             const cached = localState.getSnapshot().byJob.get(jobId);
-            const meta = snap.meta;
-            if (
-              parent &&
-              (!cached || cached.bot !== parent.bot || meta.bot !== parent.bot || meta.holder !== undefined || meta.cap !== undefined)
-            )
+            const snap = frame.kind === "get" ? frame.snapshot : subscribeSnapshotToThreadSnapshot(frame.snapshot, cached, ctx.clock.now());
+            const mappedState = mapThreadState(snap.thread.state);
+            if (parent && (!cached || cached.bot !== parent.bot || snap.thread.botId !== parent.bot))
               throw new Error("This conversation is unavailable.");
+            const incomingMsgs = frame.kind === "get" ? frame.snapshot.messages : extractSubscribeMessages(frame.snapshot);
+            const staleSync = staleApprovalSync.get(jobId);
+            if (staleSync && frame.kind === "get") {
+              const minMsgSeq = incomingMsgs.reduce((min, m) => Math.min(min, Number(m.seq)), Number.POSITIVE_INFINITY);
+              const covered =
+                staleSync.entrySeq <= 0 ||
+                incomingMsgs.length === 0 ||
+                minMsgSeq <= staleSync.entrySeq ||
+                (frame.snapshot.hasMoreBefore && incomingMsgs.length >= 50) ||
+                incomingMsgs.some((m) =>
+                  normalizeDemosMessageBlocks(m.blocksJson).some(
+                    (b) => b.kind === "device_work" && b.workId === staleSync.callId && b.status !== "pending",
+                  ),
+                );
+              if (covered) staleApprovalSync.delete(jobId);
+            }
+            const hasNewSeq = incomingMsgs.some((m) => Number(m.seq) > afterSeq);
+            const hasEventUpdate =
+              frame.kind === "subscribe" &&
+              (frame.snapshot.events.length > 0 || Number(frame.snapshot.cursor) > (cached?.eventCursor ?? 0));
+            if (cached?.state === "stopped" && cached.stopReason === "stopped by user" && isRunning({ state: mappedState }) && !hasNewSeq)
+              return;
+            const cachedCursor = cached?.eventCursor ?? 0;
+            const frameCursor = frame.kind === "subscribe" ? Number(frame.snapshot.cursor) : 0;
             if (
-              cached?.state === "stopped" &&
-              cached.stopReason === "stopped by user" &&
-              isRunning(meta) &&
-              !snap.entries.some((entry) => Number(entry.entryId) > after)
+              frame.kind === "subscribe" &&
+              cached &&
+              isRunning(cached) &&
+              cachedCursor > 0 &&
+              frameCursor > 0 &&
+              frameCursor < cachedCursor &&
+              !hasNewSeq
             )
               return;
             if (
               cached &&
-              after > 0 &&
+              afterSeq > 0 &&
               !replaceEntries &&
               !isRunning(cached) &&
-              meta.state === cached.state &&
-              !snap.entries.some((entry) => Number(entry.entryId) > after)
+              mappedState === cached.state &&
+              !hasNewSeq &&
+              !hasEventUpdate
             )
               return;
-            const detail = await applyRemoteView(jobId, snap, replaceEntries);
+            const memoryAfterSeq = afterSeq > 0 ? afterSeq : entryCursor(cached);
+            const detail = await applyRemoteSnapshot(jobId, snap, replaceEntries);
             if (disposed || localState.getSnapshot().byJob.get(jobId) !== detail) return;
+            const sawArtifact = incomingMsgs.some((m) => normalizeDemosMessageBlocks(m.blocksJson).some((b) => b.kind === "artifact"));
+            const agent = ctx["svc.demos"];
+            const hasNewArtifacts = sawArtifact || Number(snap.thread.artifactCount ?? 0) > detail.deliverables.length;
+            if (frame.kind === "subscribe" && agent && hasNewArtifacts) {
+              void refreshTask(agent, jobId);
+            }
             if (!isRunning(detail)) {
               void syncBotsStatusRef();
               void syncBotBrainRef(detail.bot, false);
             } else if (
-              snap.entries.some((entry) => {
-                if (entry.entryId <= after || entry.kind !== "tool_result") return false;
-                const parsed = entry.data ? parseEventJson(entry.data) : undefined;
-                const tool = entry.tool;
-                return (
-                  parsed?.memorySynced === true ||
-                  tool === "personal_memory" ||
-                  tool === "pol_personal_memory" ||
-                  tool === "memory_save" ||
-                  tool === "memory_remove" ||
-                  tool === "skill_save" ||
-                  tool === "pol_skill_save"
+              incomingMsgs.some((m) => {
+                if (Number(m.seq) <= memoryAfterSeq) return false;
+                return normalizeDemosMessageBlocks(m.blocksJson).some(
+                  (b) =>
+                    b.kind === "tool" &&
+                    (b.tool === "remember" ||
+                      b.tool === "personal_memory" ||
+                      b.tool === "memory_save" ||
+                      b.tool === "memory_remove" ||
+                      b.tool === "skill_save"),
                 );
               })
             ) {
@@ -2234,6 +2372,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           }
         },
       );
+      if (!disposed && staleApprovalSync.has(jobId) && ctx["svc.demos"] && !ctx["svc.demos"].watch) {
+        void refreshTask(ctx["svc.demos"], jobId);
+      }
     } catch (error) {
       const cached = localState.getSnapshot().byJob.get(jobId);
       if (!disposed && cached && isRunning(cached)) updateLocal({ error: errorMessage(error) });
@@ -2261,24 +2402,21 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       (cached?.entries?.some((e) => e.kind === "routine") ?? false) ||
       (cached?.events.some((e) => e.kind === "routine") ?? false);
     const cachedCursor = cached ? entryCursor(cached) : 0;
+    const needsApprovalTailSync =
+      staleApprovalSync.has(job) || cached?.state === "waiting_approval" || Boolean(findPendingDeviceWorkForSync(cached));
     const warmIncremental = Boolean(
-      cached &&
-        !cached.summaryOnly &&
-        cached.conversationId !== undefined &&
-        cachedCursor > 0 &&
-        !hasRoutine &&
-        turnStore.getCommitted(job),
+      cached && !cached.summaryOnly && !needsApprovalTailSync && cachedCursor > 0 && !hasRoutine && turnStore.getCommitted(job),
     );
-    const fromEntryId = (live || warmIncremental) && cachedCursor > 0 && !hasRoutine ? cachedCursor : 0;
+    const afterSeq = (live || warmIncremental) && !needsApprovalTailSync && cachedCursor > 0 && !hasRoutine ? cachedCursor : 0;
     const token = Symbol();
     const callers = new Set<() => boolean>([current]);
     const run = (async (): Promise<DemosTaskDetail | undefined> => {
       const releaseJob = beginLoadingJob(job);
       try {
         let remoteFailed = false;
-        let fetched = await callAgentView(agent, {
-          job,
-          ...(fromEntryId > 0 ? { fromEntryId } : {}),
+        let fetched = await callThreadGet(agent, {
+          threadId: job,
+          ...(afterSeq > 0 ? { afterSeq } : {}),
           limit: 50,
         }).catch(() => {
           remoteFailed = true;
@@ -2287,56 +2425,65 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         if (remoteFailed) pendingWorkFailed = true;
         const preLocal = localState.getSnapshot();
         if (disposed || revision !== revisionId || check !== agentCheck || preLocal.deletedJobs.has(job)) return;
-        const preLatest = preLocal.byJob.get(job);
-        let remote = fetched?.view;
-        let usedFullTailFetch = fromEntryId === 0;
-        const preConvChanged =
-          remote !== undefined &&
-          remote.conversationId !== undefined &&
-          preLatest?.conversationId !== undefined &&
-          remote.conversationId !== preLatest.conversationId;
-        const firstRemoteId = remote && remote.entries.length > 0 ? Number(remote.entries[0]?.entryId ?? 0) : 0;
-        const deltaGapped =
-          fromEntryId > 0 &&
-          !live &&
-          !preConvChanged &&
-          remote !== undefined &&
-          firstRemoteId > fromEntryId + 1 &&
-          remote.hasMoreBefore === true;
-        if (fromEntryId > 0 && remote && (preConvChanged || deltaGapped)) {
-          const fullFetched = await callAgentView(agent, { job, limit: 50 }).catch(() => {
+        let remote = fetched?.snapshot;
+        let usedFullTailFetch = afterSeq === 0;
+        const firstRemoteSeq = remote && remote.messages.length > 0 ? Number(remote.messages[0]?.seq ?? 0) : 0;
+        const deltaGapped = afterSeq > 0 && !live && remote !== undefined && firstRemoteSeq > afterSeq + 1 && remote.hasMoreBefore === true;
+        if (afterSeq > 0 && remote && deltaGapped) {
+          const fullFetched = await callThreadGet(agent, { threadId: job, limit: 50 }).catch(() => {
             remoteFailed = true;
             return undefined;
           });
           if (remoteFailed) pendingWorkFailed = true;
-          if (!fullFetched?.view || (preConvChanged && fullFetched.view.entries.length === 0 && (preLatest?.entries?.length ?? 0) > 0)) {
+          if (!fullFetched?.snapshot) {
             return localState.getSnapshot().byJob.get(job);
           }
           fetched = fullFetched;
-          remote = fullFetched.view;
+          remote = fullFetched.snapshot;
           usedFullTailFetch = true;
         }
         const local = localState.getSnapshot();
         if (disposed || revision !== revisionId || check !== agentCheck || local.deletedJobs.has(job)) return;
         const latest = local.byJob.get(job);
-        if (![...callers].some((fn) => fn()) || !remote || remote.job !== job || remote.meta.owner !== ctx.city.source.getSnapshot().me)
+        if (
+          ![...callers].some((fn) => fn()) ||
+          !remote ||
+          remote.thread.threadId !== job ||
+          remote.thread.ownerDid !== ctx.city.source.getSnapshot().me
+        )
           return latest;
         if (fetched?.gapped && agent.watch && subscriptions.has(job)) return latest;
 
-        const maxRemoteId = remote.entries.at(-1)?.entryId ?? 0;
-        const acceptedId = latest ? entryCursor(latest) : 0;
-        const convChanged =
-          remote.conversationId !== undefined && latest?.conversationId !== undefined && remote.conversationId !== latest.conversationId;
-        if (!convChanged && fromEntryId > 0 && !usedFullTailFetch && remote.entries.length > 0 && maxRemoteId < acceptedId) return latest;
-        if (!convChanged && !usedFullTailFetch && (latest !== cached || (agent.watch && subscriptions.has(job)))) {
-          if (!latest?.summaryOnly) {
-            if (!latest || !needsWatch(latest)) return latest;
-            if (acceptedId < fromEntryId || maxRemoteId < acceptedId || (maxRemoteId === acceptedId && needsWatch(remote.meta)))
-              return latest;
-          }
+        const maxRemoteSeq = remote.messages.at(-1)?.seq !== undefined ? Number(remote.messages.at(-1)?.seq) : 0;
+        const acceptedSeq = latest ? entryCursor(latest) : 0;
+        const remoteCursor = Number(remote.cursor ?? 0);
+        const latestCursor = latest?.eventCursor ?? 0;
+        const remoteHasNewerEvent = remoteCursor > latestCursor;
+        if (afterSeq > 0 && !usedFullTailFetch && remote.messages.length > 0 && maxRemoteSeq < acceptedSeq && !remoteHasNewerEvent) {
+          return latest;
         }
-        if (!needsWatch(remote.meta)) subscriptions.cancel(job);
-        const detail = await applyRemoteView(job, remote, usedFullTailFetch || convChanged);
+        const remoteHasDeliverableChange =
+          remote.deliverables !== undefined &&
+          (remote.deliverables.length !== (latest?.deliverables.length ?? 0) ||
+            remote.deliverables.some((d, i) => {
+              const prev = latest?.deliverables[i];
+              return !prev || prev.id !== d.id || prev.body !== d.body || (prev.blobs?.length ?? 0) !== (d.blobs?.length ?? 0);
+            }));
+        if (
+          usedFullTailFetch &&
+          live &&
+          latest &&
+          latestCursor > 0 &&
+          remoteCursor > 0 &&
+          !remoteHasNewerEvent &&
+          !remoteHasDeliverableChange &&
+          maxRemoteSeq <= acceptedSeq
+        ) {
+          return latest;
+        }
+        if (usedFullTailFetch) staleApprovalSync.delete(job);
+        if (!needsWatch(remote.thread)) subscriptions.cancel(job);
+        const detail = await applyRemoteSnapshot(job, remote, usedFullTailFetch);
         if (disposed || revision !== revisionId || check !== agentCheck) return;
         if (localState.getSnapshot().byJob.get(job) !== detail) return localState.getSnapshot().byJob.get(job);
         if (needsWatch(detail) && !subscriptions.has(job)) void followJob(job);
@@ -2358,18 +2505,23 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if (!existing || existing.owner !== auth.me || existing.scope !== "self") return false;
     const committed = turnStore.getCommitted(job);
     const hasMore = committed ? committed.hasMoreBefore : Boolean(existing.hasMoreBefore);
-    const beforeEntryId = committed ? committed.beforeEntryId : existing.beforeEntryId;
-    if (!hasMore || beforeEntryId === undefined || beforeEntryId <= 1) return false;
+    const beforeSeq = committed ? committed.beforeEntryId : existing.beforeEntryId;
+    if (!hasMore || beforeSeq === undefined || beforeSeq <= 1) return false;
     const revision = revisionId;
-    const page = await agent.call("entries", { job, beforeEntryId, limit: 50 }).catch(() => undefined);
-    if (!page || disposed || revision !== revisionId || page.job !== job) return false;
-    const inserted = turnStore.prependEntries(job, page);
+    const page = await agent.call("threads-get", { threadId: job, beforeSeq, limit: 50 }).catch(() => undefined);
+    if (!page || disposed || revision !== revisionId || page.thread.threadId !== job) return false;
+    const pageEntries = messagesToTurnEntries(page.messages);
+    const inserted = turnStore.prependEntries(job, {
+      entries: pageEntries,
+      hasMoreBefore: page.hasMoreBefore,
+      ...(page.beforeSeq !== undefined ? { beforeEntryId: page.beforeSeq } : {}),
+    });
     const latest = localState.getSnapshot().byJob.get(job);
     if (!latest) return false;
     const nextCommitted = turnStore.getCommitted(job);
-    const nextEntries = nextCommitted ? nextCommitted.entries : [...page.entries.map(normalizeTurnEntry), ...(latest.entries ?? [])];
+    const nextEntries = nextCommitted ? nextCommitted.entries : [...pageEntries, ...(latest.entries ?? [])];
     const nextHasMore = nextCommitted ? nextCommitted.hasMoreBefore : Boolean(page.hasMoreBefore);
-    const rawNextBefore = nextCommitted ? nextCommitted.beforeEntryId : page.beforeEntryId;
+    const rawNextBefore = nextCommitted ? nextCommitted.beforeEntryId : page.beforeSeq;
     const nextBefore = rawNextBefore !== undefined ? Number(rawNextBefore) : undefined;
     const updated: DemosTaskDetail = {
       ...latest,
@@ -2465,36 +2617,32 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const outcomes = await outbox
         .reconcile<Record<string, string | number>>(scope, {
           lookupReceipt: async (entry) => {
-            if (entry.operation === "agent.start") {
-              const probe = await probeAgentReceipt(agent, entry.requestId, { throwOnUnsupported: true });
-              if (probe.supported && probe.found) {
-                const job = probe.job;
-                const stateName = probe.state ?? "done";
-                if (job && !disposed && check === agentCheck) {
-                  await refreshTask(agent, job).catch(() => undefined);
-                }
-                const val = {
-                  ...(job ? { job } : {}),
-                  owner,
-                  ...(typeof entry.meta.bot === "string" ? { bot: entry.meta.bot } : {}),
-                  state: stateName,
-                };
-                return { found: true, receipt: val, value: val, execution: executionForJobState(stateName) };
-              }
-              return { found: false };
+            if ((entry.operation === "demos.send" || entry.operation === "agent.start") && !entry.meta.job) {
+              return (await lookupThreadSendReceipt({
+                agent,
+                entry,
+                owner,
+                onSnapshot: async (jobId, remoteSnap, replaceEntries) => {
+                  if (disposed || check !== agentCheck) return;
+                  await applyRemoteSnapshot(jobId, remoteSnap, replaceEntries);
+                },
+              })) as import("@pol/app-kit").OutboxReceiptLookupResult<Record<string, string | number>>;
             }
             if (
+              entry.operation === "demos.send" ||
+              entry.operation === "demos.answer" ||
+              entry.operation === "demos.device-submit" ||
+              entry.operation === "demos.stop" ||
               entry.operation === "agent.say" ||
               entry.operation === "agent.approve" ||
-              entry.operation === "agent.stop" ||
-              entry.operation === "agent.restore"
+              entry.operation === "agent.stop"
             ) {
               return (await lookupAgentJobMutationReceipt({
                 agent,
                 entry,
-                onView: async (jobId, remoteView, replaceEntries) => {
+                onSnapshot: async (jobId, remoteSnap, replaceEntries) => {
                   if (disposed || check !== agentCheck) return;
-                  await applyRemoteView(jobId, remoteView, replaceEntries);
+                  await applyRemoteSnapshot(jobId, remoteSnap, replaceEntries);
                 },
               })) as import("@pol/app-kit").OutboxReceiptLookupResult<Record<string, string | number>>;
             }
@@ -2609,7 +2757,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       : Promise.resolve(undefined);
 
     const before = localState.getSnapshot().byJob;
-    const listPromise = agent.call("list", { owner, limit: MAX_CACHED_TASKS_ITEMS });
+    const listPromise = agent.call("threads-list", { owner, limit: MAX_CACHED_TASKS_ITEMS });
 
     try {
       const res = await listPromise;
@@ -2620,37 +2768,46 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const urgentHydrate: string[] = [];
       const remoteHydratable = new Set<string>();
 
-      for (const j of res.jobs) {
-        if (j.owner !== owner || curSnap.deletedJobs.has(j.job) || (typeof j.bot === "string" && RETIRED_PRESET_BOT_IDS.has(j.bot)))
+      for (const t of res.threads) {
+        if (
+          t.ownerDid !== owner ||
+          curSnap.deletedJobs.has(t.threadId) ||
+          (typeof t.botId === "string" && RETIRED_PRESET_BOT_IDS.has(t.botId))
+        )
           continue;
-        const existing = curMap.get(j.job);
-        if (before.get(j.job) !== existing || subscriptions.has(j.job)) continue;
-        if (existing && !existing.summaryOnly && inFlightRefreshes.has(j.job)) continue;
-        const currentDetail = existing && !existing.summaryOnly && existing.state === j.state;
+        const existing = curMap.get(t.threadId);
+        if (before.get(t.threadId) !== existing || subscriptions.has(t.threadId)) continue;
+        if (existing && !existing.summaryOnly && inFlightRefreshes.has(t.threadId)) continue;
+        const mappedState = mapThreadState(t.state);
+        const currentDetail = existing && !existing.summaryOnly && existing.state === mappedState;
+        const deviceApprovalMayHaveSettled =
+          existing &&
+          !existing.summaryOnly &&
+          existing.state === "waiting_approval" &&
+          !existing.question &&
+          mappedState === "done" &&
+          (Number(t.tokens) > existing.tokens ||
+            Number(t.updatedAt) > Math.max(existing.updatedAt, existing.entries?.at(-1)?.at ?? existing.events.at(-1)?.at ?? 0));
         const advanced =
           currentDetail &&
-          (Number(j.steps) > existing.steps ||
-            Number(j.tokens) > existing.tokens ||
-            Number(j.updatedAt) > Math.max(existing.updatedAt, existing.entries?.at(-1)?.at ?? existing.events.at(-1)?.at ?? 0));
-        if (advanced && !needsWatch(j)) {
-          urgentHydrate.push(j.job);
+          (Number(t.tokens) > existing.tokens ||
+            Number(t.updatedAt) > Math.max(existing.updatedAt, existing.entries?.at(-1)?.at ?? existing.events.at(-1)?.at ?? 0));
+        if ((advanced || deviceApprovalMayHaveSettled) && !needsWatch({ state: mappedState })) {
+          urgentHydrate.push(t.threadId);
           continue;
         }
         const unchanged = wake && currentDetail && !advanced;
-        const merged = unchanged ? existing : mergeListedJobSummary({ summary: j, existing, cityDid });
+        const merged = unchanged ? existing : mergeListedThreadSummary({ summary: t, existing, cityDid });
         if (!unchanged) {
-          curMap.set(j.job, merged);
+          curMap.set(t.threadId, merged);
           changedCount += 1;
         }
         if (needsWatch(merged)) {
-          void followJob(j.job);
+          void followJob(t.threadId);
         } else if (existing && isRunning(existing)) {
-          urgentHydrate.push(j.job);
-        } else if (
-          needsRemoteHydration(merged, Number(j.deliverableCount), Number(j.checkpointCount)) ||
-          (!unchanged && j.job === curSnap.activeJobId)
-        ) {
-          remoteHydratable.add(j.job);
+          urgentHydrate.push(t.threadId);
+        } else if (needsRemoteHydration(merged, Number(t.artifactCount), 0) || (!unchanged && t.threadId === curSnap.activeJobId)) {
+          remoteHydratable.add(t.threadId);
         }
       }
       const snapBefore = state.getSnapshot();
@@ -2676,7 +2833,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           !wake ||
           remoteHydratable.has(activeId) ||
           (cached &&
-            !res.jobs.some((j) => j.job === activeId) &&
+            !res.threads.some((t) => t.threadId === activeId) &&
             (cached.summaryOnly || cached.state === "waiting_approval" || needsRemoteHydration(cached)))
         ) {
           ensureActiveViewStarted(activeId);
@@ -2815,24 +2972,43 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const prevKeyState = localState.getSnapshot().agentKeyState;
     if (prevKeyState !== "ready") updateLocal({ agentKeyState: "checking", syncingHistory: true, stateCheckInFlight: true });
     else updateLocal({ syncingHistory: true, stateCheckInFlight: true });
-    const pending = agent.call("state", {}).then(
-      (reply) => ({
-        ok: true as const,
-        agentKeyState: isAgentStateUnconfigured(reply) ? ("setup" as const) : ("ready" as const),
-        supportsShortTexts: isPlainRecord(reply) && reply.shortTexts === true,
-        maxAttachmentBytes:
-          isPlainRecord(reply) && (typeof reply.maxAttachmentBytes === "number" || typeof reply.maxAttachmentBytes === "bigint")
-            ? agentAttachmentMaxBytes({ maxAttachmentBytes: Number(reply.maxAttachmentBytes) })
-            : AGENT_ATTACHMENT_MAX_BYTES,
-        maxAttachmentChunkBytes:
-          isPlainRecord(reply) && (typeof reply.maxAttachmentChunkBytes === "number" || typeof reply.maxAttachmentChunkBytes === "bigint")
-            ? agentAttachmentChunkBytes({ maxAttachmentChunkBytes: Number(reply.maxAttachmentChunkBytes) })
-            : undefined,
-        maxAttachments:
-          isPlainRecord(reply) && (typeof reply.maxAttachments === "number" || typeof reply.maxAttachments === "bigint")
-            ? agentAttachmentMaxCount({ maxAttachments: Number(reply.maxAttachments) })
-            : AGENT_ATTACHMENT_MAX_COUNT,
-      }),
+    const pending = agent.call("settings-get", {}).then(
+      (reply) => {
+        if (isPlainRecord(reply) && typeof reply.rosterRevision === "string" && typeof reply.rosterState === "string") {
+          probedRosterReply = {
+            scope: personalBotScopeKey(auth.cityDid, owner),
+            revision: reply.rosterRevision,
+            state: reply.rosterState,
+          };
+        }
+        return {
+          ok: true as const,
+          agentKeyState: isAgentStateUnconfigured(reply) ? ("setup" as const) : ("ready" as const),
+          supportsShortTexts: isPlainRecord(reply) && reply.shortTexts === true,
+          maxAttachmentBytes:
+            isPlainRecord(reply) && (typeof reply.maxAttachmentBytes === "number" || typeof reply.maxAttachmentBytes === "bigint")
+              ? agentAttachmentMaxBytes({ maxAttachmentBytes: Number(reply.maxAttachmentBytes) })
+              : AGENT_ATTACHMENT_MAX_BYTES,
+          maxAttachmentChunkBytes:
+            isPlainRecord(reply) && (typeof reply.maxAttachmentChunkBytes === "number" || typeof reply.maxAttachmentChunkBytes === "bigint")
+              ? agentAttachmentChunkBytes({ maxAttachmentChunkBytes: Number(reply.maxAttachmentChunkBytes) })
+              : undefined,
+          maxAttachmentHttpStreamBytes:
+            isPlainRecord(reply) &&
+            (typeof reply.maxAttachmentHttpStreamBytes === "number" || typeof reply.maxAttachmentHttpStreamBytes === "bigint")
+              ? Number(reply.maxAttachmentHttpStreamBytes)
+              : AGENT_ATTACHMENT_HTTP_STREAM_MAX_BYTES,
+          maxAttachmentInlineBytes:
+            isPlainRecord(reply) &&
+            (typeof reply.maxAttachmentInlineBytes === "number" || typeof reply.maxAttachmentInlineBytes === "bigint")
+              ? Number(reply.maxAttachmentInlineBytes)
+              : AGENT_ATTACHMENT_INLINE_MAX_BYTES,
+          maxAttachments:
+            isPlainRecord(reply) && (typeof reply.maxAttachments === "number" || typeof reply.maxAttachments === "bigint")
+              ? agentAttachmentMaxCount({ maxAttachments: Number(reply.maxAttachments) })
+              : AGENT_ATTACHMENT_MAX_COUNT,
+        };
+      },
       (err: unknown) => ({ ok: false as const, err }),
     );
     const apply = async (outcome: Awaited<typeof pending>) => {
@@ -2855,6 +3031,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         supportsShortTexts: outcome.supportsShortTexts,
         maxAttachmentBytes: outcome.maxAttachmentBytes,
         ...(outcome.maxAttachmentChunkBytes !== undefined ? { maxAttachmentChunkBytes: outcome.maxAttachmentChunkBytes } : {}),
+        maxAttachmentHttpStreamBytes: outcome.maxAttachmentHttpStreamBytes,
+        maxAttachmentInlineBytes: outcome.maxAttachmentInlineBytes,
         maxAttachments: outcome.maxAttachments,
         syncingHistory: true,
         stateCheckInFlight: false,
@@ -2886,7 +3064,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     if ([...localState.getSnapshot().routines.values()].some(active)) return true;
     const agent = ctx["svc.demos"];
     if (!agent) return false;
-    const response = await agent.call("routine-list", { owner, ...(bot ? { bot } : {}) }).catch(() => undefined);
+    const response = await agent.call("routines-list", { owner, ...(bot ? { bot } : {}) }).catch(() => undefined);
     if (!response) return true;
     return (
       isPlainRecord(response) &&
@@ -3203,19 +3381,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const access = await chatAccess(task);
       if (!current()) return;
       if (!access?.direct || !access.current() || !connected(access.plugins) || separateAccess(task)) throw new Error("Access changed");
-      const result = await agent.call("approve", {
+      const result = await agent.call("threads-answer", {
         requestId: newRequestId(ctx.random),
-        ...access.fields,
-        job: task.job,
-        callId: pending.callId,
-        allow: true,
-        input: JSON.stringify({ accessReady: true }),
+        threadId: task.job,
+        questionId: pending.callId,
+        answer: JSON.stringify({ accessReady: true }),
       });
       access.remember();
       const latest = current();
       if (!latest) return;
       const { pending: _pending, question: _question, accessError: _error, ...cleared } = latest;
-      await upsertTask({ ...cleared, state: result.state, updatedAt: ctx.clock.now() });
+      await upsertTask({ ...cleared, state: mapThreadState(result.state), updatedAt: ctx.clock.now() });
       if (revision === revisionId) void followJob(task.job);
     } catch {
       const latest = current();
@@ -3391,7 +3567,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const pendingMatch = outbox.getEntry(botScopeCheck, options.idempotencyKey);
       if (
         pendingMatch &&
-        pendingMatch.operation === "agent.start" &&
+        (pendingMatch.operation === "demos.send" || pendingMatch.operation === "agent.start") &&
         isRetryableOutboxDelivery(pendingMatch) &&
         pendingMatch.meta.text === options.ask &&
         options.attachments === undefined
@@ -3462,30 +3638,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         return JSON.stringify(grants) === JSON.stringify(currentGrants(botId, localOnly, options.web, grantsOverrides));
       };
       const feedback = options.fromJob ? undefined : cardDevice.pending(botId, "", effectivePlugins);
+      const { artifactIds, inlineAttachments } = splitWireAttachments(allAttachments);
       const request = {
-        ...peers.fields,
-        ...(feedback ? { interactionContext: feedback.context } : {}),
-        ...grants,
+        owner,
+        bot: botId,
+        text: options.ask,
         soul: trimmedSoul,
         continueBot: continueBotFlag,
-        owner,
-        role,
-        ask: options.ask,
-        ...(pluginSchemas !== undefined ? { pluginSchemas } : {}),
-        ...(allAttachments.length > 0
-          ? {
-              attachments: allAttachments.map((att) => ({
-                name: att.name,
-                mime: att.mime,
-                ...(att.text !== undefined ? { text: att.text } : {}),
-                ...(att.base64 !== undefined ? { base64: att.base64 } : {}),
-                ...(att.cid !== undefined ? { cid: att.cid } : {}),
-                ...(att.uploadId !== undefined ? { uploadId: att.uploadId } : {}),
-              })),
-            }
-          : {}),
-        ...(options.fromJob !== undefined ? { fromJob: options.fromJob } : {}),
-        ...(options.fromCheckpoint !== undefined ? { fromCheckpoint: options.fromCheckpoint } : {}),
+        ...(feedback ? { cardFeedback: feedback.context } : {}),
+        ...(artifactIds.length > 0 ? { artifactIds } : {}),
+        ...(inlineAttachments.length > 0 ? { inlineAttachments } : {}),
       };
       const canonicalPayload = {
         cityDid: auth.cityDid,
@@ -3507,7 +3669,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             : undefined
           : outbox
               .entries(botScope)
-              .find((e) => e.operation === "agent.start" && isRetryableOutboxDelivery(e) && e.payloadHash === expectedHash);
+              .find(
+                (e) =>
+                  (e.operation === "demos.send" || e.operation === "agent.start") &&
+                  isRetryableOutboxDelivery(e) &&
+                  e.payloadHash === expectedHash,
+              );
 
       const baseId =
         explicitBaseId ??
@@ -3528,61 +3695,68 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const resolvedWireId = existingUnknown?.requestId ?? explicitWireId ?? baseId;
       wireId = resolvedWireId;
 
-      const startWireBase = {
-        ...request,
+      let explicitThreadId = typeof existingUnknown?.meta.job === "string" ? existingUnknown.meta.job : undefined;
+      if (!continueBotFlag && !explicitThreadId) {
+        const created = await agent.call("threads-create", {
+          owner,
+          bot: botId,
+          isHome: false,
+        });
+        explicitThreadId = created.thread.threadId;
+      }
+
+      const sendWireBase = {
+        ...(explicitThreadId ? { threadId: explicitThreadId } : {}),
+        owner,
+        bot: botId,
+        text: options.ask,
+        soul: trimmedSoul,
+        ...(artifactIds.length > 0 ? { artifactIds } : {}),
+        ...(inlineAttachments.length > 0 ? { inlineAttachments } : {}),
+        ...(feedback ? { cardFeedback: feedback.context } : {}),
         ...(replyMode ? { replyMode } : {}),
       };
       const sendStart = (id: string) =>
-        agent.call("start", {
-          id,
+        agent.call("threads-send", {
           requestId: id,
-          ...startWireBase,
+          ...sendWireBase,
           ...(options.uiLang ? { uiLang: options.uiLang } : {}),
         });
-      type StartReply = Awaited<ReturnType<typeof sendStart>>;
+      type SendReply = Awaited<ReturnType<typeof sendStart>>;
 
-      let started: StartReply | undefined;
+      let started: SendReply | undefined;
       if (existingUnknown) {
         clearPendingTracking(botScope, resolvedWireId);
-        const retried = await outbox.retry<StartReply>(botScope, resolvedWireId, {
-          lookupReceipt: async (entry) => {
-            const probe = await probeAgentReceipt(agent, entry.requestId);
-            if (probe.supported && probe.found && probe.job) {
-              const recoveredReply: StartReply = {
-                job: probe.job,
-                bot: botId,
-                owner,
-                role,
-                state: probe.state ?? "done",
-              };
-              return {
-                found: true,
-                receipt: recoveredReply,
-                value: recoveredReply,
-                execution: executionForJobState(recoveredReply.state),
-              };
-            }
-            return { found: false };
-          },
+        const retried = await outbox.retry<SendReply>(botScope, resolvedWireId, {
+          lookupReceipt: (entry) =>
+            lookupThreadSendReceipt({
+              agent,
+              entry,
+              owner,
+              onSnapshot: async (jobId, remoteSnap, replaceEntries) => {
+                await applyRemoteSnapshot(jobId, remoteSnap, replaceEntries);
+              },
+            }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<SendReply>>,
           resend: sendStart,
           initialExecution: "running",
         });
         if (retried.status !== "accepted") {
           throw retried.error ?? new Error("Couldn’t send message. Try again.");
         }
-        started = retried.value ?? (retried.receipt as StartReply | undefined);
+        started = retried.value ?? (retried.receipt as SendReply | undefined);
       } else {
-        const wireMeta = buildWireRetryMeta(botScope, resolvedWireId, startWireBase);
+        const wireMeta = buildWireRetryMeta(botScope, resolvedWireId, sendWireBase);
         const attachmentNames = (options.attachments ?? []).map((a) => a.name).slice(0, 20);
         try {
-          const submitted = await outbox.submit<StartReply>({
+          const submitted = await outbox.submit<SendReply>({
             scope: botScope,
             requestId: resolvedWireId,
-            operation: "agent.start",
+            operation: "demos.send",
             idempotent: true,
             payload: canonicalPayload,
             meta: {
               bot: botId,
+              ...(explicitThreadId ? { job: explicitThreadId } : {}),
               text: Object.keys(wireMeta).length > 0 ? options.ask : safeMetaText(options.ask),
               baseId,
               ...(replyMode ? { replyMode } : {}),
@@ -3590,12 +3764,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               ...(options.includeLocalPluginContext ? { localContext: true } : {}),
               ...wireMeta,
             },
-            preflight: () => assertServicePreflight(ctx, agentClient, "start"),
+            preflight: () => assertServicePreflight(ctx, agentClient, "threads-send"),
             send: sendStart,
             initialExecution: "running",
           });
           clearPendingTracking(botScope, resolvedWireId);
-          started = submitted.value ?? (submitted.receipt as StartReply | undefined);
+          started = submitted.value ?? (submitted.receipt as SendReply | undefined);
         } catch (submitErr) {
           if (!existingEntryForExplicit && isDefiniteHostRefusal(submitErr)) {
             clearPendingTracking(botScope, resolvedWireId);
@@ -3613,12 +3787,10 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         };
       }
       const now = ctx.clock.now();
-      if ((started.owner !== undefined && started.owner !== owner) || identity !== personalBotScopeKey(auth.cityDid, auth.me))
-        throw new Error("This conversation is unavailable.");
-      if (started.bot !== undefined && started.bot !== botId) throw new Error("This conversation is unavailable.");
-      const job = started.job;
-      const resolvedRole = isAgentRole(started.role) ? started.role : role;
-      await outbox.updateExecution(botScope, resolvedWireId, executionForJobState(started.state));
+      if (identity !== personalBotScopeKey(auth.cityDid, auth.me)) throw new Error("This conversation is unavailable.");
+      const job = started.threadId;
+      const mappedState = mapThreadState(started.state);
+      await outbox.updateExecution(botScope, resolvedWireId, executionForJobState(mappedState));
       jobGrants.set(job, { plugins: effectivePlugins });
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) throw new Error("This conversation is unavailable.");
       const activate = () => selectionRevision === selection && state.getSnapshot().activeBot.id === botId;
@@ -3626,20 +3798,21 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const priorCursor = entryCursor(existing);
       if (priorCursor > 0) inFlightAfterEntryId.set(resolvedWireId, priorCursor);
       rememberTurn(job, sentAt, priorCursor);
-      if (started.state === "done") {
+      if (mappedState === "done") {
         await openTask(job, activate());
         inFlightAfterEntryId.delete(resolvedWireId);
       } else {
         await upsertTask(
           existing
-            ? accepted(existing, started.state)
+            ? accepted(existing, mappedState)
             : {
                 job,
                 bot: botId,
                 owner,
                 scope: targetScope,
-                role: resolvedRole,
-                state: started.state,
+                role,
+                ...(replyMode ? { replyMode } : {}),
+                state: mappedState,
                 ask: options.ask,
                 steps: 0,
                 tokens: 0,
@@ -3655,9 +3828,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           ...(check === agentCheck && localState.getSnapshot().agentKeyState === "offline" ? { agentKeyState: "ready" } : {}),
           ...(activate() ? { activeJobId: job, activeBotId: botId } : {}),
         });
-        void followJob(job, { queued: started.state === "queued" });
+        void followJob(job, { queued: mappedState === "queued" });
       }
-      return { ok: true, data: { job, bot: botId, state: started.state, mode: "agent", owner, scope: targetScope, role: resolvedRole } };
+      return { ok: true, data: { job, bot: botId, state: mappedState, mode: "agent", owner, scope: targetScope, role } };
     } catch (err) {
       const current = check === agentCheck;
       const entryAfter = wireId ? outbox.getEntry(botScope, wireId) : undefined;
@@ -3790,58 +3963,95 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!input.skip && (!access?.current() || separateAccess(target) || (allow && !isQuestion && grantsNarrowed(target))))
         return changedGrants();
       if (!isQuestion && overrideInput === undefined) submitted = access;
-      if (allow && !isQuestion) overrideInput = (await signRequested(ctx.store, target.pending?.input)) ?? overrideInput;
+      if (allow && !isQuestion) {
+        try {
+          overrideInput = (await signRequested(ctx.store, target.pending?.input)) ?? overrideInput;
+        } catch (signErr) {
+          const reason = errorMessage(signErr);
+          await agent
+            .call("devices-submit", {
+              workId: callId,
+              outcome: "sign_failed",
+              errorReason: reason,
+              requestId: newRequestId(ctx.random),
+            })
+            .catch(() => undefined);
+          if (!disposed) {
+            updateLocal({ error: reason });
+            void refreshTask(agent, target.job).then(() => wakeActiveJob(target.job));
+          }
+          return {
+            ok: false,
+            error: { code: "external_failed", retryable: false, messageKey: reason },
+          };
+        }
+      }
       await outbox.loadScope(jobScope);
+      const outboxOp = isQuestion ? "demos.answer" : "demos.device-submit";
       const approvePayload = { job: target.job, callId, allow, input: overrideInput ?? "" };
       const expectedHash = hashCommandInput(approvePayload);
       const existingUnknown = outbox
         .entries(jobScope)
-        .find((e) => e.operation === "agent.approve" && e.delivery === "unknown" && e.payloadHash === expectedHash);
+        .find(
+          (e) =>
+            (e.operation === outboxOp || e.operation === "agent.approve") && e.delivery === "unknown" && e.payloadHash === expectedHash,
+        );
       const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
       reqId = resolvedId;
       const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : entryCursor(target);
 
-      const sendApprove = (id: string) =>
-        agent.call("approve", {
+      type AnswerReply = { readonly job: string; readonly state: string };
+      const sendAnswerOrDevice = async (id: string): Promise<AnswerReply> => {
+        if (isQuestion) {
+          const reply = await agent.call("threads-answer", {
+            requestId: id,
+            threadId: target.job,
+            questionId: callId,
+            answer: input.skip ? "" : trimmedChoice,
+            ...(input.skip ? { skip: true } : {}),
+          });
+          return { job: reply.threadId, state: mapThreadState(reply.state) };
+        }
+        await agent.call("devices-submit", {
           requestId: id,
-          ...access?.fields,
-          job: target.job,
-          callId,
-          allow,
-          ...(overrideInput !== undefined ? { input: overrideInput } : {}),
+          workId: callId,
+          outcome: allow ? "approved" : "declined",
+          ...(overrideInput !== undefined ? { signedPayloadJson: overrideInput } : {}),
+          ...(input.approvalScope ? { grantScope: input.approvalScope } : {}),
         });
-      type ApproveReply = Awaited<ReturnType<typeof sendApprove>>;
+        return { job: target.job, state: "running" };
+      };
 
-      let res: ApproveReply | undefined;
+      let res: AnswerReply | undefined;
       if (existingUnknown) {
-        const retried = await outbox.retry<ApproveReply>(jobScope, resolvedId, {
+        const retried = await outbox.retry<AnswerReply>(jobScope, resolvedId, {
           lookupReceipt: (entry) =>
             lookupAgentJobMutationReceipt({
               agent,
               entry,
-              onView: async (jobId, remoteView, replaceEntries) => {
-                await applyRemoteView(jobId, remoteView, replaceEntries);
+              onSnapshot: async (jobId, remoteSnap, replaceEntries) => {
+                await applyRemoteSnapshot(jobId, remoteSnap, replaceEntries);
               },
-            }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<ApproveReply>>,
-          resend: sendApprove,
+            }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<AnswerReply>>,
+          resend: sendAnswerOrDevice,
           initialExecution: "running",
         });
         if (retried.status !== "accepted") throw retried.error ?? new Error("Couldn’t send message. Try again.");
-        res = retried.value ?? (retried.receipt as ApproveReply | undefined);
+        res = retried.value ?? (retried.receipt as AnswerReply | undefined);
       } else {
         try {
-          const sent = await outbox.submit<ApproveReply>({
+          const sent = await outbox.submit<AnswerReply>({
             scope: jobScope,
             requestId: resolvedId,
-            operation: "agent.approve",
+            operation: outboxOp,
             idempotent: true,
             payload: approvePayload,
             meta: { bot: target.bot, job: target.job, callId, allow, afterSeq },
-            preflight: () => assertServicePreflight(ctx, agentClient, "approve"),
-            send: sendApprove,
+            preflight: () => assertServicePreflight(ctx, agentClient, isQuestion ? "threads-answer" : "devices-submit"),
+            send: sendAnswerOrDevice,
             initialExecution: "running",
           });
-          res = sent.value ?? (sent.receipt as ApproveReply | undefined);
+          res = sent.value ?? (sent.receipt as AnswerReply | undefined);
         } catch (submitErr) {
           if (isDefiniteHostRefusal(submitErr)) {
             await outbox.dismiss(jobScope, resolvedId);
@@ -3853,6 +4063,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       await outbox.updateExecution(jobScope, resolvedId, executionForJobState(res.state));
       if (!disposed) {
         access?.remember();
+        const staleDeviceWork = !isQuestion && !agent.watch ? findPendingDeviceWorkForSync(target) : undefined;
+        if (staleDeviceWork) staleApprovalSync.set(target.job, staleDeviceWork);
         if (resolveTargetTask(target.job) === target) await upsertTask(accepted(target, res.state));
         if (
           allow &&
@@ -3897,34 +4109,30 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return { ok: true, data: { job: target.job, callId, allow, state: res.state } };
     } catch (err) {
       if (submitted?.current() && resolveTargetTask(target.job) === target) {
-        const after = entryCursor(target);
-        const fetched = await callAgentView(agent, { job: target.job, ...(after > 0 ? { fromEntryId: after } : {}), limit: 50 }).catch(
-          () => undefined,
-        );
-        const remote = fetched?.view;
+        const fetched = await callThreadGet(agent, { threadId: target.job, limit: 50 }).catch(() => undefined);
+        const remote = fetched?.snapshot;
         if (
-          remote?.job === target.job &&
-          remote.meta.owner === auth.me &&
-          remote.meta.bot === target.bot &&
+          remote?.thread.threadId === target.job &&
+          remote.thread.ownerDid === auth.me &&
+          remote.thread.botId === target.bot &&
           submitted.current() &&
           resolveTargetTask(target.job) === target
         ) {
-          const matchedEntry = remote.entries.find(
-            (item) => Number(item.entryId) > after && (item.kind === "approval" || item.kind === "question"),
-          );
-          const receipt = matchedEntry?.kind === "approval" && matchedEntry.data ? parseEventJson(matchedEntry.data) : undefined;
-          const matchedCallId = matchedEntry?.callId ?? (typeof receipt?.callId === "string" ? receipt.callId : undefined);
-          const matchedTool = matchedEntry?.tool ?? (typeof receipt?.tool === "string" ? receipt.tool : undefined);
-          const isRes = receipt?.phase !== "req";
-          if (
-            isRes &&
-            matchedCallId === callId &&
-            matchedTool === target.pending?.tool &&
-            (receipt?.approver === undefined || receipt.approver === auth.me) &&
-            receipt?.allow === allow
-          ) {
+          let resolvedBlock = false;
+          let staleCardResolved = false;
+          for (const msg of remote.messages) {
+            for (const block of normalizeDemosMessageBlocks(msg.blocksJson)) {
+              if (block.kind === "device_work" && block.workId === callId && block.status !== "pending") {
+                staleCardResolved = true;
+                if ((allow && block.status === "submitted") || (!allow && block.status === "declined")) {
+                  resolvedBlock = true;
+                }
+              }
+            }
+          }
+          if (resolvedBlock) {
             submitted.remember();
-            const latest = await applyRemoteView(target.job, remote, false);
+            const latest = await applyRemoteSnapshot(target.job, remote, false);
             if (reqId) {
               await outbox.observeEcho(jobScope, reqId, executionForJobState(latest.state), {
                 job: target.job,
@@ -3938,18 +4146,31 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             wakeActiveJob(target.job);
             return { ok: true, data: { job: target.job, callId, allow, state: latest.state } };
           }
+          if (staleCardResolved && isDefiniteHostRefusal(err)) {
+            await applyRemoteSnapshot(target.job, remote, true);
+          }
         }
       }
       const entryAfter = reqId ? outbox.getEntry(jobScope, reqId) : undefined;
       const uncertain = entryAfter?.delivery === "unknown" && isLostReceiptError(err);
+      const deviceDetail =
+        isPlainRecord(err) && (err.service === "demos" || err.service === "agent") && typeof err.detail === "string"
+          ? err.detail
+          : errorMessage(err);
+      const deviceRefusal = [
+        "This was already declined.",
+        "This was already approved.",
+        "This was already failed to sign.",
+        "This request expired after 7 days without a decision.",
+      ].find((text) => deviceDetail.endsWith(text));
       const customMemoryMsg =
-        target.pending?.tool === "personal_memory"
+        target.pending?.tool === "personal_memory" && !deviceRefusal
           ? "Couldn’t confirm the change. If this request is still pending, cancel it and check Memories."
           : undefined;
       const outcome = serviceActionOutcome(err, {
         dispatched: !isPreWireOfflineError(err),
         uncertain,
-        ...(customMemoryMsg ? { messageOverride: customMemoryMsg } : {}),
+        ...(customMemoryMsg ? { messageOverride: customMemoryMsg } : deviceRefusal ? { messageOverride: deviceRefusal } : {}),
       });
       if (!disposed && (!uncertain || customMemoryMsg)) updateLocal({ error: outcome.error.messageKey });
       return outcome;
@@ -4003,12 +4224,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     let reqId: string | undefined;
     updateLocal({ busy: true, clearError: true });
     try {
-      const fetched = await callAgentView(agent, { job: target.job, limit: 200 });
-      const remote = fetched.view;
-      if (remote.job !== target.job || remote.meta.owner !== target.owner || remote.meta.bot !== target.bot) return changedTask();
-      const fresh = mergeRemoteViewSnapshot({
+      const fetched = await callThreadGet(agent, { threadId: target.job, limit: 200 });
+      const remote = fetched.snapshot;
+      if (remote.thread.threadId !== target.job || remote.thread.ownerDid !== target.owner || remote.thread.botId !== target.bot)
+        return changedTask();
+      const fresh = mergeRemoteThreadSnapshot({
         jobId: target.job,
-        view: remote,
+        snapshot: remote,
         existing: target,
         cityDid: auth.cityDid,
         now: ctx.clock.now(),
@@ -4031,49 +4253,53 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const expectedHash = hashCommandInput(resumePayload);
       const existingUnknown = outbox
         .entries(jobScope)
-        .find((e) => e.operation === "agent.say" && e.delivery === "unknown" && e.payloadHash === expectedHash);
+        .find(
+          (e) =>
+            (e.operation === "demos.send" || e.operation === "agent.say") && e.delivery === "unknown" && e.payloadHash === expectedHash,
+        );
       const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
       reqId = resolvedId;
       attempted = true;
       const sendResume = (id: string) =>
-        agent.call("say", {
+        agent.call("threads-send", {
           requestId: id,
-          ...access.fields,
-          job: target.job,
+          threadId: target.job,
+          owner: target.owner,
+          bot: target.bot,
           text: resumeText,
           soul: bot.prompt.trim(),
         });
-      type ResumeSayReply = Awaited<ReturnType<typeof sendResume>>;
-      let res: ResumeSayReply | undefined;
+      type ResumeReply = Awaited<ReturnType<typeof sendResume>>;
+      let res: ResumeReply | undefined;
       if (existingUnknown) {
-        const retried = await outbox.retry<ResumeSayReply>(jobScope, resolvedId, {
+        const retried = await outbox.retry<ResumeReply>(jobScope, resolvedId, {
           lookupReceipt: (entry) =>
             lookupAgentJobMutationReceipt({
               agent,
               entry,
-              onView: async (jobId, snapRemote, replaceEntries) => {
-                await applyRemoteView(jobId, snapRemote, replaceEntries);
+              onSnapshot: async (jobId, snapRemote, replaceEntries) => {
+                await applyRemoteSnapshot(jobId, snapRemote, replaceEntries);
               },
-            }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<ResumeSayReply>>,
+            }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<ResumeReply>>,
           resend: sendResume,
           initialExecution: "running",
         });
         if (retried.status !== "accepted") throw retried.error ?? new Error("Couldn’t resume. Check the task and try again.");
-        res = retried.value ?? (retried.receipt as ResumeSayReply | undefined);
+        res = retried.value ?? (retried.receipt as ResumeReply | undefined);
       } else {
         try {
-          const sent = await outbox.submit<ResumeSayReply>({
+          const sent = await outbox.submit<ResumeReply>({
             scope: jobScope,
             requestId: resolvedId,
-            operation: "agent.say",
+            operation: "demos.send",
             idempotent: true,
             payload: resumePayload,
             meta: { bot: target.bot, job: target.job, text: resumeText, afterSeq: input.seq },
-            preflight: () => assertServicePreflight(ctx, agentClient, "say"),
+            preflight: () => assertServicePreflight(ctx, agentClient, "threads-send"),
             send: sendResume,
             initialExecution: "running",
           });
-          res = sent.value ?? (sent.receipt as ResumeSayReply | undefined);
+          res = sent.value ?? (sent.receipt as ResumeReply | undefined);
         } catch (submitErr) {
           if (isDefiniteHostRefusal(submitErr)) {
             await outbox.dismiss(jobScope, resolvedId);
@@ -4081,15 +4307,16 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           throw submitErr;
         }
       }
-      if (!res || res.job !== target.job) return changedTask();
-      await outbox.updateExecution(jobScope, resolvedId, executionForJobState(res.state));
+      if (!res || res.threadId !== target.job) return changedTask();
+      const mappedState = mapThreadState(res.state);
+      await outbox.updateExecution(jobScope, resolvedId, executionForJobState(mappedState));
       if (current()) {
         access.remember();
-        const { text, ...resumed } = accepted(fresh, res.state);
+        const { text, ...resumed } = accepted(fresh, mappedState);
         await upsertTask(resumed);
         void followJob(target.job);
       }
-      return { ok: true, data: { job: res.job, state: res.state } };
+      return { ok: true, data: { job: res.threadId, state: mappedState } };
     } catch (err) {
       if (attempted && current()) {
         const latest = await openTask(target.job, false, current);
@@ -4166,7 +4393,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const pendingMatch = outbox.getEntry(jobScopeCheck, input.idempotencyKey);
       if (
         pendingMatch &&
-        pendingMatch.operation === "agent.say" &&
+        (pendingMatch.operation === "demos.send" || pendingMatch.operation === "agent.say") &&
         isRetryableOutboxDelivery(pendingMatch) &&
         pendingMatch.meta.text === input.text &&
         input.attachments === undefined
@@ -4195,13 +4422,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Remove a file to include this draft." } };
     }
 
-    const pendingApproval =
-      target.state === "waiting_approval" && target.pending && target.pending.tool !== "ask_owner" ? target.pending : undefined;
     const isMidRun = isRunning(target);
+    const staleApprovalBeforeSend = findPendingDeviceWorkForSync(target);
     const jobScope = formatOutboxScope(auth.cityDid, auth.me, `job:${target.job}`);
     let reqId: string | undefined;
     updateLocal({ clearError: true });
-    let declinedState: string | undefined;
     try {
       if (input.selectedApps?.length) {
         await listPlugins();
@@ -4220,21 +4445,21 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         if (allAttachments.length >= 20) {
           return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Remove a file to include this draft." } };
         }
-        const fetched = await callAgentView(agent, { job: ref.job, limit: 200 });
-        const remote = fetched.view;
+        const fetched = await callThreadGet(agent, { threadId: ref.job, limit: 200 });
+        const remote = fetched.snapshot;
         if (
           disposed ||
-          remote.job !== ref.job ||
-          remote.meta.owner !== target.owner ||
-          remote.meta.bot !== target.bot ||
+          remote.thread.threadId !== ref.job ||
+          remote.thread.ownerDid !== target.owner ||
+          remote.thread.botId !== target.bot ||
           state.getSnapshot().me !== auth.me ||
           resolveTargetTask(target.job) !== target
         ) {
           return draftUnavailable;
         }
-        const fresh = mergeRemoteViewSnapshot({
+        const fresh = mergeRemoteThreadSnapshot({
           jobId: ref.job,
-          view: remote,
+          snapshot: remote,
           cityDid: auth.cityDid,
           now: ctx.clock.now(),
           replaceEntries: true,
@@ -4299,17 +4524,6 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       if (!access.current()) {
         return changedGrants();
       }
-      if (pendingApproval) {
-        const declined = await agent.call("approve", {
-          requestId: newRequestId(ctx.random),
-          job: target.job,
-          callId: pendingApproval.callId,
-          ...access.fields,
-          allow: false,
-        });
-        declinedState = declined.state;
-      }
-
       if (separateAccess(target) || !access.current()) {
         return changedGrants();
       }
@@ -4341,26 +4555,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         Boolean(target.recapProvenance) ||
         (target.entries?.some((e) => e.kind === "routine") ?? false) ||
         target.events.some((event) => event.kind === "routine");
+      const { artifactIds, inlineAttachments } = splitWireAttachments(allAttachments);
       const sayWireBase = {
         ...(shortTexts && !targetHasRoutine ? { replyMode: "messages" as const } : {}),
-        ...peers.fields,
-        ...(interactionContext ? { interactionContext } : {}),
-        job: target.job,
+        ...(interactionContext ? { cardFeedback: interactionContext } : {}),
+        threadId: target.job,
+        owner: target.owner,
+        bot: target.bot,
         text: input.text,
         soul: trimmedSoul,
-        ...access.fields,
-        ...(allAttachments.length > 0
-          ? {
-              attachments: allAttachments.map((att) => ({
-                name: att.name,
-                mime: att.mime,
-                ...(att.text !== undefined ? { text: att.text } : {}),
-                ...(att.base64 !== undefined ? { base64: att.base64 } : {}),
-                ...(att.cid !== undefined ? { cid: att.cid } : {}),
-                ...(att.uploadId !== undefined ? { uploadId: att.uploadId } : {}),
-              })),
-            }
-          : {}),
+        ...(artifactIds.length > 0 ? { artifactIds } : {}),
+        ...(inlineAttachments.length > 0 ? { inlineAttachments } : {}),
       };
       await outbox.loadScope(jobScope);
       const canonicalSayPayload = {
@@ -4369,7 +4574,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         attachments: allAttachments.map((att) => ({
           name: att.name,
           mime: att.mime,
-          uploadId: att.uploadId ?? "",
+          artifactId: att.artifactId ?? att.uploadId ?? "",
           cid: att.cid ?? "",
           ...(att.text !== undefined ? { textHash: hashCommandInput({ text: att.text }) } : {}),
           ...(att.base64 !== undefined ? { base64Hash: hashCommandInput({ base64: att.base64 }) } : {}),
@@ -4384,13 +4589,18 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             : undefined
           : outbox
               .entries(jobScope)
-              .find((e) => e.operation === "agent.say" && isRetryableOutboxDelivery(e) && e.payloadHash === expectedSayHash);
+              .find(
+                (e) =>
+                  (e.operation === "demos.send" || e.operation === "agent.say") &&
+                  isRetryableOutboxDelivery(e) &&
+                  e.payloadHash === expectedSayHash,
+              );
       const resolvedId = existingUnknown?.requestId ?? input.idempotencyKey ?? newRequestId(ctx.random);
       reqId = resolvedId;
       const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : entryCursor(target);
 
       const sendSay = (id: string) =>
-        agent.call("say", {
+        agent.call("threads-send", {
           requestId: id,
           ...sayWireBase,
           ...(input.uiLang ? { uiLang: input.uiLang } : {}),
@@ -4406,8 +4616,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             lookupAgentJobMutationReceipt({
               agent,
               entry,
-              onView: async (jobId, remoteView, replaceEntries) => {
-                await applyRemoteView(jobId, remoteView, replaceEntries);
+              onSnapshot: async (jobId, remoteSnap, replaceEntries) => {
+                await applyRemoteSnapshot(jobId, remoteSnap, replaceEntries);
               },
             }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<SayReply>>,
           resend: sendSay,
@@ -4426,7 +4636,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           const sent = await outbox.submit<SayReply>({
             scope: jobScope,
             requestId: resolvedId,
-            operation: "agent.say",
+            operation: "demos.send",
             idempotent: true,
             payload: canonicalSayPayload,
             meta: {
@@ -4438,7 +4648,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
               ...(input.includeLocalPluginContext ? { localContext: true } : {}),
               ...wireMeta,
             },
-            preflight: () => assertServicePreflight(ctx, agentClient, "say"),
+            preflight: () => assertServicePreflight(ctx, agentClient, "threads-send"),
             send: sendSay,
             initialExecution: "running",
           });
@@ -4454,41 +4664,49 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       }
       if (!res) throw new Error("Couldn’t send message. Try again.");
       if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) return changedTask();
-      await outbox.updateExecution(jobScope, resolvedId, executionForJobState(res.state));
+      const resJob = res.threadId;
+      const mappedState = mapThreadState(res.state);
+      await outbox.updateExecution(jobScope, resolvedId, executionForJobState(mappedState));
       feedback?.ack();
-      const priorCursor = res.job === target.job ? entryCursor(target) : 0;
-      if (priorCursor > 0 && !(recoveredFromReceipt && !needsWatch(res))) {
+      const priorCursor = resJob === target.job ? entryCursor(target) : 0;
+      if (priorCursor > 0 && !(recoveredFromReceipt && !needsWatch({ state: mappedState }))) {
         inFlightAfterEntryId.set(resolvedId, priorCursor);
       }
-      if (!isMidRun && !recoveredFromReceipt) rememberTurn(res.job, sentAt, priorCursor);
-      declinedState = undefined;
+      if (!isMidRun && !recoveredFromReceipt) rememberTurn(resJob, sentAt, priorCursor);
+      if (!agent.watch && staleApprovalBeforeSend) staleApprovalSync.set(resJob, staleApprovalBeforeSend);
       if (recoveredFromReceipt) {
         access.remember();
-        if (needsWatch(res)) void followJob(res.job, { queued: res.state === "queued" });
-      } else if (res.job !== target.job) {
+        if (target.state === "waiting_approval" || staleApprovalBeforeSend) void refreshTask(agent, resJob);
+        if (needsWatch({ state: mappedState })) void followJob(resJob, { queued: mappedState === "queued" });
+      } else if (resJob !== target.job) {
         const activate = state.getSnapshot().activeBot.id === target.bot;
-        if (!(await openTask(res.job, activate))) void followJob(res.job);
+        if (!(await openTask(resJob, activate))) void followJob(resJob);
       } else {
         access.remember();
-        if (resolveTargetTask(target.job) === target && res.state !== target.state) await upsertTask(accepted(target, res.state));
-        if (res.state !== "queued" && needsWatch(res)) wakeActiveJob(target.job);
-        else void followJob(target.job, { queued: res.state === "queued" });
+        if (resolveTargetTask(target.job) === target && mappedState !== target.state) await upsertTask(accepted(target, mappedState));
+        if (mappedState !== "queued" && needsWatch({ state: mappedState })) wakeActiveJob(target.job);
+        else void followJob(target.job, { queued: mappedState === "queued" });
       }
-      return { ok: true, data: { sent: true, job: res.job, state: res.state } };
+      return { ok: true, data: { sent: true, job: resJob, state: mappedState } };
     } catch (err) {
       const entryAfter = reqId ? outbox.getEntry(jobScope, reqId) : undefined;
       const uncertain = entryAfter?.delivery === "unknown" && isLostReceiptError(err);
+      const sendDetail =
+        isPlainRecord(err) && (err.service === "demos" || err.service === "agent") && typeof err.detail === "string"
+          ? err.detail
+          : errorMessage(err);
+      const sendRefusal = [
+        "There are multiple pending approvals for this assistant in this thread. Handle the other pending approvals first, then try again.",
+        "An approval signature is currently being processed. Wait for it to finish, then try again.",
+        "Pending approval state changed. Try again.",
+      ].find((text) => sendDetail.endsWith(text));
       const outcome = serviceActionOutcome(err, {
         dispatched: !isPreWireOfflineError(err),
         uncertain,
+        ...(sendRefusal ? { messageOverride: sendRefusal } : {}),
       });
       if (!disposed && !uncertain) updateLocal({ error: outcome.error.messageKey });
       return outcome;
-    } finally {
-      if (declinedState && !disposed && resolveTargetTask(target.job) === target) {
-        await upsertTask(accepted(target, declinedState));
-        void followJob(target.job);
-      }
     }
   };
 
@@ -4504,115 +4722,17 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     return { ok: true, data: { job, checkpoints: task.checkpoints } };
   };
 
-  const restore = async (input: {
+  const restore = async (_input: {
     readonly seq: number;
     readonly ask?: string;
     readonly job?: string;
   }): Promise<ActionOutcome<{ readonly job: string; readonly restoredSeq: number; readonly state: string }>> => {
     const auth = requireMember();
     if (!auth.ok) return auth.outcome;
-    const preflightFailure = preflightAgentOutcome(false);
-    if (preflightFailure) return preflightFailure;
-    const agent = ctx["svc.demos"];
-    if (!agent) return preflightAgentOutcome(false)!;
-    const targetId = input.job ?? localState.getSnapshot().activeJobId;
-    if (!targetId) {
-      return {
-        ok: false,
-        error: { code: "not_found", retryable: false, messageKey: "No task or checkpoint matches that identifier." },
-      };
-    }
-    const task = resolveTargetTask(targetId) ?? (await openTask(targetId, false));
-    if (!task || separateAccess(task)) return changedGrants();
-    const revision = selectionRevision;
-    const jobScope = formatOutboxScope(auth.cityDid, auth.me, `job:${targetId}`);
-    let reqId: string | undefined;
-    updateLocal({ busy: true, clearError: true });
-    try {
-      const trimmedAsk = input.ask?.trim();
-      const access = trimmedAsk ? await chatAccess(task) : undefined;
-      if (trimmedAsk && (!access?.current() || separateAccess(task))) return changedGrants();
-      await outbox.loadScope(jobScope);
-      const restorePayload = { job: targetId, seq: input.seq, ask: trimmedAsk ?? "" };
-      const expectedHash = hashCommandInput(restorePayload);
-      const existingUnknown = outbox
-        .entries(jobScope)
-        .find((e) => e.operation === "agent.restore" && e.delivery === "unknown" && e.payloadHash === expectedHash);
-      const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
-      reqId = resolvedId;
-      const afterSeq = typeof existingUnknown?.meta.afterSeq === "number" ? existingUnknown.meta.afterSeq : entryCursor(task);
-
-      const sendRestore = (id: string) =>
-        agent.call("restore", {
-          requestId: id,
-          ...access?.fields,
-          job: targetId,
-          seq: input.seq,
-          ...(trimmedAsk ? { ask: trimmedAsk } : {}),
-        });
-      type RestoreReply = Awaited<ReturnType<typeof sendRestore>>;
-
-      let res: RestoreReply | undefined;
-      if (existingUnknown) {
-        const retried = await outbox.retry<RestoreReply>(jobScope, resolvedId, {
-          lookupReceipt: (entry) =>
-            lookupAgentJobMutationReceipt({
-              agent,
-              entry,
-              onView: async (jobId, remoteView, replaceEntries) => {
-                await applyRemoteView(jobId, remoteView, replaceEntries);
-              },
-            }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<RestoreReply>>,
-          resend: sendRestore,
-          initialExecution: "running",
-        });
-        if (retried.status !== "accepted") throw retried.error ?? new Error("Couldn’t send message. Try again.");
-        res = retried.value ?? (retried.receipt as RestoreReply | undefined);
-      } else {
-        try {
-          const sent = await outbox.submit<RestoreReply>({
-            scope: jobScope,
-            requestId: resolvedId,
-            operation: "agent.restore",
-            idempotent: true,
-            payload: restorePayload,
-            meta: { bot: task.bot, job: targetId, seq: input.seq, afterSeq },
-            preflight: () => assertServicePreflight(ctx, agentClient, "restore"),
-            send: sendRestore,
-            initialExecution: "running",
-          });
-          res = sent.value ?? (sent.receipt as RestoreReply | undefined);
-        } catch (submitErr) {
-          if (isDefiniteHostRefusal(submitErr)) {
-            await outbox.dismiss(jobScope, resolvedId);
-          }
-          throw submitErr;
-        }
-      }
-      if (!res) throw new Error("Couldn’t send message. Try again.");
-      await outbox.updateExecution(jobScope, resolvedId, executionForJobState(res.state));
-      access?.remember();
-      const restoredSeq = Number(res.restoredSeq ?? input.seq);
-      if (!disposed && resolveTargetTask(targetId) === task) {
-        subscriptions.cancel(targetId);
-        const restored = await openTask(res.job, false);
-        if (!disposed && revision === selectionRevision && restored?.bot === state.getSnapshot().activeBot.id) {
-          updateLocal({ activeJobId: res.job });
-        }
-      }
-      return { ok: true, data: { job: res.job, restoredSeq, state: res.state } };
-    } catch (err) {
-      const entryAfter = reqId ? outbox.getEntry(jobScope, reqId) : undefined;
-      const uncertain = entryAfter?.delivery === "unknown" && isLostReceiptError(err);
-      const outcome = serviceActionOutcome(err, {
-        dispatched: !isPreWireOfflineError(err),
-        uncertain,
-      });
-      if (!disposed && revision === selectionRevision && !uncertain) updateLocal({ error: outcome.error.messageKey });
-      return outcome;
-    } finally {
-      if (!disposed) updateLocal({ busy: false });
-    }
+    return {
+      ok: false,
+      error: { code: "unavailable", retryable: false, messageKey: "Unavailable" },
+    };
   };
 
   const branchCheckpoint = async (input: {
@@ -4734,6 +4854,9 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       };
     }
     const effectiveDeliverable = input.editedText !== undefined ? applyEditedDeliverableText(deliverable, input.editedText) : deliverable;
+    const bundledSources =
+      input.target === "archive_item" && deliverable.kind === "post_article" ? workEditionsOf(task.deliverables, deliverable) : [];
+    const expectedDrafts = bundledSources.length > 1 ? bundledSources : [deliverable];
     const open = renderer;
     const bus = ctx.commandBus;
     const outcome = await adoptDeliverable({
@@ -4772,8 +4895,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           latest?.state === task.state &&
           latest.owner === task.owner &&
           latest.scope === task.scope &&
-          hashCommandInput({ draft: latest.deliverables.find((item) => item.id === deliverable.id) }) ===
-            hashCommandInput({ draft: deliverable })
+          expectedDrafts.every(
+            (expected) =>
+              hashCommandInput({ draft: latest.deliverables.find((item) => item.id === expected.id) }) ===
+              hashCommandInput({ draft: expected }),
+          )
         );
       },
       onLocalReceipt: recordLocalReceiptInState,
@@ -4831,11 +4957,14 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const expectedHash = hashCommandInput(stopPayload);
       const existingUnknown = outbox
         .entries(jobScope)
-        .find((e) => e.operation === "agent.stop" && e.delivery === "unknown" && e.payloadHash === expectedHash);
+        .find(
+          (e) =>
+            (e.operation === "demos.stop" || e.operation === "agent.stop") && e.delivery === "unknown" && e.payloadHash === expectedHash,
+        );
       const resolvedId = existingUnknown?.requestId ?? newRequestId(ctx.random);
       reqId = resolvedId;
 
-      const sendStop = (id: string) => agent.call("stop", { requestId: id, job: target.job });
+      const sendStop = (id: string) => agent.call("threads-stop", { requestId: id, threadId: target.job });
       type StopReply = Awaited<ReturnType<typeof sendStop>>;
 
       let res: StopReply | undefined;
@@ -4845,8 +4974,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             lookupAgentJobMutationReceipt({
               agent,
               entry,
-              onView: async (id, remoteView, replaceEntries) => {
-                await applyRemoteView(id, remoteView, replaceEntries);
+              onSnapshot: async (id, remoteSnap, replaceEntries) => {
+                await applyRemoteSnapshot(id, remoteSnap, replaceEntries);
               },
             }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<StopReply>>,
           resend: sendStop,
@@ -4859,11 +4988,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           const sent = await outbox.submit<StopReply>({
             scope: jobScope,
             requestId: resolvedId,
-            operation: "agent.stop",
+            operation: "demos.stop",
             idempotent: true,
             payload: stopPayload,
             meta: { bot: target.bot, job: target.job, afterSeq },
-            preflight: () => assertServicePreflight(ctx, agentClient, "stop"),
+            preflight: () => assertServicePreflight(ctx, agentClient, "threads-stop"),
             send: sendStop,
             initialExecution: "completed",
           });
@@ -4876,10 +5005,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         }
       }
       if (!res) throw new Error("Couldn’t send message. Try again.");
+      const mappedStopState = mapThreadState(res.state);
       if (current()) {
         const next = {
-          ...accepted(target, res.state),
-          ...(res.state === "stopped" ? { stopReason: "stopped by user" } : {}),
+          ...accepted(target, mappedStopState),
+          ...(mappedStopState === "stopped" ? { stopReason: "stopped by user" } : {}),
         };
         expected = next;
         await upsertTask(next);
@@ -4888,7 +5018,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
           void followJob(target.job);
         }
       }
-      return { ok: true, data: { stopped: true, job: target.job, state: res.state } };
+      return { ok: true, data: { stopped: true, job: target.job, state: mappedStopState } };
     } catch (err) {
       const entryAfter = reqId ? outbox.getEntry(jobScope, reqId) : undefined;
       const uncertain = entryAfter?.delivery === "unknown" && isLostReceiptError(err);
@@ -4923,6 +5053,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       return { ok: true, data: { removed: false, job: jobId, dryRun: true } };
     }
     subscriptions.cancel(jobId);
+    staleApprovalSync.delete(jobId);
     turnStore.deleteJob(jobId);
     void turnCache?.deleteJob(auth.cityDid, jobId).catch(() => undefined);
     const now = ctx.clock.now();
@@ -5422,6 +5553,12 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       });
     };
     let probedScope: string | undefined;
+    let probedWhenLoaded = false;
+    const isDefinitePersonalDenial = (err: unknown): boolean => {
+      if (!err || typeof err !== "object") return false;
+      const rec = err as { word?: unknown; status?: unknown; code?: unknown };
+      return rec.word === "deny" || rec.status === 403 || rec.code === "forbidden";
+    };
     const probePersonalAccess = () => {
       const view = ctx.city.source.getSnapshot();
       const me = view.me ?? "";
@@ -5429,23 +5566,33 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const agent = ctx["svc.demos"];
       if (!me || !cityDid || view.holders.coordinator.includes(me) || !agent) return;
       const scope = personalBotScopeKey(cityDid, me);
-      if (probedScope === scope) return;
+      if (probedScope === scope && (probedWhenLoaded || !view.loaded)) return;
       probedScope = scope;
-      void agent.call("roster-read", {}).then(
+      const loadedAtStart = view.loaded;
+      probedWhenLoaded = loadedAtStart;
+      void agent.call("settings-get", {}).then(
         (res) => {
           if (disposed || probedScope !== scope) return;
-          const allowed = isPlainRecord(res) && typeof res.revision === "string" && typeof res.state === "string";
-          if (allowed) {
-            probedRosterReply = { scope, revision: res.revision, state: res.state };
+          const allowed = isPlainRecord(res) && typeof res.key === "string";
+          if (allowed && typeof res.rosterRevision === "string" && typeof res.rosterState === "string") {
+            probedRosterReply = { scope, revision: res.rosterRevision, state: res.rosterState };
           }
           updateLocal({ personalAccess: { scope, allowed } });
           agentClient.status();
           if (allowed) activate();
         },
-        () => {
+        (err) => {
           if (disposed || probedScope !== scope) return;
+          const readiness = agentClient.status().readiness;
+          if (!isDefinitePersonalDenial(err) && readiness !== "ready") {
+            probedScope = undefined;
+            probedWhenLoaded = false;
+            return;
+          }
+          if (!loadedAtStart) {
+            probedWhenLoaded = false;
+          }
           updateLocal({ personalAccess: { scope, allowed: false } });
-          agentClient.status();
         },
       );
     };
@@ -5461,6 +5608,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const stopServices = ctx.on?.("services/changed", (name) => {
       if (name === "demos" || name === "agent") {
         probedScope = undefined;
+        probedWhenLoaded = false;
         probedRosterReply = undefined;
         probePersonalAccess();
         connect(true);
@@ -5474,6 +5622,11 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             const wasReady = prevAgentReadiness === "ready";
             prevAgentReadiness = nextReadiness;
             if (!wasReady && nextReadiness === "ready") {
+              if (!localState.getSnapshot().personalAccess?.allowed) {
+                probedScope = undefined;
+                probedWhenLoaded = false;
+                probePersonalAccess();
+              }
               const keyState = localState.getSnapshot().agentKeyState;
               if (keyState === "ready" || keyState === "setup") wake();
               else if (ctx["svc.demos"] !== lastConnectedAgent || keyState === "offline" || keyState === "unknown") connect(true);
@@ -5490,6 +5643,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       subscriptions.cancelAll();
       turnStore.clear();
       inFlightAfterEntryId.clear();
+      staleApprovalSync.clear();
       pluginsLoadedRevision = -1;
       pluginsInFlight = undefined;
       pendingTurns.clear();
@@ -5614,18 +5768,26 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     }
     const prefix = `${auth.cityDid}:${auth.me}:`;
     const entry = outbox.source.getSnapshot().find((e) => e.requestId === trimmedId && e.scope.startsWith(prefix));
-    if (!entry || (entry.operation !== "agent.start" && entry.operation !== "agent.say")) {
+    if (!entry || (entry.operation !== "demos.send" && entry.operation !== "agent.start" && entry.operation !== "agent.say")) {
       return { ok: false, error: { code: "not_found", retryable: false, messageKey: "No task matches that job identifier." } };
     }
     if (entry.delivery === "accepted") {
       clearPendingTracking(entry.scope, entry.requestId);
       const job =
-        typeof entry.receipt?.job === "string" ? entry.receipt.job : typeof entry.meta.job === "string" ? entry.meta.job : entry.requestId;
+        typeof entry.receipt?.threadId === "string"
+          ? entry.receipt.threadId
+          : typeof entry.receipt?.job === "string"
+            ? entry.receipt.job
+            : typeof entry.meta.job === "string"
+              ? entry.meta.job
+              : entry.requestId;
       const stateName =
-        typeof entry.receipt?.state === "string" ? entry.receipt.state : (localState.getSnapshot().byJob.get(job)?.state ?? "done");
+        typeof entry.receipt?.state === "string"
+          ? mapThreadState(entry.receipt.state)
+          : (localState.getSnapshot().byJob.get(job)?.state ?? "done");
       return { ok: true, data: { requestId: entry.requestId, job, state: stateName } };
     }
-    const isStart = entry.operation === "agent.start";
+    const isStart = entry.operation === "agent.start" || (entry.operation === "demos.send" && !entry.scope.includes(":job:"));
     const preflightFailure = preflightAgentOutcome(isStart);
     if (preflightFailure) return preflightFailure;
     const agent = ctx["svc.demos"];
@@ -5644,110 +5806,110 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const sentAt = performance.now();
     const rawEntryBot = typeof entry.meta.bot === "string" ? entry.meta.bot : snap.activeBot.id;
     const botId = rawEntryBot === "pol" ? "demos" : rawEntryBot;
-    if (isStart && storedWire?.bot === "pol") {
+    if (storedWire?.bot === "pol") {
       storedWire = { ...storedWire, bot: "demos" };
     }
     updateLocal({ busy: true, clearError: true });
 
     try {
-      assertServicePreflight(ctx, agentClient, isStart ? "start" : "say");
-      if (entry.meta.omittedPluginSchemas === true && storedWire && storedWire.pluginSchemas === undefined) {
-        const rawPlugins = Array.isArray(storedWire.plugins)
-          ? cleanPluginsList(storedWire.plugins)
-          : isPlainRecord(storedWire.botGrants) && Array.isArray(storedWire.botGrants.plugins)
-            ? cleanPluginsList(storedWire.botGrants.plugins)
-            : [];
-        if (rawPlugins.length > 0) {
-          const { pluginSchemas } = await collectGrantedPluginSchemasAndContext(rawPlugins, false, auth.cityDid);
-          if (pluginSchemas !== undefined) storedWire = { ...storedWire, pluginSchemas };
+      assertServicePreflight(ctx, agentClient, "threads-send");
+
+      const threadIdFromStore =
+        typeof storedWire?.threadId === "string"
+          ? storedWire.threadId
+          : typeof storedWire?.job === "string"
+            ? storedWire.job
+            : typeof entry.meta.job === "string"
+              ? entry.meta.job
+              : undefined;
+      const sendText =
+        typeof storedWire?.text === "string"
+          ? storedWire.text
+          : typeof storedWire?.ask === "string"
+            ? storedWire.ask
+            : typeof entry.meta.text === "string"
+              ? entry.meta.text
+              : "";
+      const sendThread = (id: string) => {
+        const wire: Record<string, unknown> = {
+          requestId: id,
+          ...(threadIdFromStore ? { threadId: threadIdFromStore } : {}),
+          owner: typeof storedWire?.owner === "string" ? storedWire.owner : auth.me,
+          bot: botId,
+          text: sendText,
+          soul:
+            typeof storedWire?.soul === "string"
+              ? storedWire.soul
+              : (state
+                  .getSnapshot()
+                  .bots.find((b) => b.id === botId)
+                  ?.prompt.trim() ?? ""),
+          ...(Array.isArray(storedWire?.artifactIds) ? { artifactIds: storedWire.artifactIds } : {}),
+          ...(Array.isArray(storedWire?.inlineAttachments) ? { inlineAttachments: storedWire.inlineAttachments } : {}),
+          ...(typeof storedWire?.cardFeedback === "string" ? { cardFeedback: storedWire.cardFeedback } : {}),
+          ...(storedWire?.replyMode === "messages" || entry.meta.replyMode === "messages" ? { replyMode: "messages" as const } : {}),
+          ...(uiLang ? { uiLang } : {}),
+        };
+        return agent.call("threads-send", wire as Args<typeof demosDescription, "threads-send">);
+      };
+      type SendReply = Awaited<ReturnType<typeof sendThread>>;
+      const retried = await outbox.retry<SendReply>(entry.scope, entry.requestId, {
+        lookupReceipt: (e) =>
+          (isStart && !threadIdFromStore
+            ? lookupThreadSendReceipt({
+                agent,
+                entry: e,
+                owner: auth.me,
+                onSnapshot: async (id, remoteSnap, replaceEntries) => {
+                  await applyRemoteSnapshot(id, remoteSnap, replaceEntries);
+                },
+              })
+            : lookupAgentJobMutationReceipt({
+                agent,
+                entry: e,
+                onSnapshot: async (id, remoteSnap, replaceEntries) => {
+                  await applyRemoteSnapshot(id, remoteSnap, replaceEntries);
+                },
+              })) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<SendReply>>,
+        resend: sendThread,
+        initialExecution: "running",
+      });
+      if (retried.status !== "accepted") {
+        if (retried.error !== undefined && isDefiniteHostRefusal(retried.error)) {
+          clearPendingTracking(entry.scope, entry.requestId);
+          await outbox.dismiss(entry.scope, entry.requestId);
         }
+        throw retried.error ?? new Error("Couldn’t send message. Try again.");
       }
+      clearPendingTracking(entry.scope, entry.requestId);
+      const res = retried.value ?? (retried.receipt as SendReply | undefined);
+      if (!res) throw new Error("Couldn’t send message. Try again.");
+      if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) {
+        throw new Error("This conversation is unavailable.");
+      }
+      const job = res.threadId;
+      const mappedState = mapThreadState(res.state);
+      await outbox.updateExecution(entry.scope, entry.requestId, executionForJobState(mappedState));
 
       if (isStart) {
-        const askText = typeof storedWire?.ask === "string" ? storedWire.ask : typeof entry.meta.text === "string" ? entry.meta.text : "";
-        const sendStart = (id: string) => {
-          const wire = storedWire
-            ? { ...storedWire, id, requestId: id, ...(uiLang ? { uiLang } : {}) }
-            : {
-                id,
-                requestId: id,
-                bot: botId,
-                owner: auth.me,
-                role: "general" as const,
-                ask: askText,
-                continueBot: true,
-                soul:
-                  state
-                    .getSnapshot()
-                    .bots.find((b) => b.id === botId)
-                    ?.prompt.trim() ?? "",
-                ...(entry.meta.replyMode === "messages" ? { replyMode: "messages" as const } : {}),
-                ...(uiLang ? { uiLang } : {}),
-              };
-          return agent.call("start", wire as Args<typeof agentDescription, "start">);
-        };
-        type StartReply = Awaited<ReturnType<typeof sendStart>>;
-        const retried = await outbox.retry<StartReply>(entry.scope, entry.requestId, {
-          lookupReceipt: async (e) => {
-            const probe = await probeAgentReceipt(agent, e.requestId);
-            if (probe.supported && probe.found && probe.job) {
-              const recoveredReply: StartReply = {
-                job: probe.job,
-                bot: botId,
-                owner: auth.me,
-                role: "general",
-                state: probe.state ?? "done",
-              };
-              return {
-                found: true,
-                receipt: recoveredReply,
-                value: recoveredReply,
-                execution: executionForJobState(recoveredReply.state),
-              };
-            }
-            return { found: false };
-          },
-          resend: sendStart,
-          initialExecution: "running",
-        });
-        if (retried.status !== "accepted") {
-          if (retried.error !== undefined && isDefiniteHostRefusal(retried.error)) {
-            clearPendingTracking(entry.scope, entry.requestId);
-            await outbox.dismiss(entry.scope, entry.requestId);
-          }
-          throw retried.error ?? new Error("Couldn’t send message. Try again.");
-        }
-        clearPendingTracking(entry.scope, entry.requestId);
-        const started = retried.value ?? (retried.receipt as StartReply | undefined);
-        if (!started) throw new Error("Couldn’t send message. Try again.");
-        if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) {
-          throw new Error("This conversation is unavailable.");
-        }
-        const job = started.job;
-        const resolvedRole = isAgentRole(started.role) ? started.role : "general";
-        await outbox.updateExecution(entry.scope, entry.requestId, executionForJobState(started.state));
-        const storedPlugins = Array.isArray(storedWire?.plugins) ? cleanPluginsList(storedWire.plugins) : undefined;
-        if (storedPlugins) {
-          jobGrants.set(job, { plugins: storedPlugins });
-        }
         const activate = () => selectionRevision === selection && state.getSnapshot().activeBot.id === botId;
         const existing = localState.getSnapshot().byJob.get(job);
         const now = ctx.clock.now();
         rememberTurn(job, sentAt, entryCursor(existing));
-        if (started.state === "done") {
+        if (mappedState === "done") {
           await openTask(job, activate());
         } else {
           await upsertTask(
             existing
-              ? accepted(existing, started.state)
+              ? accepted(existing, mappedState)
               : {
                   job,
                   bot: botId,
                   owner: auth.me,
                   scope: "self",
-                  role: resolvedRole,
-                  state: started.state,
-                  ask: askText,
+                  role: "general",
+                  state: mappedState,
+                  ask: sendText,
                   steps: 0,
                   tokens: 0,
                   plan: [],
@@ -5762,70 +5924,44 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             ...(check === agentCheck && localState.getSnapshot().agentKeyState === "offline" ? { agentKeyState: "ready" } : {}),
             ...(activate() ? { activeJobId: job, activeBotId: botId } : {}),
           });
-          void followJob(job, { queued: started.state === "queued" });
+          void followJob(job, { queued: mappedState === "queued" });
         }
-        return { ok: true, data: { requestId: entry.requestId, job, state: started.state } };
+        return { ok: true, data: { requestId: entry.requestId, job, state: mappedState } };
       }
 
-      const jobId = typeof storedWire?.job === "string" ? storedWire.job : typeof entry.meta.job === "string" ? entry.meta.job : "";
-      const sayText = typeof storedWire?.text === "string" ? storedWire.text : typeof entry.meta.text === "string" ? entry.meta.text : "";
-      const sendSay = (id: string) => {
-        const wire = storedWire
-          ? { ...storedWire, requestId: id, ...(uiLang ? { uiLang } : {}) }
-          : {
-              requestId: id,
-              job: jobId,
-              text: sayText,
-              ...(uiLang ? { uiLang } : {}),
-            };
-        return agent.call("say", wire as Args<typeof agentDescription, "say">);
-      };
-      type SayReply = Awaited<ReturnType<typeof sendSay>>;
-      const retried = await outbox.retry<SayReply>(entry.scope, entry.requestId, {
-        lookupReceipt: (e) =>
-          lookupAgentJobMutationReceipt({
-            agent,
-            entry: e,
-            onView: async (id, remoteView, replaceEntries) => {
-              await applyRemoteView(id, remoteView, replaceEntries);
-            },
-          }) as Promise<import("@pol/app-kit").OutboxReceiptLookupResult<SayReply>>,
-        resend: sendSay,
-        initialExecution: "running",
-      });
-      if (retried.status !== "accepted") {
-        if (retried.error !== undefined && isDefiniteHostRefusal(retried.error)) {
-          clearPendingTracking(entry.scope, entry.requestId);
-          await outbox.dismiss(entry.scope, entry.requestId);
-        }
-        throw retried.error ?? new Error("Couldn’t send message. Try again.");
-      }
-      clearPendingTracking(entry.scope, entry.requestId);
-      const res = retried.value ?? (retried.receipt as SayReply | undefined);
-      if (!res) throw new Error("Couldn’t send message. Try again.");
-      if (disposed || identity !== personalBotScopeKey(auth.cityDid, auth.me)) return changedTask();
-      await outbox.updateExecution(entry.scope, entry.requestId, executionForJobState(res.state));
-      const target = resolveTargetTask(res.job);
-      if (!retried.recovered) rememberTurn(res.job, sentAt, target ? entryCursor(target) : 0);
+      const target = resolveTargetTask(job);
+      const staleBeforeRetry = findPendingDeviceWorkForSync(target);
+      if (!agent.watch && staleBeforeRetry) staleApprovalSync.set(job, staleBeforeRetry);
+      if (!retried.recovered) rememberTurn(job, sentAt, target ? entryCursor(target) : 0);
       if (retried.recovered) {
-        if (needsWatch(res)) void followJob(res.job, { queued: res.state === "queued" });
-      } else if (target && res.job !== target.job) {
+        if (staleBeforeRetry && !needsWatch({ state: mappedState })) void refreshTask(agent, job);
+        if (needsWatch({ state: mappedState })) void followJob(job, { queued: mappedState === "queued" });
+      } else if (target && job !== target.job) {
         const activate = state.getSnapshot().activeBot.id === target.bot;
-        if (!(await openTask(res.job, activate))) void followJob(res.job);
+        if (!(await openTask(job, activate))) void followJob(job);
       } else {
-        if (target && res.state !== target.state) await upsertTask(accepted(target, res.state));
-        if (res.state !== "queued" && needsWatch(res)) wakeActiveJob(res.job);
-        else void followJob(res.job, { queued: res.state === "queued" });
+        if (target && mappedState !== target.state) await upsertTask(accepted(target, mappedState));
+        if (mappedState !== "queued" && needsWatch({ state: mappedState })) wakeActiveJob(job);
+        else void followJob(job, { queued: mappedState === "queued" });
       }
-      return { ok: true, data: { requestId: entry.requestId, job: res.job, state: res.state } };
+      return { ok: true, data: { requestId: entry.requestId, job, state: mappedState } };
     } catch (err) {
       const current = check === agentCheck;
       const entryAfter = outbox.getEntry(entry.scope, entry.requestId);
       const uncertain = Boolean(entryAfter && isRetryableOutboxDelivery(entryAfter)) && isLostReceiptError(err);
+      const retryDetail =
+        isPlainRecord(err) && (err.service === "demos" || err.service === "agent") && typeof err.detail === "string"
+          ? err.detail
+          : errorMessage(err);
+      const retryRefusal = [
+        "There are multiple pending approvals for this assistant in this thread. Handle the other pending approvals first, then try again.",
+        "An approval signature is currently being processed. Wait for it to finish, then try again.",
+        "Pending approval state changed. Try again.",
+      ].find((text) => retryDetail.endsWith(text));
       const outcome = serviceActionOutcome(err, {
         dispatched: !isPreWireOfflineError(err),
         uncertain,
-        ...(current ? {} : { messageOverride: "Couldn’t send message. Try again." }),
+        ...(current ? (retryRefusal ? { messageOverride: retryRefusal } : {}) : { messageOverride: "Couldn’t send message. Try again." }),
       });
       if (!disposed && current && !uncertain && state.getSnapshot().activeBot.id === botId) {
         updateLocal({ error: outcome.error.messageKey });
@@ -5856,11 +5992,13 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     const agent = ctx["svc.demos"];
     if (!agent) return preflightAgentOutcome(true)!;
     try {
-      await assertServicePreflight(ctx, agentClient, "upload");
-      const res = await agent.call("upload", {
+      await assertServicePreflight(ctx, agentClient, "artifacts-upload");
+      const res = await agent.call("artifacts-upload", {
         name: input.name,
         mime: input.mime,
         bytes: input.bytes,
+        ...(input.bot ? { bot: input.bot } : {}),
+        ...(input.threadId ? { threadId: input.threadId } : {}),
         ...(input.clientNonce ? { clientNonce: input.clientNonce } : {}),
         ...(input.uploadId !== undefined ? { uploadId: input.uploadId } : {}),
         ...(input.offset !== undefined ? { offset: input.offset } : {}),
@@ -5871,6 +6009,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         ok: true,
         data: {
           uploadId: String(res.uploadId),
+          ...(typeof res.artifactId === "string" && res.artifactId ? { artifactId: res.artifactId } : {}),
           size: Number(res.size),
           mime: String(res.mime),
           ...(typeof res.offset === "number" || typeof res.offset === "bigint" ? { offset: Number(res.offset) } : {}),

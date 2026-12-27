@@ -67,6 +67,11 @@ const TOMBSTONE_RULES: readonly TombstoneRule[] = [
     label: "retired host package '@pol/svc-agent' or '@pol/contract/svc/agent'",
     fix: "Reference '@pol/svc-demos' ('packages/svc-demos') and '@pol/contract/svc/demos' instead of the retired svc-agent package.",
   },
+  {
+    pattern: /\bdemos\/(?:start|say|view|entries|upload)\b|\b(?:AGENT_SERVICE|PolTurnEntry|AgentViewSnapshot|AgentEntriesPage)\b/,
+    label: "retired legacy svc.demos v1 RPC or type alias",
+    fix: "Reference the unified 8-group 33-method svc.demos contract (threads-*, bots-*, skills-*, memory-*, artifacts-*, routines-*, devices-*, settings-*) and DemosMessageBlock.",
+  },
 ];
 
 const REPO_PATH_PREFIX = /^(?:apps|packages|market|scripts|docs|vendor|\.agents)\//;

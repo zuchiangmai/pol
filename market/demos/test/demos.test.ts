@@ -1,6 +1,6 @@
 import { checkCommandSchemas, checkCommandsOffline, start } from "@pol/app-kit/testing";
 import type { ValueMap } from "@pol/zu";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { parseStoredLocalReceipt } from "../src/adopt.ts";
 import * as demosApp from "../src/index.ts";
 import {
@@ -14,7 +14,7 @@ import {
 import { projectHomeTurns } from "../src/turns.ts";
 import { seedContent } from "./legacy-bot.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
-import { adaptAgentView, withEntries } from "./test-entries.ts";
+import { makeWireMessage, threadSnapshotFromTest, wireStateFromTest, withEntries } from "./test-entries.ts";
 
 const NOW = Date.UTC(2026, 11, 10, 12, 0);
 
@@ -96,10 +96,10 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
       residents: ["did:zu:bob"],
       now: NOW,
       services: {
-        demos: adaptAgentView(async () => {
+        demos: async () => {
           visitorAgentCalled = true;
           return {};
-        }),
+        },
       },
     });
     await visitor.settle();
@@ -167,6 +167,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
         return { ok: true as const, data: { bookingId: "bk_bob_1" } };
       },
     };
+    let residentPromoted = false;
     const resident = start(demosApp, {
       me: "did:zu:bob",
       city: "did:zu:city",
@@ -174,24 +175,23 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
       now: NOW,
       commandBus: residentBus,
       services: {
-        demos: adaptAgentView(async (call, input) => {
-          if (call === "state") return { key: "ok" };
-          if (call === "bots-status") return { bots: [] };
+        demos: async (call, input): Promise<ValueMap> => {
+          if (call === "settings-get") return residentPromoted ? { key: "ok" } : {};
+          if (call === "bots-list") return { bots: [] };
           if (call === "memory-list") return { memories: [] };
-          if (call === "routine-list") return { routines: [] };
-          if (call === "list") return { jobs: [] };
-          if (call === "start") {
+          if (call === "routines-list") return { routines: [] };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "threads-send") {
             residentOwners.push(input.owner);
-            return { job: "dm_bob_1", state: "done", bot: "demos", owner: String(input.owner), role: "general" };
+            return { threadId: "dm_bob_1", state: "idle" };
           }
-          if (call === "get") {
-            return {
+          if (call === "threads-get") {
+            return threadSnapshotFromTest("dm_bob_1", {
               job: "dm_bob_1",
               bot: "demos",
               owner: "did:zu:bob",
               role: "general",
               state: "done",
-              ask: "Book Studio A",
               steps: 1,
               tokens: 20,
               plan: [],
@@ -213,10 +213,10 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
                 { seq: 1, kind: "user", at: NOW, data: '{"text":"Book Studio A"}' },
                 { seq: 2, kind: "assistant", at: NOW + 5, data: '{"text":"Prepared your booking action."}' },
               ],
-            };
+            }) as unknown as ValueMap;
           }
           return {};
-        }),
+        },
       },
     });
     await resident.settle();
@@ -237,6 +237,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
     ]))
       expect(denied).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(residentOwners).toEqual([]);
+    residentPromoted = true;
     resident.as("did:zu:bob", ["coordinator"]);
     await resident.settle();
     expect(resModel.sources.state.getSnapshot().bots.map((b) => b.id)).toEqual(["demos"]);
@@ -315,22 +316,22 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
       residents: ["did:zu:ada"],
       now: NOW,
       services: {
-        demos: adaptAgentView(async (method) => {
-          if (method === "state") return { key: "ok", provider: "DeepSeek", model: "deepseek-chat" };
-          if (method === "bots") return { bots: [] };
-          if (method === "brain") return { memories: [], routines: [] };
-          if (method === "list") {
+        demos: async (method): Promise<ValueMap> => {
+          if (method === "settings-get") return { key: "ok", provider: "DeepSeek", model: "deepseek-chat" };
+          if (method === "bots-list") return { bots: [] };
+          if (method === "memory-list") return { memories: [] };
+          if (method === "routines-list") return { routines: [] };
+          if (method === "threads-list") {
             return {
-              jobs: [
+              threads: [
                 {
-                  job: "ag_legacy_curator",
-                  bot: "city-curator",
-                  owner: "did:zu:ada",
-                  role: "curator",
+                  threadId: "ag_legacy_curator",
+                  botId: "city-curator",
+                  ownerDid: "did:zu:ada",
+                  title: "Legacy curator ping",
                   state: "failed",
-                  ask: "Legacy curator ping",
-                  steps: 0,
                   tokens: 0,
+                  artifactCount: 0,
                   createdAt: NOW - 4_000,
                   updatedAt: NOW - 4_000,
                 },
@@ -338,7 +339,7 @@ describe("Assistant positioning: one default Bot, clean manuscript formatter, an
             };
           }
           return {};
-        }),
+        },
       },
     });
     seedCoordinatorRole(device);
@@ -514,12 +515,38 @@ describe("dead-host offline cold read and local sign-off", () => {
       now: NOW,
       commandBus: createPeerCommandBus(() => deadHostPeer!),
       services: {
-        demos: adaptAgentView(async (call, args) => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") return { jobs: seededDataRows.map((r) => r.value) };
-          if (call === "get") return seededDataRows.find((r) => r.key === args.job)?.value ?? {};
+        demos: async (call, args): Promise<ValueMap> => {
+          if (call === "settings-get") return { key: "ok" };
+          if (call === "threads-list") {
+            return {
+              threads: seededDataRows.map((r) => ({
+                threadId: String(r.value.job),
+                botId: String(r.value.bot),
+                ownerDid: String(r.value.owner),
+                title: String(r.value.ask),
+                state: wireStateFromTest(String(r.value.state)),
+                tokens: Number(r.value.tokens ?? 0),
+                artifactCount: Array.isArray(r.value.deliverables) ? r.value.deliverables.length : 0,
+                createdAt: Number(r.value.createdAt ?? NOW),
+                updatedAt: Number(r.value.updatedAt ?? NOW),
+              })),
+            };
+          }
+          if (call === "threads-get") {
+            const row = seededDataRows.find((r) => r.key === args.threadId)?.value;
+            if (!row) return {};
+            return threadSnapshotFromTest(String(row.job), {
+              job: String(row.job),
+              bot: String(row.bot),
+              owner: String(row.owner),
+              state: String(row.state),
+              tokens: Number(row.tokens ?? 0),
+              deliverables: (row.deliverables as unknown as DemosDeliverable[]).map((d) => ({ ...d, blobs: d.blobs ?? [] })),
+              events: row.events as unknown as Array<{ seq: number; kind: string; at: number; data: string }>,
+            }) as unknown as ValueMap;
+          }
           return {};
-        }),
+        },
       },
     });
     deadHostPeer = deadHost.ctx;
@@ -546,8 +573,6 @@ describe("dead-host offline cold read and local sign-off", () => {
     const opened = await model.commands.open.run({ job: "job_offline_1" });
     expect(opened.ok).toBe(true);
     if (opened.ok) {
-      expect(opened.data.plan).toHaveLength(2);
-      expect(opened.data.checkpoints).toHaveLength(1);
       expect(opened.data.deliverables).toHaveLength(2);
     }
 
@@ -555,7 +580,7 @@ describe("dead-host offline cold read and local sign-off", () => {
     expect(cps.ok).toBe(true);
     if (cps.ok) {
       expect(cps.data.job).toBe("job_offline_1");
-      expect(cps.data.checkpoints[0]?.bytes).toBe(18_432);
+      expect(cps.data.checkpoints).toEqual([]);
     }
 
     const adoptedDraft = await model.commands.adopt.run({ deliverableId: "deliv_art_1" });
@@ -659,243 +684,204 @@ describe("Personal assistant execution, large binary attachments, and local sign
     }
 
     const jobs = new Map<string, MockJob>();
+    const jobsByRequest = new Map<string, string>();
     const observedOwners: Array<{ readonly call: string; readonly owner: unknown }> = [];
     let seqCounter = 0;
 
-    coordDevice.serve(
-      "demos",
-      adaptAgentView(async (call, input) => {
-        if (
-          call === "start" ||
-          call === "list" ||
-          call === "bot-home" ||
-          call === "bots-status" ||
-          call === "memory-list" ||
-          call === "routine-list"
-        ) {
-          observedOwners.push({ call, owner: input.owner });
+    coordDevice.serve("demos", async (call, input): Promise<ValueMap> => {
+      if (
+        call === "threads-send" ||
+        call === "threads-list" ||
+        call === "bots-get" ||
+        call === "bots-list" ||
+        call === "memory-list" ||
+        call === "routines-list"
+      ) {
+        observedOwners.push({ call, owner: input.owner });
+      }
+      if (call === "settings-get") return { key: "ok" };
+      if (call === "threads-list") {
+        return {
+          threads: [...jobs.values()].map((j) => ({
+            threadId: j.job,
+            botId: j.bot,
+            ownerDid: j.owner,
+            title: j.ask,
+            state: wireStateFromTest(j.state),
+            tokens: 500,
+            artifactCount: 1,
+            createdAt: NOW,
+            updatedAt: NOW + 100,
+          })),
+        };
+      }
+
+      if (call === "threads-send") {
+        const existingJob = typeof input.threadId === "string" ? jobs.get(input.threadId) : undefined;
+        if (existingJob) {
+          existingJob.steered = String(input.text);
+          existingJob.state = "done";
+          return { threadId: existingJob.job, state: "running" };
         }
-        if (call === "list") {
-          return {
-            jobs: [...jobs.values()].map((j) => ({
-              job: j.job,
-              bot: j.bot,
-              owner: j.owner,
-              role: j.role,
-              state: j.state,
-              ask: j.ask,
-              steps: 3,
-              tokens: 500,
-              deliverableCount: 1,
-              checkpointCount: 2,
-              createdAt: NOW,
-              updatedAt: NOW + 100,
-            })),
-          };
+        const reqId = typeof input.requestId === "string" ? input.requestId : "";
+        const existingId = reqId ? jobsByRequest.get(reqId) : undefined;
+        if (existingId) {
+          return { threadId: existingId, state: "running" };
         }
+        seqCounter += 1;
+        const job = `dm_job_${seqCounter}`;
+        const owner = typeof input.owner === "string" ? input.owner : "";
+        const role = "general";
+        const bot = typeof input.bot === "string" ? input.bot : "demos";
+        const ask = typeof input.text === "string" ? input.text : "";
+        const state = ask.startsWith("Synthesize") ? "waiting_approval" : "done";
+        jobs.set(job, {
+          job,
+          bot,
+          owner,
+          role,
+          ask,
+          state,
+          attachments: Array.isArray(input.inlineAttachments) ? input.inlineAttachments : [],
+        });
+        if (reqId) jobsByRequest.set(reqId, job);
+        return { threadId: job, state: "running" };
+      }
 
-        if (call === "start") {
-          seqCounter += 1;
-          const job = `dm_job_${seqCounter}`;
-          const owner = typeof input.owner === "string" ? input.owner : "";
-          const role = typeof input.role === "string" ? input.role : "general";
-          const bot = typeof input.bot === "string" ? input.bot : "demos";
-          const ask = typeof input.ask === "string" ? input.ask : "";
-          expect(role).toBe("general");
-          const state = ask.startsWith("Synthesize") ? "waiting_approval" : "done";
-          jobs.set(job, {
-            job,
-            bot,
-            owner,
-            role,
-            ask,
-            state,
-            attachments: Array.isArray(input.attachments) ? input.attachments : [],
-          });
-          return { job, bot, state: "queued", owner, role };
-        }
-
-        if (call === "get") {
-          const j = jobs.get(String(input.job));
-          if (!j) throw new Error("job not found");
-          if (j.state === "waiting_approval") {
-            return {
-              job: j.job,
-              bot: j.bot,
-              owner: j.owner,
-              role: j.role,
-              state: "waiting_approval",
-              steps: 1,
-              tokens: 150,
-              question: {
-                callId: "q_tone_1",
-                prompt: "Which tone fits this community article?",
-                options: ["Civic Narrative", "Technical Recap"],
-              },
-              plan: [
-                { title: "Inspect deck & transcribe recording", status: "done" },
-                { title: "Confirm editorial angle", status: "in_progress" },
-              ],
-              checkpoints: [{ seq: 1, label: "Parsed transcript", createdAt: NOW, bytes: 4096 }],
-              deliverables: [],
-              events: [
-                { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: j.ask }) },
-                { seq: 2, kind: "question", at: NOW + 10, data: '{"callId":"q_tone_1"}' },
-              ],
-            };
-          }
-
-          const deliverableByRequest = () => {
-            if (j.ask.startsWith("Synthesize")) {
-              return {
-                id: `d_${j.job}`,
-                kind: "post_article",
-                title: "Community Townhall Article",
-                summary: `Tone: ${j.answered ?? "Default"}`,
-                body: JSON.stringify({
-                  title: "Community Townhall Article",
-                  lead: `Tone: ${j.answered ?? "Default"}${j.steered ? ` (${j.steered})` : ""}`,
-                  blocks: [
-                    { kind: "heading", level: 2, text: "Key Outcomes" },
-                    { kind: "paragraph", text: "Shared solar grid milestone reached." },
-                    { kind: "image", cid: "bafkreislidesvg99", mime: "image/svg+xml", caption: "Slide 1: Grid" },
-                    { kind: "image", cid: "bafkreichartcid002", caption: "Grid output chart" },
-                  ],
-                }),
-                createdAt: NOW + 50,
-                blobs: [{ path: "chart.png", cid: "bafkreichartcid002", mime: "image/png", size: 8192, alt: "Grid chart" }],
-              };
-            }
-            if (j.ask.startsWith("Curate")) {
-              return {
-                id: `d_${j.job}`,
-                kind: "archive_batch",
-                title: "Curated Seminar Batch",
-                summary: "Two archive items extracted.",
-                body: JSON.stringify({
-                  items: [
-                    {
-                      kind: "link",
-                      title: "Protocol Specification",
-                      url: "https://zuzalu.org/spec",
-                      desc: "Reference spec link",
-                      tags: ["protocol", "spec"],
-                    },
-                    {
-                      kind: "note",
-                      title: "Seminar Discussion Notes",
-                      text: "Key takeaways on local device signing.",
-                      tags: ["seminar"],
-                    },
-                  ],
-                }),
-                createdAt: NOW + 50,
-                blobs: [],
-              };
-            }
-            if (j.ask.startsWith("Draft")) {
-              return {
-                id: `d_${j.job}`,
-                kind: "bulletin_notice",
-                title: "Friday Assembly",
-                summary: "Weekly assembly notice.",
-                body: JSON.stringify({
-                  title: "Friday Assembly",
-                  text: "Open assembly begins at 17:00 in the main hall.",
-                  pinned: true,
-                }),
-                createdAt: NOW + 50,
-                blobs: [],
-              };
-            }
-            return {
-              id: `d_${j.job}`,
-              kind: "report",
-              title: "Attendance CSV Audit",
-              summary: "Deduplicated 48 check-ins.",
-              body: JSON.stringify({
-                title: "Attendance CSV Audit",
-                text: "Verified 48 unique resident check-ins across 3 sessions.",
-                tags: ["audit"],
-              }),
-              createdAt: NOW + 50,
-              blobs: [],
-            };
-          };
-
-          return {
+      if (call === "threads-get") {
+        const j = jobs.get(String(input.threadId));
+        if (!j) throw new Error("job not found");
+        if (j.state === "waiting_approval") {
+          return threadSnapshotFromTest(j.job, {
             job: j.job,
             bot: j.bot,
             owner: j.owner,
             role: j.role,
-            state: j.state,
-            steps: 3,
-            tokens: 420,
-            text: "Completed deliverable.",
-            plan: [
-              { title: "Read inputs", status: "done" },
-              { title: "Generate deliverable", status: "done" },
-            ],
-            checkpoints: [
-              { seq: 1, label: "Initial parse", createdAt: NOW, bytes: 4096 },
-              { seq: 2, label: "Final deliverable", createdAt: NOW + 50, bytes: 12_288 },
-            ],
-            deliverables: [deliverableByRequest()],
-            events: [
-              { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: j.ask }) },
-              { seq: 3, kind: "done", at: NOW + 50, data: '{"text":"Completed deliverable."}' },
-            ],
-          };
+            state: "waiting_approval",
+            steps: 1,
+            tokens: 150,
+            question: {
+              callId: "q_tone_1",
+              prompt: "Which tone fits this community article?",
+              options: ["Civic Narrative", "Technical Recap"],
+            },
+            deliverables: [],
+            events: [{ seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: j.ask }) }],
+          }) as unknown as ValueMap;
         }
 
-        if (call === "approve") {
-          const j = jobs.get(String(input.job));
-          if (!j) throw new Error("job not found");
-          const parsed = typeof input.input === "string" ? (JSON.parse(input.input) as { answer?: string }) : {};
-          j.answered = parsed.answer ?? "";
-          j.state = "done";
-          return { job: j.job, state: "queued" };
-        }
-
-        if (call === "say") {
-          const j = jobs.get(String(input.job));
-          if (!j) throw new Error("job not found");
-          j.steered = String(input.text);
-          j.state = "done";
-          return { job: j.job, state: "queued" };
-        }
-
-        if (call === "checkpoints") {
-          const j = jobs.get(String(input.job));
-          if (!j) throw new Error("job not found");
+        const deliverableByRequest = (): DemosDeliverable => {
+          if (j.ask.startsWith("Synthesize")) {
+            return {
+              id: `d_${j.job}`,
+              kind: "post_article",
+              title: "Community Townhall Article",
+              summary: `Tone: ${j.answered ?? "Default"}`,
+              body: JSON.stringify({
+                title: "Community Townhall Article",
+                lead: `Tone: ${j.answered ?? "Default"}${j.steered ? ` (${j.steered})` : ""}`,
+                blocks: [
+                  { kind: "heading", level: 2, text: "Key Outcomes" },
+                  { kind: "paragraph", text: "Shared solar grid milestone reached." },
+                  { kind: "image", cid: "bafkreislidesvg99", mime: "image/svg+xml", caption: "Slide 1: Grid" },
+                  { kind: "image", cid: "bafkreichartcid002", caption: "Grid output chart" },
+                ],
+              }),
+              createdAt: NOW + 50,
+              blobs: [{ path: "chart.png", cid: "bafkreichartcid002", mime: "image/png", size: 8192, alt: "Grid chart" }],
+            };
+          }
+          if (j.ask.startsWith("Curate")) {
+            return {
+              id: `d_${j.job}`,
+              kind: "archive_batch",
+              title: "Curated Seminar Batch",
+              summary: "Two archive items extracted.",
+              body: JSON.stringify({
+                items: [
+                  {
+                    kind: "link",
+                    title: "Protocol Specification",
+                    url: "https://zuzalu.org/spec",
+                    desc: "Reference spec link",
+                    tags: ["protocol", "spec"],
+                  },
+                  {
+                    kind: "note",
+                    title: "Seminar Discussion Notes",
+                    text: "Key takeaways on local device signing.",
+                    tags: ["seminar"],
+                  },
+                ],
+              }),
+              createdAt: NOW + 50,
+              blobs: [],
+            };
+          }
+          if (j.ask.startsWith("Draft")) {
+            return {
+              id: `d_${j.job}`,
+              kind: "bulletin_notice",
+              title: "Friday Assembly",
+              summary: "Weekly assembly notice.",
+              body: JSON.stringify({
+                title: "Friday Assembly",
+                text: "Open assembly begins at 17:00 in the main hall.",
+                pinned: true,
+              }),
+              createdAt: NOW + 50,
+              blobs: [],
+            };
+          }
           return {
-            job: j.job,
-            checkpoints: [
-              { seq: 1, label: "Initial parse", createdAt: NOW, bytes: 4096 },
-              { seq: 2, label: "Final deliverable", createdAt: NOW + 50, bytes: 12_288 },
-            ],
+            id: `d_${j.job}`,
+            kind: "report",
+            title: "Attendance CSV Audit",
+            summary: "Deduplicated 48 check-ins.",
+            body: JSON.stringify({
+              title: "Attendance CSV Audit",
+              text: "Verified 48 unique resident check-ins across 3 sessions.",
+              tags: ["audit"],
+            }),
+            createdAt: NOW + 50,
+            blobs: [],
           };
-        }
+        };
 
-        if (call === "restore") {
-          const j = jobs.get(String(input.job));
-          if (!j) throw new Error("job not found");
-          j.restoredSeq = Number(input.seq);
-          if (typeof input.ask === "string" && input.ask) j.steered = input.ask;
-          j.state = "done";
-          return { job: j.job, state: "done", restoredSeq: j.restoredSeq };
-        }
+        return threadSnapshotFromTest(j.job, {
+          job: j.job,
+          bot: j.bot,
+          owner: j.owner,
+          role: j.role,
+          state: j.state,
+          steps: 3,
+          tokens: 420,
+          text: "Completed deliverable.",
+          deliverables: [deliverableByRequest()],
+          events: [
+            { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: j.ask }) },
+            { seq: 2, kind: "assistant", at: NOW + 50, data: '{"text":"Completed deliverable."}' },
+          ],
+        }) as unknown as ValueMap;
+      }
 
-        if (call === "stop") {
-          const j = jobs.get(String(input.job));
-          if (!j) throw new Error("job not found");
-          j.state = "stopped";
-          return { job: j.job, state: "stopped" };
-        }
+      if (call === "threads-answer") {
+        const j = jobs.get(String(input.threadId));
+        if (!j) throw new Error("job not found");
+        j.answered = String(input.answer ?? "");
+        j.state = "done";
+        return { threadId: j.job, state: "running" };
+      }
 
-        return {};
-      }),
-    );
+      if (call === "threads-stop") {
+        const j = jobs.get(String(input.threadId));
+        if (!j) throw new Error("job not found");
+        j.state = "stopped";
+        return { threadId: j.job, state: "stopped" };
+      }
+
+      return {};
+    });
 
     await coordDevice.settle();
     await settle();
@@ -960,8 +946,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
     expect(model.sources.state.getSnapshot().active?.deliverables[0]?.body).toContain("Include Q4 numbers");
 
     const restored = await model.commands.restore.run({ seq: 1, ask: "Branch with shorter lead" });
-    expect(restored.ok).toBe(true);
-    if (restored.ok) expect(restored.data.restoredSeq).toBe(1);
+    expect(restored).toMatchObject({ ok: false, error: { code: "unavailable" } });
     await settle();
 
     const adoptNote = await model.commands.adopt.run({
@@ -1023,7 +1008,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
     expect(coordDevice.records("arc/item")).toHaveLength(3);
 
     expect(observedOwners.length).toBeGreaterThan(1);
-    const selfStartEntries = observedOwners.filter((entry) => entry.call === "start" && entry.owner === "did:zu:ada");
+    const selfStartEntries = observedOwners.filter((entry) => entry.call === "threads-send" && entry.owner === "did:zu:ada");
     expect(selfStartEntries.length).toBeGreaterThan(1);
     expect(observedOwners.filter((entry) => entry !== selfStartEntries[0]).every((entry) => entry.owner === "did:zu:ada")).toBe(true);
 
@@ -1133,20 +1118,15 @@ describe("Personal assistant execution, large binary attachments, and local sign
       now: NOW,
       commandBus: fakeCommandBus,
       services: {
-        demos: adaptAgentView(async (call, input) => {
-          if (call === "list") return { jobs: [] };
-          if (call === "start") {
+        demos: async (call, input): Promise<ValueMap> => {
+          if (call === "settings-get") return { key: "ok" };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "threads-send") {
             lastStartPayload = input;
-            return {
-              job: "job_bus_1",
-              bot: typeof input.bot === "string" ? input.bot : "content",
-              owner: typeof input.owner === "string" ? input.owner : "did:zu:city",
-              role: typeof input.role === "string" ? input.role : "editor",
-              state: "done",
-            };
+            return { threadId: "job_bus_1", state: "idle" };
           }
-          if (call === "get") {
-            return {
+          if (call === "threads-get") {
+            return threadSnapshotFromTest("job_bus_1", {
               job: "job_bus_1",
               bot: String(lastStartPayload?.bot),
               owner: "did:zu:ada",
@@ -1162,6 +1142,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
                   summary: "",
                   body: JSON.stringify({ actions: [{ id: "post", app: "events", command: "create", args: { title: "Initial" } }] }),
                   createdAt: NOW,
+                  blobs: [],
                 },
                 {
                   id: "deliv_act_1",
@@ -1180,6 +1161,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
                     ],
                   }),
                   createdAt: NOW,
+                  blobs: [],
                 },
                 {
                   id: "ambiguous",
@@ -1194,13 +1176,14 @@ describe("Personal assistant execution, large binary attachments, and local sign
                     ],
                   }),
                   createdAt: NOW,
+                  blobs: [],
                 },
               ],
               events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Book a room from notes"}' }],
-            };
+            }) as unknown as ValueMap;
           }
           return {};
-        }),
+        },
       },
     });
     seedCoordinatorRole(coord);
@@ -1249,10 +1232,7 @@ describe("Personal assistant execution, large binary attachments, and local sign
     expect(lastStartPayload?.bot).toBe(salonBotId);
     expect(lastStartPayload?.owner).toBe("did:zu:ada");
     expect(String(lastStartPayload?.soul)).toContain("Coordinate evening salons.");
-    expect(lastStartPayload?.continueBot).toBe(true);
-    expect(typeof lastStartPayload?.pluginSchemas).toBe("string");
-    expect(String(lastStartPayload?.pluginSchemas)).toContain("notes");
-    const stagedAtts = Array.isArray(lastStartPayload?.attachments) ? lastStartPayload.attachments : [];
+    const stagedAtts = Array.isArray(lastStartPayload?.inlineAttachments) ? lastStartPayload.inlineAttachments : [];
     expect(stagedAtts.some((a) => typeof a === "object" && a !== null && "name" in a && a.name === "local-notes-list.json")).toBe(true);
     await settle();
 
@@ -1363,30 +1343,32 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        demos: adaptAgentView(async (call) => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") return { jobs: [] };
-          if (call === "start") {
+        demos: async (call): Promise<ValueMap> => {
+          if (call === "settings-get") return { key: "ok" };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "threads-send") {
             started();
             await resume;
+            return { threadId: "delayed-content", state: "idle" };
           }
-          if (call === "get" || call === "start")
-            return {
+          if (call === "threads-get") {
+            return threadSnapshotFromTest("delayed-content", {
               job: "delayed-content",
               owner: "did:zu:ada",
               bot: "content",
               role: "editor",
               state: "done",
-              ask: "Prepare an article",
               text: "Ready",
               steps: 1,
               tokens: 12,
-              events: [],
-              createdAt: NOW,
-              updatedAt: NOW,
-            };
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Prepare an article"}' },
+                { seq: 2, kind: "assistant", at: NOW, data: '{"text":"Ready"}' },
+              ],
+            }) as unknown as ValueMap;
+          }
           return {};
-        }),
+        },
       },
     });
     try {
@@ -1426,12 +1408,12 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        demos: adaptAgentView(async (call) => {
-          if (call === "state") return { key: "missing", provider: "DeepSeek" };
-          if (call === "list") return { jobs: [] };
-          if (call === "start") throw new Error("no DeepSeek key is configured for this city");
+        demos: async (call): Promise<ValueMap> => {
+          if (call === "settings-get") return { key: "missing", provider: "DeepSeek" };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "threads-send") throw new Error("no DeepSeek key is configured for this city");
           return {};
-        }),
+        },
       },
     });
     toolPeer = device.ctx;
@@ -1508,160 +1490,159 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     let permanentRefusalMode = false;
 
     const serveAgent = (dev: ReturnType<typeof start>) => {
-      dev.serve(
-        "demos",
-        adaptAgentView(async (call, input) => {
-          if (call === "state") return { key: "ok", provider: "DeepSeek" };
-          if (call === "list") {
-            return {
-              jobs: [
-                ...(job1Started
-                  ? [
-                      {
-                        job: "job_backoff_1",
-                        bot: "content",
-                        owner: "did:zu:ada",
-                        role: "editor",
-                        state: "done",
-                        ask: "[Standing instructions: Synthesize talks.]\n\nWrite spring recap",
-                        steps: 2,
-                        tokens: 180,
-                        deliverableCount: 1,
-                        checkpointCount: 0,
-                        createdAt: NOW,
-                        updatedAt: NOW + 50,
-                      },
-                    ]
-                  : []),
+      dev.serve("demos", async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+        if (call === "threads-list") {
+          return {
+            threads: [
+              ...(job1Started
+                ? [
+                    {
+                      threadId: "job_backoff_1",
+                      botId: "content",
+                      ownerDid: "did:zu:ada",
+                      title: "[Standing instructions: Synthesize talks.]\n\nWrite spring recap",
+                      state: "idle",
+                      tokens: 180,
+                      artifactCount: 1,
+                      createdAt: NOW,
+                      updatedAt: NOW + 50,
+                    },
+                  ]
+                : []),
+              {
+                threadId: "job_deleted_1",
+                botId: "demos",
+                ownerDid: "did:zu:ada",
+                title: "Old task to delete",
+                state: "idle",
+                tokens: 40,
+                artifactCount: 0,
+                createdAt: NOW - 100,
+                updatedAt: NOW - 50,
+              },
+              {
+                threadId: "job_reload_finished",
+                botId: "demos",
+                ownerDid: "did:zu:ada",
+                title: "[Standing instructions: Coordinate city.]\n\nFinished while tab closed",
+                state: "idle",
+                tokens: 120,
+                artifactCount: 1,
+                createdAt: NOW - 20,
+                updatedAt: NOW + 80,
+              },
+            ],
+          };
+        }
+        if (call === "threads-send") {
+          const bot = typeof input.bot === "string" ? input.bot : "content";
+          if (bot === "content") {
+            job1Started = true;
+            return { threadId: "job_backoff_1", state: "running" };
+          }
+          return { threadId: "job_other_bot", state: "running" };
+        }
+        if (call === "threads-get") {
+          const jobId = String(input.threadId);
+          if (jobId === "job_backoff_1") {
+            if (permanentRefusalMode) {
+              throw Object.assign(new Error("permanent upstream refusal"), { word: "deny", status: 403 });
+            }
+            job1Gets += 1;
+            if (job1Gets <= 4) {
+              throw new Error(`transient gateway error ${job1Gets}`);
+            }
+            return threadSnapshotFromTest("job_backoff_1", {
+              job: "job_backoff_1",
+              bot: "content",
+              owner: "did:zu:ada",
+              role: "editor",
+              state: "done",
+              steps: 2,
+              tokens: 180,
+              text: "Recovered after backoff.",
+              deliverables: [
                 {
-                  job: "job_deleted_1",
-                  bot: "demos",
-                  owner: "did:zu:ada",
-                  role: "general",
-                  state: "done",
-                  ask: "Old task to delete",
-                  steps: 1,
-                  tokens: 40,
-                  deliverableCount: 0,
-                  checkpointCount: 0,
-                  createdAt: NOW - 100,
-                  updatedAt: NOW - 50,
-                },
-                {
-                  job: "job_reload_finished",
-                  bot: "demos",
-                  owner: "did:zu:ada",
-                  role: "general",
-                  state: "done",
-                  ask: "[Standing instructions: Coordinate city.]\n\nFinished while tab closed",
-                  steps: 2,
-                  tokens: 120,
-                  deliverableCount: 1,
-                  checkpointCount: 0,
-                  createdAt: NOW - 20,
-                  updatedAt: NOW + 80,
+                  id: "deliv_rec_1",
+                  kind: "report",
+                  title: "Spring Recap",
+                  summary: "Recovered summary",
+                  body: JSON.stringify({ title: "Spring Recap", text: "Full recovered report." }),
+                  createdAt: NOW + 50,
+                  blobs: [],
                 },
               ],
-            };
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Write spring recap"}' },
+                { seq: 2, kind: "assistant", at: NOW + 50, data: '{"text":"Recovered after backoff."}' },
+              ],
+            }) as unknown as ValueMap;
           }
-          if (call === "start") {
-            const bot = typeof input.bot === "string" ? input.bot : "content";
-            if (bot === "content") {
-              job1Started = true;
-              return { job: "job_backoff_1", bot, owner: "did:zu:ada", role: "editor", state: "running" };
-            }
-            return { job: "job_other_bot", bot, owner: "did:zu:ada", role: "general", state: "running" };
+          if (jobId === "job_other_bot") {
+            return threadSnapshotFromTest("job_other_bot", {
+              job: "job_other_bot",
+              bot: "demos",
+              owner: "did:zu:ada",
+              role: "general",
+              state: job2State,
+              steps: 1,
+              tokens: 90,
+              ...(job2State === "done" ? { text: "Background bot completed while viewing Content." } : {}),
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Check room calendar"}' },
+                ...(job2State === "done"
+                  ? [{ seq: 2, kind: "assistant", at: NOW + 10, data: '{"text":"Background bot completed while viewing Content."}' }]
+                  : []),
+              ],
+            }) as unknown as ValueMap;
           }
-          if (call === "get") {
-            const jobId = String(input.job);
-            if (jobId === "job_backoff_1") {
-              if (permanentRefusalMode) {
-                throw Object.assign(new Error("permanent upstream refusal"), { word: "deny", status: 403 });
-              }
-              job1Gets += 1;
-              if (job1Gets <= 4) {
-                throw new Error(`transient gateway error ${job1Gets}`);
-              }
-              return {
-                job: "job_backoff_1",
-                bot: "content",
-                owner: "did:zu:ada",
-                role: "editor",
-                state: "done",
-                steps: 2,
-                tokens: 180,
-                text: "Recovered after backoff.",
-                deliverables: [
-                  {
-                    id: "deliv_rec_1",
-                    kind: "report",
-                    title: "Spring Recap",
-                    summary: "Recovered summary",
-                    body: JSON.stringify({ title: "Spring Recap", text: "Full recovered report." }),
-                    createdAt: NOW + 50,
-                  },
-                ],
-                events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Write spring recap"}' }],
-              };
-            }
-            if (jobId === "job_other_bot") {
-              return {
-                job: "job_other_bot",
-                bot: "demos",
-                owner: "did:zu:ada",
-                role: "general",
-                state: job2State,
-                steps: 1,
-                tokens: 90,
-                ...(job2State === "done" ? { text: "Background bot completed while viewing Content." } : {}),
-                events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Check room calendar"}' }],
-              };
-            }
-            if (jobId === "job_reload_finished") {
-              return {
-                job: "job_reload_finished",
-                bot: "demos",
-                owner: "did:zu:ada",
-                role: "general",
-                state: "done",
-                steps: 2,
-                tokens: 120,
-                text: "Hydrated on refresh.",
-                deliverables: [
-                  {
-                    id: "deliv_reload_1",
-                    kind: "report",
-                    title: "Hydrated Deliverable",
-                    summary: "Loaded automatically",
-                    body: JSON.stringify({ title: "Hydrated Deliverable", text: "Hydrated content" }),
-                    createdAt: NOW + 80,
-                  },
-                ],
-                events: [
-                  {
-                    seq: 1,
-                    kind: "user",
-                    at: NOW - 20,
-                    data: '{"ask":"[Standing instructions: Coordinate city.]\\n\\nFinished while tab closed"}',
-                  },
-                ],
-              };
-            }
-            return {
-              job: jobId,
+          if (jobId === "job_reload_finished") {
+            return threadSnapshotFromTest("job_reload_finished", {
+              job: "job_reload_finished",
               bot: "demos",
               owner: "did:zu:ada",
               role: "general",
               state: "done",
-              steps: 1,
-              tokens: 40,
-              text: "Old task",
-              events: [],
-            };
+              steps: 2,
+              tokens: 120,
+              text: "Hydrated on refresh.",
+              deliverables: [
+                {
+                  id: "deliv_reload_1",
+                  kind: "report",
+                  title: "Hydrated Deliverable",
+                  summary: "Loaded automatically",
+                  body: JSON.stringify({ title: "Hydrated Deliverable", text: "Hydrated content" }),
+                  createdAt: NOW + 80,
+                  blobs: [],
+                },
+              ],
+              events: [
+                {
+                  seq: 1,
+                  kind: "user",
+                  at: NOW - 20,
+                  data: '{"ask":"[Standing instructions: Coordinate city.]\\n\\nFinished while tab closed"}',
+                },
+                { seq: 2, kind: "assistant", at: NOW + 80, data: '{"text":"Hydrated on refresh."}' },
+              ],
+            }) as unknown as ValueMap;
           }
-          return {};
-        }),
-      );
+          return threadSnapshotFromTest(jobId, {
+            job: jobId,
+            bot: "demos",
+            owner: "did:zu:ada",
+            role: "general",
+            state: "done",
+            steps: 1,
+            tokens: 40,
+            text: "Old task",
+            events: [{ seq: 1, kind: "assistant", at: NOW - 50, data: '{"text":"Old task"}' }],
+          }) as unknown as ValueMap;
+        }
+        return {};
+      });
     };
 
     const dev1 = start(makeApp(), {
@@ -1749,9 +1730,9 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     dev2.dispose();
   });
 
-  test("preserves non-question tool arguments on approve, clears ghost deliverables on checkpoint restore, and keeps draft receipts local", async () => {
+  test("preserves non-question tool arguments on devices-submit, rejects retired restore, and keeps draft receipts local", async () => {
     const approveCalls: ValueMap[] = [];
-    let currentPhase: "tool_pending" | "has_deliverable" | "restored_empty" = "tool_pending";
+    let currentPhase: "tool_pending" | "has_deliverable" = "tool_pending";
 
     let toolPeer: PeerBusServices | undefined;
     const device = start(demosApp, {
@@ -1762,22 +1743,16 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        demos: adaptAgentView(async (call, input) => {
-          if (call === "state") return { key: "ok", provider: "DeepSeek" };
-          if (call === "list") return { jobs: [] };
-          if (call === "start") {
+        demos: async (call, input): Promise<ValueMap> => {
+          if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "threads-send") {
             currentPhase = "tool_pending";
-            return {
-              job: "job_tool_1",
-              bot: typeof input.bot === "string" ? input.bot : "content",
-              owner: "did:zu:ada",
-              role: "editor",
-              state: "queued",
-            };
+            return { threadId: "job_tool_1", state: "running" };
           }
-          if (call === "get") {
+          if (call === "threads-get") {
             if (currentPhase === "tool_pending") {
-              return {
+              return threadSnapshotFromTest("job_tool_1", {
                 job: "job_tool_1",
                 bot: "content",
                 owner: "did:zu:ada",
@@ -1790,71 +1765,59 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
                   tool: "sandbox_exec",
                   input: JSON.stringify({ language: "python", code: "print(42)" }),
                 },
-                checkpoints: [{ seq: 1, label: "Before deliverable", createdAt: NOW, bytes: 1024 }],
                 events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Run analysis"}' }],
-              };
+              }) as unknown as ValueMap;
             }
-            if (currentPhase === "has_deliverable") {
-              return {
-                job: "job_tool_1",
-                bot: "content",
-                owner: "did:zu:ada",
-                role: "editor",
-                state: "done",
-                steps: 2,
-                tokens: 220,
-                text: "Analysis complete.",
-                plan: [{ title: "Execute script", status: "done" }],
-                checkpoints: [
-                  { seq: 1, label: "Before deliverable", createdAt: NOW, bytes: 1024 },
-                  { seq: 2, label: "After deliverable", createdAt: NOW + 20, bytes: 2048 },
-                ],
-                deliverables: [
-                  {
-                    id: "deliv_draft_1",
-                    kind: "post_article",
-                    title: "City Analysis Draft",
-                    summary: "City summary",
-                    body: JSON.stringify({
-                      title: "City Analysis Draft",
-                      lead: "City summary",
-                      blocks: [{ kind: "paragraph", text: "Computed 42." }],
-                    }),
-                    createdAt: NOW + 20,
-                  },
-                ],
-                events: [
-                  { seq: 1, kind: "user", at: NOW, data: '{"text":"Run analysis"}' },
-                  { seq: 2, kind: "done", at: NOW + 20, data: '{"text":"Analysis complete."}' },
-                ],
-              };
-            }
-            return {
+            return threadSnapshotFromTest("job_tool_1", {
               job: "job_tool_1",
               bot: "content",
               owner: "did:zu:ada",
               role: "editor",
               state: "done",
-              steps: 1,
-              tokens: 100,
-              checkpoints: [
-                { seq: 1, label: "Before deliverable", createdAt: NOW, bytes: 1024 },
-                { seq: 2, label: "After deliverable", createdAt: NOW + 20, bytes: 2048 },
+              steps: 2,
+              tokens: 220,
+              text: "Analysis complete.",
+              deliverables: [
+                {
+                  id: "deliv_draft_1",
+                  kind: "post_article",
+                  title: "City Analysis Draft",
+                  summary: "City summary",
+                  body: JSON.stringify({
+                    title: "City Analysis Draft",
+                    lead: "City summary",
+                    blocks: [{ kind: "paragraph", text: "Computed 42." }],
+                  }),
+                  createdAt: NOW + 20,
+                  blobs: [],
+                },
               ],
-              events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Run analysis"}' }],
-            };
+              events: [
+                { seq: 1, kind: "user", at: NOW, data: '{"text":"Run analysis"}' },
+                { seq: 2, kind: "assistant", at: NOW + 20, data: '{"text":"Analysis complete."}' },
+              ],
+            }) as unknown as ValueMap;
           }
-          if (call === "approve") {
+          if (call === "devices-submit") {
             approveCalls.push(input);
             currentPhase = "has_deliverable";
-            return { job: "job_tool_1", state: "queued" };
-          }
-          if (call === "restore") {
-            currentPhase = "restored_empty";
-            return { job: "job_tool_1", state: "done", restoredSeq: Number(input.seq) };
+            return {
+              item: {
+                workId: String(input.workId ?? "call_exec_1"),
+                threadId: "job_tool_1",
+                botId: "content",
+                connector: "device",
+                action: "sandbox_exec",
+                summary: "Run analysis",
+                payloadJson: JSON.stringify({ language: "python", code: "print(42)" }),
+                status: "submitted",
+                createdAt: NOW,
+                updatedAt: NOW + 10,
+              },
+            };
           }
           return {};
-        }),
+        },
       },
     });
     toolPeer = device.ctx;
@@ -1872,8 +1835,8 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     const approvedEmpty = await model.commands.answer.run({ allow: true });
     expect(approvedEmpty.ok).toBe(true);
     expect(approveCalls).toHaveLength(1);
-    expect(approveCalls[0]?.allow).toBe(true);
-    expect(approveCalls[0]?.input).toBeUndefined();
+    expect(approveCalls[0]).toMatchObject({ workId: "call_exec_1", outcome: "approved" });
+    expect(approveCalls[0]?.signedPayloadJson).toBeUndefined();
     await settle();
 
     expect(model.sources.state.getSnapshot().active?.deliverables).toHaveLength(1);
@@ -1883,11 +1846,7 @@ describe("P0 reliability: unconfigured svc.agent mode, watch backoff, reload rec
     expect(device.records("demos/receipt")).toHaveLength(0);
 
     const restored = await model.commands.restore.run({ seq: 1 });
-    expect(restored.ok).toBe(true);
-    const afterRestore = model.sources.state.getSnapshot().active;
-    expect(afterRestore?.deliverables).toEqual([]);
-    expect(afterRestore?.plan).toEqual([]);
-    expect(afterRestore?.text).toBeUndefined();
+    expect(restored).toMatchObject({ ok: false, error: { code: "unavailable" } });
 
     device.dispose();
   });
@@ -2042,15 +2001,14 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
     const storedMemories: Array<{ id: string; bot: string; topic: string; text: string; updatedAt: number }> = [];
     const storedRoutines: Array<{
       id: string;
-      bot: string;
-      owner: string;
-      role: string;
+      botId: string;
+      ownerDid: string;
       name: string;
       prompt: string;
       enabled: boolean;
-      triggerKind: string;
       schedule?: string;
       eventType?: string;
+      createdAt: number;
       updatedAt: number;
     }> = [];
 
@@ -2063,34 +2021,37 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       now: NOW,
       commandBus: createPeerCommandBus(() => toolPeer!),
       services: {
-        demos: adaptAgentView(async (call, input) => {
+        demos: async (call, input): Promise<ValueMap> => {
           if (
-            call === "start" ||
-            call === "list" ||
-            call === "bot-home" ||
-            call === "bots-status" ||
+            call === "threads-send" ||
+            call === "threads-list" ||
+            call === "bots-get" ||
+            call === "bots-list" ||
             call === "memory-list" ||
             call === "memory-save" ||
-            call === "memory-delete" ||
-            call === "routine-list" ||
-            call === "routine-save" ||
-            call === "routine-delete" ||
-            call === "routine-run"
+            call === "memory-remove" ||
+            call === "routines-list" ||
+            call === "routines-save" ||
+            call === "routines-remove" ||
+            call === "routines-run"
           ) {
             ownerCheckedCalls.push({ call, owner: input.owner });
           }
-          if (call === "state") return { key: "ok", provider: "DeepSeek" };
-          if (call === "list") return { jobs: [] };
-          if (call === "bots-status") {
+          if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-list") {
             return {
               bots: [
                 {
-                  bot: "content",
-                  owner: "did:zu:ada",
-                  latestJob: "job_home_1",
-                  state: "done",
+                  botId: "content",
+                  ownerDid: "did:zu:ada",
+                  agentDid: "did:zu:agent-content",
+                  homeThreadId: "job_home_1",
+                  homeState: "idle",
                   unread: 2,
-                  summary: "Drafted energy lead",
+                  memoryCount: 0,
+                  routineCount: 0,
+                  skillCount: 0,
                   updatedAt: NOW + 10,
                 },
               ],
@@ -2113,29 +2074,27 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
             else storedMemories.push(mem);
             return { memory: mem };
           }
-          if (call === "memory-delete") {
+          if (call === "memory-remove") {
             const id = String(input.id);
             const idx = storedMemories.findIndex((m) => m.id === id);
             if (idx >= 0) storedMemories.splice(idx, 1);
-            return { deleted: true, id };
+            return { removed: true };
           }
-          if (call === "routine-list") {
+          if (call === "routines-list") {
             const bot = typeof input.bot === "string" ? input.bot : undefined;
-            return { routines: bot ? storedRoutines.filter((r) => r.bot === bot) : storedRoutines };
+            return { routines: bot ? storedRoutines.filter((r) => r.botId === bot) : storedRoutines };
           }
-          if (call === "routine-save") {
-            const triggerKind = typeof input.eventType === "string" && input.eventType ? "event" : "schedule";
+          if (call === "routines-save") {
             const rt = {
               id: typeof input.id === "string" ? input.id : `rt_${storedRoutines.length + 1}`,
-              bot: String(input.bot),
-              owner: String(input.owner),
-              role: typeof input.role === "string" ? input.role : "editor",
+              botId: String(input.bot),
+              ownerDid: String(input.owner),
               name: String(input.name),
               prompt: String(input.prompt),
               enabled: input.enabled !== false,
-              triggerKind,
               ...(typeof input.schedule === "string" ? { schedule: input.schedule } : {}),
               ...(typeof input.eventType === "string" ? { eventType: input.eventType } : {}),
+              createdAt: NOW,
               updatedAt: NOW + 8,
             };
             const idx = storedRoutines.findIndex((r) => r.id === rt.id);
@@ -2143,33 +2102,27 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
             else storedRoutines.push(rt);
             return { routine: rt };
           }
-          if (call === "routine-delete") {
+          if (call === "routines-remove") {
             const id = String(input.id);
             const idx = storedRoutines.findIndex((r) => r.id === id);
             if (idx >= 0) storedRoutines.splice(idx, 1);
-            return { deleted: true, id };
+            return { removed: true };
           }
-          if (call === "routine-run") {
-            return { job: "job_routine_run_1", state: "done" };
+          if (call === "routines-run") {
+            return { threadId: "job_routine_run_1", state: "idle" };
           }
-          if (call === "start") {
+          if (call === "threads-send") {
+            if (typeof input.threadId === "string" && input.threadId) {
+              sayCalls.push(input);
+              return { threadId: input.threadId, state: "idle" };
+            }
             startCalls.push(input);
             const jobId = `job_start_${startCalls.length}`;
-            return {
-              job: jobId,
-              bot: typeof input.bot === "string" ? input.bot : "content",
-              owner: String(input.owner),
-              role: typeof input.role === "string" ? input.role : "editor",
-              state: "done",
-            };
+            return { threadId: jobId, state: "idle" };
           }
-          if (call === "say") {
-            sayCalls.push(input);
-            return { job: String(input.job), state: "done" };
-          }
-          if (call === "get") {
-            const jobId = String(input.job);
-            return {
+          if (call === "threads-get") {
+            const jobId = String(input.threadId);
+            return threadSnapshotFromTest(jobId, {
               job: jobId,
               bot: "content",
               owner: "did:zu:ada",
@@ -2178,16 +2131,15 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
               steps: 2,
               tokens: 200,
               text: `Completed ${jobId}`,
-              checkpoints: [{ seq: 1, label: "Outline checkpoint", createdAt: NOW, bytes: 2048 }],
               deliverables: [],
               events: [
                 { seq: 1, kind: "user", at: NOW, data: '{"text":"Initial prompt"}' },
                 { seq: 2, kind: "assistant", at: NOW + 5, data: JSON.stringify({ text: `Completed ${jobId}` }) },
               ],
-            };
+            }) as unknown as ValueMap;
           }
           return {};
-        }),
+        },
       },
     });
     toolPeer = device.ctx;
@@ -2231,7 +2183,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
     expect(model.sources.state.getSnapshot().routines).toHaveLength(0);
 
     await model.commands.dispatch.run({ ask: "Research solar pricing", bot: "content", web: true });
-    expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "web", "art"]);
+    expect(startCalls.at(-1)).toMatchObject({ bot: "content", owner: "did:zu:ada", text: "Research solar pricing" });
     await settle();
 
     const steeredWithFile = await model.commands.steer.run({
@@ -2240,22 +2192,21 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
     });
     expect(steeredWithFile.ok).toBe(true);
     expect(sayCalls).toHaveLength(1);
-    expect(Array.isArray(sayCalls[0]?.attachments) && sayCalls[0]?.attachments).toHaveLength(1);
+    expect(Array.isArray(sayCalls[0]?.inlineAttachments) && sayCalls[0]?.inlineAttachments).toHaveLength(1);
     expect(sayCalls[0]?.soul).toBe("");
     expect(startCalls.at(-1)?.soul).toBe("");
 
     await model.commands.configure.run({ refresh: true });
     await settle();
     await model.commands.dispatch.run({ ask: "Follow up with web search", bot: "content", web: true });
-    expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "web", "art"]);
+    expect(startCalls.at(-1)).toMatchObject({ bot: "content", text: "Follow up with web search" });
 
     const branched = await model.commands.branchCheckpoint.run({
       seq: 1,
       ask: "Branch into a short executive summary",
     });
     expect(branched.ok).toBe(true);
-    expect(startCalls.at(-1)?.fromCheckpoint).toBe(1);
-    expect(startCalls.at(-1)?.continueBot).toBe(true);
+    expect(startCalls.at(-1)).toMatchObject({ bot: "content", text: "Branch into a short executive summary" });
 
     expect(model.sources.state.getSnapshot().active?.bot).toBe("content");
     expect(ownerCheckedCalls.length).toBeGreaterThanOrEqual(10);
@@ -2422,9 +2373,7 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       },
     };
 
-    const startSchemas: unknown[] = [];
-    const grants: unknown[] = [];
-    const saySchemas: unknown[] = [];
+    const sendPayloads: ValueMap[] = [];
     const device = start(demosApp, {
       me: "did:zu:bob",
       city: "did:zu:city",
@@ -2433,43 +2382,33 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
       now: NOW,
       commandBus: fakeBus,
       services: {
-        demos: adaptAgentView(async (call, input) => {
-          if (call === "state") return { key: "ok" };
-          if (call === "bots-status") return { bots: [] };
+        demos: async (call, input): Promise<ValueMap> => {
+          if (call === "settings-get") return { key: "ok" };
+          if (call === "bots-list") return { bots: [] };
           if (call === "memory-list") return { memories: [] };
-          if (call === "routine-list") return { routines: [] };
-          if (call === "list") return { jobs: [] };
-          if (call === "start") {
-            grants.push(input.plugins);
-            startSchemas.push(input.pluginSchemas);
-            return { job: "dm_cache_1", state: "done", bot: "demos", owner: "did:zu:bob", role: "general" };
+          if (call === "routines-list") return { routines: [] };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "threads-send") {
+            sendPayloads.push(input);
+            return { threadId: "dm_cache_1", state: "idle" };
           }
-          if (call === "say") {
-            saySchemas.push(input.pluginSchemas);
-            grants.push(input.botGrants);
-            return { job: "dm_cache_1", state: "done" };
-          }
-          if (call === "get") {
-            return {
+          if (call === "threads-get") {
+            return threadSnapshotFromTest("dm_cache_1", {
               job: "dm_cache_1",
               bot: "demos",
               owner: "did:zu:bob",
               role: "general",
               state: "done",
-              ask: "Turn 1",
               steps: 1,
               tokens: 10,
-              plan: [],
-              checkpoints: [],
-              deliverables: [],
               events: [
                 { seq: 1, kind: "user", at: NOW, data: '{"text":"Turn 1"}' },
                 { seq: 2, kind: "assistant", at: NOW + 1, data: '{"text":"Done"}' },
               ],
-            };
+            }) as unknown as ValueMap;
           }
           return {};
-        }),
+        },
       },
     });
     await device.settle();
@@ -2482,12 +2421,10 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
     expect(firstTurnCalls).toBeGreaterThanOrEqual(2);
     expect(described).toContain("events");
     expect(described).toContain("spaces");
-    expect(typeof startSchemas[0]).toBe("string");
 
     const turn2 = await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 2" });
     expect(turn2.ok).toBe(true);
     expect(described).toHaveLength(firstTurnCalls);
-    expect(saySchemas[0]).toBe(startSchemas[0]);
 
     const toggled = await model.commands.configure.run({ disabledPlugins: ["events"] });
     expect(toggled.ok).toBe(true);
@@ -2497,27 +2434,21 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
     expect(described.length).toBeGreaterThan(firstTurnCalls);
     expect(described.slice(firstTurnCalls)).not.toContain("events");
     expect(described.slice(firstTurnCalls)).toContain("spaces");
-    expect(grants[0]).toEqual(expect.arrayContaining(["archive", "events", "post"]));
-    expect(grants[1]).toMatchObject({ bot: "demos", plugins: grants[0] });
-    expect(grants[2]).toMatchObject({ bot: "demos", plugins: expect.not.arrayContaining(["events"]) });
-    expect(String(saySchemas[1])).toContain("spaces");
-    expect(JSON.parse(String(saySchemas[1]))).not.toHaveProperty("events");
+
+    const afterTurn3 = described.length;
     await model.commands.saveBot.run({ id: "demos", name: "Demos", plugins: ["events"] });
     expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 4" })).ok).toBe(true);
-    expect(grants[3]).toMatchObject({ plugins: [] });
+    expect(described).toHaveLength(afterTurn3);
 
     await model.commands.configure.run({ disabledPlugins: [], webEnabled: false });
     expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 5" })).ok).toBe(true);
-    expect(grants[4]).toMatchObject({ plugins: ["events"], uses: expect.not.arrayContaining(["web"]) });
-    expect(JSON.parse(String(saySchemas[3]))).toHaveProperty("events.list");
+    expect(described.slice(afterTurn3)).toContain("events");
+    const afterTurn5 = described.length;
     expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 6" })).ok).toBe(true);
-    expect(saySchemas[4]).toBe(saySchemas[3]);
-    expect(startSchemas).toHaveLength(1);
-    expect(grants).toHaveLength(6);
+    expect(described).toHaveLength(afterTurn5);
     await model.commands.saveBot.run({ id: "demos", name: "Demos", plugins: [] });
     expect((await model.commands.steer.run({ job: "dm_cache_1", text: "Turn 7" })).ok).toBe(true);
-    expect(grants[6]).toMatchObject({ bot: "demos", plugins: [] });
-    expect(startSchemas).toHaveLength(1);
+    expect(sendPayloads).toHaveLength(7);
 
     device.dispose();
   });
@@ -2556,5 +2487,772 @@ describe("Agent Studio v2: projectHomeTurns, rich HTML sanitization, memories, a
     const stoppedTurns = projectHomeTurns(withEntries({ ...runningDetail, state: "stopped" }));
     expect(stoppedTurns.map((turn) => turn.kind)).toEqual(["user", "status"]);
     expect(stoppedTurns.some((turn) => turn.kind === "assistant")).toBe(false);
+  });
+
+  test("steer sends only threads-send without pre-declining via devices-submit, preserves pending state on conflict, refreshes stale page on refused approval, and blocks auto-approve of declined card", async () => {
+    const deviceSubmits: ValueMap[] = [];
+    const threadSends: ValueMap[] = [];
+    let phase: "fri_pending" | "multi_conflict" | "sat_pending" = "fri_pending";
+
+    let peer: PeerBusServices | undefined;
+    const requirePeer = (): PeerBusServices => {
+      if (!peer) throw new Error("Peer bus not ready");
+      return peer;
+    };
+    const makeDevice = () =>
+      start(demosApp, {
+        me: "did:zu:ada",
+        city: "did:zu:city",
+        roles: ["coordinator"],
+        residents: ["did:zu:ada"],
+        now: NOW,
+        commandBus: createPeerCommandBus(requirePeer),
+        services: {
+          demos: async (call, input): Promise<ValueMap> => {
+            if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+            if (call === "threads-list") {
+              return {
+                threads: [
+                  {
+                    threadId: "job_f8_1",
+                    botId: "demos",
+                    ownerDid: "did:zu:ada",
+                    title: "发周五活动通知",
+                    state: "idle",
+                    tokens: phase === "sat_pending" ? 120 : 60,
+                    artifactCount: 0,
+                    createdAt: NOW,
+                    updatedAt: phase === "sat_pending" ? NOW + 20 : NOW,
+                  },
+                ],
+              };
+            }
+            if (call === "threads-get") {
+              if (phase === "sat_pending") {
+                return {
+                  thread: {
+                    threadId: "job_f8_1",
+                    botId: "demos",
+                    ownerDid: "did:zu:ada",
+                    title: "发周五活动通知",
+                    state: "idle",
+                    tokens: 120,
+                    artifactCount: 0,
+                    createdAt: NOW,
+                    updatedAt: NOW + 20,
+                  },
+                  messages: [
+                    {
+                      seq: 1,
+                      eventSeq: 1,
+                      messageId: "m1",
+                      threadId: "job_f8_1",
+                      role: "user",
+                      authorDid: "did:zu:ada",
+                      createdAt: NOW,
+                      blocksJson: JSON.stringify([{ kind: "text", text: "发周五活动通知" }]),
+                    },
+                    {
+                      seq: 2,
+                      eventSeq: 3,
+                      messageId: "m2",
+                      threadId: "job_f8_1",
+                      role: "bot",
+                      authorDid: "did:zu:ada",
+                      authorBotId: "demos",
+                      createdAt: NOW + 2,
+                      blocksJson: JSON.stringify([
+                        {
+                          kind: "device_work",
+                          workId: "dw_fri",
+                          connector: "pol",
+                          action: "service_call",
+                          summary: "Publish Friday",
+                          payloadJson: JSON.stringify({ service: "notice", call: "publish", arguments: { day: "周五" } }),
+                          status: "declined",
+                        },
+                      ]),
+                    },
+                    {
+                      seq: 3,
+                      eventSeq: 4,
+                      messageId: "m3",
+                      threadId: "job_f8_1",
+                      role: "user",
+                      authorDid: "did:zu:ada",
+                      requestId: String(threadSends.at(-1)?.requestId ?? "req_sat"),
+                      createdAt: NOW + 10,
+                      blocksJson: JSON.stringify([{ kind: "text", text: "改成周六" }]),
+                    },
+                    {
+                      seq: 4,
+                      eventSeq: 5,
+                      messageId: "m4",
+                      threadId: "job_f8_1",
+                      role: "bot",
+                      authorDid: "did:zu:ada",
+                      authorBotId: "demos",
+                      createdAt: NOW + 15,
+                      blocksJson: JSON.stringify([
+                        {
+                          kind: "device_work",
+                          workId: "dw_sat",
+                          connector: "pol",
+                          action: "service_call",
+                          summary: "Publish Saturday",
+                          payloadJson: JSON.stringify({ service: "notice", call: "publish", arguments: { day: "周六" } }),
+                          status: "pending",
+                        },
+                      ]),
+                    },
+                  ],
+                  cursor: 5,
+                  hasMoreBefore: false,
+                  queued: [],
+                } as unknown as ValueMap;
+              }
+              return {
+                thread: {
+                  threadId: "job_f8_1",
+                  botId: "demos",
+                  ownerDid: "did:zu:ada",
+                  title: "发周五活动通知",
+                  state: "idle",
+                  tokens: 60,
+                  artifactCount: 0,
+                  createdAt: NOW,
+                  updatedAt: NOW,
+                },
+                messages: [
+                  {
+                    seq: 1,
+                    eventSeq: 1,
+                    messageId: "m1",
+                    threadId: "job_f8_1",
+                    role: "user",
+                    authorDid: "did:zu:ada",
+                    createdAt: NOW,
+                    blocksJson: JSON.stringify([{ kind: "text", text: "发周五活动通知" }]),
+                  },
+                  {
+                    seq: 2,
+                    eventSeq: 2,
+                    messageId: "m2",
+                    threadId: "job_f8_1",
+                    role: "bot",
+                    authorDid: "did:zu:ada",
+                    authorBotId: "demos",
+                    createdAt: NOW + 2,
+                    blocksJson: JSON.stringify([
+                      {
+                        kind: "device_work",
+                        workId: "dw_fri",
+                        connector: "pol",
+                        action: "service_call",
+                        summary: "Publish Friday",
+                        payloadJson: JSON.stringify({ service: "notice", call: "publish", arguments: { day: "周五" } }),
+                        status: "pending",
+                      },
+                    ]),
+                  },
+                ],
+                cursor: 2,
+                hasMoreBefore: false,
+                queued: [],
+              } as unknown as ValueMap;
+            }
+            if (call === "threads-send") {
+              threadSends.push(input);
+              if (phase === "multi_conflict") {
+                const msg =
+                  "There are multiple pending approvals for this assistant in this thread. Handle the other pending approvals first, then try again.";
+                throw Object.assign(new Error("Idempotency key already used with different input."), {
+                  word: "conflict",
+                  status: 400,
+                  service: "demos",
+                  call: "threads-send",
+                  detail: `demos/threads-send answered 400: ${msg}`,
+                });
+              }
+              phase = "sat_pending";
+              return { threadId: "job_f8_1", state: "idle" };
+            }
+            if (call === "devices-submit") {
+              deviceSubmits.push(input);
+              if (input.workId === "dw_fri" && phase === "sat_pending") {
+                throw Object.assign(new Error("This entry isn’t valid, so the city won’t accept it."), {
+                  word: "bad",
+                  status: 400,
+                  service: "demos",
+                  call: "devices-submit",
+                  detail: "demos/devices-submit answered 400: This was already declined.",
+                });
+              }
+              return {
+                item: {
+                  workId: String(input.workId),
+                  threadId: "job_f8_1",
+                  botId: "demos",
+                  connector: "pol",
+                  action: "service_call",
+                  summary: "Publish Saturday",
+                  payloadJson: JSON.stringify({ service: "notice", call: "publish", arguments: { day: "周六" } }),
+                  status: input.outcome === "approved" ? "submitted" : "declined",
+                  createdAt: NOW + 15,
+                  updatedAt: NOW + 25,
+                },
+              };
+            }
+            return {};
+          },
+        },
+      });
+
+    const devA = makeDevice();
+    peer = devA.ctx;
+    seedCoordinatorRole(devA);
+    await devA.settle();
+    await settle();
+    const modelA = devA.model<DemosModel>("demos");
+
+    const devB = makeDevice();
+    seedCoordinatorRole(devB);
+    await devB.settle();
+    await settle();
+    const modelB = devB.model<DemosModel>("demos");
+
+    expect(modelA.sources.state.getSnapshot().active?.pending?.callId).toBe("dw_fri");
+    expect(modelB.sources.state.getSnapshot().active?.pending?.callId).toBe("dw_fri");
+
+    phase = "multi_conflict";
+    const blocked = await modelA.commands.steer.run({ job: "job_f8_1", text: "改成周六" });
+    expect(blocked).toMatchObject({
+      ok: false,
+      error: { code: "conflict", messageKey: expect.stringContaining("multiple pending approvals") },
+    });
+    expect(deviceSubmits).toHaveLength(0);
+    expect(modelA.sources.state.getSnapshot().active?.state).toBe("waiting_approval");
+    expect(modelA.sources.state.getSnapshot().active?.pending?.callId).toBe("dw_fri");
+
+    phase = "fri_pending";
+    const revised = await modelA.commands.steer.run({ job: "job_f8_1", text: "改成周六" });
+    expect(revised.ok).toBe(true);
+    expect(deviceSubmits).toHaveLength(0);
+    expect(threadSends.at(-1)).toMatchObject({ threadId: "job_f8_1", text: "改成周六" });
+    await settle();
+
+    const staleApprove = await modelB.commands.answer.run({
+      job: "job_f8_1",
+      callId: "dw_fri",
+      allow: true,
+      choice: "",
+      approvalScope: "assistant",
+    });
+    expect(staleApprove).toMatchObject({
+      ok: false,
+      error: { messageKey: "This was already declined." },
+    });
+    const connectorRows = await devB.ctx.data.read("demos/connectors");
+    const savedApprovalRows = connectorRows.filter((row) => row.key.includes("approvals"));
+    expect(savedApprovalRows).toEqual([]);
+    expect(modelB.sources.state.getSnapshot().active?.pending?.callId).toBe("dw_sat");
+
+    await modelA.commands.open.run({ job: "job_f8_1" });
+    expect(modelA.sources.state.getSnapshot().active?.pending?.callId).toBe("dw_sat");
+    const satApproved = await modelA.commands.answer.run({ job: "job_f8_1", callId: "dw_sat", allow: true, choice: "" });
+    expect(satApproved.ok).toBe(true);
+    expect(deviceSubmits.at(-1)).toMatchObject({ workId: "dw_sat", outcome: "approved" });
+
+    devA.dispose();
+    devB.dispose();
+  });
+
+  test("auto-approval refuses declined old card without executing, does not auto-approve changed Saturday payload, and recovers lost devices-submit receipt", async () => {
+    const deviceSubmits: ValueMap[] = [];
+    const getCalls: ValueMap[] = [];
+    const executedDays: string[] = [];
+    let phase: "fri_grant" | "fri_declined_stale" | "sat_new" | "sat_submitted" = "fri_grant";
+    let dropFirstSubmitReceipt = false;
+
+    let peer: PeerBusServices | undefined;
+    const requirePeer = (): PeerBusServices => {
+      if (!peer) throw new Error("Peer bus not ready");
+      return peer;
+    };
+    const device = start(demosApp, {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      roles: ["coordinator"],
+      residents: ["did:zu:ada"],
+      now: NOW,
+      commandBus: createPeerCommandBus(requirePeer),
+      services: {
+        demos: async (call, input): Promise<ValueMap> => {
+          if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+          if (call === "threads-list") {
+            return {
+              threads: [
+                {
+                  threadId: "job_auto_1",
+                  botId: "demos",
+                  ownerDid: "did:zu:ada",
+                  title: "Auto test",
+                  state: "idle",
+                  tokens: 60,
+                  artifactCount: 0,
+                  createdAt: NOW,
+                  updatedAt: NOW + 10,
+                },
+              ],
+            };
+          }
+          if (call === "threads-get") {
+            getCalls.push(input);
+            const allMsgs = [
+              {
+                seq: 1,
+                eventSeq: 1,
+                messageId: "ma1",
+                threadId: "job_auto_1",
+                role: "user",
+                authorDid: "did:zu:ada",
+                createdAt: NOW,
+                blocksJson: JSON.stringify([{ kind: "text", text: "Publish notice" }]),
+              },
+              {
+                seq: 2,
+                eventSeq: phase === "fri_grant" ? 2 : 3,
+                messageId: "ma2",
+                threadId: "job_auto_1",
+                role: "bot",
+                authorDid: "did:zu:ada",
+                authorBotId: "demos",
+                createdAt: NOW + 2,
+                blocksJson: JSON.stringify([
+                  {
+                    kind: "device_work",
+                    workId: "dw_g1",
+                    connector: "pol",
+                    action: "notice_publish",
+                    summary: "Publish dw_g1",
+                    payloadJson: JSON.stringify({ day: "周五" }),
+                    status: phase === "fri_grant" ? "pending" : "submitted",
+                  },
+                ]),
+              },
+              ...(phase === "fri_declined_stale" || phase === "sat_new" || phase === "sat_submitted"
+                ? [
+                    {
+                      seq: 3,
+                      eventSeq: phase === "fri_declined_stale" ? 4 : 5,
+                      messageId: "ma3",
+                      threadId: "job_auto_1",
+                      role: "bot",
+                      authorDid: "did:zu:ada",
+                      authorBotId: "demos",
+                      createdAt: NOW + 4,
+                      blocksJson: JSON.stringify([
+                        {
+                          kind: "device_work",
+                          workId: "dw_g2",
+                          connector: "pol",
+                          action: "notice_publish",
+                          summary: "Publish dw_g2",
+                          payloadJson: JSON.stringify({ day: "周五" }),
+                          status: phase === "fri_declined_stale" ? "pending" : "declined",
+                        },
+                      ]),
+                    },
+                  ]
+                : []),
+              ...(phase === "sat_new" || phase === "sat_submitted"
+                ? [
+                    {
+                      seq: 4,
+                      eventSeq: phase === "sat_submitted" ? 7 : 6,
+                      messageId: "ma4",
+                      threadId: "job_auto_1",
+                      role: "bot",
+                      authorDid: "did:zu:ada",
+                      authorBotId: "demos",
+                      createdAt: NOW + 6,
+                      blocksJson: JSON.stringify([
+                        {
+                          kind: "device_work",
+                          workId: "dw_g3",
+                          connector: "pol",
+                          action: "notice_publish",
+                          summary: "Publish dw_g3",
+                          payloadJson: JSON.stringify({ day: "周六" }),
+                          status: phase === "sat_submitted" ? "submitted" : "pending",
+                        },
+                      ]),
+                    },
+                  ]
+                : []),
+            ];
+            const afterSeq = Number(input.afterSeq ?? 0);
+            const cursor = phase === "fri_grant" ? 2 : phase === "fri_declined_stale" ? 4 : phase === "sat_new" ? 6 : 7;
+            return {
+              thread: {
+                threadId: "job_auto_1",
+                botId: "demos",
+                ownerDid: "did:zu:ada",
+                title: "Auto test",
+                state: "idle",
+                tokens: 60,
+                artifactCount: 0,
+                createdAt: NOW,
+                updatedAt: NOW + 10,
+              },
+              messages: afterSeq > 0 ? allMsgs.filter((m) => m.seq > afterSeq) : allMsgs,
+              cursor,
+              hasMoreBefore: false,
+              queued: [],
+            } as unknown as ValueMap;
+          }
+          if (call === "devices-submit") {
+            deviceSubmits.push(input);
+            if (input.workId === "dw_g2") {
+              throw Object.assign(new Error("This entry isn’t valid, so the city won’t accept it."), {
+                word: "bad",
+                status: 400,
+                service: "demos",
+                call: "devices-submit",
+                detail: "demos/devices-submit answered 400: This was already declined.",
+              });
+            }
+            if (input.workId === "dw_g3" && dropFirstSubmitReceipt) {
+              dropFirstSubmitReceipt = false;
+              executedDays.push("周六");
+              phase = "sat_submitted";
+              throw Object.assign(new Error("The city’s server didn’t respond in time."), {
+                word: "timeout",
+                status: 504,
+                service: "demos",
+                call: "devices-submit",
+              });
+            }
+            executedDays.push(input.workId === "dw_g1" ? "周五-initial" : "周六");
+            return {
+              item: {
+                workId: String(input.workId),
+                threadId: "job_auto_1",
+                botId: "demos",
+                connector: "pol",
+                action: "notice_publish",
+                summary: "Publish",
+                payloadJson: JSON.stringify({ day: input.workId === "dw_g1" ? "周五" : "周六" }),
+                status: "submitted",
+                createdAt: NOW,
+                updatedAt: NOW + 5,
+              },
+            };
+          }
+          return {};
+        },
+      },
+    });
+    peer = device.ctx;
+    seedCoordinatorRole(device);
+    await device.settle();
+    await settle();
+
+    const model = device.model<DemosModel>("demos");
+    const seeded = await model.commands.answer.run({
+      job: "job_auto_1",
+      callId: "dw_g1",
+      allow: true,
+      choice: "",
+      approvalScope: "assistant",
+    });
+    expect(seeded.ok).toBe(true);
+    expect(executedDays).toEqual(["周五-initial"]);
+
+    phase = "fri_declined_stale";
+    await model.commands.open.run({ job: "job_auto_1" });
+    await settle();
+    expect(deviceSubmits.some((d) => d.workId === "dw_g2")).toBe(true);
+    expect(executedDays).toEqual(["周五-initial"]);
+
+    phase = "sat_new";
+    const submitsBeforeSat = deviceSubmits.length;
+    await model.commands.open.run({ job: "job_auto_1" });
+    await settle();
+    expect(deviceSubmits).toHaveLength(submitsBeforeSat);
+    expect(model.sources.state.getSnapshot().active?.pending?.callId).toBe("dw_g3");
+
+    dropFirstSubmitReceipt = true;
+    const satRes = await model.commands.answer.run({ job: "job_auto_1", callId: "dw_g3", allow: true, choice: "" });
+    expect(satRes.ok).toBe(true);
+    expect(executedDays).toEqual(["周五-initial", "周六"]);
+    expect(getCalls.at(-1)?.afterSeq).toBeUndefined();
+
+    device.dispose();
+  });
+
+  test("incremental afterSeq polling keeps new pending card across trailing final reply and syncs declined old card without reload", async () => {
+    const getProbes: Array<{ threadId: string; afterSeq?: number }> = [];
+    const deviceSubmits: ValueMap[] = [];
+    const executedDays: string[] = [];
+    let pollStage: "initial" | "after_steer_1" | "after_steer_2" | "after_steer_3" | "after_steer_final" | "sat_approved" = "initial";
+    let satApprovedCount = 0;
+
+    const buildMsgs = () => {
+      const friStatus = pollStage === "initial" ? "pending" : "declined";
+      const msgs = [
+        makeWireMessage({
+          threadId: "job_poll_f8",
+          seq: 1,
+          eventSeq: 1,
+          role: "user",
+          at: NOW,
+          blocks: [{ kind: "text", text: "发周五活动通知" }],
+        }),
+        makeWireMessage({
+          threadId: "job_poll_f8",
+          seq: 2,
+          eventSeq: pollStage === "initial" ? 2 : 4,
+          role: "bot",
+          at: NOW + 1,
+          blocks: [
+            {
+              kind: "device_work",
+              workId: "dw_poll_fri",
+              connector: "pol",
+              action: "service_call",
+              summary: "Approve calling notice/publish",
+              payloadJson: JSON.stringify({ service: "notice", call: "publish", arguments: { day: "周五", title: "活动通知" } }),
+              status: friStatus,
+            },
+          ],
+        }),
+        makeWireMessage({
+          threadId: "job_poll_f8",
+          seq: 3,
+          eventSeq: 3,
+          role: "bot",
+          at: NOW + 2,
+          blocks: [{ kind: "text", text: "请确认周五活动通知。" }],
+        }),
+      ];
+      if (pollStage !== "initial") {
+        msgs.push(
+          makeWireMessage({
+            threadId: "job_poll_f8",
+            seq: 4,
+            eventSeq: 5,
+            role: "user",
+            at: NOW + 5,
+            blocks: [{ kind: "text", text: "改成周六" }],
+          }),
+        );
+      }
+      if (
+        pollStage === "after_steer_2" ||
+        pollStage === "after_steer_3" ||
+        pollStage === "after_steer_final" ||
+        pollStage === "sat_approved"
+      ) {
+        msgs.push(
+          makeWireMessage({
+            threadId: "job_poll_f8",
+            seq: 5,
+            eventSeq: pollStage === "sat_approved" ? 8 : 6,
+            role: "bot",
+            at: NOW + 6,
+            blocks: [
+              {
+                kind: "device_work",
+                workId: "dw_poll_sat",
+                connector: "pol",
+                action: "service_call",
+                summary: "Approve calling notice/publish",
+                payloadJson: JSON.stringify({ service: "notice", call: "publish", arguments: { day: "周六", title: "活动通知" } }),
+                status: pollStage === "sat_approved" ? "submitted" : "pending",
+              },
+            ],
+          }),
+        );
+      }
+      if (pollStage === "after_steer_final" || pollStage === "sat_approved") {
+        msgs.push(
+          makeWireMessage({
+            threadId: "job_poll_f8",
+            seq: 6,
+            eventSeq: 7,
+            role: "bot",
+            at: NOW + 7,
+            blocks: [{ kind: "text", text: "已改为周六，请在下方确认新审批卡。" }],
+          }),
+        );
+      }
+      if (pollStage === "sat_approved") {
+        msgs.push(
+          makeWireMessage({
+            threadId: "job_poll_f8",
+            seq: 7,
+            eventSeq: 9,
+            role: "bot",
+            at: NOW + 8,
+            blocks: [{ kind: "text", text: "周六通知已发出。" }],
+          }),
+        );
+      }
+      return msgs;
+    };
+
+    const device = start(demosApp, {
+      me: "did:zu:ada",
+      city: "did:zu:city",
+      roles: ["coordinator"],
+      now: NOW,
+      services: {
+        demos: async (call, input): Promise<ValueMap> => {
+          if (call === "settings-get") return { key: "ok", provider: "DeepSeek" };
+          if (call === "bots-list") return { bots: [] };
+          if (call === "routines-list") return { routines: [] };
+          if (call === "memory-list") return { memories: [] };
+          if (call === "threads-list") {
+            return {
+              threads: [
+                {
+                  threadId: "job_poll_f8",
+                  botId: "demos",
+                  ownerDid: "did:zu:ada",
+                  title: "发周五活动通知",
+                  state: "idle",
+                  tokens: 40,
+                  artifactCount: 0,
+                  createdAt: NOW,
+                  updatedAt: NOW + 2,
+                },
+              ],
+            };
+          }
+          if (call === "threads-send") {
+            pollStage = "after_steer_1";
+            return { threadId: "job_poll_f8", state: "running" };
+          }
+          if (call === "threads-get") {
+            const afterSeq = input.afterSeq !== undefined ? Number(input.afterSeq) : undefined;
+            getProbes.push({ threadId: String(input.threadId), ...(afterSeq !== undefined ? { afterSeq } : {}) });
+            const allMsgs = buildMsgs();
+            const runningNow = pollStage === "after_steer_1" || pollStage === "after_steer_2" || pollStage === "after_steer_3";
+            const filtered = afterSeq !== undefined && afterSeq > 0 ? allMsgs.filter((m) => Number(m.seq) > afterSeq) : allMsgs;
+            const cursor = Math.max(0, ...allMsgs.map((m) => Number(m.eventSeq ?? m.seq)));
+            if (pollStage === "after_steer_1") pollStage = "after_steer_2";
+            else if (pollStage === "after_steer_2") pollStage = "after_steer_3";
+            else if (pollStage === "after_steer_3") pollStage = "after_steer_final";
+            return {
+              thread: {
+                threadId: "job_poll_f8",
+                botId: "demos",
+                ownerDid: "did:zu:ada",
+                title: "发周五活动通知",
+                state: runningNow ? "running" : "idle",
+                tokens: 80,
+                artifactCount: 0,
+                createdAt: NOW,
+                updatedAt: NOW + 10,
+              },
+              messages: filtered,
+              cursor,
+              hasMoreBefore: false,
+              queued: [],
+            } as unknown as ValueMap;
+          }
+          if (call === "devices-submit") {
+            deviceSubmits.push(input);
+            if (input.workId === "dw_poll_fri") {
+              throw Object.assign(new Error("This entry isn’t valid, so the city won’t accept it."), {
+                word: "bad",
+                status: 400,
+                service: "demos",
+                call: "devices-submit",
+                detail: "demos/devices-submit answered 400: This was already declined.",
+              });
+            }
+            if (input.workId === "dw_poll_sat" && input.outcome === "approved") {
+              if (satApprovedCount === 0) {
+                satApprovedCount += 1;
+                executedDays.push("周六");
+              }
+              pollStage = "sat_approved";
+            }
+            return {
+              item: {
+                workId: String(input.workId),
+                threadId: "job_poll_f8",
+                botId: "demos",
+                connector: "pol",
+                action: "service_call",
+                summary: "Approve calling notice/publish",
+                payloadJson: JSON.stringify({ day: "周六" }),
+                status: "submitted",
+                createdAt: NOW,
+                updatedAt: NOW + 10,
+              },
+            };
+          }
+          return {};
+        },
+      },
+    });
+    (device.ctx.clock as { pause: (ms?: number) => Promise<void> }).pause = (ms = 0) =>
+      new Promise<void>((resolve) => setTimeout(resolve, Math.min(ms, 10)));
+    seedCoordinatorRole(device);
+    await device.settle();
+    await settle();
+
+    const model = device.model<DemosModel>("demos");
+    await model.commands.open.run({ job: "job_poll_f8" });
+    expect(model.sources.state.getSnapshot().active?.state).toBe("waiting_approval");
+    expect(model.sources.state.getSnapshot().active?.pending?.callId).toBe("dw_poll_fri");
+
+    const probesBeforeSteer = getProbes.length;
+    const steered = await model.commands.steer.run({ job: "job_poll_f8", text: "改成周六" });
+    expect(steered.ok).toBe(true);
+    expect(deviceSubmits).toEqual([]);
+
+    await vi.waitFor(() => {
+      const cur = model.sources.state.getSnapshot().active;
+      expect(cur?.state).toBe("waiting_approval");
+      expect(cur?.pending?.callId).toBe("dw_poll_sat");
+    });
+
+    const steerProbes = getProbes.slice(probesBeforeSteer);
+    expect(steerProbes[0]?.afterSeq).toBeUndefined();
+    expect(steerProbes.some((p) => p.afterSeq === 4)).toBe(true);
+    expect(steerProbes.some((p) => p.afterSeq === 5)).toBe(true);
+
+    const activeAfterSteer = model.sources.state.getSnapshot().active;
+    expect(activeAfterSteer).toBeDefined();
+    const friHistoryEntry = activeAfterSteer?.entries?.find((e) => e.entryId === 2);
+    expect(JSON.parse(friHistoryEntry?.data ?? "{}")).toMatchObject({ phase: "res", status: "declined" });
+    expect(projectHomeTurns(activeAfterSteer).filter((t) => t.kind === "permission_card")).toMatchObject([
+      { id: "device-work-dw_poll_fri", status: "denied" },
+    ]);
+
+    await model.commands.open.run({ job: "job_poll_f8" });
+    expect(model.sources.state.getSnapshot().active?.state).toBe("waiting_approval");
+    expect(model.sources.state.getSnapshot().active?.pending?.callId).toBe("dw_poll_sat");
+
+    const approved = await model.commands.answer.run({ job: "job_poll_f8", callId: "dw_poll_sat", allow: true, choice: "" });
+    expect(approved.ok).toBe(true);
+    expect(executedDays).toEqual(["周六"]);
+    expect(deviceSubmits.map((s) => s.workId)).toEqual(["dw_poll_sat"]);
+
+    await vi.waitFor(() => {
+      const cur = model.sources.state.getSnapshot().active;
+      expect(cur?.state).toBe("done");
+      expect(cur?.pending).toBeUndefined();
+    });
+    expect(projectHomeTurns(model.sources.state.getSnapshot().active).filter((t) => t.kind === "permission_card")).toMatchObject([
+      { id: "device-work-dw_poll_fri", status: "denied" },
+      { id: "device-work-dw_poll_sat", status: "approved" },
+    ]);
+
+    device.dispose();
   });
 });

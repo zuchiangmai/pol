@@ -3,7 +3,8 @@ import { type CardFeedback, type CardPhase, sanitizeFeedback } from "@pol/app-ki
 import type { RunPluginActionInput, RunPluginActionResult } from "./commands.ts";
 import type { DemosSnapshot } from "./model.ts";
 
-export interface CardSnapshot extends Pick<DemosSnapshot, "city" | "me" | "canManageCity" | "plugins" | "disabledPlugins"> {
+export interface CardSnapshot
+  extends Pick<DemosSnapshot, "city" | "me" | "canManageCity" | "canUseAssistant" | "plugins" | "disabledPlugins"> {
   readonly activeBot: Pick<DemosSnapshot["activeBot"], "id" | "scope" | "plugins" | "restored">;
   readonly active?: Pick<NonNullable<DemosSnapshot["active"]>, "job" | "owner" | "bot" | "scope" | "deliverables">;
 }
@@ -69,7 +70,7 @@ export interface CardBridge {
 
 export function currentCardScope(snapshot: CardSnapshot): CardScope | undefined {
   const { me, city, active, activeBot } = snapshot;
-  if (!me || !city || activeBot.scope !== "self" || !snapshot.canManageCity) return;
+  if (!me || !city || activeBot.scope !== "self" || !(snapshot.canUseAssistant || snapshot.canManageCity)) return;
   if (active && (active.scope !== "self" || active.owner !== me || active.bot !== activeBot.id)) return;
   return { owner: me, city, bot: activeBot.id, job: active?.job ?? "" };
 }

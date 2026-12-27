@@ -1,13 +1,22 @@
 import { classifyServiceFailure } from "@pol/app-kit";
 import { hasOpenTask } from "./bots.ts";
 import type { DemosCtx } from "./bus.ts";
-import { callAgentView, type RemoteAgentViewPayload } from "./remote.ts";
+import {
+  callThreadGet,
+  extractSubscribeMessages,
+  isThreadSubscribeSnapshot,
+  mapThreadState,
+  messagesToTurnEntries,
+  type RemoteThreadSnapshot,
+  type RemoteThreadSubscribeSnapshot,
+} from "./remote.ts";
 import { LIVE_THROTTLE_MS, type WireTurnEntryLike } from "./turn-store.ts";
 
 const MAX_RETRY_AFTER_MS = 5 * 60_000;
 const WATCH_BACKOFF_BASE_MS = 400;
 const WATCH_BACKOFF_MAX_MS = 10_000;
 const VIEW_WINDOW_LIMIT = 50;
+const DEFAULT_POLL_DELAY_MS = 350;
 
 export function isRetryableError(error: unknown): boolean {
   if (typeof error === "object" && error !== null && "word" in error && error.word === "full") return false;
@@ -33,20 +42,17 @@ function retryDelayMs(error: unknown, backoffMs: number, random: () => number): 
 
 export const isRunning = (task: { readonly state: string }) => task.state === "queued" || task.state === "running";
 
+export type WatchFrame =
+  | { readonly kind: "get"; readonly snapshot: RemoteThreadSnapshot }
+  | { readonly kind: "subscribe"; readonly snapshot: RemoteThreadSubscribeSnapshot };
+
 interface Subscription {
   stop(): void;
   wake(reason: "resume" | "queued" | "reconnect"): void;
 }
 
 interface TaskSubscriptionsOptions {
-  readonly onEcho?: ((snapshot: RemoteAgentViewPayload, newEntries: readonly WireTurnEntryLike[]) => void | Promise<void>) | undefined;
-}
-
-function readPollDelayMs(snapshot: RemoteAgentViewPayload): number | undefined {
-  const raw = snapshot.meta.pollMs;
-  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return Math.max(10, Math.trunc(raw));
-  if (typeof raw === "bigint" && raw > 0n) return Math.max(10, Math.trunc(Number(raw)));
-  return undefined;
+  readonly onEcho?: ((frame: WatchFrame, newEntries: readonly WireTurnEntryLike[]) => void | Promise<void>) | undefined;
 }
 
 function sameToolsSig(
@@ -56,22 +62,25 @@ function sameToolsSig(
   return tools.map((t) => `${t.callId}:${t.name}:${t.status}:${t.app ?? ""}`).join("|");
 }
 
-function sameQueuedSig(queued: RemoteAgentViewPayload["queued"]): string {
+function sameQueuedSig(queued: RemoteThreadSnapshot["queued"] | undefined): string {
   if (!queued || queued.length === 0) return "";
-  return queued.map((q) => `${q.submissionId}:${q.mode}:${q.requestId ?? ""}`).join("|");
+  return queued.map((q) => `${q.dispatchId}:${q.mode ?? q.triggerKind}:${q.requestId}`).join("|");
 }
 
 export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.demos" | "clock" | "random" | "city">, options?: TaskSubscriptionsOptions) {
   const active = new Map<string, Subscription>();
-  const needsWatch = (task: { readonly state: string }) => (ctx["svc.demos"]?.watch ? hasOpenTask(task.state) : isRunning(task));
+  const needsWatch = (task: { readonly state: string }) => {
+    const mapped = mapThreadState(task.state);
+    return ctx["svc.demos"]?.watch ? hasOpenTask(mapped) : isRunning({ state: mapped });
+  };
   const cancel = (job: string) => active.get(job)?.stop();
   const random = () => (ctx.random.bytes(1)[0] ?? 0) / 256;
 
   function follow(
     job: string,
-    cursor: () => number,
-    apply: (snap: RemoteAgentViewPayload, cursor: number, replaceEntries: boolean) => void | Promise<void>,
-  ): Promise<RemoteAgentViewPayload | undefined> {
+    cursor: () => { readonly seq: number; readonly eventSeq: number },
+    apply: (frame: WatchFrame, afterSeq: number, replaceEntries: boolean) => void | Promise<void>,
+  ): Promise<WatchFrame | undefined> {
     cancel(job);
     const { me, did } = ctx.city.source.getSnapshot();
     return new Promise((resolve, reject) => {
@@ -80,13 +89,10 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.demos" | "clock" | "r
       let detach: (() => void) | undefined;
       let waiting = false;
       let refresh: "resume" | "queued" | undefined;
-      let lastConvId: number | undefined;
       let lastState: string | undefined;
       let lastToolsSig = "";
       let lastQueuedSig = "";
-      let lastHasPending = false;
-      let lastHasQuestion = false;
-      let gapAttemptedKey = "";
+      let lastEventCursor = 0;
 
       const validSnapshotOwner = (owner: string | undefined): boolean => {
         if (!owner) return false;
@@ -102,11 +108,11 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.demos" | "clock" | "r
         detach = undefined;
         close?.();
       };
-      const finish = (snapshot?: RemoteAgentViewPayload, error?: unknown) => {
+      const finish = (frame?: WatchFrame, error?: unknown) => {
         active.delete(job);
         release();
         if (error !== undefined) reject(error);
-        else resolve(snapshot);
+        else resolve(frame);
       };
       const connect = () => {
         release();
@@ -118,22 +124,25 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.demos" | "clock" | "r
           waiting = true;
           return;
         }
-        const fromEntryId = cursor();
+        const cur = cursor();
+        const startEventSeq = Math.max(cur.eventSeq, lastEventCursor);
         let watchQueue: Promise<void> = Promise.resolve();
         let inFlightUpdates = 0;
-        let held: RemoteAgentViewPayload | undefined;
+        let held: WatchFrame | undefined;
         let resting = false;
-        const enqueueWatchUpdate = (snapshot: RemoteAgentViewPayload): Promise<void> => {
+
+        const enqueueWatchUpdate = (frame: WatchFrame): Promise<void> => {
           inFlightUpdates += 1;
           watchQueue = watchQueue.then(async () => {
             try {
-              await receive(snapshot);
+              await receive(frame);
             } finally {
               inFlightUpdates -= 1;
             }
           });
           return watchQueue;
         };
+
         const rest = () => {
           if (!ctx.clock.pause) return;
           resting = true;
@@ -145,110 +154,61 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.demos" | "clock" | "r
           };
           void ctx.clock.pause(LIVE_THROTTLE_MS).then(wake, wake);
         };
-        const receive = async (incoming: RemoteAgentViewPayload): Promise<boolean> => {
+
+        const receive = async (frame: WatchFrame): Promise<boolean> => {
           if (generation !== attempt) return false;
           const city = ctx.city.source.getSnapshot();
-          if (
-            !me ||
-            city.me !== me ||
-            city.did !== did ||
-            !incoming ||
-            !incoming.meta ||
-            !validSnapshotOwner(incoming.meta.owner) ||
-            incoming.job !== job
-          ) {
+          const threadId = frame.kind === "get" ? frame.snapshot.thread.threadId : frame.snapshot.threadId;
+          const ownerDid = frame.kind === "get" ? frame.snapshot.thread.ownerDid : frame.snapshot.thread?.ownerDid;
+          if (!me || city.me !== me || city.did !== did || threadId !== job || (ownerDid !== undefined && !validSnapshotOwner(ownerDid))) {
             finish(undefined, unavailableError());
             return false;
           }
 
           const accepted = cursor();
-          const convId = incoming.conversationId !== undefined ? Number(incoming.conversationId) : undefined;
-          const convChanged = convId !== undefined && lastConvId !== undefined && convId !== lastConvId;
-          let minInEntryId: number | undefined;
-          let maxInEntryId = 0;
-          for (const entry of incoming.entries) {
-            const id = Number(entry.entryId);
-            if (!Number.isFinite(id)) continue;
-            if (minInEntryId === undefined || id < minInEntryId) minInEntryId = id;
-            if (id > maxInEntryId) maxInEntryId = id;
-          }
-          const hasNewEntries = convChanged || maxInEntryId > accepted;
-          const toolsSig = sameToolsSig(incoming.live?.tools);
-          const queuedSig = sameQueuedSig(incoming.queued);
-          const hasPending = incoming.pending !== undefined;
-          const hasQuestion = incoming.question !== undefined;
-
-          if (!convChanged && incoming.entries.length > 0 && maxInEntryId < accepted && incoming.meta.state === "done") {
-            return true;
-          }
+          const rawState = frame.kind === "get" ? frame.snapshot.thread.state : frame.snapshot.state;
+          const mappedState = mapThreadState(rawState);
+          const wireMessages = frame.kind === "get" ? frame.snapshot.messages : extractSubscribeMessages(frame.snapshot);
+          const nextEventCursor = Number(frame.snapshot.cursor ?? 0);
+          const hasEvents =
+            frame.kind === "subscribe" &&
+            (frame.snapshot.events.length > 0 || nextEventCursor > Math.max(accepted.eventSeq, lastEventCursor));
+          const hasUpdatedMessage = wireMessages.some(
+            (m) => Number(m.seq) > accepted.seq || Number(m.eventSeq ?? 0) > Math.max(accepted.eventSeq, lastEventCursor),
+          );
+          const live = frame.snapshot.live;
+          const toolsSig = sameToolsSig(live?.tools);
+          const queuedSig = frame.kind === "get" ? sameQueuedSig(frame.snapshot.queued) : lastQueuedSig;
 
           const liveOnly =
             !!agent.watch &&
-            !hasNewEntries &&
-            !convChanged &&
-            incoming.meta.state === "running" &&
+            !hasUpdatedMessage &&
+            !hasEvents &&
+            mappedState === "running" &&
             (lastState === undefined || lastState === "running") &&
-            Boolean(incoming.live?.text) &&
+            Boolean(live?.text) &&
             toolsSig === lastToolsSig &&
-            queuedSig === lastQueuedSig &&
-            hasPending === lastHasPending &&
-            hasQuestion === lastHasQuestion;
+            queuedSig === lastQueuedSig;
 
-          held = liveOnly && resting ? incoming : undefined;
+          held = liveOnly && resting ? frame : undefined;
           if (held) return true;
           if (liveOnly) rest();
 
-          let snapshot = incoming;
-          const applyCursor = convChanged ? 0 : accepted;
           const activeAttempt = attempt;
+          const entries = messagesToTurnEntries(wireMessages);
+          const newEntries = entries.filter((e) => e.entryId > accepted.seq);
 
-          const gapKey = minInEntryId !== undefined ? `${accepted}:${minInEntryId}` : "";
           if (
-            !convChanged &&
-            accepted > 0 &&
-            minInEntryId !== undefined &&
-            minInEntryId > accepted + 1 &&
-            agent.watch &&
-            gapKey !== gapAttemptedKey
+            refresh === "queued" &&
+            (newEntries.some((e) => e.kind === "user") || (frame.kind === "get" && frame.snapshot.queued.length > 0))
           ) {
-            gapAttemptedKey = gapKey;
-            try {
-              const bridge = await agent.call("entries", {
-                job,
-                afterEntryId: accepted,
-                beforeEntryId: minInEntryId,
-                limit: 200,
-              });
-              if (generation !== activeAttempt) return false;
-              if (Array.isArray(bridge?.entries)) {
-                if (bridge.entries.length > 0) {
-                  snapshot = {
-                    ...snapshot,
-                    entries: [...bridge.entries, ...snapshot.entries],
-                    hasMoreBefore: bridge.hasMoreBefore,
-                    ...(bridge.beforeEntryId !== undefined ? { beforeEntryId: bridge.beforeEntryId } : {}),
-                  };
-                }
-              } else {
-                connect();
-                return false;
-              }
-            } catch {
-              if (generation === activeAttempt) connect();
-              return false;
-            }
-          }
-
-          const newEntries = convChanged ? snapshot.entries : snapshot.entries.filter((e) => Number(e.entryId) > applyCursor);
-
-          if (refresh === "queued" && (newEntries.some((e) => e.kind === "user") || (snapshot.queued?.length ?? 0) > 0)) {
             refresh = "resume";
           }
 
           try {
-            await apply(snapshot, applyCursor, convChanged);
-            if (options?.onEcho && (newEntries.length > 0 || (snapshot.queued?.length ?? 0) > 0)) {
-              await options.onEcho(snapshot, newEntries);
+            await apply(frame, accepted.seq, false);
+            if (options?.onEcho && (newEntries.length > 0 || (frame.kind === "get" && frame.snapshot.queued.length > 0))) {
+              await options.onEcho(frame, newEntries);
             }
           } catch (error) {
             if (generation === activeAttempt) finish(undefined, error);
@@ -256,19 +216,17 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.demos" | "clock" | "r
           }
 
           if (generation !== activeAttempt) return false;
-          if (snapshot.conversationId !== undefined) lastConvId = Number(snapshot.conversationId);
-          lastState = snapshot.meta.state;
+          lastState = mappedState;
           lastToolsSig = toolsSig;
           lastQueuedSig = queuedSig;
-          lastHasPending = hasPending;
-          lastHasQuestion = hasQuestion;
+          if (nextEventCursor > lastEventCursor) lastEventCursor = nextEventCursor;
           failures = 0;
 
-          if (!needsWatch(snapshot.meta)) {
+          if (!needsWatch({ state: mappedState })) {
             if (refresh === "queued") {
               connect();
             } else {
-              finish(snapshot);
+              finish(frame);
             }
             return false;
           }
@@ -307,22 +265,21 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.demos" | "clock" | "r
           if (!agent.watch) {
             void (async () => {
               try {
-                const { view: snapshot } = await callAgentView(agent, {
-                  job,
-                  ...(fromEntryId > 0 ? { fromEntryId } : {}),
+                const { snapshot } = await callThreadGet(agent, {
+                  threadId: job,
+                  ...(cur.seq > 0 ? { afterSeq: cur.seq } : {}),
                   limit: VIEW_WINDOW_LIMIT,
                 });
-                const keepWatching = await receive(snapshot);
+                const keepWatching = await receive({ kind: "get", snapshot });
                 if (!keepWatching || generation !== attempt) return;
                 if (refresh) {
                   connect();
                   return;
                 }
                 waiting = true;
-                const pollMs = readPollDelayMs(snapshot);
-                if (pollMs !== undefined && ctx.clock.pause) {
+                if (ctx.clock.pause) {
                   const pending = generation;
-                  await ctx.clock.pause(pollMs);
+                  await ctx.clock.pause(DEFAULT_POLL_DELAY_MS);
                   if (pending === generation) connect();
                 }
               } catch (pollErr) {
@@ -341,9 +298,17 @@ export function taskSubscriptions(ctx: Pick<DemosCtx, "svc.demos" | "clock" | "r
             });
           };
           const close = agent.watch(
-            "view",
-            { job, ...(fromEntryId > 0 ? { fromEntryId } : {}), limit: VIEW_WINDOW_LIMIT },
-            enqueueWatchUpdate,
+            "threads-subscribe",
+            {
+              threadId: job,
+              ...(startEventSeq > 0 ? { afterEventSeq: startEventSeq } : cur.seq > 0 ? { afterSeq: cur.seq } : {}),
+              limit: 200,
+            },
+            (raw: unknown) => {
+              if (isThreadSubscribeSnapshot(raw)) {
+                void enqueueWatchUpdate({ kind: "subscribe", snapshot: raw });
+              }
+            },
             onWatchEnd,
           );
           if (attempt === generation) detach = close;

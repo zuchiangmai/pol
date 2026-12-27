@@ -251,21 +251,22 @@ describe("zu-svc did:key + cap/grant pass authentication and verification", () =
     rmSync(root, { recursive: true, force: true });
   });
 
-  test("checks a delegated agent/view pass again before each event", async () => {
-    const pass = await issuePass({ can: ["demos/view"], end: nowMs + 10_000 });
+  test("checks a delegated demos/threads-subscribe pass (including historical agent/* alias) again before each event", async () => {
+    const pass = await issuePass({ can: ["demos/threads-subscribe"], end: nowMs + 10_000 });
+    const legacyPass = await issuePass({ key: "pass-legacy-agent", can: ["agent/*"], end: nowMs + 10_000 });
     services.load(CITY, {
       description: agent,
       allows: (asker) => asker === ALICE,
       call: async () => ({}),
       watches: {
-        async *view(_args, ctx) {
+        async *"threads-subscribe"(_args, ctx) {
           seenContexts.push(ctx);
           const snapshot = {
-            job: "j",
-            revision: 1,
-            meta: { state: "running", owner: ALICE, role: "general", steps: 0, tokens: 0, createdAt: 1, updatedAt: 1 },
-            entries: [],
-            hasMoreBefore: false,
+            threadId: "thr_1",
+            state: "running",
+            cursor: 1,
+            messages: [],
+            events: [],
           };
           yield { ...snapshot, live: { phase: "streaming", text: "first" } };
           nowMs += 11_000;
@@ -274,16 +275,29 @@ describe("zu-svc did:key + cap/grant pass authentication and verification", () =
       },
     });
     const authorization = await authorize(ASSISTANT_A, host, assistantA, { cap: pass.cid });
-    const res = await fetch(new URL("/.well-known/zu-svc/demos/view", host), {
+    const res = await fetch(new URL("/.well-known/zu-svc/demos/threads-subscribe", host), {
       method: "POST",
       headers: { authorization, accept: "text/event-stream", "content-type": "application/cbor" },
-      body: encode({ job: "j" }).slice(),
+      body: encode({ threadId: "thr_1" }).slice(),
     });
     const text = await res.text();
     expect(seenContexts).toEqual([{ asker: ALICE, holder: ASSISTANT_A, cap: pass.id, to: CITY }]);
     expect(text).toContain("first");
     expect(text).toContain('event: error\ndata: "deny"');
     expect(text).not.toContain("secret");
+
+    nowMs -= 11_000;
+    const legacyAuth = await authorize(ASSISTANT_A, host, assistantA, { cap: legacyPass.cid });
+    const legacyRes = await fetch(new URL("/.well-known/zu-svc/demos/threads-subscribe", host), {
+      method: "POST",
+      headers: { authorization: legacyAuth, accept: "text/event-stream", "content-type": "application/cbor" },
+      body: encode({ threadId: "thr_1" }).slice(),
+    });
+    const legacyText = await legacyRes.text();
+    expect(legacyRes.status).toBe(200);
+    expect(legacyText).toContain("first");
+    expect(legacyText).toContain('event: error\ndata: "deny"');
+    expect(legacyText).not.toContain("secret");
   });
 
   test("rejects did:key statement without cap with 401 on svcCall and svcList", async () => {

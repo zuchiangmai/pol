@@ -604,7 +604,7 @@ test("keyring-auth loads device SQLite unlocked identity for pol svc and pol age
     fetch: async (_input, init) => {
       const headers = new Headers(init?.headers);
       agentHeaders.push(headers.get("authorization"));
-      return new Response(Buffer.from(encode({ jobs: [] })), {
+      return new Response(Buffer.from(encode({ threads: [] })), {
         status: 200,
         headers: { "content-type": "application/cbor" },
       });
@@ -642,7 +642,7 @@ test("keyring-auth loads device SQLite unlocked identity for pol svc and pol age
     fetch: async (_input, init) => {
       const headers = new Headers(init?.headers);
       anonHeaders.push(headers.get("authorization"));
-      return new Response(Buffer.from(encode({ jobs: [] })), {
+      return new Response(Buffer.from(encode({ threads: [] })), {
         status: 200,
         headers: { "content-type": "application/cbor" },
       });

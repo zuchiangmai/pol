@@ -95,7 +95,7 @@ function createMockAgentOps(initial?: { skills?: CitySkill[]; memories?: CityMem
     }),
     deleteMemory: vi.fn(async (_bot, payload) => {
       memories = memories.filter((m) => m.id !== payload.id);
-      return { ok: true as const, data: { deleted: true } };
+      return { ok: true as const, data: { removed: true } };
     }),
     listPasses: vi.fn(async (_cityId, bot) => ({
       ok: true as const,

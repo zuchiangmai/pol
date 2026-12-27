@@ -29,7 +29,7 @@ function isImage(block: Block): block is Extract<Block, { type: "image" }> {
   return block.type === "image";
 }
 
-function asChat({ messages, systemPrompt, tools }: ModelRequest["context"]): RoutedChatRequest {
+function asChat({ messages, systemPrompt, tools }: ModelRequest["context"], maxTokens?: number): RoutedChatRequest {
   return {
     messages: messages.map((message) => {
       const pictures = typeof message.content === "string" ? [] : (message.content as readonly Block[]).filter(isImage);
@@ -40,6 +40,7 @@ function asChat({ messages, systemPrompt, tools }: ModelRequest["context"]): Rou
       };
     }),
     tools: [systemPrompt, tools],
+    ...(maxTokens !== undefined ? { maxTokens } : {}),
   };
 }
 
@@ -52,11 +53,11 @@ interface Billing {
 }
 
 export function billedModels({ city, meter, ledger, microsPerMillionTokens, limits }: Billing): MeterModel {
-  return async ({ scope, provider, model, context }, send) => {
+  return async ({ scope, provider, model, context, maxTokens }, send) => {
     const payer = payerOf(city, scope);
     meter.check(payer);
     const target = { provider: provider === "google" ? "gemini" : provider, model };
-    const chat = asChat(context);
+    const chat = asChat(context, maxTokens);
     const limit = limits?.get(scope.threadId);
     const billing = ledger && {
       ledger,
@@ -75,21 +76,32 @@ export function billedModels({ city, meter, ledger, microsPerMillionTokens, limi
         sent.answer = answer;
         const { usage, content, stopReason } = answer;
         const cut = stopReason !== "stop" && stopReason !== "toolUse";
-        if (usage.totalTokens === 0 && content.length === 0) {
+        const reportedTokens = usage.totalTokens > 0 ? usage.totalTokens : usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+        if (reportedTokens === 0 && content.length === 0) {
           const refused = /\b4\d\d\b/.exec(answer.errorMessage ?? "");
           if (refused) throw new ProviderError(provider, Number(refused[0]));
           return { tokens: 0, cut };
         }
-        const raw = usage.totalTokens > 0 && {
+        const raw = reportedTokens > 0 && {
           input_tokens: usage.input,
           output_tokens: usage.output,
           cache_read_input_tokens: usage.cacheRead,
           cache_creation_input_tokens: usage.cacheWrite,
+          ...(usage.reasoning !== undefined ? { output_tokens_details: { reasoning_tokens: usage.reasoning } } : {}),
           ...(usage.cost.totalFromProvider ? { cost: usage.cost.total, cost_usd: usage.cost.total } : {}),
         };
         const metered = meterChat(target, chat, JSON.stringify(content), undefined, raw || {});
+        const catalogFallback =
+          metered.usage.costMicros === undefined &&
+          !usage.cost.totalFromProvider &&
+          typeof usage.cost.total === "number" &&
+          Number.isFinite(usage.cost.total) &&
+          usage.cost.total > 0 &&
+          usage.cost.total <= Number.MAX_SAFE_INTEGER / 1e6
+            ? { costMicros: Math.round(usage.cost.total * 1e6), costSource: "catalog" as const }
+            : {};
         meter.add(payer, metered.tokens, ledger ? 0 : undefined);
-        return { ...metered, cut };
+        return { tokens: metered.tokens, usage: { ...metered.usage, ...catalogFallback }, cut };
       });
     } catch (err) {
       if (!sent.answer || !(err instanceof ProviderError)) throw err;

@@ -446,14 +446,14 @@ test("PolLoader hot-updates svc-city-mcp volatile knobs in place without remount
     expect(cityKeys(dir, CITY).read("demos")).toBe("ds_legacy_tok");
     const current = svc.services.get(CITY, "demos");
     if (!current) throw new Error("missing demos provider");
-    await expect(current.call("list", {}, { asker: VISITOR, to: CITY })).rejects.toMatchObject({ word: "deny" });
-    await expect(current.call("list", {}, { asker: ANA, to: CITY })).resolves.toEqual({ jobs: [] });
+    await expect(current.call("threads-list", {}, { asker: VISITOR, to: CITY })).rejects.toMatchObject({ word: "deny" });
+    await expect(current.call("threads-list", {}, { asker: ANA, to: CITY })).resolves.toEqual({ threads: [] });
 
     await loader.update("demos", { config: { ...baseCfg, who: "coordinator", tokensPerDay: 2_000_000 } });
     expect(Object.is(loader.resolve("demos").innerFiber, firstFiber)).toBe(true);
     expect(Object.is(svc.services.get(CITY, "demos"), current)).toBe(true);
-    await expect(current.call("list", {}, { asker: ANA, to: CITY })).rejects.toMatchObject({ word: "deny" });
-    await expect(current.call("list", {}, { asker: COORD, to: CITY })).resolves.toEqual({ jobs: [] });
+    await expect(current.call("threads-list", {}, { asker: ANA, to: CITY })).rejects.toMatchObject({ word: "deny" });
+    await expect(current.call("threads-list", {}, { asker: COORD, to: CITY })).resolves.toEqual({ threads: [] });
     expect(quota.overview().meters.find((m) => m.key === "demos.tokens")?.perPerson).toBe(2_000_000);
 
     await loader.update("demos", { config: { ...baseCfg, base: "https://other.deepseek.example" } });

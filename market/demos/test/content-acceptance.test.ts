@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { guarded } from "@pol/boot/sandbox";
-import { description as demosDescription } from "@pol/contract/svc/demos";
+import { type DemosMessageBlock, type DemosThreadState, description as demosDescription } from "@pol/contract/svc/demos";
 import {
   CityService,
   ClockService,
@@ -56,7 +56,7 @@ interface TestJob {
   bot: string;
   ask: string;
   steered?: string;
-  state: "waiting_approval" | "done";
+  state: DemosThreadState;
   question?: { callId: string; prompt: string; options: string[] };
   text?: string;
   deliverables: Array<{
@@ -68,15 +68,15 @@ interface TestJob {
     createdAt: number;
     blobs?: Array<{ path: string; cid: string; mime: string; size: number }>;
   }>;
-  entries: Array<{
-    entryId: number;
-    kind: "user" | "question" | "tool_call" | "deliverable" | "assistant" | "status";
-    at: number;
-    mode?: string;
-    tool?: string;
-    callId?: string;
-    text?: string;
-    data?: string;
+  messages: Array<{
+    seq: number;
+    eventSeq: number;
+    messageId: string;
+    threadId: string;
+    role: "user" | "bot" | "system";
+    requestId?: string;
+    createdAt: number;
+    blocksJson: string;
   }>;
 }
 
@@ -140,19 +140,68 @@ async function contentCity(script: "articles" | "notice" = "articles") {
       blobs: [{ path: `${key}.svg`, cid, mime: "image/svg+xml", size: bytes.length }],
     }));
 
+  const makeMsg = (
+    threadId: string,
+    msgSeq: number,
+    role: "user" | "bot" | "system",
+    blocks: readonly DemosMessageBlock[],
+    at: number,
+    requestId?: string,
+  ) => ({
+    seq: msgSeq,
+    eventSeq: msgSeq,
+    messageId: `m_${threadId}_${msgSeq}`,
+    threadId,
+    role,
+    ...(requestId ? { requestId } : {}),
+    createdAt: at,
+    blocksJson: JSON.stringify(blocks),
+  });
+
   const stubHandlers = new Proxy({} as Parameters<typeof createSvcProvider<typeof demosDescription>>[1], {
     get(_target, prop) {
-      if (prop === "state") return async () => ({ key: "ok" as const, provider: "Fixture" });
-      if (prop === "start") {
-        return async (args: { ask: string; bot?: string; requestId?: string; id?: string }) => {
-          const reqId = args.requestId ?? args.id;
-          if (reqId && receipts.has(reqId)) {
-            const existing = jobs.get(receipts.get(reqId) ?? "");
-            if (existing) return { job: existing.id, state: existing.state, bot: existing.bot, owner: me, role: "general" as const };
-          }
+      if (prop === "settings-get") return async () => ({ key: "ok" as const, provider: "Fixture", rosterRevision: "", rosterState: "" });
+      if (prop === "threads-create") {
+        return async (args: { bot?: string; title?: string }) => {
           seq += 1;
           const id = `ag_content_${seq}`;
-          prompts.push(args.ask);
+          return {
+            thread: {
+              threadId: id,
+              botId: args.bot ?? "demos",
+              ownerDid: me,
+              title: args.title ?? "",
+              state: "idle" as const,
+              tokens: 0,
+              artifactCount: 0,
+              createdAt: 100,
+              updatedAt: 100,
+            },
+          };
+        };
+      }
+      if (prop === "threads-send") {
+        return async (args: { threadId?: string; text: string; bot?: string; requestId?: string }) => {
+          if (args.threadId) {
+            const existing = jobs.get(args.threadId);
+            if (existing) {
+              existing.steered = args.text;
+              prompts.push(args.text);
+              const nextSeq = existing.messages.length + 1;
+              existing.messages.push(
+                makeMsg(existing.id, nextSeq, "user", [{ kind: "text", text: args.text }], 100 + nextSeq, args.requestId),
+              );
+              return { threadId: existing.id, state: existing.state, seq: nextSeq, eventSeq: nextSeq };
+            }
+          }
+          const reqId = args.requestId;
+          if (reqId && receipts.has(reqId)) {
+            const existing = jobs.get(receipts.get(reqId) ?? "");
+            if (existing) return { threadId: existing.id, state: existing.state };
+          }
+          seq += 1;
+          const id = args.threadId ?? `ag_content_${seq}`;
+          prompts.push(args.text);
           charges += 420;
           const job: TestJob =
             script === "notice"
@@ -160,126 +209,194 @@ async function contentCity(script: "articles" | "notice" = "articles") {
                   id,
                   ...(reqId ? { requestId: reqId } : {}),
                   bot: args.bot ?? "demos",
-                  ask: args.ask,
-                  state: "done",
+                  ask: args.text,
+                  state: "idle",
                   text: noticeReply,
                   deliverables: [makeNoticeDeliverable(id)],
-                  entries: [
-                    { entryId: 1, kind: "user", at: 100, text: args.ask },
-                    { entryId: 2, kind: "tool_call", at: 101, callId: "c1", tool: "attach_artifact", text: notice.title },
-                    { entryId: 3, kind: "assistant", at: 102, text: noticeReply },
-                    { entryId: 4, kind: "status", at: 103, mode: "done", data: '{"verified":true}' },
+                  messages: [
+                    makeMsg(id, 1, "user", [{ kind: "text", text: args.text }], 100, reqId),
+                    makeMsg(
+                      id,
+                      2,
+                      "bot",
+                      [
+                        { kind: "tool", callId: "c1", tool: "attach_artifact", summary: notice.title, status: "done" },
+                        {
+                          kind: "artifact",
+                          artifactId: `deliv_${id}_notice`,
+                          name: notice.title,
+                          version: 1,
+                          mime: "application/json",
+                          artifactKind: "bulletin_notice",
+                          description: notice.text,
+                          sizeBytes: 64,
+                        },
+                        { kind: "text", text: noticeReply },
+                      ],
+                      102,
+                    ),
                   ],
                 }
               : {
                   id,
                   ...(reqId ? { requestId: reqId } : {}),
                   bot: args.bot ?? "demos",
-                  ask: args.ask,
-                  state: "waiting_approval",
+                  ask: args.text,
+                  state: "waiting_input",
                   question: { callId: "scope", prompt: "Use the three public session notes?", options: ["Yes", "No"] },
                   deliverables: [],
-                  entries: [
-                    { entryId: 1, kind: "user", at: 100, text: args.ask },
-                    {
-                      entryId: 2,
-                      kind: "question",
-                      at: 101,
-                      callId: "scope",
-                      text: "Use the three public session notes?",
-                      data: JSON.stringify({ callId: "scope", prompt: "Use the three public session notes?", options: ["Yes", "No"] }),
-                    },
+                  messages: [
+                    makeMsg(id, 1, "user", [{ kind: "text", text: args.text }], 100, reqId),
+                    makeMsg(
+                      id,
+                      2,
+                      "bot",
+                      [
+                        {
+                          kind: "question",
+                          questionId: "scope",
+                          prompt: "Use the three public session notes?",
+                          options: ["Yes", "No"],
+                          status: "pending",
+                        },
+                      ],
+                      101,
+                    ),
                   ],
                 };
           jobs.set(id, job);
           if (reqId) receipts.set(reqId, id);
-          return { job: id, state: job.state, bot: job.bot, owner: me, role: "general" as const };
+          return { threadId: id, state: job.state, seq: job.messages.length, eventSeq: job.messages.length };
         };
       }
-      if (prop === "receipt") {
-        return async (args: { requestId: string }) => {
-          const id = receipts.get(args.requestId);
-          const j = id ? jobs.get(id) : undefined;
-          if (!j) return { found: false };
-          return { found: true, operation: "start", job: j.id, state: j.state, createdAt: 100 };
-        };
-      }
-      if (prop === "say") {
-        return async (args: { job: string; text: string }) => {
-          const j = jobs.get(args.job);
-          if (!j) throw new SvcFailure("none", "no such job");
-          j.steered = args.text;
-          prompts.push(args.text);
-          return { job: j.id, state: j.state };
-        };
-      }
-      if (prop === "approve") {
-        return async (args: { job: string }) => {
-          const j = jobs.get(args.job);
-          if (!j) throw new SvcFailure("none", "no such job");
+      if (prop === "threads-answer") {
+        return async (args: { threadId: string; questionId: string; answer: string }) => {
+          const j = jobs.get(args.threadId);
+          if (!j) throw new SvcFailure("none", "no such thread");
           delete j.question;
-          j.state = "done";
+          j.state = "idle";
           j.text = "Three illustrated drafts are ready for review.";
           j.deliverables = makeArticleDeliverables();
-          j.entries.push(
-            { entryId: 3, kind: "assistant", at: 104, text: j.text },
-            { entryId: 4, kind: "status", at: 105, mode: "done", data: '{"verified":true}' },
+          const qIdx = j.messages.findIndex((m) => m.blocksJson.includes(`"questionId":"${args.questionId}"`));
+          if (qIdx >= 0) {
+            const orig = j.messages[qIdx]!;
+            j.messages[qIdx] = {
+              ...orig,
+              eventSeq: j.messages.length + 1,
+              blocksJson: JSON.stringify([
+                {
+                  kind: "question",
+                  questionId: args.questionId,
+                  prompt: "Use the three public session notes?",
+                  options: ["Yes", "No"],
+                  status: "answered",
+                  answer: args.answer,
+                },
+              ]),
+            };
+          }
+          const nextSeq = j.messages.length + 1;
+          j.messages.push(
+            makeMsg(
+              j.id,
+              nextSeq,
+              "bot",
+              [
+                ...j.deliverables.map(
+                  (d) =>
+                    ({
+                      kind: "artifact",
+                      artifactId: d.id,
+                      name: d.title,
+                      version: 1,
+                      mime: "application/json",
+                      artifactKind: d.kind,
+                      description: d.summary,
+                      sizeBytes: 120,
+                    }) as const,
+                ),
+                { kind: "text", text: j.text },
+              ],
+              104,
+            ),
           );
-          return { job: j.id, state: "queued" as const };
+          return { threadId: j.id, state: "running" as const };
         };
       }
-      if (prop === "view") {
-        return async (args: { job: string }) => {
-          const j = jobs.get(args.job);
-          if (!j) throw new SvcFailure("none", "no such job");
+      if (prop === "threads-get") {
+        return async (args: { threadId: string }) => {
+          const j = jobs.get(args.threadId);
+          if (!j) throw new SvcFailure("none", "no such thread");
           return {
-            job: j.id,
-            revision: j.entries.length,
-            meta: {
+            thread: {
+              threadId: j.id,
+              botId: j.bot,
+              ownerDid: me,
+              title: j.ask,
               state: j.state,
-              owner: me,
-              bot: j.bot,
-              role: "general" as const,
-              steps: 1,
               tokens: 120,
+              artifactCount: j.deliverables.length,
               createdAt: 100,
               updatedAt: 105,
-              ...(j.text ? { text: j.text } : {}),
             },
-            entries: j.entries,
+            messages: j.messages,
+            cursor: j.messages.reduce((max, m) => Math.max(max, m.eventSeq), 0),
             hasMoreBefore: false,
-            ...(j.question ? { question: j.question } : {}),
+            queued: [],
             deliverables: j.deliverables,
           };
         };
       }
-      if (prop === "list") {
-        return async () => ({
-          jobs: [...jobs.values()].map((j) => ({
-            job: j.id,
-            bot: j.bot,
-            owner: me,
-            role: "general" as const,
+      if (prop === "threads-subscribe") {
+        return async (args: { threadId: string }) => {
+          const j = jobs.get(args.threadId);
+          if (!j) throw new SvcFailure("none", "no such thread");
+          return {
+            threadId: j.id,
             state: j.state,
-            ask: j.ask,
-            steps: 1,
+            cursor: j.messages.reduce((max, m) => Math.max(max, m.eventSeq), 0),
+            messages: j.messages,
+            events: [],
+          };
+        };
+      }
+      if (prop === "threads-list") {
+        return async () => ({
+          threads: [...jobs.values()].map((j) => ({
+            threadId: j.id,
+            botId: j.bot,
+            ownerDid: me,
+            title: j.ask,
+            state: j.state,
             tokens: 120,
-            deliverableCount: j.deliverables.length,
-            checkpointCount: 0,
+            artifactCount: j.deliverables.length,
             createdAt: 100,
             updatedAt: 105,
           })),
         });
       }
-      if (prop === "bots-status") return async () => ({ bots: [] });
-      if (prop === "bot-home")
-        return async (args: { bot: string }) => ({ bot: args.bot, owner: me, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: 100 });
-      if (prop === "routine-list") return async () => ({ routines: [] });
+      if (prop === "bots-list") return async () => ({ bots: [] });
+      if (prop === "bots-get")
+        return async (args: { bot: string }) => ({
+          bot: {
+            botId: args.bot,
+            ownerDid: me,
+            agentDid: `did:zu:bot${args.bot}`,
+            memoryCount: 0,
+            routineCount: 0,
+            skillCount: 0,
+            unread: 0,
+            updatedAt: 100,
+          },
+          soul: "",
+          memoriesJson: "[]",
+          skillsJson: "[]",
+        });
+      if (prop === "routines-list") return async () => ({ routines: [] });
       if (prop === "memory-list") return async () => ({ memories: [] });
-      if (prop === "skill-list") return async () => ({ skills: [] });
-      if (prop === "mail-list") return async () => ({ items: [] });
-      if (prop === "im-list") return async () => ({ channels: [] });
-      if (prop === "roster-read") return async () => ({ revision: "", state: "", conflict: false });
+      if (prop === "skills-list") return async () => ({ skills: [] });
+      if (prop === "devices-pending") return async () => ({ items: [] });
+      if (prop === "devices-grants") return async () => ({ grants: [] });
       return async () => ({});
     },
     has: () => true,
@@ -320,7 +437,7 @@ async function contentCity(script: "articles" | "notice" = "articles") {
     ctx.on("link/fetch", async (req) => {
       if (!online) throw new TypeError("offline");
       const response = await handle(req);
-      if (options?.loseStart && response.ok && new URL(req.url).pathname.endsWith("/zu-svc/demos/start")) {
+      if (options?.loseStart && response.ok && new URL(req.url).pathname.endsWith("/zu-svc/demos/threads-send")) {
         throw new TypeError("Lost start response");
       }
       return response;
@@ -389,8 +506,7 @@ test("a signed device can review three sourced articles offline over svc.demos, 
   expect(prompts.join("\n")).toContain(revision);
   expect(task).toMatchObject({ state: "done" });
   expect(task?.deliverables).toHaveLength(3);
-  const completion =
-    task?.entries?.find((entry) => entry.kind === "status" && entry.mode === "done") ?? task?.events.find((event) => event.kind === "done");
+  const completion = task?.entries?.findLast((entry) => entry.kind === "assistant");
   expect(JSON.parse(completion?.data ?? "null")).toMatchObject({ verified: true });
   expect(await first.ctx.store.localQuery({ type: "post/note" })).toHaveLength(0);
   for (const item of task?.deliverables ?? []) {
@@ -541,13 +657,16 @@ test("retrying a lost notice response after reload reuses one draft without anot
   const jobId = receipts.get(req.idempotencyKey);
   const job = jobId ? jobs.get(jobId) : undefined;
   if (!job) throw new Error("Missing accepted request");
-  expect(job.state).toBe("done");
+  expect(job.state).toBe("idle");
   expect(job.deliverables).toHaveLength(1);
-  const view = (await provider.call("view", { job: job.id }, { asker: me, to: city })) as {
-    entries: Array<{ kind: string; tool?: string }>;
+  const threadView = (await provider.call("threads-get", { threadId: job.id }, { asker: me, to: city })) as {
+    messages: Array<{ role: string; blocksJson: string }>;
   };
-  expect(view.entries.filter((entry) => entry.kind === "user")).toHaveLength(1);
-  expect(view.entries.filter((entry) => entry.kind === "tool_call").map((entry) => entry.tool)).toEqual(["attach_artifact"]);
+  expect(threadView.messages.filter((m) => m.role === "user")).toHaveLength(1);
+  const tools = threadView.messages.flatMap((m) =>
+    (JSON.parse(m.blocksJson) as Array<{ kind: string; tool?: string }>).filter((b) => b.kind === "tool").map((b) => b.tool),
+  );
+  expect(tools).toEqual(["attach_artifact"]);
   const charge = getCharges();
   expect(charge).toBeGreaterThan(0);
   expect(prompts).toEqual([noticeRequest.ask]);

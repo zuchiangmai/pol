@@ -15,13 +15,28 @@ import { flushSync } from "react-dom";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
-import type { DemosModel } from "../src/model.ts";
-import type { RemoteAgentViewPayload } from "../src/remote.ts";
+import type { CachedJobMeta, DemosModel, DemosTurnEntry, TurnCachePort } from "../src/model.ts";
+import type { RemoteThreadSubscribeSnapshot } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { projectHomeTurns } from "../src/turns.ts";
-import { adaptAgentView, type TestAgentSnapshot, viewFromGet } from "./test-entries.ts";
+import { eventsToEntries, makeWireMessage, wireStateFromTest } from "./test-entries.ts";
 
-type AgentSnapshot = TestAgentSnapshot;
+function createSeededTurnCache(
+  jobs: readonly CachedJobMeta[],
+  entriesByJob: Readonly<Record<string, readonly DemosTurnEntry[]>>,
+): TurnCachePort {
+  return {
+    async loadJobs() {
+      return jobs;
+    },
+    async loadLatestEntries(_cityDid, job) {
+      return entriesByJob[job] ?? [];
+    },
+    async appendEntries() {},
+    async putJob() {},
+    async deleteJob() {},
+  };
+}
 
 const ME = "did:zu:coordinator-a";
 const PEER_COORD = "did:zu:coordinator-b";
@@ -103,34 +118,87 @@ test("multi-turn peer exchanges fold securely without JSON leaks, render a View-
     city: CITY,
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
-        if (call === "state") return { key: "ok" };
-        if (call === "mail-list") return { items: [] };
-        if (call === "get" && input.job === parentJob) {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-get" && input.threadId === parentJob) {
+          const afterSeq = Number(input.afterSeq ?? 0);
+          const messages = [
+            makeWireMessage({
+              threadId: parentJob,
+              seq: 1,
+              role: "user",
+              at: 1100,
+              blocks: [{ kind: "text", text: "Coordinate terminology and dates with Reviewer." }],
+            }),
+            makeWireMessage({
+              threadId: parentJob,
+              seq: 6,
+              role: "bot",
+              at: 1600,
+              blocks: [{ kind: "text", text: "Terminology and workshop schedule verified." }],
+            }),
+          ];
           return {
-            job: parentJob,
-            bot: "demos",
-            owner: ME,
-            role: "general",
-            state: "done",
-            steps: 3,
-            tokens: 40,
-            text: "Terminology and workshop schedule verified.",
-            events: parentEvents,
-          };
+            thread: {
+              threadId: parentJob,
+              botId: "demos",
+              ownerDid: ME,
+              title: "Coordinate terminology and dates with Reviewer.",
+              state: "idle",
+              tokens: 40,
+              artifactCount: 0,
+              createdAt: 1100,
+              updatedAt: 1600,
+            },
+            messages: messages.filter((m) => Number(m.seq) > afterSeq),
+            cursor: 6,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
         }
-        if (call === "say" || call === "start") {
+        if (call === "threads-send") {
           dispatched.push({ call, ...input });
-          return { job: parentJob, bot: "demos", owner: ME, role: "general", state: "done", steps: 4, tokens: 50, events: parentEvents };
+          return { threadId: parentJob, state: "idle" };
         }
-        return { jobs: [], bots: [], memories: [], routines: [] };
-      }),
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "routines-list") return { routines: [] };
+        return {};
+      },
     },
   });
   await device.settle();
   const model = device.model<DemosModel>("demos");
   await model.commands.saveBot.run({ id: "reviewer", name: "Reviewer" });
   await model.commands.configure.run({ bot: "demos" });
+  model.registerTurnCache?.(
+    createSeededTurnCache(
+      [
+        {
+          cityDid: CITY,
+          job: parentJob,
+          bot: "demos",
+          owner: ME,
+          scope: "self",
+          role: "general",
+          state: "done",
+          ask: "Coordinate terminology and dates with Reviewer.",
+          steps: 3,
+          tokens: 40,
+          text: "Terminology and workshop schedule verified.",
+          inChat: true,
+          plan: [],
+          checkpoints: [],
+          deliverables: [],
+          createdAt: 1100,
+          updatedAt: 1600,
+        },
+      ],
+      { [parentJob]: eventsToEntries(parentEvents) },
+    ),
+  );
+  await device.settle();
   await model.commands.open.run({ job: parentJob });
   await device.settle();
 
@@ -191,7 +259,13 @@ test("multi-turn peer exchanges fold securely without JSON leaks, render a View-
 
   box.querySelector<HTMLFormElement>("form.dm-composer-wrap")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(dispatched.length).toBeGreaterThanOrEqual(1));
-  expect(JSON.parse(String(dispatched[0]?.collaborators))).toMatchObject([{ id: "reviewer", name: "Reviewer" }]);
+  expect(dispatched[0]).toMatchObject({
+    call: "threads-send",
+    threadId: parentJob,
+    bot: "demos",
+    owner: ME,
+    text: expect.stringContaining("@Reviewer "),
+  });
 });
 
 test("Continue Together preserves existing unsent composer draft text, shifts existing @ mention bindings cleanly, and avoids duplicating @Peer on repeat clicks", async () => {
@@ -219,28 +293,54 @@ test("Continue Together preserves existing unsent composer draft text, shifts ex
     city: CITY,
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
-        if (call === "state") return { key: "ok" };
-        if (call === "mail-list") return { items: [] };
-        if (call === "get" && input.job === parentJob) {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-get" && input.threadId === parentJob) {
+          const afterSeq = Number(input.afterSeq ?? 0);
+          const messages = [
+            makeWireMessage({
+              threadId: parentJob,
+              seq: 1,
+              role: "user",
+              at: 1100,
+              blocks: [{ kind: "text", text: "Coordinate terminology and dates with Reviewer." }],
+            }),
+            makeWireMessage({
+              threadId: parentJob,
+              seq: 4,
+              role: "bot",
+              at: 1400,
+              blocks: [{ kind: "text", text: "Workshop schedule verified." }],
+            }),
+          ];
           return {
-            job: parentJob,
-            bot: "demos",
-            owner: ME,
-            role: "general",
-            state: "done",
-            steps: 2,
-            tokens: 30,
-            text: "Workshop schedule verified.",
-            events: parentEvents,
-          };
+            thread: {
+              threadId: parentJob,
+              botId: "demos",
+              ownerDid: ME,
+              title: "Coordinate terminology and dates with Reviewer.",
+              state: "idle",
+              tokens: 30,
+              artifactCount: 0,
+              createdAt: 1100,
+              updatedAt: 1400,
+            },
+            messages: messages.filter((m) => Number(m.seq) > afterSeq),
+            cursor: 4,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
         }
-        if (call === "say" || call === "start") {
+        if (call === "threads-send") {
           dispatched.push({ call, ...input });
-          return { job: parentJob, bot: "demos", owner: ME, role: "general", state: "done", steps: 3, tokens: 40, events: parentEvents };
+          return { threadId: parentJob, state: "idle" };
         }
-        return { jobs: [], bots: [], memories: [], routines: [] };
-      }),
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "routines-list") return { routines: [] };
+        return {};
+      },
     },
   });
   await device.settle();
@@ -248,6 +348,33 @@ test("Continue Together preserves existing unsent composer draft text, shifts ex
   await model.commands.saveBot.run({ id: "reviewer", name: "Reviewer" });
   await model.commands.saveBot.run({ id: "writer", name: "Writer" });
   await model.commands.configure.run({ bot: "demos" });
+  model.registerTurnCache?.(
+    createSeededTurnCache(
+      [
+        {
+          cityDid: CITY,
+          job: parentJob,
+          bot: "demos",
+          owner: ME,
+          scope: "self",
+          role: "general",
+          state: "done",
+          ask: "Coordinate terminology and dates with Reviewer.",
+          steps: 2,
+          tokens: 30,
+          text: "Workshop schedule verified.",
+          inChat: true,
+          plan: [],
+          checkpoints: [],
+          deliverables: [],
+          createdAt: 1100,
+          updatedAt: 1400,
+        },
+      ],
+      { [parentJob]: eventsToEntries(parentEvents) },
+    ),
+  );
+  await device.settle();
   await model.commands.open.run({ job: parentJob });
   await device.settle();
 
@@ -325,11 +452,13 @@ test("Continue Together preserves existing unsent composer draft text, shifts ex
 
   box.querySelector<HTMLFormElement>("form.dm-composer-wrap")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   await vi.waitFor(() => expect(dispatched.length).toBeGreaterThanOrEqual(1));
-  expect(dispatched[0]?.text).toBe("@Reviewer (Friday workshop starts at 14:00.) @Writer Also check appendix B.");
-  expect(JSON.parse(String(dispatched[0]?.collaborators))).toMatchObject([
-    { id: "reviewer", name: "Reviewer" },
-    { id: "writer", name: "Writer" },
-  ]);
+  expect(dispatched[0]).toMatchObject({
+    call: "threads-send",
+    threadId: parentJob,
+    bot: "demos",
+    owner: ME,
+    text: "@Reviewer (Friday workshop starts at 14:00.) @Writer Also check appendix B.",
+  });
 
   await vi.waitFor(() => expect(composer.value).toBe(""));
   typeInComposer("@Rev");
@@ -399,26 +528,89 @@ test.each(["running", "queued"] as const)("subagent rounds fold into readTurns a
     city: CITY,
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
-        if (call === "state") return { key: "ok" };
-        if (call === "mail-list") return { items: [] };
-        if (call === "get" && input.job === job) {
-          return { job, bot: "demos", owner: ME, role: "general", state: taskState, steps: 2, tokens: 20, events };
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-get" && input.threadId === job) {
+          const afterSeq = Number(input.afterSeq ?? 0);
+          const messages = [
+            makeWireMessage({
+              threadId: job,
+              seq: 1,
+              role: "user",
+              at: 1100,
+              blocks: [{ kind: "text", text: "Check section 1 and citations." }],
+            }),
+            makeWireMessage({
+              threadId: job,
+              seq: 6,
+              role: "user",
+              at: 1600,
+              blocks: [{ kind: "text", text: "Keep the footnote numbering." }],
+            }),
+          ];
+          return {
+            thread: {
+              threadId: job,
+              botId: "demos",
+              ownerDid: ME,
+              title: "Check section 1 and citations.",
+              state: wireStateFromTest(taskState),
+              tokens: 20,
+              artifactCount: 0,
+              createdAt: 1100,
+              updatedAt: 1600,
+            },
+            messages: messages.filter((m) => Number(m.seq) > afterSeq),
+            cursor: 6,
+            hasMoreBefore: false,
+            queued: [],
+            ...(taskState === "queued" ? { live: { phase: "queued" } } : {}),
+          } as unknown as ValueMap;
         }
-        if (call === "say") {
+        if (call === "threads-send") {
           await new Promise<void>((resolve) => {
             releaseSay = resolve;
           });
-          return { job, bot: "demos", owner: ME, role: "general", state: "running" };
+          return { threadId: job, state: "running" };
         }
-        return { jobs: [], bots: [], memories: [], routines: [] };
-      }),
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "routines-list") return { routines: [] };
+        return {};
+      },
     },
   });
   await device.settle();
   const model = device.model<DemosModel>("demos");
   await model.commands.saveBot.run({ id: "reader", name: "Reader" });
   await model.commands.configure.run({ bot: "demos" });
+  model.registerTurnCache?.(
+    createSeededTurnCache(
+      [
+        {
+          cityDid: CITY,
+          job,
+          bot: "demos",
+          owner: ME,
+          scope: "self",
+          role: "general",
+          state: taskState,
+          ask: "Check section 1 and citations.",
+          steps: 2,
+          tokens: 20,
+          inChat: true,
+          plan: [],
+          checkpoints: [],
+          deliverables: [],
+          createdAt: 1100,
+          updatedAt: 1600,
+        },
+      ],
+      { [job]: eventsToEntries(events) },
+    ),
+  );
+  await device.settle();
   await model.commands.open.run({ job });
   await device.settle();
 
@@ -470,9 +662,9 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
   await applyLanguages(["en"]);
   const sayCalls: ValueMap[] = [];
   const watches: {
-    job: string;
+    threadId: string;
     after: number;
-    next: (frame: AgentSnapshot) => void | Promise<void>;
+    next: (frame: RemoteThreadSubscribeSnapshot) => void | Promise<void>;
     closed: boolean;
   }[] = [];
 
@@ -513,10 +705,15 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
         "svc.demos": {
           ...agent,
           watch(_method, input, next, _end) {
-            const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
-            const push = (frame: TestAgentSnapshot) =>
-              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(viewFromGet(String(input.job), frame));
-            const stream = { job: input.job, after, next: push, closed: false };
+            const after =
+              "afterEventSeq" in input && input.afterEventSeq !== undefined
+                ? Number(input.afterEventSeq)
+                : "afterSeq" in input && input.afterSeq !== undefined
+                  ? Number(input.afterSeq)
+                  : 0;
+            const push = (frame: RemoteThreadSubscribeSnapshot) =>
+              (next as (view: RemoteThreadSubscribeSnapshot) => void | Promise<void>)(frame);
+            const stream = { threadId: input.threadId, after, next: push, closed: false };
             watches.push(stream);
             return () => {
               stream.closed = true;
@@ -532,59 +729,136 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
     city: CITY,
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
-        if (call === "state") return { key: "ok" };
-        if (call === "mail-list") return { items: [] };
-        if (call === "get" && input.job === parentJob) {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-get" && input.threadId === parentJob) {
+          const afterSeq = Number(input.afterSeq ?? 0);
+          const messages = [
+            makeWireMessage({
+              threadId: parentJob,
+              seq: 1,
+              role: "user",
+              at: 1100,
+              blocks: [{ kind: "text", text: "Research venues and draft the invite." }],
+            }),
+            makeWireMessage({
+              threadId: parentJob,
+              seq: 4,
+              role: "user",
+              at: 1400,
+              blocks: [{ kind: "text", text: "Prioritize wheelchair-accessible halls." }],
+            }),
+          ];
           return {
-            job: parentJob,
-            bot: "demos",
-            owner: ME,
-            role: "general",
-            state: "running",
-            ask: "Research venues and draft the invite.",
-            steps: 2,
-            tokens: 30,
-            events: parentEvents,
+            thread: {
+              threadId: parentJob,
+              botId: "demos",
+              ownerDid: ME,
+              title: "Research venues and draft the invite.",
+              state: "running",
+              tokens: 30,
+              artifactCount: 0,
+              createdAt: 1100,
+              updatedAt: 1500,
+            },
+            messages: messages.filter((m) => Number(m.seq) > afterSeq),
+            cursor: 5,
+            hasMoreBefore: false,
+            queued: [],
+            live: {
+              phase: "tool",
+              tools: [{ callId: "sub-live", name: "subagents", status: "running", participants: ["reader", "reviewer"] }],
+            },
+          } as unknown as ValueMap;
+        }
+        if (call === "threads-get" && input.threadId === childA) {
+          const afterSeq = Number(input.afterSeq ?? 0);
+          const messages = [
+            makeWireMessage({
+              threadId: childA,
+              seq: 1,
+              role: "user",
+              at: 1100,
+              blocks: [{ kind: "text", text: "Check accessible venues" }],
+            }),
+          ];
+          return {
+            thread: {
+              threadId: childA,
+              botId: "demos",
+              ownerDid: ME,
+              title: "Check accessible venues",
+              state: "running",
+              tokens: 15,
+              artifactCount: 0,
+              createdAt: 1100,
+              updatedAt: 1300,
+            },
+            messages: messages.filter((m) => Number(m.seq) > afterSeq),
+            cursor: 3,
+            hasMoreBefore: false,
+            queued: [],
+            live: {
+              phase: "tool",
+              tools: [{ callId: "web-1", name: "web_search", status: "running" }],
+            },
+          } as unknown as ValueMap;
+        }
+        if (call === "threads-get" && input.threadId === childB) {
+          const afterSeq = Number(input.afterSeq ?? 0);
+          const messages = [
+            makeWireMessage({
+              threadId: childB,
+              seq: 1,
+              role: "user",
+              at: 1100,
+              blocks: [{ kind: "text", text: "Draft invitation copy" }],
+            }),
+          ];
+          return {
+            thread: {
+              threadId: childB,
+              botId: "demos",
+              ownerDid: ME,
+              title: "Draft invitation copy",
+              state: "running",
+              tokens: 0,
+              artifactCount: 0,
+              createdAt: 1100,
+              updatedAt: 1200,
+            },
+            messages: messages.filter((m) => Number(m.seq) > afterSeq),
+            cursor: 2,
+            hasMoreBefore: false,
+            queued: [],
+            live: { phase: "queued" },
+          } as unknown as ValueMap;
+        }
+        if (call === "threads-create") {
+          return {
+            thread: {
+              threadId: "steered-followup",
+              botId: "demos",
+              ownerDid: ME,
+              title: "",
+              state: "running",
+              tokens: 0,
+              artifactCount: 0,
+              createdAt: 1600,
+              updatedAt: 1600,
+            },
           };
         }
-        if (call === "get" && input.job === childA) {
-          return {
-            job: childA,
-            bot: "demos",
-            owner: ME,
-            role: "editor",
-            state: "running",
-            ask: "Check accessible venues",
-            steps: 1,
-            tokens: 15,
-            plan: [{ title: "Compare three venues", status: "in_progress" }],
-            events: childAEvents,
-          };
+        if (call === "threads-send") {
+          sayCalls.push({ call, ...input });
+          return { threadId: String(input.threadId ?? "steered-followup"), state: "running" };
         }
-        if (call === "get" && input.job === childB) {
-          return {
-            job: childB,
-            bot: "demos",
-            owner: ME,
-            role: "editor",
-            state: "queued",
-            ask: "Draft invitation copy",
-            steps: 0,
-            tokens: 0,
-            events: childBEvents,
-          };
-        }
-        if (call === "say") {
-          sayCalls.push(input);
-          return { job: String(input.job), bot: "demos", owner: ME, role: "editor", state: "running" };
-        }
-        if (call === "start") {
-          sayCalls.push({ call: "start", ...input });
-          return { job: "steered-followup", bot: "demos", owner: ME, role: "general", state: "running", steps: 1, tokens: 5, events: [] };
-        }
-        return { jobs: [], bots: [], memories: [], routines: [] };
-      }),
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "routines-list") return { routines: [] };
+        return {};
+      },
     },
   });
   await device.settle();
@@ -592,6 +866,73 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
   await model.commands.saveBot.run({ id: "reader", name: "Reader" });
   await model.commands.saveBot.run({ id: "reviewer", name: "Reviewer" });
   await model.commands.configure.run({ bot: "demos" });
+  model.registerTurnCache?.(
+    createSeededTurnCache(
+      [
+        {
+          cityDid: CITY,
+          job: parentJob,
+          bot: "demos",
+          owner: ME,
+          scope: "self",
+          role: "general",
+          state: "running",
+          ask: "Research venues and draft the invite.",
+          steps: 2,
+          tokens: 30,
+          inChat: true,
+          delegatedChildren: [childA, childB],
+          plan: [],
+          checkpoints: [],
+          deliverables: [],
+          createdAt: 1100,
+          updatedAt: 1500,
+        },
+        {
+          cityDid: CITY,
+          job: childA,
+          bot: "demos",
+          owner: ME,
+          scope: "self",
+          role: "editor",
+          state: "running",
+          ask: "Check accessible venues",
+          steps: 1,
+          tokens: 15,
+          inChat: false,
+          plan: [{ title: "Compare three venues", status: "in_progress" }],
+          checkpoints: [],
+          deliverables: [],
+          createdAt: 1100,
+          updatedAt: 1300,
+        },
+        {
+          cityDid: CITY,
+          job: childB,
+          bot: "demos",
+          owner: ME,
+          scope: "self",
+          role: "editor",
+          state: "queued",
+          ask: "Draft invitation copy",
+          steps: 0,
+          tokens: 0,
+          inChat: false,
+          plan: [],
+          checkpoints: [],
+          deliverables: [],
+          createdAt: 1100,
+          updatedAt: 1200,
+        },
+      ],
+      {
+        [parentJob]: eventsToEntries(parentEvents),
+        [childA]: eventsToEntries(childAEvents),
+        [childB]: eventsToEntries(childBEvents),
+      },
+    ),
+  );
+  await device.settle();
   await model.commands.open.run({ job: parentJob });
   await device.settle();
 
@@ -650,7 +991,7 @@ test("TasksPeek renders above HomeComposer for active child tasks, opens Task Th
   sendBtn?.click();
 
   await vi.waitFor(() => expect(sayCalls.length).toBeGreaterThanOrEqual(1));
-  expect(sayCalls[0]).toMatchObject({ ask: "Include step-free entrance photos." });
+  expect(sayCalls[0]).toMatchObject({ call: "threads-send", text: "Include step-free entrance photos." });
   await vi.waitFor(() => expect(steerInput.value).toBe(""));
   expect(cardA?.textContent).not.toContain("Steered");
 });
@@ -669,11 +1010,14 @@ test("unassigned open city tasks (owner === '') never render Waiting on banners 
     city: CITY,
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call): Promise<ValueMap> => {
-        if (call === "state") return { key: "ok" };
-        if (call === "mail-list") return { items: [] };
-        return { jobs: [], bots: [], memories: [], routines: [] };
-      }),
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "routines-list") return { routines: [] };
+        return {};
+      },
       workflow: async (method, input): Promise<ValueMap> => {
         if (method === "act") {
           acts.push(input);
@@ -836,11 +1180,14 @@ test("assigned city tasks (owner === PEER_COORD) in a 3-coordinator city resolve
     city: CITY,
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call): Promise<ValueMap> => {
-        if (call === "state") return { key: "ok" };
-        if (call === "mail-list") return { items: [] };
-        return { jobs: [], bots: [], memories: [], routines: [] };
-      }),
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "routines-list") return { routines: [] };
+        return {};
+      },
       workflow: async (method, input): Promise<ValueMap> => {
         if (method === "act") {
           acts.push(input);

@@ -49,15 +49,25 @@ function makeAgentProvider(allows: (asker: string | undefined) => boolean = (ask
     description: agentDescription,
     allows,
     async call(call, input) {
-      if (call === "state") return { key: "ok", provider: "Mock" };
-      if (call === "view") {
-        if (input.job === "missing") throw new SvcFailure("none", "job not found");
+      if (call === "settings-get") return { key: "ok", provider: "Mock" };
+      if (call === "threads-get") {
+        if (input.threadId === "missing") throw new SvcFailure("none", "thread not found");
         return {
-          job: String(input.job),
-          revision: 0,
-          meta: { state: "done", owner: ALICE, role: "general", steps: 1, tokens: 5, createdAt: 1, updatedAt: 1 },
-          entries: [],
+          thread: {
+            threadId: String(input.threadId),
+            botId: "demos",
+            ownerDid: ALICE,
+            title: "Test",
+            isHome: false,
+            state: "idle",
+            unread: 0,
+            artifactCount: 0,
+            updatedAt: 1,
+          },
+          messages: [],
+          cursor: 0,
           hasMoreBefore: false,
+          hasMoreAfter: false,
         };
       }
       throw new SvcFailure("none", `unsupported ${call}`);
@@ -349,7 +359,7 @@ describe("IdentitySession, LinkService wake-gap probe, and domain.services readi
     const agentBridge = device.get("svc.demos") as SvcBridge;
     unloadAgent();
     const listBeforeMissingCall = listCalls;
-    const err = await agentBridge.call("state", {}).catch((e: unknown) => e);
+    const err = await agentBridge.call("settings-get", {}).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ServiceError);
     expect(err).toMatchObject({ word: "none", status: 404 });
 
@@ -361,7 +371,7 @@ describe("IdentitySession, LinkService wake-gap probe, and domain.services readi
     await device.host.refresh();
     await device.services.settled();
     expect(device.services.readiness("demos")).toBe("ready");
-    await expect((device.get("svc.demos") as SvcBridge).call("state", {})).resolves.toEqual({
+    await expect((device.get("svc.demos") as SvcBridge).call("settings-get", {})).resolves.toEqual({
       key: "ok",
       provider: "Mock",
     });

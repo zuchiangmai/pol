@@ -139,7 +139,12 @@ def render(article, assets):
     if "byline" in article:
         byline = f'<p class="byline">{escape(field(article, "byline"))}</p>'
 
-    template = Template((ASSETS / "article.html").read_text(encoding="utf-8"))
+    source = (ASSETS / "article.html").read_text(encoding="utf-8")
+    for needle, placeholder in (('<html lang="en">', '<html lang="$lang">'), ("<style></style>", "<style>$css</style>")):
+        if source.count(needle) != 1:
+            raise RuntimeError(f"expected template marker {needle}")
+        source = source.replace(needle, placeholder, 1)
+    template = Template(source)
     script = (ASSETS / "zoom.js").read_text(encoding="utf-8")
     digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     return template.substitute(

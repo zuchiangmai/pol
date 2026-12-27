@@ -8,12 +8,13 @@ import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
+import type { ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 async function setupDemos(includeWorkRoom = false) {
   await applyLanguages(["en"]);
@@ -22,11 +23,13 @@ async function setupDemos(includeWorkRoom = false) {
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "bots-status") return { bots: [] };
-        if (call === "skill-list") {
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "skills-list") {
           return {
             skills: [
               {
@@ -42,7 +45,7 @@ async function setupDemos(includeWorkRoom = false) {
           };
         }
         return {};
-      }),
+      },
       workflow: async () => ({
         board: {
           city: "did:zu:city",
@@ -170,32 +173,49 @@ test("omni-search queries chat messages via demos.search while filtering bots, a
   const { model, device, box } = await setupDemos();
   await model.commands.saveBot.run({ id: "billing", name: "Billing Keeper" });
   await model.commands.configure.run({ bot: "demos" });
-  const invJob = {
-    job: "inv-job",
-    bot: "billing",
-    owner: "did:zu:writer",
-    role: "general",
-    state: "done",
-    ask: "Check Stripe invoice",
-    steps: 1,
+  const invThread = {
+    threadId: "inv-job",
+    botId: "billing",
+    ownerDid: "did:zu:writer",
+    title: "Check Stripe invoice",
+    state: "idle" as const,
     tokens: 24,
+    artifactCount: 0,
     createdAt: 500,
     updatedAt: 502,
-    events: [
-      { seq: 1, at: 501, kind: "user", data: JSON.stringify({ text: "Where is the Mercury tax receipt?", inChat: true }) },
-      { seq: 2, at: 502, kind: "assistant", data: JSON.stringify({ text: "Filed the **Mercury tax** summary.", entryId: "a1" }) },
-    ],
   };
-  device.serve(
-    "demos",
-    adaptAgentView(async (call) => {
-      if (call === "state") return { key: "ok" };
-      if (call === "list") return { jobs: [invJob] };
-      if (call === "get") return invJob;
-      if (call === "bots-status") return { bots: [] };
-      return {};
-    }),
-  );
+  device.serve("demos", async (call): Promise<ValueMap> => {
+    if (call === "settings-get") return { key: "ok" };
+    if (call === "threads-list") return { threads: [invThread] };
+    if (call === "threads-get") {
+      return {
+        thread: invThread,
+        messages: [
+          makeWireMessage({
+            threadId: "inv-job",
+            seq: 1,
+            role: "user",
+            at: 501,
+            blocks: [{ kind: "text", text: "Where is the Mercury tax receipt?" }],
+          }),
+          makeWireMessage({
+            threadId: "inv-job",
+            seq: 2,
+            role: "bot",
+            at: 502,
+            blocks: [{ kind: "text", text: "Filed the **Mercury tax** summary." }],
+          }),
+        ],
+        cursor: 2,
+        hasMoreBefore: false,
+        queued: [],
+      } as unknown as ValueMap;
+    }
+    if (call === "bots-list") return { bots: [] };
+    if (call === "routines-list") return { routines: [] };
+    if (call === "memory-list") return { memories: [] };
+    return {};
+  });
   await model.commands.configure.run({ refresh: true });
   await device.settle();
 

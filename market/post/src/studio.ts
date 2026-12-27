@@ -2582,13 +2582,25 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
         return res.text.trim();
       }
       if (!agent) throw new Error("AI isn’t turned on in this city.");
-      const started = await agent.call("start", { ask: prompt, slot: "fast", maxSteps: 2 });
+      const extractBotText = (messages: readonly { readonly role: string; readonly blocksJson: string }[]): string => {
+        for (let i = messages.length - 1; i >= 0; i--) {
+          const m = messages[i];
+          if (m?.role !== "bot") continue;
+          try {
+            const blocks = JSON.parse(m.blocksJson) as readonly { readonly kind?: string; readonly text?: string }[];
+            const texts = blocks.filter((b) => b.kind === "text" && typeof b.text === "string").map((b) => b.text ?? "");
+            if (texts.length > 0) return texts.join("\n").trim();
+          } catch {}
+        }
+        return "";
+      };
+      const sent = await agent.call("threads-send", { text: prompt });
       for (let attempt = 0; attempt < 120; attempt++) {
-        const view = await agent.call("view", { job: started.job, limit: 1 });
-        if (view.meta.state === "done") return (view.meta.text ?? "").trim();
-        if (view.meta.state === "failed" || view.meta.state === "stopped") break;
-        if (view.meta.state === "waiting_approval") {
-          await agent.call("stop", { job: started.job }).catch(() => {});
+        const snap = await agent.call("threads-get", { threadId: sent.threadId, limit: 1 });
+        if (snap.thread.state === "idle") return extractBotText(snap.messages);
+        if (snap.thread.state === "failed" || snap.thread.state === "stopped") break;
+        if (snap.thread.state === "waiting_input") {
+          await agent.call("threads-stop", { threadId: sent.threadId }).catch(() => {});
           break;
         }
         if (ctx.clock.pause) await ctx.clock.pause(350);
@@ -2767,36 +2779,63 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
             'Deliver the finished article in a single `deliver_draft` tool call with `kind: "post_article"` and `body: { title, subtitle?, lead, hookTweet?, blocks: [{ kind: "heading" | "paragraph" | "quote" | "image" | "divider", level?, text?, html?, cite?, cid?, slide?, caption?, alt?, width? }] }`.',
           ].join("\n\n");
 
-          const started = await agent.call("start", {
-            role: "editor",
-            profile: "writing",
-            uses: ["records", "blobs", "vision"],
-            plugins: ["events", "archive", "who", "post"],
-            ask: agentAsk,
-            attachments: [{ name: "manuscript.md", mime: "text/markdown", text: manuscript }],
-            maxSteps: 10,
+          const sent = await agent.call("threads-send", {
+            text: agentAsk,
+            inlineAttachments: [{ name: "manuscript.md", mime: "text/markdown", text: manuscript }],
           });
+          const extractBotText = (messages: readonly { readonly role: string; readonly blocksJson: string }[]): string => {
+            for (let i = messages.length - 1; i >= 0; i--) {
+              const m = messages[i];
+              if (m?.role !== "bot") continue;
+              try {
+                const blocks = JSON.parse(m.blocksJson) as readonly { readonly kind?: string; readonly text?: string }[];
+                const texts = blocks.filter((b) => b.kind === "text" && typeof b.text === "string").map((b) => b.text ?? "");
+                if (texts.length > 0) return texts.join("\n").trim();
+              } catch {}
+            }
+            return "";
+          };
 
           for (let attempt = 0; attempt < 360; attempt++) {
-            const view = await agent.call("view", { job: started.job, limit: 1 });
-            if (view.meta.state === "waiting_approval" && view.pending) {
-              if (view.pending.tool === "ask_owner") {
-                await agent.call("approve", {
-                  job: started.job,
-                  callId: view.pending.callId,
-                  allow: true,
-                  input: JSON.stringify({
-                    answer:
-                      "Automated polish request. Preserve the existing draft and its perspective. Skip unsupported additions. No publication is authorized.",
-                  }),
-                });
-                continue;
+            const snap = await agent.call("threads-get", { threadId: sent.threadId, limit: 1 });
+            if (snap.thread.state === "waiting_input") {
+              let handled = false;
+              for (const m of snap.messages) {
+                let blocks: readonly {
+                  readonly kind?: string;
+                  readonly status?: string;
+                  readonly questionId?: string;
+                  readonly workId?: string;
+                }[] = [];
+                try {
+                  blocks = JSON.parse(m.blocksJson) as typeof blocks;
+                } catch {}
+                for (const b of blocks) {
+                  if (b.kind === "question" && b.status === "pending" && typeof b.questionId === "string") {
+                    await agent.call("threads-answer", {
+                      threadId: sent.threadId,
+                      questionId: b.questionId,
+                      answer:
+                        "Automated polish request. Preserve the existing draft and its perspective. Skip unsupported additions. No publication is authorized.",
+                    });
+                    handled = true;
+                  } else if (b.kind === "device_work" && b.status === "pending" && typeof b.workId === "string") {
+                    await agent.call("devices-submit", { workId: b.workId, outcome: "declined" }).catch(() => {});
+                    handled = true;
+                  }
+                }
               }
-              await agent.call("approve", { job: started.job, callId: view.pending.callId, allow: false }).catch(() => {});
-              continue;
+              if (!handled) {
+                const pending = await agent.call("devices-pending", { threadId: sent.threadId }).catch(() => undefined);
+                for (const item of pending?.items ?? []) {
+                  await agent.call("devices-submit", { workId: item.workId, outcome: "declined" }).catch(() => {});
+                  handled = true;
+                }
+              }
+              if (handled) continue;
             }
-            if (view.meta.state === "done") {
-              const postDeliverable = [...(view.deliverables ?? [])].reverse().find((d) => d.kind === "post_article");
+            if (snap.thread.state === "idle") {
+              const postDeliverable = [...(snap.deliverables ?? [])].reverse().find((d) => d.kind === "post_article");
               if (postDeliverable) {
                 let parsedBody: unknown;
                 try {
@@ -2823,8 +2862,9 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
                   now,
                 });
               }
-              if (!normalizedResult && view.meta.text) {
-                const jsonMatch = /\{[\s\S]*\}/.exec(view.meta.text);
+              const botText = extractBotText(snap.messages);
+              if (!normalizedResult && botText) {
+                const jsonMatch = /\{[\s\S]*\}/.exec(botText);
                 if (jsonMatch?.[0]) {
                   try {
                     normalizedResult = normalizePolishedArticleDeliverable({
@@ -2840,12 +2880,12 @@ export function postStudio(ctx: PostCtx, afterEdit?: () => void): PostModel {
               }
               break;
             }
-            if (view.meta.state === "failed") {
-              if (isAiQuotaText(view.meta.error) && !personalAiOptedIn(ctx)) throw new Error(CITY_AI_QUOTA);
-              if (!ai) throw new Error(view.meta.error || "Couldn’t finish. Try again.");
+            if (snap.thread.state === "failed") {
+              if (isAiQuotaText(snap.thread.error) && !personalAiOptedIn(ctx)) throw new Error(CITY_AI_QUOTA);
+              if (!ai) throw new Error(snap.thread.error || "Couldn’t finish. Try again.");
               break;
             }
-            if (view.meta.state === "stopped") break;
+            if (snap.thread.state === "stopped") break;
             if (ctx.clock.pause) await ctx.clock.pause(500);
             else await Promise.resolve();
           }

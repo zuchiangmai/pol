@@ -363,54 +363,45 @@ export function recapInbox(
     if (requested && !known.has(requested) && !wanted.has(requested)) wanted.set(requested, {});
 
     if (scan && !requested) {
-      const result = await agent.call("list", { owner: viewer, limit: JOB_LIMIT }).catch(() => undefined);
+      const result = await agent.call("threads-list", { owner: viewer, limit: JOB_LIMIT }).catch(() => undefined);
       if (!current()) return;
       const unchanged = new Map<string, number>();
-      for (const summary of result?.jobs ?? []) {
+      for (const summary of result?.threads ?? []) {
         if (
-          summary.owner !== viewer ||
-          !summary.bot ||
-          summary.state !== "done" ||
-          summary.profile !== "writing" ||
-          !summary.deliverableCount ||
-          summary.deliverableCount < 1 ||
-          wanted.get(summary.job)?.id ||
-          known.has(summary.job)
+          summary.ownerDid !== viewer ||
+          !summary.botId ||
+          summary.state !== "idle" ||
+          summary.artifactCount < 1 ||
+          wanted.get(summary.threadId)?.id ||
+          known.has(summary.threadId)
         )
           continue;
         const at = Number(summary.updatedAt);
-        if (checked?.key === key && unrelated.get(summary.job) === at) {
-          unchanged.set(summary.job, at);
+        if (checked?.key === key && unrelated.get(summary.threadId) === at) {
+          unchanged.set(summary.threadId, at);
           continue;
         }
-        const id = summary.ask.startsWith(RECAP_TASK_PREFIX) ? summary.ask.slice(RECAP_TASK_PREFIX.length).split("]", 1)[0] : undefined;
-        wanted.set(summary.job, { bot: summary.bot, at, ...(id ? { id } : {}) });
+        const id = summary.title.startsWith(RECAP_TASK_PREFIX) ? summary.title.slice(RECAP_TASK_PREFIX.length).split("]", 1)[0] : undefined;
+        wanted.set(summary.threadId, { bot: summary.botId, at, ...(id ? { id } : {}) });
       }
       unrelated = unchanged;
       if (result) checked = { key, until: ctx.clock.now() + REFRESH_MS };
     }
     for (const [job, expected] of wanted) {
       if (!current()) return;
-      const result = await agent.call("view", { job, limit: 1 }).catch(() => undefined);
+      const result = await agent.call("threads-get", { threadId: job, limit: 0 }).catch(() => undefined);
       if (!current()) return;
-      if (!result?.meta) {
+      if (!result?.thread) {
         checked = undefined;
         continue;
       }
-      const meta = result.meta;
-      const owner = meta.owner;
-      const bot = meta.bot;
-      if (
-        result.job !== job ||
-        !bot ||
-        owner !== viewer ||
-        (expected.bot && bot !== expected.bot) ||
-        meta.state !== "done" ||
-        meta.profile !== "writing"
-      )
+      const thread = result.thread;
+      const owner = thread.ownerDid;
+      const bot = thread.botId;
+      if (thread.threadId !== job || !bot || owner !== viewer || (expected.bot && bot !== expected.bot) || thread.state !== "idle")
         continue;
-      const provenance = result.recapProvenance;
-      const triggerData = provenance?.triggerJson;
+      const origin = thread.origin;
+      const triggerData = origin?.triggerJson;
       const editorial = triggerData ? cityArticle(triggerData) : undefined;
       if (editorial && requested !== job) continue;
       const auto: { language: string; signature: string } | undefined = editorial
@@ -421,7 +412,7 @@ export function recapInbox(
       const manual: ReturnType<typeof manualSource> = auto ? undefined : manualSource(triggerData ?? "");
       const source: RecapSource | undefined = auto && triggerData ? recapSource(triggerData) : manual?.source;
       if (source?.reviewOnly) {
-        if (!coordinator || (!auto && requested !== job) || !provenance?.verified) continue;
+        if (!coordinator || (!auto && requested !== job) || !origin?.verified) continue;
       }
       if (!source && expected.at !== undefined) unrelated.set(job, expected.at);
       if (!source || (expected.id && source.id !== expected.id)) continue;

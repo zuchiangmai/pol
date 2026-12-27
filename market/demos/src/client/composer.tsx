@@ -166,7 +166,9 @@ export function HomeComposer({
   gardenAttachmentsRef.current = garden?.attachments ?? [];
   const inFlightKeysRef = useRef(new Set<string>());
   const prevAttachmentKeysRef = useRef<readonly string[]>([]);
-  const uploadedAttachmentsRef = useRef(new Map<string, { readonly uploadId: string; readonly mime: string }>());
+  const uploadedAttachmentsRef = useRef(
+    new Map<string, { readonly uploadId: string; readonly artifactId?: string; readonly mime: string }>(),
+  );
   const [uploadProgress, setUploadProgress] = useState<{ readonly name: string; readonly pct: number }>();
   const uploadScopeHash = hashCommandInput({ city: snap.city ?? "", me: snap.me, owner }).slice(0, 24);
   useEffect(() => {
@@ -549,8 +551,13 @@ export function HomeComposer({
       if (files.length > 0) {
         if (uploadAttachment) {
           for (const item of files) {
-            if (item.uploadId !== undefined) {
-              wireFiles.push({ name: item.name, mime: item.mime, uploadId: item.uploadId });
+            if (item.artifactId !== undefined || item.uploadId !== undefined) {
+              wireFiles.push({
+                name: item.name,
+                mime: item.mime,
+                ...(item.uploadId !== undefined ? { uploadId: item.uploadId } : {}),
+                ...(item.artifactId !== undefined ? { artifactId: item.artifactId } : {}),
+              });
               continue;
             }
             if (item.text !== undefined) {
@@ -561,7 +568,12 @@ export function HomeComposer({
               const cacheKey = `${uploadScopeHash}:${item.localId}`;
               const cached = uploadedAttachmentsRef.current.get(cacheKey);
               if (cached) {
-                wireFiles.push({ name: item.name, mime: cached.mime, uploadId: cached.uploadId });
+                wireFiles.push({
+                  name: item.name,
+                  mime: cached.mime,
+                  uploadId: cached.uploadId,
+                  ...(cached.artifactId ? { artifactId: cached.artifactId } : {}),
+                });
                 continue;
               }
               const staged = getStagedAttachmentBlob(item.localId);
@@ -574,13 +586,16 @@ export function HomeComposer({
               const maxBytes = agentAttachmentMaxBytes(snap);
               const supportsChunking = snap.maxAttachmentChunkBytes !== undefined || maxBytes > AGENT_ATTACHMENT_INLINE_MAX_BYTES;
               const totalSize = staged.blob.size;
-              let entry: { readonly uploadId: string; readonly mime: string } | undefined;
+              const threadHint = activeForCurrentBot?.job ? { threadId: activeForCurrentBot.job } : {};
+              let entry: { readonly uploadId: string; readonly artifactId?: string; readonly mime: string } | undefined;
               if (!supportsChunking || totalSize <= chunkBytes) {
                 const bytes = new Uint8Array(await staged.blob.arrayBuffer());
                 const uploaded = await uploadAttachment({
                   name: item.name,
                   mime: staged.mime,
                   bytes,
+                  bot: botId,
+                  ...threadHint,
                   clientNonce: `attachment:${cacheKey}`,
                 });
                 if (!uploaded.ok) {
@@ -588,10 +603,15 @@ export function HomeComposer({
                   toast(outcomeErrorMessage(uploaded, t("Couldn’t send message. Try again.")), true);
                   return;
                 }
-                entry = { uploadId: uploaded.data.uploadId, mime: uploaded.data.mime };
+                entry = {
+                  uploadId: uploaded.data.uploadId,
+                  ...(uploaded.data.artifactId ? { artifactId: uploaded.data.artifactId } : {}),
+                  mime: uploaded.data.mime,
+                };
               } else {
                 setUploadProgress({ name: item.name, pct: 0 });
                 let uploadId: string | undefined;
+                let artifactId: string | undefined;
                 let offset = 0;
                 let finalMime = staged.mime;
                 while (offset < totalSize) {
@@ -604,6 +624,8 @@ export function HomeComposer({
                       name: item.name,
                       mime: staged.mime,
                       bytes: chunk,
+                      bot: botId,
+                      ...threadHint,
                       offset,
                       totalSize,
                       done,
@@ -624,6 +646,7 @@ export function HomeComposer({
                     return;
                   }
                   uploadId = uploaded.data.uploadId;
+                  if (uploaded.data.artifactId) artifactId = uploaded.data.artifactId;
                   finalMime = uploaded.data.mime;
                   const nextOffset = uploaded.data.offset ?? end;
                   offset = Math.max(end, nextOffset);
@@ -634,10 +657,19 @@ export function HomeComposer({
                   if (uploaded.data.complete === true) break;
                 }
                 setUploadProgress(undefined);
-                entry = { uploadId: uploadId ?? "", mime: finalMime };
+                entry = {
+                  uploadId: uploadId ?? "",
+                  ...(artifactId ? { artifactId } : {}),
+                  mime: finalMime,
+                };
               }
               uploadedAttachmentsRef.current.set(cacheKey, entry);
-              wireFiles.push({ name: item.name, mime: entry.mime, uploadId: entry.uploadId });
+              wireFiles.push({
+                name: item.name,
+                mime: entry.mime,
+                uploadId: entry.uploadId,
+                ...(entry.artifactId ? { artifactId: entry.artifactId } : {}),
+              });
               continue;
             }
             if (item.base64 !== undefined) {

@@ -4,9 +4,9 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import type { RemoteAgentViewPayload } from "../src/remote.ts";
+import type { RemoteThreadSubscribeSnapshot } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
-import { adaptAgentView, type TestAgentSnapshot, viewFromGet } from "./test-entries.ts";
+import { type TestAgentSnapshot, threadSnapshotFromTest } from "./test-entries.ts";
 
 type Snapshot = TestAgentSnapshot;
 const owner = "did:zu:member";
@@ -24,6 +24,19 @@ const report = [
   event(5, "done", { verified: true, text: "Here’s my review." }),
 ];
 const brief = event(1, "user", { text: "Internal brief" });
+
+function toSubscribeSnapshot(threadId: string, frame: Snapshot): RemoteThreadSubscribeSnapshot {
+  const snap = threadSnapshotFromTest(threadId, frame);
+  return {
+    threadId: snap.thread.threadId,
+    state: snap.thread.state,
+    cursor: snap.cursor,
+    messages: snap.messages,
+    events: [],
+    ...(snap.live ? { live: snap.live } : {}),
+    thread: snap.thread,
+  };
+}
 
 async function setup(initial = request, worker: string = child.job, firstEvent = brief) {
   const reads: unknown[] = [];
@@ -51,10 +64,18 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
         "svc.demos": {
           ...agent,
           watch(_method, input, next, _end) {
-            const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
-            const push = (frame: Snapshot) =>
-              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(viewFromGet(String(input.job), frame));
-            const stream = { job: input.job, after, next: push, closed: false };
+            const after =
+              "afterEventSeq" in input && input.afterEventSeq !== undefined
+                ? Number(input.afterEventSeq)
+                : "afterSeq" in input && input.afterSeq !== undefined
+                  ? Number(input.afterSeq)
+                  : 0;
+            const threadId = String(input.threadId);
+            const push = async (frame: Snapshot) => {
+              await (next as (snap: RemoteThreadSubscribeSnapshot) => void | Promise<void>)(toSubscribeSnapshot(threadId, frame));
+              await new Promise((resolve) => setTimeout(resolve));
+            };
+            const stream = { job: threadId, after, next: push, closed: false };
             watches.push(stream);
             return () => {
               stream.closed = true;
@@ -69,15 +90,38 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
-        if (call === "state") return { key: "ok" };
-        if (call === "start") return { ...parent, state: "running" };
-        if (call === "get") reads.push(input.job);
-        if (call === "get" && input.job === child.job) return { ...child, state: "running", events: [brief] };
-        if (call === "get" && input.job === worker) return { ...parent, job: worker, state: "running", events: [firstEvent] };
-        if (call === "get" && input.job === "another") return { ...parent, job: "another", state: "done", events: request.slice(0, 1) };
-        return { jobs: [], bots: [], memories: [], routines: [] };
-      }),
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-send") return { threadId: parent.job, state: "running" };
+        if (call === "threads-get") {
+          const threadId = String(input.threadId);
+          reads.push(threadId);
+          if (threadId === child.job) {
+            return threadSnapshotFromTest(child.job, { ...child, state: "running", events: [brief] }) as unknown as ValueMap;
+          }
+          if (threadId === worker) {
+            return threadSnapshotFromTest(worker, {
+              ...parent,
+              job: worker,
+              state: "running",
+              events: [firstEvent],
+            }) as unknown as ValueMap;
+          }
+          if (threadId === "another") {
+            return threadSnapshotFromTest("another", {
+              ...parent,
+              job: "another",
+              state: "done",
+              events: request.slice(0, 1),
+            }) as unknown as ValueMap;
+          }
+        }
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
+        return {};
+      },
     },
   });
   onTestFinished(() => device.dispose());
@@ -219,14 +263,29 @@ test("a device without a watch reads the parent's new events once and keeps the 
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
-        if (call === "state") return { key: "ok" };
-        if (call !== "get") return { jobs: [], bots: [], memories: [], routines: [] };
-        reads.push([input.job, input.after]);
-        if (input.job === child.job)
-          return { ...child, state: "done", events: [brief, event(2, "routine", trigger), event(3, "done", { verified: true })] };
-        return { ...parent, state: "done", events: input.after ? report : request };
-      }),
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call !== "threads-get") return {};
+        const threadId = String(input.threadId);
+        const afterSeq = Number(input.afterSeq ?? 0);
+        reads.push([threadId, afterSeq]);
+        if (threadId === child.job) {
+          return threadSnapshotFromTest(child.job, {
+            ...child,
+            state: "done",
+            events: [brief, event(2, "routine", trigger), event(3, "done", { verified: true })],
+          }) as unknown as ValueMap;
+        }
+        return threadSnapshotFromTest(parent.job, {
+          ...parent,
+          state: "done",
+          events: afterSeq ? report : request,
+        }) as unknown as ValueMap;
+      },
     },
   });
   onTestFinished(() => device.dispose());
@@ -320,10 +379,18 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
         "svc.demos": {
           ...agent,
           watch(_method, input, next, end) {
-            const after = "fromEntryId" in input ? Number(input.fromEntryId ?? 0) : "after" in input ? Number(input.after ?? 0) : 0;
-            const push = (frame: Snapshot) =>
-              (next as (view: RemoteAgentViewPayload) => void | Promise<void>)(viewFromGet(String(input.job), frame));
-            const stream = { job: input.job, after, next: push, end, closed: false };
+            const after =
+              "afterEventSeq" in input && input.afterEventSeq !== undefined
+                ? Number(input.afterEventSeq)
+                : "afterSeq" in input && input.afterSeq !== undefined
+                  ? Number(input.afterSeq)
+                  : 0;
+            const threadId = String(input.threadId);
+            const push = async (frame: Snapshot) => {
+              await (next as (snap: RemoteThreadSubscribeSnapshot) => void | Promise<void>)(toSubscribeSnapshot(threadId, frame));
+              await new Promise((resolve) => setTimeout(resolve));
+            };
+            const stream = { job: threadId, after, next: push, end, closed: false };
             watches.push(stream);
             return () => {
               stream.closed = true;
@@ -338,16 +405,25 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
-        if (call === "state") return { key: "ok" };
-        if (call === "get" && input.job === childJob) {
-          return { ...parent, job: childJob, state: "queued", events: [brief] };
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "threads-get" && input.threadId === childJob) {
+          return threadSnapshotFromTest(childJob, { ...parent, job: childJob, state: "queued", events: [brief] }) as unknown as ValueMap;
         }
-        if (call === "get" && input.job === parent.job) {
-          return { ...parent, state: "done", text: "Queued.", events: parentEvents };
+        if (call === "threads-get" && input.threadId === parent.job) {
+          return threadSnapshotFromTest(parent.job, {
+            ...parent,
+            state: "done",
+            text: "Queued.",
+            events: parentEvents,
+          }) as unknown as ValueMap;
         }
-        return { jobs: [], bots: [], memories: [], routines: [] };
-      }),
+        return {};
+      },
     },
   });
   onTestFinished(() => device.dispose());
@@ -355,8 +431,9 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
   const model = device.model<DemosModel>("demos");
   await model.commands.open.run({ job: childJob });
   await vi.waitFor(() => expect(watches.some((w) => w.job === childJob)).toBe(true));
-  const firstChildWatch = watches.find((w) => w.job === childJob)!;
-  firstChildWatch.end(Object.assign(new Error("gone"), { word: "none" }));
+  const firstChildWatch = watches.find((w) => w.job === childJob);
+  expect(firstChildWatch).toBeDefined();
+  firstChildWatch?.end(Object.assign(new Error("gone"), { word: "none" }));
   await device.settle();
   await model.commands.open.run({ job: parent.job });
   await vi.waitFor(() => expect(watches.filter((w) => w.job === childJob).length).toBeGreaterThanOrEqual(2));

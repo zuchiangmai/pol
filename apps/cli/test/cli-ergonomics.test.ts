@@ -526,15 +526,18 @@ test("precedence flag > env > config.json drives command.ts, pol svc, and pol ho
       name: "demos",
       doc: `Agent ${tag}`,
       calls: {
-        list: {
+        "threads-list": {
           anon: true,
           args: { type: "map", fields: { limit: { type: "integer" } } },
           ret: {
             type: "map",
             fields: {
-              jobs: {
+              threads: {
                 type: "list",
-                items: { type: "map", fields: { job: { type: "string" }, state: { type: "string" }, ask: { type: "string" } } },
+                items: {
+                  type: "map",
+                  fields: { threadId: { type: "string" }, state: { type: "string" }, title: { type: "string" } },
+                },
               },
             },
           },
@@ -548,7 +551,7 @@ test("precedence flag > env > config.json drives command.ts, pol svc, and pol ho
     });
     services.load(expectedCity, {
       description: agentDesc,
-      call: async () => ({ jobs: [{ job: `job-${tag}`, state: "done", ask: tag }] }) satisfies ValueMap,
+      call: async () => ({ threads: [{ threadId: `job-${tag}`, state: "idle", title: tag }] }) satisfies ValueMap,
     });
     const nonces = new NonceStore();
     const keys = { isCurrentKey: () => false, isKeyOf: () => false };

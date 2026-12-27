@@ -38,16 +38,26 @@ function makeAgentProvider(allows: (asker: string | undefined) => boolean = (ask
     description: agentDescription,
     allows,
     async call(call, input) {
-      if (call === "state") return { key: "ok", provider: "Mock" };
-      if (call === "list") return { jobs: [] };
-      if (call === "view") {
-        if (input.job === "missing") throw new SvcFailure("none", "job not found");
+      if (call === "settings-get") return { key: "ok", provider: "Mock" };
+      if (call === "threads-list") return { threads: [] };
+      if (call === "threads-get") {
+        if (input.threadId === "missing") throw new SvcFailure("none", "thread not found");
         return {
-          job: String(input.job),
-          revision: 0,
-          meta: { state: "done", owner: ALICE, role: "general", steps: 1, tokens: 10, createdAt: 1, updatedAt: 1 },
-          entries: [],
+          thread: {
+            threadId: String(input.threadId),
+            botId: "demos",
+            ownerDid: ALICE,
+            title: "Test",
+            isHome: false,
+            state: "idle",
+            unread: 0,
+            artifactCount: 0,
+            updatedAt: 1,
+          },
+          messages: [],
+          cursor: 0,
           hasMoreBefore: false,
+          hasMoreAfter: false,
         };
       }
       throw new SvcFailure("none", `unsupported test call ${call}`);
@@ -163,7 +173,7 @@ describe("device host-link and link communication reliability", () => {
     const agentBridge = stack.device.get("svc.demos") as SvcBridge | undefined;
     expect(agentBridge).toBeDefined();
     if (!agentBridge) throw new Error("missing svc.agent");
-    await expect(agentBridge.call("state", {})).resolves.toEqual({ key: "ok", provider: "Mock" });
+    await expect(agentBridge.call("settings-get", {})).resolves.toEqual({ key: "ok", provider: "Mock" });
   });
 
   test("recovers from a transient initial 401 on zu-svc directory load once the server recovers and link/state or refresh fires", async () => {
@@ -194,7 +204,7 @@ describe("device host-link and link communication reliability", () => {
     const agentBridge = stack.device.get("svc.demos") as SvcBridge | undefined;
     expect(agentBridge).toBeDefined();
     if (!agentBridge) throw new Error("missing svc.agent");
-    await expect(agentBridge.call("list", {})).resolves.toEqual({ jobs: [] });
+    await expect(agentBridge.call("threads-list", {})).resolves.toEqual({ threads: [] });
   });
 
   test("falls back from authenticated directory to anonymous on transient 401, unmounts svc.agent, and automatically remounts and executes agent call upon recovery", async () => {
@@ -221,7 +231,7 @@ describe("device host-link and link communication reliability", () => {
     await vi.waitFor(() => expect([...stack.device.host.names].sort()).toEqual(["demos", "pub"]));
     await stack.device.services.settled();
     expect(stack.device.services.readiness("demos")).toBe("ready");
-    await expect((stack.device.get("svc.demos") as SvcBridge).call("state", {})).resolves.toEqual({
+    await expect((stack.device.get("svc.demos") as SvcBridge).call("settings-get", {})).resolves.toEqual({
       key: "ok",
       provider: "Mock",
     });
@@ -241,7 +251,7 @@ describe("device host-link and link communication reliability", () => {
 
     expect(stack.device.services.readiness("demos")).toBe("ready");
     expect(stack.device.services.directory().directoryMode).toBe("authenticated");
-    await expect((stack.device.get("svc.demos") as SvcBridge).call("state", {})).resolves.toEqual({
+    await expect((stack.device.get("svc.demos") as SvcBridge).call("settings-get", {})).resolves.toEqual({
       key: "ok",
       provider: "Mock",
     });
@@ -300,15 +310,15 @@ describe("device host-link and link communication reliability", () => {
 
     const agentBridge = stack.device.get("svc.demos") as SvcBridge;
     const pubBridge = stack.device.get("svc.pub") as SvcBridge;
-    const err = await agentBridge.call("view", { job: "missing" }).catch((e: unknown) => e);
+    const err = await agentBridge.call("threads-get", { threadId: "missing" }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ServiceError);
-    expect(err).toMatchObject({ word: "none", status: 404, service: "demos", call: "view" });
+    expect(err).toMatchObject({ word: "none", status: 404, service: "demos", call: "threads-get" });
 
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(stack.getZuSvcListCount()).toBe(1);
     expect(stack.device.host.names).toContain("demos");
     await expect(pubBridge.call("ping", {})).resolves.toEqual({ ok: true });
-    await expect(agentBridge.call("state", {})).resolves.toEqual({ key: "ok", provider: "Mock" });
+    await expect(agentBridge.call("settings-get", {})).resolves.toEqual({ key: "ok", provider: "Mock" });
   });
 
   test("cleanly unmounts and remounts svc.agent when the service temporarily disappears from and re-registers in the host directory", async () => {
@@ -343,7 +353,7 @@ describe("device host-link and link communication reliability", () => {
     expect([...stack.device.host.names].sort()).toEqual(["demos", "pub"]);
     expect(stack.device.services.readiness("demos")).toBe("ready");
     expect(lifecycle).toEqual(["mounted", "unmounted", "mounted"]);
-    await expect((stack.device.get("svc.demos") as SvcBridge).call("state", {})).resolves.toEqual({ key: "ok", provider: "Mock" });
+    await expect((stack.device.get("svc.demos") as SvcBridge).call("settings-get", {})).resolves.toEqual({ key: "ok", provider: "Mock" });
   });
 
   test("wakes LinkService and HostLink recovery on a >15s wall-clock sleep-wake jump or visibilitychange", async () => {

@@ -125,12 +125,19 @@ export interface AppCommandBus {
   ): Promise<ActionOutcome<unknown>>;
 }
 
-type AgentWatchArgs = [
-  call: "view",
-  input: Args<typeof demos, "view">,
-  next: (snapshot: Ret<typeof demos, "view">) => void | Promise<void>,
-  end: (error?: Error) => void,
-];
+type AgentWatchArgs =
+  | [
+      call: "threads-subscribe",
+      input: Args<typeof demos, "threads-subscribe">,
+      next: (snapshot: Ret<typeof demos, "threads-subscribe">) => void | Promise<void>,
+      end: (error?: Error) => void,
+    ]
+  | [
+      call: "threads-get",
+      input: Args<typeof demos, "threads-get">,
+      next: (snapshot: Ret<typeof demos, "threads-get">) => void | Promise<void>,
+      end: (error?: Error) => void,
+    ];
 
 export interface AppServices {
   readonly views: AppViews;

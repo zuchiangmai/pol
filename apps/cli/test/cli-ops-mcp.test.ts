@@ -408,115 +408,148 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
   writeFileSync(keyFile, JSON.stringify({ did: ALICE, secret: toHex(secret) }));
 
   let jobSeq = 0;
-  const jobs = new Map<string, { id: string; ask: string; state: "waiting_approval" | "done" }>();
-  const entriesFor = (j: { id: string; ask: string; state: "waiting_approval" | "done" }) =>
-    j.id === "ag_mcp_1"
+  const jobs = new Map<string, { id: string; ask: string; state: "waiting_input" | "idle" }>();
+  const makeMsg = (seq: number, role: "user" | "bot" | "system", blocks: unknown[], createdAt: number, threadId: string) => ({
+    seq,
+    eventSeq: seq,
+    messageId: `msg_${threadId}_${seq}`,
+    threadId,
+    role,
+    blocksJson: JSON.stringify(blocks),
+    createdAt,
+  });
+  const messagesFor = (j: { id: string; ask: string; state: "waiting_input" | "idle" }) =>
+    j.id === "thr_mcp_1"
       ? [
-          { entryId: 1, kind: "user" as const, at: 20_000, text: j.ask },
-          { entryId: 2, kind: "tool_call" as const, at: 20_001, callId: "call_mcp_1", tool: "propose_draft", text: "MCP Draft" },
-          { entryId: 3, kind: "approval" as const, at: 20_002, callId: "call_mcp_1", tool: "propose_draft", text: "Approve MCP Draft" },
-          ...(j.state === "done"
+          makeMsg(1, "user", [{ kind: "text", text: j.ask }], 20_000, j.id),
+          makeMsg(2, "bot", [{ kind: "tool", callId: "tc_1", tool: "propose_draft", status: "done", summary: "MCP Draft" }], 20_001, j.id),
+          makeMsg(
+            3,
+            "bot",
+            [
+              {
+                kind: "device_work",
+                workId: "dw_mcp_1",
+                connector: "pol",
+                action: "propose_draft",
+                summary: "Approve MCP Draft",
+                status: j.state === "idle" ? "submitted" : "pending",
+                payloadJson: '{"key":"m1"}',
+              },
+            ],
+            20_002,
+            j.id,
+          ),
+          ...(j.state === "idle"
             ? [
-                { entryId: 4, kind: "tool_result" as const, at: 20_003, callId: "call_mcp_1", tool: "propose_draft", text: "Approved" },
-                { entryId: 5, kind: "assistant" as const, at: 20_004, text: "Completed job." },
+                makeMsg(4, "system", [{ kind: "text", text: "Approved" }], 20_003, j.id),
+                makeMsg(5, "bot", [{ kind: "text", text: "Completed job." }], 20_004, j.id),
               ]
             : []),
         ]
       : [
-          { entryId: 1, kind: "user" as const, at: 20_010, text: j.ask },
-          { entryId: 2, kind: "assistant" as const, at: 20_011, text: "Completed job." },
+          makeMsg(1, "user", [{ kind: "text", text: j.ask }], 20_010, j.id),
+          makeMsg(2, "bot", [{ kind: "text", text: "Completed job." }], 20_011, j.id),
         ];
-  const sliceJobEntries = (
-    j: { id: string; ask: string; state: "waiting_approval" | "done" },
-    args: { limit?: number | bigint; afterEntryId?: number | bigint; fromEntryId?: number | bigint },
+  const sliceJobMessages = (
+    j: { id: string; ask: string; state: "waiting_input" | "idle" },
+    args: { limit?: number | bigint; afterSeq?: number | bigint },
   ) => {
-    const all = entriesFor(j);
-    const max = Math.max(1, Number(args.limit ?? 100));
-    if (args.afterEntryId !== undefined) {
-      const afterId = Number(args.afterEntryId);
-      const filtered = all.filter((e) => e.entryId > afterId);
+    const all = messagesFor(j);
+    const max = Math.max(0, Number(args.limit ?? 100));
+    if (args.afterSeq !== undefined) {
+      const afterId = Number(args.afterSeq);
+      const filtered = all.filter((m) => m.seq > afterId);
       return {
-        entries: filtered.slice(0, max),
-        hasMoreBefore: all.some((e) => e.entryId <= afterId),
+        messages: filtered.slice(0, max),
+        hasMoreBefore: all.some((m) => m.seq <= afterId),
         hasMoreAfter: filtered.length > max,
       };
     }
-    const from = args.fromEntryId !== undefined ? Number(args.fromEntryId) : undefined;
-    const filtered = from !== undefined ? all.filter((e) => e.entryId >= from) : all;
-    const window = from !== undefined ? filtered.slice(0, max) : filtered.slice(-max);
+    const window = max === 0 ? [] : all.slice(-max);
     return {
-      entries: window,
-      hasMoreBefore: from !== undefined ? all.some((e) => e.entryId < from) : all.length > max,
-      hasMoreAfter: from !== undefined ? filtered.length > max : false,
+      messages: window,
+      hasMoreBefore: all.length > window.length,
+      hasMoreAfter: false,
     };
   };
-  const buildMcpView = (args: { job: string; limit?: number | bigint; fromEntryId?: number | bigint }) => {
-    const j = jobs.get(args.job);
-    if (!j) throw new SvcFailure("none", "no such job");
-    const sliced = sliceJobEntries(j, args);
+  const summaryOf = (j: { id: string; ask: string; state: "waiting_input" | "idle" }, idx = 0) => ({
+    threadId: j.id,
+    botId: "demos",
+    ownerDid: ALICE,
+    title: j.ask,
+    state: j.state,
+    tokens: 60,
+    artifactCount: 0,
+    createdAt: 20_000 + idx,
+    updatedAt: 20_010 - idx,
+  });
+  const buildMcpSubscribe = (args: { threadId: string; limit?: number | bigint; afterSeq?: number | bigint }) => {
+    const j = jobs.get(args.threadId);
+    if (!j) throw new SvcFailure("none", "no such thread");
+    const sliced = sliceJobMessages(j, args);
     return {
-      job: j.id,
-      revision: j.state === "done" ? 2 : 1,
-      meta: {
-        state: j.state,
-        owner: ALICE,
-        bot: "demos",
-        role: "general" as const,
-        steps: 1,
-        tokens: 60,
-        createdAt: 20_000,
-        updatedAt: 20_004,
-        ...(j.state === "done" ? { text: "Completed job." } : {}),
-      },
-      entries: sliced.entries,
-      hasMoreBefore: sliced.hasMoreBefore,
-      ...(sliced.hasMoreAfter ? { hasMoreAfter: true } : {}),
-      ...(j.state === "waiting_approval" ? { pending: { callId: "call_mcp_1", tool: "propose_draft", input: '{"key":"m1"}' } } : {}),
+      threadId: j.id,
+      state: j.state,
+      cursor: messagesFor(j).at(-1)?.seq ?? 0,
+      messages: sliced.messages,
+      events: [],
+      thread: summaryOf(j),
     };
   };
   const mcpHandlers = new Proxy({} as Parameters<typeof createSvcProvider<typeof demosDescription>>[1], {
     get(_target, prop) {
-      if (prop === "start") {
-        return async (args: { ask: string }) => {
+      if (prop === "threads-send") {
+        return async (args: { text: string }) => {
           jobSeq += 1;
-          const id = `ag_mcp_${jobSeq}`;
-          const state = jobSeq === 1 ? ("waiting_approval" as const) : ("done" as const);
-          jobs.set(id, { id, ask: args.ask, state });
-          return { job: id, state, bot: "demos", owner: ALICE, role: "general" as const };
+          const id = `thr_mcp_${jobSeq}`;
+          const state = jobSeq === 1 ? ("waiting_input" as const) : ("idle" as const);
+          jobs.set(id, { id, ask: args.text, state });
+          return { threadId: id, state };
         };
       }
-      if (prop === "view") {
-        return async (args: { job: string; limit?: number | bigint; fromEntryId?: number | bigint }) => buildMcpView(args);
-      }
-      if (prop === "entries") {
-        return async (args: { job: string; limit?: number | bigint; fromEntryId?: number | bigint }) => {
-          const j = jobs.get(args.job);
-          if (!j) throw new SvcFailure("none", "no such job");
-          return { job: j.id, ...sliceJobEntries(j, args) };
+      if (prop === "threads-get") {
+        return async (args: { threadId: string; limit?: number | bigint; afterSeq?: number | bigint }) => {
+          const j = jobs.get(args.threadId);
+          if (!j) throw new SvcFailure("none", "no such thread");
+          const sliced = sliceJobMessages(j, args);
+          return {
+            thread: summaryOf(j),
+            messages: sliced.messages,
+            cursor: messagesFor(j).at(-1)?.seq ?? 0,
+            hasMoreBefore: sliced.hasMoreBefore,
+            hasMoreAfter: sliced.hasMoreAfter,
+            queued: [],
+          };
         };
       }
-      if (prop === "approve") {
-        return async (args: { job: string }) => {
-          const j = jobs.get(args.job);
-          if (!j) throw new SvcFailure("none", "no such job");
-          j.state = "done";
-          return { job: j.id, state: "done" as const };
+      if (prop === "threads-subscribe") {
+        return async (args: { threadId: string; limit?: number | bigint; afterSeq?: number | bigint }) => buildMcpSubscribe(args);
+      }
+      if (prop === "devices-submit") {
+        return async (args: { workId: string }) => {
+          const j = jobs.get("thr_mcp_1");
+          if (!j) throw new SvcFailure("none", "no such thread");
+          j.state = "idle";
+          return {
+            item: {
+              workId: args.workId,
+              threadId: j.id,
+              botId: "demos",
+              connector: "pol",
+              action: "propose_draft",
+              summary: "Approve MCP Draft",
+              payloadJson: '{"key":"m1"}',
+              status: "submitted",
+              createdAt: 20_002,
+              updatedAt: 20_003,
+            },
+          };
         };
       }
-      if (prop === "list") {
+      if (prop === "threads-list") {
         return async () => ({
-          jobs: [...jobs.values()].reverse().map((j, idx) => ({
-            job: j.id,
-            bot: "demos",
-            owner: ALICE,
-            role: "general" as const,
-            state: j.state,
-            ask: j.ask,
-            steps: 1,
-            tokens: 60,
-            createdAt: 20_000 + idx,
-            updatedAt: 20_010 - idx,
-          })),
+          threads: [...jobs.values()].reverse().map((j, idx) => summaryOf(j, idx)),
         });
       }
       return async () => ({});
@@ -532,8 +565,8 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     },
   });
   const provider = createSvcProvider(demosDescription, mcpHandlers, (asker) => asker === ALICE, undefined, {
-    async *view(args) {
-      yield buildMcpView(args);
+    async *"threads-subscribe"(args) {
+      yield buildMcpSubscribe(args);
     },
   });
 
@@ -603,7 +636,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
         : path.startsWith("zu-svc/")
           ? await svcCall.handle(webReq, path.slice("zu-svc/".length), { services, keys, nonces })
           : new Response("not found", { status: 404 });
-    if (path === "zu-svc/demos/view" && webReq.headers.get("accept") === "text/event-stream") {
+    if (path === "zu-svc/demos/threads-subscribe" && webReq.headers.get("accept") === "text/event-stream") {
       watchResponses.push(response.headers.get("content-type")?.split(";")[0] ?? "");
     }
     res.statusCode = response.status;
@@ -681,7 +714,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     });
     expect(job1Start.result?.isError).toBe(false);
     const job1 = dataOf<{ job: string }>(job1Start).job;
-    expect(job1).toMatch(/^ag_/);
+    expect(job1).toMatch(/^thr_mcp_/);
 
     const watched1 = await client.request<ToolCallRpcResult>("tools/call", {
       name: "host-agent.watch",
@@ -691,15 +724,15 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     const watched1Data = dataOf<{ state: string; pending?: { callId: string }; entries: Array<{ entryId: number; kind: string }> }>(
       watched1,
     );
-    expect(watched1Data.state).toBe("waiting_approval");
-    expect(watched1Data.pending?.callId).toBe("call_mcp_1");
+    expect(watched1Data.state).toBe("waiting_input");
+    expect(watched1Data.pending?.callId).toBe("dw_mcp_1");
     expect(watched1Data.entries.length).toBeGreaterThan(0);
     const cursorBeforeApproval = watched1Data.entries.at(-1)?.entryId ?? 0;
     expect(cursorBeforeApproval).toBeGreaterThan(0);
 
     const approved1 = await client.request<ToolCallRpcResult>("tools/call", {
       name: "host-agent.approve",
-      arguments: { host, keyFile, job: job1, callId: "call_mcp_1", allow: true },
+      arguments: { host, keyFile, job: job1, callId: "dw_mcp_1", allow: true },
     });
     expect(approved1.result?.isError).toBe(false);
 
@@ -709,7 +742,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     });
     expect(watchedDone.result?.isError).toBe(false);
     const watchedDoneData = dataOf<{ state: string; text: string; entries: Array<{ entryId: number; kind: string }> }>(watchedDone);
-    expect(watchedDoneData.state).toBe("done");
+    expect(watchedDoneData.state).toBe("idle");
     expect(watchedDoneData.text).toBe("Completed job.");
     expect(watchedDoneData.entries.length).toBeGreaterThan(0);
     expect(watchedDoneData.entries[0]?.entryId).toBeGreaterThan(cursorBeforeApproval);
@@ -725,7 +758,7 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
       entries: Array<{ entryId: number }>;
       nextCursor?: string;
     }>(getPage1);
-    expect(getPage1Data.state).toBe("done");
+    expect(getPage1Data.state).toBe("idle");
     expect(getPage1Data.entries).toHaveLength(2);
     expect(typeof getPage1Data.nextCursor).toBe("string");
 
@@ -752,7 +785,8 @@ test("MCP executes svc.{list,describe,call} and host-agent.{start,watch,approve,
     expect(watched2.result?.isError).toBe(false);
 
     expect(watchResponses).toEqual(["text/event-stream", "text/event-stream", "text/event-stream"]);
-    expect(agentPaths.includes("zu-svc/demos/entries")).toBe(true);
+    expect(agentPaths.includes("zu-svc/demos/threads-get")).toBe(true);
+    expect(agentPaths.includes("zu-svc/demos/entries")).toBe(false);
     expect(agentPaths.includes("zu-svc/demos/get")).toBe(false);
 
     const listPage1 = await client.request<ToolCallRpcResult>("tools/call", {

@@ -5,8 +5,9 @@ import { projectCommittedChat } from "../src/chat.ts";
 import { createTurnCache, MAX_CACHED_ENTRIES_PER_CITY, MAX_CACHED_JOBS_PER_CITY, turnCacheDbName } from "../src/client/turn-cache.ts";
 import * as demosApp from "../src/index.ts";
 import type { CachedJobMeta, DemosModel, DemosTurnEntry } from "../src/model.ts";
-import type { RemoteAgentViewPayload } from "../src/remote.ts";
+import type { RemoteThreadSnapshot, RemoteThreadSubscribeSnapshot } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const CITY = "did:zu:city";
 const ADA = "did:zu:ada";
@@ -336,11 +337,25 @@ describe("0143 offline IndexedDB turn cache and ReliableOutbox requestId reconci
     }
   });
 
-  test("ReliableOutbox reconciles requestId via entry.requestId, queued.requestId, and agent/receipt returning entryId", async () => {
+  test("ReliableOutbox reconciles requestId via message.requestId, queued.requestId, and threads-get receipt lookup", async () => {
     const job = "reconcile-job-1";
+    let startRequestId = "";
     const sayRequestIds: string[] = [];
     let dropSay = false;
-    let watchPush: ((view: RemoteAgentViewPayload) => Promise<void> | void) | undefined;
+    let queuedPhase = false;
+    let watchPush: ((snap: RemoteThreadSubscribeSnapshot) => Promise<void> | void) | undefined;
+
+    const threadSummary = (state: "running" | "idle", tokens: number, updatedAt: number) => ({
+      threadId: job,
+      botId: "demos",
+      ownerDid: ADA,
+      title: "Initial ask",
+      state,
+      tokens,
+      artifactCount: 0,
+      createdAt: NOW,
+      updatedAt,
+    });
 
     const app = {
       ...demosApp,
@@ -353,7 +368,7 @@ describe("0143 offline IndexedDB turn cache and ReliableOutbox requestId reconci
             ...agent,
             watch(...args) {
               const [, , next] = args;
-              watchPush = next as (view: RemoteAgentViewPayload) => Promise<void> | void;
+              watchPush = next as (snap: RemoteThreadSubscribeSnapshot) => Promise<void> | void;
               return () => {};
             },
           },
@@ -368,67 +383,98 @@ describe("0143 offline IndexedDB turn cache and ReliableOutbox requestId reconci
       now: NOW,
       services: {
         demos: async (call, input): Promise<ValueMap> => {
-          if (call === "state") return { key: "ok" };
-          if (call === "start") return { job, bot: "demos", owner: ADA, role: "general", state: "running" };
-          if (call === "say") {
+          if (call === "settings-get") return { key: "ok" };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-list") return { bots: [] };
+          if (call === "routines-list") return { routines: [] };
+          if (call === "memory-list") return { memories: [] };
+          if (call === "threads-send") {
             const reqId = String(input.requestId ?? "");
-            sayRequestIds.push(reqId);
-            if (dropSay) {
-              dropSay = false;
-              throw Object.assign(new Error("agent/say: lost HTTP response"), { word: "timeout", status: 504 });
+            if (input.threadId === job) {
+              sayRequestIds.push(reqId);
+              if (dropSay) {
+                dropSay = false;
+                throw Object.assign(new Error("demos/threads-send: lost HTTP response"), { word: "timeout", status: 504 });
+              }
+            } else {
+              startRequestId = reqId;
             }
-            return { job, state: "running" };
+            return { threadId: job, state: "running" };
           }
-          if (call === "receipt") {
-            const reqId = String(input.requestId ?? "");
-            if (reqId && reqId === sayRequestIds[1]) {
-              return { found: true, operation: "say", job, state: "done", entryId: 5 };
+          if (call === "threads-get") {
+            if (queuedPhase) {
+              const queuedSnap: RemoteThreadSnapshot = {
+                thread: threadSummary("running", 8, NOW + 20),
+                messages: [
+                  makeWireMessage({
+                    threadId: job,
+                    seq: 1,
+                    role: "user",
+                    at: NOW,
+                    requestId: startRequestId,
+                    blocks: [{ kind: "text", text: "Initial ask" }],
+                  }),
+                ],
+                cursor: 1,
+                hasMoreBefore: false,
+                live: { phase: "thinking" },
+                queued: [
+                  {
+                    dispatchId: "disp_101",
+                    requestId: sayRequestIds[0] ?? "",
+                    triggerKind: "user",
+                    mode: "steer",
+                    text: "Queued then committed",
+                    createdAt: NOW + 20,
+                  },
+                ],
+              };
+              return queuedSnap as unknown as ValueMap;
             }
-            return { found: false };
-          }
-          if (call === "view") {
-            return {
-              job,
-              conversationId: 9,
-              revision: 5,
-              meta: {
-                state: "done",
-                owner: ADA,
-                bot: "demos",
-                role: "general",
-                ask: "Initial ask",
-                text: "Recovered via receipt entryId.",
-                steps: 2,
-                tokens: 30,
-                createdAt: NOW,
-                updatedAt: NOW + 500,
-              },
-              entries: [
-                { entryId: 1, kind: "user", at: NOW, text: "Initial ask", data: JSON.stringify({ inChat: true }) },
-                { entryId: 2, kind: "assistant", at: NOW + 100, mode: "final", text: "First reply" },
-                {
-                  entryId: 3,
-                  kind: "user",
+            const recoveredSnap: RemoteThreadSnapshot = {
+              thread: threadSummary("idle", 30, NOW + 500),
+              messages: [
+                makeWireMessage({
+                  threadId: job,
+                  seq: 1,
+                  role: "user",
+                  at: NOW,
+                  requestId: startRequestId,
+                  blocks: [{ kind: "text", text: "Initial ask" }],
+                }),
+                makeWireMessage({ threadId: job, seq: 2, role: "bot", at: NOW + 100, blocks: [{ kind: "text", text: "First reply" }] }),
+                makeWireMessage({
+                  threadId: job,
+                  seq: 3,
+                  role: "user",
                   at: NOW + 200,
                   requestId: sayRequestIds[0] ?? "",
-                  text: "Queued then committed",
-                  data: JSON.stringify({ inChat: true }),
-                },
-                { entryId: 4, kind: "assistant", at: NOW + 300, mode: "final", text: "Second reply" },
-                {
-                  entryId: 5,
-                  kind: "user",
+                  blocks: [{ kind: "text", text: "Queued then committed" }],
+                }),
+                makeWireMessage({ threadId: job, seq: 4, role: "bot", at: NOW + 300, blocks: [{ kind: "text", text: "Second reply" }] }),
+                makeWireMessage({
+                  threadId: job,
+                  seq: 5,
+                  role: "user",
                   at: NOW + 400,
                   requestId: sayRequestIds[1] ?? "",
-                  text: "Lost say recovered by receipt",
-                  data: JSON.stringify({ inChat: true }),
-                },
-                { entryId: 6, kind: "assistant", at: NOW + 500, mode: "final", text: "Recovered via receipt entryId." },
+                  blocks: [{ kind: "text", text: "Lost say recovered by receipt" }],
+                }),
+                makeWireMessage({
+                  threadId: job,
+                  seq: 6,
+                  role: "bot",
+                  at: NOW + 500,
+                  blocks: [{ kind: "text", text: "Recovered via threads-get requestId." }],
+                }),
               ],
+              cursor: 6,
               hasMoreBefore: false,
+              queued: [],
             };
+            return recoveredSnap as unknown as ValueMap;
           }
-          return { jobs: [], bots: [], memories: [], routines: [], channels: [] };
+          return {};
         },
       },
     });
@@ -439,79 +485,52 @@ describe("0143 offline IndexedDB turn cache and ReliableOutbox requestId reconci
       await vi.waitFor(() => expect(watchPush).toBeDefined());
 
       await watchPush?.({
-        job,
-        conversationId: 9,
-        revision: 1,
-        meta: {
-          state: "running",
-          owner: ADA,
-          bot: "demos",
-          role: "general",
-          ask: "Initial ask",
-          steps: 1,
-          tokens: 5,
-          createdAt: NOW,
-          updatedAt: NOW + 10,
-        },
-        entries: [{ entryId: 1, kind: "user", at: NOW, text: "Initial ask", data: JSON.stringify({ inChat: true }) }],
-        hasMoreBefore: false,
+        threadId: job,
+        state: "running",
+        cursor: 1,
+        thread: threadSummary("running", 5, NOW + 10),
+        messages: [
+          makeWireMessage({
+            threadId: job,
+            seq: 1,
+            role: "user",
+            at: NOW,
+            requestId: startRequestId,
+            blocks: [{ kind: "text", text: "Initial ask" }],
+          }),
+        ],
+        events: [],
         live: { phase: "thinking" },
       });
 
       expect((await model.commands.steer.run({ job, text: "Queued then committed" })).ok).toBe(true);
       const firstReqId = sayRequestIds[0];
       expect(firstReqId).toBeTruthy();
+      if (!firstReqId) throw new Error("Missing first requestId");
 
-      await watchPush?.({
-        job,
-        conversationId: 9,
-        revision: 2,
-        meta: {
-          state: "running",
-          owner: ADA,
-          bot: "demos",
-          role: "general",
-          ask: "Initial ask",
-          steps: 1,
-          tokens: 8,
-          createdAt: NOW,
-          updatedAt: NOW + 20,
-        },
-        entries: [],
-        hasMoreBefore: false,
-        live: { phase: "thinking" },
-        queued: [{ submissionId: 101, mode: "steer", requestId: firstReqId!, text: "Queued then committed" }],
-      });
+      queuedPhase = true;
+      expect((await model.commands.open.run({ job })).ok).toBe(true);
       expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined();
+      queuedPhase = false;
 
       await watchPush?.({
-        job,
-        conversationId: 9,
-        revision: 4,
-        meta: {
-          state: "running",
-          owner: ADA,
-          bot: "demos",
-          role: "general",
-          ask: "Initial ask",
-          steps: 2,
-          tokens: 16,
-          createdAt: NOW,
-          updatedAt: NOW + 300,
-        },
-        entries: [
-          { entryId: 2, kind: "assistant", at: NOW + 100, mode: "final", text: "First reply" },
-          {
-            entryId: 3,
-            kind: "user",
+        threadId: job,
+        state: "running",
+        cursor: 4,
+        thread: threadSummary("running", 16, NOW + 300),
+        messages: [
+          makeWireMessage({ threadId: job, seq: 2, role: "bot", at: NOW + 100, blocks: [{ kind: "text", text: "First reply" }] }),
+          makeWireMessage({
+            threadId: job,
+            seq: 3,
+            role: "user",
             at: NOW + 200,
-            requestId: firstReqId!,
-            text: "Queued then committed",
-            data: JSON.stringify({ inChat: true }),
-          },
-          { entryId: 4, kind: "assistant", at: NOW + 300, mode: "final", text: "Second reply" },
+            requestId: firstReqId,
+            blocks: [{ kind: "text", text: "Queued then committed" }],
+          }),
+          makeWireMessage({ threadId: job, seq: 4, role: "bot", at: NOW + 300, blocks: [{ kind: "text", text: "Second reply" }] }),
         ],
-        hasMoreBefore: false,
+        events: [],
         live: { phase: "thinking" },
       });
       expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined();
@@ -521,11 +540,12 @@ describe("0143 offline IndexedDB turn cache and ReliableOutbox requestId reconci
       expect(lost.ok).toBe(false);
       const unknownEntry = model.sources.state.getSnapshot().pendingSubmissions?.find((s) => s.delivery === "unknown");
       expect(unknownEntry?.requestId).toBe(sayRequestIds[1]);
+      if (!unknownEntry) throw new Error("Missing unknown submission");
 
-      const retried = await model.retrySubmission?.(unknownEntry!.requestId);
+      const retried = await model.retrySubmission?.(unknownEntry.requestId);
       expect(retried?.ok).toBe(true);
       expect(sayRequestIds).toHaveLength(2);
-      expect(model.sources.state.getSnapshot().active?.text).toBe("Recovered via receipt entryId.");
+      expect(model.sources.state.getSnapshot().active?.text).toBe("Recovered via threads-get requestId.");
       expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined();
     } finally {
       device.dispose();

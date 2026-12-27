@@ -104,4 +104,85 @@ describe("what the assistant uses", () => {
     await ask(request("did:zu:bob", "did:zu:bob"), async () => answer(0, { stopReason: "aborted" }));
     expect(meter.used("did:zu:bob")).toBeGreaterThan(0);
   });
+
+  it("records reasoning tokens, cache read/write totals, and marks pi-ai catalog fallback as catalog rather than provider", async () => {
+    const { meter, ai, ask } = setup({ perPerson: 50_000 });
+    await ask(request("did:zu:alice", "did:zu:alice"), async () =>
+      answer(1_500, {
+        usage: {
+          input: 400,
+          output: 300,
+          cacheRead: 700,
+          cacheWrite: 100,
+          reasoning: 180,
+          totalTokens: 1_500,
+          cost: { input: 0.0004, output: 0.0009, cacheRead: 0.00007, cacheWrite: 0.00013, total: 0.0015 },
+        },
+      }),
+    );
+    expect(meter.used("did:zu:alice")).toBe(1_500);
+    const catalogEntry = ai.history("did:zu:alice").items[0];
+    expect(catalogEntry).toMatchObject({
+      source: "catalog",
+      cost: 1_500,
+      input: 1_200,
+      output: 300,
+      read: 700,
+      write: 100,
+      reasoning: 180,
+      estimated: true,
+    });
+
+    await ask(request("did:zu:bob", "did:zu:bob"), async () =>
+      answer(1_000, {
+        usage: {
+          input: 600,
+          output: 400,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 1_000,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.0025, totalFromProvider: true },
+        },
+      }),
+    );
+    const providerEntry = ai.history("did:zu:bob").items[0];
+    expect(providerEntry).toMatchObject({
+      source: "provider",
+      cost: 2_500,
+      estimated: false,
+    });
+  });
+
+  it("bills city public bots to the city ledger and forwards maxTokens caps into pre-request quotes", async () => {
+    const { meter, ai, ask } = setup({ perPerson: 50_000, perCity: 100_000 });
+    const req: ModelRequest = {
+      ...request(CITY, "did:zu:alice"),
+      provider: "deepseek",
+      model: "deepseek-flash",
+      maxTokens: 4_096,
+    };
+    await ask(req, async () =>
+      answer(0, {
+        usage: {
+          input: 500,
+          output: 200,
+          cacheRead: 800,
+          cacheWrite: 0,
+          reasoning: 120,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      }),
+    );
+    expect(meter.used(CITY)).toBe(1_500);
+    expect(meter.used("did:zu:alice")).toBe(0);
+    const cityEntry = ai.history(CITY).items[0];
+    expect(cityEntry).toMatchObject({
+      source: "catalog",
+      input: 1_300,
+      output: 200,
+      read: 800,
+      reasoning: 120,
+    });
+  });
 });

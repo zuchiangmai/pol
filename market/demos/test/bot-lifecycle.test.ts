@@ -1,5 +1,6 @@
 import { hashCommandInput } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
+import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import * as demos from "../src/index.ts";
 import { libraryKey } from "../src/library.ts";
@@ -7,7 +8,7 @@ import type { DemosModel } from "../src/model.ts";
 import { personalBotKey } from "../src/roster-sync.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { seedContent } from "./legacy-bot.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const me = "did:zu:writer";
 const other = "did:zu:editor";
@@ -97,42 +98,64 @@ test("a local deletion survives device reload and restoration returns to the sam
       city,
       roles: ["coordinator"],
       services: {
-        demos: adaptAgentView(async (call, args) => {
-          if (call === "state") return { key: "ok" };
-          if (call === "list") {
+        demos: async (call, args): Promise<ValueMap> => {
+          if (call === "settings-get") return { key: "ok" };
+          if (call === "threads-list") {
             return {
-              jobs: [
+              threads: [
                 {
-                  job: "reading-job",
-                  owner: me,
-                  bot: bot.id,
-                  role: "general",
-                  ask: "Create a reading list.",
-                  state: "done",
-                  steps: 1,
+                  threadId: "reading-job",
+                  ownerDid: me,
+                  botId: bot.id,
+                  title: "Create a reading list.",
+                  state: "idle",
                   tokens: 10,
+                  artifactCount: 0,
                   createdAt: 1,
                   updatedAt: 1,
                 },
               ],
             };
           }
-          if (call === "get" && args.job === "reading-job") {
+          if (call === "threads-get" && args.threadId === "reading-job") {
             return {
-              job: "reading-job",
-              owner: me,
-              bot: bot.id,
-              role: "general",
-              ask: "Create a reading list.",
-              state: "done",
-              text: "Here is the list.",
-              steps: 1,
-              tokens: 10,
-              events: [],
-            };
+              thread: {
+                threadId: "reading-job",
+                ownerDid: me,
+                botId: bot.id,
+                title: "Create a reading list.",
+                state: "idle",
+                tokens: 10,
+                artifactCount: 0,
+                createdAt: 1,
+                updatedAt: 2,
+              },
+              messages: [
+                makeWireMessage({
+                  threadId: "reading-job",
+                  seq: 1,
+                  role: "user",
+                  at: 1,
+                  blocks: [{ kind: "text", text: "Create a reading list." }],
+                }),
+                makeWireMessage({
+                  threadId: "reading-job",
+                  seq: 2,
+                  role: "bot",
+                  at: 2,
+                  blocks: [{ kind: "text", text: "Here is the list." }],
+                }),
+              ],
+              cursor: 2,
+              hasMoreBefore: false,
+              queued: [],
+            } as unknown as ValueMap;
           }
+          if (call === "bots-list") return { bots: [] };
+          if (call === "routines-list") return { routines: [] };
+          if (call === "memory-list") return { memories: [] };
           return {};
-        }),
+        },
       },
     },
   );
@@ -209,24 +232,21 @@ test("disconnecting Archive or Post and removing the Bot also check for rules en
     id: "rt_a",
     name: "Drafts",
     prompt: "*",
-    bot: "demos",
-    owner: me,
-    role: "general",
+    botId: "demos",
+    ownerDid: me,
     schedule,
-    triggerKind: "schedule",
-    plugins: ["archive", "post"],
     createdAt: 1,
     updatedAt: 1,
     enabled: false,
   };
-  dev.serve(
-    "demos",
-    adaptAgentView(async (call) => {
-      if (call === "routine-list") return { routines: [{ ...rule }] };
-      if (call === "list") return { jobs: [] };
-      return {};
-    }),
-  );
+  dev.serve("demos", async (call): Promise<ValueMap> => {
+    if (call === "settings-get") return { key: "ok" };
+    if (call === "routines-list") return { routines: [{ ...rule }] };
+    if (call === "threads-list") return { threads: [] };
+    if (call === "bots-list") return { bots: [] };
+    if (call === "memory-list") return { memories: [] };
+    return {};
+  });
   await dev.settle();
   const model = dev.model<DemosModel>("demos");
   const { saveBot, configure } = model.commands;
@@ -241,33 +261,36 @@ test("disconnecting Archive or Post and removing the Bot also check for rules en
 });
 
 test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot be removed", async (state) => {
+  const wireState = state === "waiting_approval" ? "waiting_input" : state;
   const dev = start(demos, {
     me,
     city,
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") {
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") {
           return {
-            jobs: [
+            threads: [
               {
-                job: "draft",
-                owner: me,
-                bot: "content",
-                role: "general",
-                ask: "Draft a note",
-                state,
-                steps: 0,
+                threadId: "draft",
+                ownerDid: me,
+                botId: "content",
+                title: "Draft a note",
+                state: wireState,
                 tokens: 0,
+                artifactCount: 0,
                 createdAt: 1,
                 updatedAt: 1,
               },
             ],
           };
         }
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
         return {};
-      }),
+      },
     },
   });
   const model = dev.model<DemosModel>("demos");
@@ -281,17 +304,18 @@ test.each(["running", "queued", "waiting_approval"])("a Bot with %s work cannot 
 test("stale requests never start a job for a deleted Bot or silently fall back to another Bot", async () => {
   const dev = start(demos, { me, city, roles: ["coordinator"] });
   const starts: string[] = [];
-  dev.serve(
-    "demos",
-    adaptAgentView(async (call, input) => {
-      if (call === "start") {
-        starts.push(String(input.bot));
-        throw new Error("Unexpected dispatch");
-      }
-      if (call === "list") return { jobs: [] };
-      return {};
-    }),
-  );
+  dev.serve("demos", async (call, input): Promise<ValueMap> => {
+    if (call === "settings-get") return { key: "ok" };
+    if (call === "threads-send") {
+      starts.push(String(input.bot));
+      throw new Error("Unexpected dispatch");
+    }
+    if (call === "threads-list") return { threads: [] };
+    if (call === "bots-list") return { bots: [] };
+    if (call === "routines-list") return { routines: [] };
+    if (call === "memory-list") return { memories: [] };
+    return {};
+  });
   try {
     await dev.settle();
     const model = dev.model<DemosModel>("demos");
@@ -457,22 +481,29 @@ test("legacy device personalBotKey(pol), sidebar prefs, stars, short-texts, and 
       city,
       roles: ["coordinator"],
       services: {
-        demos: adaptAgentView(async (method) => {
-          if (method === "state") return { key: "ok", shortTexts: true };
-          if (method === "roster-read") {
+        demos: async (method, args): Promise<ValueMap> => {
+          if (method === "settings-get") {
             return {
-              revision: "r1",
-              state: JSON.stringify({ main: "pol", groups: { pol: "Primary" }, bots: [] }),
+              key: "ok",
+              shortTexts: true,
+              rosterRevision: "r1",
+              rosterState: JSON.stringify({ main: "pol", groups: { pol: "Primary" }, bots: [] }),
+            };
+          }
+          if (method === "settings-save") {
+            return {
+              key: "ok",
+              rosterRevision: "r2",
+              rosterState: String(args.rosterState ?? ""),
               conflict: false,
             };
           }
-          if (method === "roster-save") return { revision: "r2", state: "", conflict: false };
-          if (method === "list") return { jobs: [] };
-          if (method === "bots-status") return { bots: [] };
-          if (method === "routine-list") return { routines: [] };
+          if (method === "threads-list") return { threads: [] };
+          if (method === "bots-list") return { bots: [] };
+          if (method === "routines-list") return { routines: [] };
           if (method === "memory-list") return { memories: [] };
           return {};
-        }),
+        },
       },
     },
   );

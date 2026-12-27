@@ -1,6 +1,6 @@
 import { apply, decoder, type JsonValue } from "@earendil-works/chord/delta";
 import { SseDecoder } from "@earendil-works/pi-ai/utils/sse";
-import { description as agentDescription } from "@pol/contract/svc/demos";
+import { description as demosDescription } from "@pol/contract/svc/demos";
 import {
   type Args,
   argsOf,
@@ -20,11 +20,12 @@ import {
 } from "@pol/zu";
 import { ServiceError, wordOfStatus } from "./link-error.ts";
 
-type ViewSnapshot = Ret<typeof agentDescription, "view">;
+type ThreadSubscribeSnapshot = Ret<typeof demosDescription, "threads-subscribe">;
 const FRAME_LIMIT = 48 * 1024 * 1024;
 
 function snapshotState(snapshot: ValueMap): unknown {
   if (typeof snapshot.state === "string") return snapshot.state;
+  if (isValueMap(snapshot.thread) && typeof snapshot.thread.state === "string") return snapshot.thread.state;
   return isValueMap(snapshot.meta) ? snapshot.meta.state : undefined;
 }
 
@@ -35,13 +36,28 @@ export type ServiceWatch = <T extends ValueMap = ValueMap>(
   end: (error?: Error) => void,
 ) => () => void;
 
-function hasJobField(output: FieldDescription): boolean {
-  return output.type === "map" && isValueMap(output.fields) && Object.hasOwn(output.fields, "job");
+type ExpectedWatchTarget =
+  | { readonly kind: "field"; readonly field: "threadId" | "job"; readonly value: string }
+  | { readonly kind: "thread"; readonly value: string };
+
+function expectedTarget(output: FieldDescription, args: ValueMap): ExpectedWatchTarget | undefined {
+  if (output.type !== "map" || !isValueMap(output.fields)) return undefined;
+  if (Object.hasOwn(output.fields, "threadId") && typeof args.threadId === "string") {
+    return { kind: "field", field: "threadId", value: args.threadId };
+  }
+  if (Object.hasOwn(output.fields, "thread") && typeof args.threadId === "string") {
+    return { kind: "thread", value: args.threadId };
+  }
+  if (Object.hasOwn(output.fields, "job") && typeof args.job === "string") {
+    return { kind: "field", field: "job", value: args.job };
+  }
+  return undefined;
 }
 
-function validFrame<T extends ValueMap>(value: unknown, output: FieldDescription, job: string | undefined): value is T {
+function validFrame<T extends ValueMap>(value: unknown, output: FieldDescription, target: ExpectedWatchTarget | undefined): value is T {
   if (!isValueMap(value)) return false;
-  if (job !== undefined && value.job !== job) return false;
+  if (target?.kind === "field" && value[target.field] !== target.value) return false;
+  if (target?.kind === "thread" && (!isValueMap(value.thread) || value.thread.threadId !== target.value)) return false;
   return !valueProblem(output, value, "output");
 }
 
@@ -55,7 +71,7 @@ async function consume<T extends ValueMap>(
   service: string,
   call: string,
   output: FieldDescription,
-  job: string | undefined,
+  target: ExpectedWatchTarget | undefined,
   next: (snapshot: T) => void | Promise<void>,
   stopAtApproval?: boolean,
 ): Promise<T> {
@@ -86,7 +102,7 @@ async function consume<T extends ValueMap>(
       if (done) {
         if (!single) throw failure(service, call, "offline");
         const current = decode(concatAll(single));
-        if (!validFrame<T>(current, output, job)) throw failure(service, call, "bad");
+        if (!validFrame<T>(current, output, target)) throw failure(service, call, "bad");
         await next(current);
         return current;
       }
@@ -102,7 +118,8 @@ async function consume<T extends ValueMap>(
         if (event.event === "end") {
           if (!last) throw failure(service, call, "offline");
           const state = snapshotState(last);
-          const open = state === "queued" || state === "running" || (!stopAtApproval && state === "waiting_approval");
+          const waitingApproval = state === "waiting_input" || state === "waiting_approval";
+          const open = state === "queued" || state === "running" || (!stopAtApproval && waitingApproval);
           if (open) throw failure(service, call, "offline");
           return last;
         }
@@ -114,9 +131,10 @@ async function consume<T extends ValueMap>(
         if (!Array.isArray(data) || data.length > 4096) throw failure(service, call, "bad");
         revision = apply<JsonValue>(revision, decoder().decode(data));
         const current = fromJson(revision);
-        if (!validFrame<T>(current, output, job)) throw failure(service, call, "bad");
+        if (!validFrame<T>(current, output, target)) throw failure(service, call, "bad");
         await next(current);
-        if (stopAtApproval && snapshotState(current) === "waiting_approval") return current;
+        const curState = snapshotState(current);
+        if (stopAtApproval && (curState === "waiting_input" || curState === "waiting_approval")) return current;
         last = current;
       }
     }
@@ -150,7 +168,7 @@ export async function streamServiceWatch<T extends ValueMap = ValueMap>(
   if (!Object.hasOwn(opts.description.calls, call)) throw failure(opts.service, call, "bad");
   if (valueProblem(argsOf(opts.description, call), args)) throw failure(opts.service, call, "bad");
   const output = retOf(opts.description, call);
-  const expectedJob = hasJobField(output) && typeof args.job === "string" ? args.job : undefined;
+  const target = expectedTarget(output, args);
   const body = encode(args).slice();
   const authorization = await opts.statement();
   if (!authorization) throw failure(opts.service, call, "auth", 401);
@@ -164,18 +182,24 @@ export async function streamServiceWatch<T extends ValueMap = ValueMap>(
     body,
     signal,
   });
-  return consume<T>(res, signal, opts.service, call, output, expectedJob, next, opts.stopAtApproval);
+  return consume<T>(res, signal, opts.service, call, output, target, next, opts.stopAtApproval);
 }
 
-export async function streamDemosView(
+export async function streamDemosThread(
   opts: WatchOptions,
-  args: Args<typeof agentDescription, "view">,
-  next: (snapshot: ViewSnapshot) => void | Promise<void>,
-): Promise<ViewSnapshot> {
-  return streamServiceWatch<ViewSnapshot>({ ...opts, service: "demos", description: agentDescription }, "view", args, next);
+  args: Args<typeof demosDescription, "threads-subscribe">,
+  next: (snapshot: ThreadSubscribeSnapshot) => void | Promise<void>,
+): Promise<ThreadSubscribeSnapshot> {
+  return streamServiceWatch<ThreadSubscribeSnapshot>(
+    { ...opts, service: "demos", description: demosDescription },
+    "threads-subscribe",
+    args,
+    next,
+  );
 }
 
-export const streamAgentView = streamDemosView;
+export const streamDemosView = streamDemosThread;
+export const streamAgentView = streamDemosThread;
 
 export function serviceWatchClient(service: string, description: Description, options: () => WatchOptions): ServiceWatch {
   return (call, input, next, end) => {
@@ -204,7 +228,7 @@ export function serviceWatchClient(service: string, description: Description, op
   };
 }
 
-export function demosWatch(options: () => WatchOptions, description: Description = agentDescription, service = "demos"): ServiceWatch {
+export function demosWatch(options: () => WatchOptions, description: Description = demosDescription, service = "demos"): ServiceWatch {
   return serviceWatchClient(service, description, options);
 }
 

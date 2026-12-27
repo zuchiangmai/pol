@@ -1,23 +1,31 @@
 import { failure, start } from "@pol/app-kit/testing";
+import type { DemosLiveStateWire, DemosThreadState } from "@pol/contract/svc/demos";
 import type { ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import type { RemoteAgentViewPayload } from "../src/remote.ts";
+import type { RemoteThreadSubscribeSnapshot, WireMessageLike } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { LIVE_THROTTLE_MS } from "../src/turn-store.ts";
-import { type TestAgentSnapshot, viewFromGet } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const city = "did:zu:city";
 const owner = "did:zu:owner";
 
-type Snapshot = TestAgentSnapshot;
+interface SubscribePush {
+  readonly state: DemosThreadState;
+  readonly cursor: number;
+  readonly messages?: readonly WireMessageLike[];
+  readonly live?: DemosLiveStateWire;
+  readonly tokens?: number;
+}
 
 interface WatchStream {
-  readonly after: number;
-  readonly job: string;
-  readonly next: (snapshot: Snapshot) => Promise<void> | void;
+  readonly afterSeq: number;
+  readonly afterEventSeq: number;
+  readonly threadId: string;
+  readonly next: (snap: SubscribePush) => Promise<void> | void;
   readonly end: (error?: Error) => void;
   closed: boolean;
 }
@@ -36,19 +44,42 @@ async function flushMicrotasks(): Promise<void> {
   for (let i = 0; i < 6; i++) await Promise.resolve();
 }
 
+function toSubSnap(threadId: string, push: SubscribePush): RemoteThreadSubscribeSnapshot {
+  return {
+    threadId,
+    state: push.state,
+    cursor: push.cursor,
+    messages: push.messages ?? [],
+    events: [],
+    ...(push.live ? { live: push.live } : {}),
+    thread: {
+      threadId,
+      botId: "demos",
+      ownerDid: owner,
+      title: "Chat",
+      state: push.state,
+      tokens: push.tokens ?? 8,
+      artifactCount: 0,
+      createdAt: 1,
+      updatedAt: Math.max(1, push.cursor),
+    },
+  };
+}
+
 test("dispatch and steer surface optimistic PendingSend in 0 ms without busy freeze, retain across job binding until committed user event lands, clear on outcome_unknown, and roll back on error", async () => {
   const streams: WatchStream[] = [];
-  let startHandler: (input: Record<string, unknown>) => Promise<ValueMap> = async (input) => ({
-    job: "chat-1",
-    bot: String(input.bot),
-    owner,
-    role: "general",
+  const capturedRequestIds: string[] = [];
+  let startHandler: (input: Record<string, unknown>) => Promise<ValueMap> = async () => ({
+    threadId: "chat-1",
     state: "running",
   });
   let sayHandler: (input: Record<string, unknown>) => Promise<ValueMap> = async (input) => ({
-    job: String(input.job),
+    threadId: String(input.threadId),
     state: "running",
   });
+  let latestThreadState: DemosThreadState = "running";
+  let latestCursor = 0;
+  let latestMessages: WireMessageLike[] = [];
   const apps = [
     {
       app: "events",
@@ -62,19 +93,30 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
     ...demos,
     apply(ctx: DemosCtx) {
       const agent = ctx["svc.demos"];
-      if (!agent) throw new Error("Missing agent service");
+      if (!agent) throw new Error("Missing demos service");
       demos.apply({
         ...ctx,
         "svc.demos": {
           ...agent,
           watch(...args) {
-            expect(args[0]).toBe("view");
-            if (args[0] !== "view") throw new Error(`Unexpected watch call ${args[0]}`);
+            expect(args[0]).toBe("threads-subscribe");
+            if (args[0] !== "threads-subscribe") throw new Error(`Unexpected watch call ${args[0]}`);
             const [, input, next, end] = args;
             const channel: WatchStream = {
-              after: Number(input.fromEntryId ?? 0),
-              job: input.job,
-              next: (snap) => (next as (view: RemoteAgentViewPayload) => Promise<void> | void)(viewFromGet(input.job, snap)),
+              afterSeq: Number(input.afterSeq ?? 0),
+              afterEventSeq: Number(input.afterEventSeq ?? 0),
+              threadId: input.threadId,
+              next: async (snap) => {
+                latestThreadState = snap.state;
+                latestCursor = Math.max(latestCursor, snap.cursor);
+                if (snap.messages?.length) {
+                  const bySeq = new Map(latestMessages.map((m) => [Number(m.seq), m]));
+                  for (const m of snap.messages) bySeq.set(Number(m.seq), m);
+                  latestMessages = [...bySeq.values()].sort((a, b) => Number(a.seq) - Number(b.seq));
+                }
+                await (next as (view: RemoteThreadSubscribeSnapshot) => Promise<void> | void)(toSubSnap(input.threadId, snap));
+                await flushMicrotasks();
+              },
               end,
               closed: false,
             };
@@ -105,10 +147,52 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
     },
     services: {
       async demos(call, input): Promise<ValueMap> {
-        if (call === "state") return { key: "ok" };
-        if (call === "start") return startHandler(input);
-        if (call === "say") return sayHandler(input);
-        return { jobs: [], bots: [], memories: [], routines: [], channels: [] };
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-create") {
+          return {
+            thread: {
+              threadId: "chat-new",
+              botId: String(input.bot ?? "demos"),
+              ownerDid: owner,
+              title: "",
+              state: "idle",
+              tokens: 0,
+              artifactCount: 0,
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          };
+        }
+        if (call === "threads-send") {
+          capturedRequestIds.push(String(input.requestId ?? ""));
+          if (input.threadId === "chat-1") return sayHandler(input);
+          return startHandler(input);
+        }
+        if (call === "threads-get") {
+          const afterSeq = Number(input.afterSeq ?? 0);
+          return {
+            thread: {
+              threadId: String(input.threadId),
+              botId: "demos",
+              ownerDid: owner,
+              title: "First prompt",
+              state: latestThreadState,
+              tokens: 20,
+              artifactCount: 0,
+              createdAt: 1,
+              updatedAt: Math.max(1, latestCursor),
+            },
+            messages: latestMessages.filter((m) => Number(m.seq) > afterSeq),
+            cursor: latestCursor,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
+        }
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
+        return {};
       },
     },
   });
@@ -143,23 +227,33 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   expect(firstStartResolved).toBe(false);
   expect(model.sources.state.getSnapshot().busy).toBe(false);
 
-  firstStart.resolve({ job: "chat-1", bot: "demos", owner, role: "general", state: "running" });
+  firstStart.resolve({ threadId: "chat-1", state: "running" });
   expect((await firstDispatch).ok).toBe(true);
+  const firstReqId = capturedRequestIds.at(-1) ?? "";
   await vi.waitFor(() => expect(streams.length).toBe(1));
   await streams[0]?.next({
-    job: "chat-1",
-    owner,
-    bot: "demos",
-    steps: 1,
+    state: "idle",
+    cursor: 2,
     tokens: 8,
-    state: "done",
-    text: "First answer",
-    events: [
-      { seq: 1, at: 1, kind: "user", data: '{"text":"First prompt","inChat":true}' },
-      { seq: 2, at: 2, kind: "done", data: '{"text":"First answer","verified":true}' },
+    messages: [
+      makeWireMessage({
+        threadId: "chat-1",
+        seq: 1,
+        role: "user",
+        at: 1,
+        requestId: firstReqId,
+        blocks: [{ kind: "text", text: "First prompt" }],
+      }),
+      makeWireMessage({
+        threadId: "chat-1",
+        seq: 2,
+        role: "bot",
+        at: 2,
+        blocks: [{ kind: "text", text: "First answer" }],
+      }),
     ],
   });
-  expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined();
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined());
 
   const continuedStart = deferred<ValueMap>();
   startHandler = () => continuedStart.promise;
@@ -174,38 +268,51 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   expect(snapBeforeSecondResolve.busy).toBe(false);
   expect(snapBeforeSecondResolve.pendingSubmissions?.[0]?.job).toBeUndefined();
 
-  continuedStart.resolve({ job: "chat-1", bot: "demos", owner, role: "general", state: "running" });
+  continuedStart.resolve({ threadId: "chat-1", state: "running" });
   expect((await secondDispatch).ok).toBe(true);
+  const secondReqId = capturedRequestIds.at(-1) ?? "";
 
   const snapAfterJobBound = model.sources.state.getSnapshot();
   expect(snapAfterJobBound.busy).toBe(false);
-  expect(snapAfterJobBound.pendingSubmissions).toMatchObject([{ bot: "demos", job: "chat-1", afterSeq: 2, text: "Continued prompt" }]);
+  expect(snapAfterJobBound.pendingSubmissions).toMatchObject([
+    { bot: "demos", job: "chat-1", afterSeq: 2, text: "Continued prompt", delivery: "accepted" },
+  ]);
 
   await vi.waitFor(() => expect(streams.length).toBe(2));
   await streams[1]?.next({
-    job: "chat-1",
-    owner,
-    bot: "demos",
-    steps: 2,
-    tokens: 16,
     state: "running",
-    events: [{ seq: 3, at: 3, kind: "user", data: '{"text":"Continued prompt","inChat":true}' }],
+    cursor: 3,
+    tokens: 16,
+    messages: [
+      makeWireMessage({
+        threadId: "chat-1",
+        seq: 3,
+        role: "user",
+        at: 3,
+        requestId: secondReqId,
+        blocks: [{ kind: "text", text: "Continued prompt" }],
+      }),
+    ],
   });
 
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined());
   const snapAfterCommittedUser = model.sources.state.getSnapshot();
-  expect(snapAfterCommittedUser.pendingSubmissions).toBeUndefined();
   const projected = projectChat(snapAfterCommittedUser.active, snapAfterCommittedUser.libraryTasks, { owner, bot: "demos" });
   expect(projected.rows.some((row) => row.turn.kind === "user" && row.turn.text === "Continued prompt")).toBe(true);
 
   await streams[1]?.next({
-    job: "chat-1",
-    owner,
-    bot: "demos",
-    steps: 2,
+    state: "idle",
+    cursor: 4,
     tokens: 20,
-    state: "done",
-    text: "Second answer",
-    events: [{ seq: 4, at: 4, kind: "done", data: '{"text":"Second answer","verified":true}' }],
+    messages: [
+      makeWireMessage({
+        threadId: "chat-1",
+        seq: 4,
+        role: "bot",
+        at: 4,
+        blocks: [{ kind: "text", text: "Second answer" }],
+      }),
+    ],
   });
 
   const steerGate = deferred<ValueMap>();
@@ -216,26 +323,36 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
       { bot: "demos", job: "chat-1", afterSeq: 4, text: "Follow-up question" },
     ]),
   );
-  steerGate.resolve({ job: "chat-1", state: "running" });
+  steerGate.resolve({ threadId: "chat-1", state: "running" });
   expect((await steerCall).ok).toBe(true);
+  const steerReqId = capturedRequestIds.at(-1) ?? "";
   expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([
     { bot: "demos", job: "chat-1", afterSeq: 4, text: "Follow-up question" },
   ]);
   await vi.waitFor(() => expect(streams.length).toBe(3));
   await streams[2]?.next({
-    job: "chat-1",
-    owner,
-    bot: "demos",
-    steps: 3,
+    state: "idle",
+    cursor: 6,
     tokens: 25,
-    state: "done",
-    text: "Third answer",
-    events: [
-      { seq: 5, at: 5, kind: "steer", data: '{"text":"Follow-up question","inChat":true}' },
-      { seq: 6, at: 6, kind: "done", data: '{"text":"Third answer","verified":true}' },
+    messages: [
+      makeWireMessage({
+        threadId: "chat-1",
+        seq: 5,
+        role: "user",
+        at: 5,
+        requestId: steerReqId,
+        blocks: [{ kind: "text", text: "Follow-up question" }],
+      }),
+      makeWireMessage({
+        threadId: "chat-1",
+        seq: 6,
+        role: "bot",
+        at: 6,
+        blocks: [{ kind: "text", text: "Third answer" }],
+      }),
     ],
   });
-  expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined();
+  await vi.waitFor(() => expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined());
 
   const refusedStart = deferred<ValueMap>();
   startHandler = () => refusedStart.promise;
@@ -243,7 +360,7 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   await vi.waitFor(() =>
     expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([{ bot: "demos", text: "Will fail start" }]),
   );
-  refusedStart.reject(failure("invalid", "agent/start answered 400: Invalid request", "agent", "start"));
+  refusedStart.reject(failure("invalid", "demos/threads-send answered 400: Invalid request", "demos", "threads-send"));
   expect((await failedDispatch).ok).toBe(false);
   expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined();
 
@@ -253,7 +370,7 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
   await vi.waitFor(() =>
     expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([{ bot: "demos", job: "chat-1", text: "Will fail say" }]),
   );
-  refusedSay.reject(failure("invalid", "agent/say answered 400: Invalid request", "agent", "say"));
+  refusedSay.reject(failure("invalid", "demos/threads-send answered 400: Invalid request", "demos", "threads-send"));
   expect((await failedSteer).ok).toBe(false);
   expect(model.sources.state.getSnapshot().pendingSubmissions).toBeUndefined();
 
@@ -265,12 +382,12 @@ test("dispatch and steer surface optimistic PendingSend in 0 ms without busy fre
       { bot: "demos", job: "chat-1", text: "Lost receipt turn" },
     ]),
   );
-  lostReceiptSay.reject(failure("timeout", "agent/say: lost HTTP response", "agent", "say"));
+  lostReceiptSay.reject(failure("timeout", "demos/threads-send: lost HTTP response", "demos", "threads-send"));
   const uncertainOut = await uncertainSteer;
   expect(uncertainOut.ok).toBe(false);
   if (!uncertainOut.ok) expect(uncertainOut.error.code).toBe("outcome_unknown");
   expect(model.sources.state.getSnapshot().pendingSubmissions).toMatchObject([
-    { operation: "agent.say", delivery: "unknown", text: "Lost receipt turn" },
+    { operation: "demos.send", delivery: "unknown", text: "Lost receipt turn" },
   ]);
 
   apps.length = 0;
@@ -288,10 +405,14 @@ test("saveMemory and saveRoutine update state optimistically before RPC completi
     roles: ["coordinator"],
     services: {
       async demos(call, input): Promise<ValueMap> {
-        if (call === "state") return { key: "ok" };
+        if (call === "settings-get") return { key: "ok" };
         if (call === "memory-save") return memoryHandler(input);
-        if (call === "routine-save") return routineHandler(input);
-        return { jobs: [], bots: [], memories: [], routines: [], channels: [] };
+        if (call === "routines-save") return routineHandler(input);
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
+        return {};
       },
     },
   });
@@ -350,15 +471,12 @@ test("saveMemory and saveRoutine update state optimistically before RPC completi
   rtSave1.resolve({
     routine: {
       id: "rt_srv_1",
-      bot: "demos",
-      owner,
-      role: "general",
+      botId: "demos",
+      ownerDid: owner,
       name: "Morning digest",
       prompt: "Summarize active proposals",
       enabled: true,
-      triggerKind: "schedule",
       schedule: "0 9 * * *",
-      plugins: [],
       createdAt: 10,
       updatedAt: 10,
     },
@@ -403,12 +521,15 @@ test("saveMemory and saveRoutine update state optimistically before RPC completi
 test("draftText-only streaming flushes token 1 immediately, coalesces burst deltas, and flushes immediately on committed events or completion", async () => {
   const streams: WatchStream[] = [];
   const batchWindows: Array<() => void> = [];
+  let currentState: DemosThreadState = "running";
+  let currentCursor = 0;
+  let currentMessages: WireMessageLike[] = [];
 
   const app = {
     ...demos,
     apply(ctx: DemosCtx) {
       const agent = ctx["svc.demos"];
-      if (!agent) throw new Error("Missing agent service");
+      if (!agent) throw new Error("Missing demos service");
       demos.apply({
         ...ctx,
         clock: {
@@ -425,13 +546,24 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
         "svc.demos": {
           ...agent,
           watch(...args) {
-            expect(args[0]).toBe("view");
-            if (args[0] !== "view") throw new Error(`Unexpected watch call ${args[0]}`);
+            expect(args[0]).toBe("threads-subscribe");
+            if (args[0] !== "threads-subscribe") throw new Error(`Unexpected watch call ${args[0]}`);
             const [, input, next, end] = args;
             const channel: WatchStream = {
-              after: Number(input.fromEntryId ?? 0),
-              job: input.job,
-              next: (snap) => (next as (view: RemoteAgentViewPayload) => Promise<void> | void)(viewFromGet(input.job, snap)),
+              afterSeq: Number(input.afterSeq ?? 0),
+              afterEventSeq: Number(input.afterEventSeq ?? 0),
+              threadId: input.threadId,
+              next: async (snap) => {
+                currentState = snap.state;
+                currentCursor = Math.max(currentCursor, snap.cursor);
+                if (snap.messages?.length) {
+                  const bySeq = new Map(currentMessages.map((m) => [Number(m.seq), m]));
+                  for (const m of snap.messages) bySeq.set(Number(m.seq), m);
+                  currentMessages = [...bySeq.values()].sort((a, b) => Number(a.seq) - Number(b.seq));
+                }
+                await (next as (view: RemoteThreadSubscribeSnapshot) => Promise<void> | void)(toSubSnap(input.threadId, snap));
+                await flushMicrotasks();
+              },
               end,
               closed: false,
             };
@@ -451,9 +583,33 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
     roles: ["coordinator"],
     services: {
       async demos(call, input): Promise<ValueMap> {
-        if (call === "state") return { key: "ok" };
-        if (call === "start") return { job: "stream-1", bot: String(input.bot), owner, role: "general", state: "running" };
-        return { jobs: [], bots: [], memories: [], routines: [], channels: [] };
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-send") return { threadId: "stream-1", state: "running" };
+        if (call === "threads-get") {
+          const afterSeq = Number(input.afterSeq ?? 0);
+          return {
+            thread: {
+              threadId: "stream-1",
+              botId: "demos",
+              ownerDid: owner,
+              title: "Stream test",
+              state: currentState,
+              tokens: 5,
+              artifactCount: 0,
+              createdAt: 1,
+              updatedAt: Math.max(1, currentCursor),
+            },
+            messages: currentMessages.filter((m) => Number(m.seq) > afterSeq),
+            cursor: currentCursor,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
+        }
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
+        return {};
       },
     },
   });
@@ -466,19 +622,10 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
   const channel = streams[0];
   if (!channel) throw new Error("Missing watch channel");
 
-  const baseFrame: Snapshot = {
-    job: "stream-1",
-    owner,
-    bot: "demos",
-    steps: 1,
-    tokens: 5,
-    state: "running",
-    events: [],
-  };
-
   await channel.next({
-    ...baseFrame,
-    events: [{ seq: 1, at: 1, kind: "user", data: '{"text":"Stream test","inChat":true}' }],
+    state: "running",
+    cursor: 1,
+    messages: [makeWireMessage({ threadId: "stream-1", seq: 1, role: "user", at: 1, blocks: [{ kind: "text", text: "Stream test" }] })],
   });
 
   let activeTransitions = 0;
@@ -500,15 +647,15 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
   });
   onTestFinished(unsubLive);
 
-  await channel.next({ ...baseFrame, draftText: "Token 1" });
+  await channel.next({ state: "running", cursor: 1, live: { phase: "streaming", text: "Token 1" } });
   expect(liveSource.getSnapshot().get("stream-1")?.rawText).toBe("Token 1");
   expect(liveTransitions).toBe(1);
   expect(activeTransitions).toBe(0);
   expect(batchWindows.length).toBe(1);
 
-  await channel.next({ ...baseFrame, draftText: "Token 1 Token 2" });
-  await channel.next({ ...baseFrame, draftText: "Token 1 Token 2 Token 3" });
-  await channel.next({ ...baseFrame, draftText: "Token 1 Token 2 Token 3 Token 4" });
+  await channel.next({ state: "running", cursor: 1, live: { phase: "streaming", text: "Token 1 Token 2" } });
+  await channel.next({ state: "running", cursor: 1, live: { phase: "streaming", text: "Token 1 Token 2 Token 3" } });
+  await channel.next({ state: "running", cursor: 1, live: { phase: "streaming", text: "Token 1 Token 2 Token 3 Token 4" } });
   expect(liveTransitions).toBe(1);
   expect(activeTransitions).toBe(0);
   expect(liveSource.getSnapshot().get("stream-1")?.rawText).toBe("Token 1");
@@ -519,13 +666,22 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
   expect(activeTransitions).toBe(0);
   expect(batchWindows.length).toBe(1);
 
-  await channel.next({ ...baseFrame, draftText: "Token 1 Token 2 Token 3 Token 4 Token 5" });
+  await channel.next({ state: "running", cursor: 1, live: { phase: "streaming", text: "Token 1 Token 2 Token 3 Token 4 Token 5" } });
   expect(liveTransitions).toBe(2);
 
   await channel.next({
-    ...baseFrame,
-    draftText: "Token 1 Token 2 Token 3 Token 4 Token 5",
-    events: [{ seq: 2, at: 2, kind: "tool_call", data: '{"callId":"c1","tool":"web_search","input":{"query":"zuzalu"}}' }],
+    state: "running",
+    cursor: 2,
+    live: { phase: "streaming", text: "Token 1 Token 2 Token 3 Token 4 Token 5" },
+    messages: [
+      makeWireMessage({
+        threadId: "stream-1",
+        seq: 2,
+        role: "bot",
+        at: 2,
+        blocks: [{ kind: "tool", callId: "c1", tool: "web_search", status: "done" }],
+      }),
+    ],
   });
   expect(activeTransitions).toBe(1);
   expect(model.sources.state.getSnapshot().active?.entries?.map((e) => e.entryId)).toEqual([1, 2]);
@@ -535,17 +691,24 @@ test("draftText-only streaming flushes token 1 immediately, coalesces burst delt
   await flushMicrotasks();
   expect(activeTransitions).toBe(1);
 
-  await channel.next({ ...baseFrame, draftText: "Post-tool token 1" });
+  await channel.next({ state: "running", cursor: 2, live: { phase: "streaming", text: "Post-tool token 1" } });
   expect(liveSource.getSnapshot().get("stream-1")?.rawText).toBe("Post-tool token 1");
-  await channel.next({ ...baseFrame, draftText: "Post-tool token 1 + 2" });
+  await channel.next({ state: "running", cursor: 2, live: { phase: "streaming", text: "Post-tool token 1 + 2" } });
   expect(liveSource.getSnapshot().get("stream-1")?.rawText).toBe("Post-tool token 1");
   expect(activeTransitions).toBe(1);
 
   await channel.next({
-    ...baseFrame,
-    state: "done",
-    text: "Final committed answer",
-    events: [{ seq: 3, at: 3, kind: "done", data: '{"text":"Final committed answer","verified":true}' }],
+    state: "idle",
+    cursor: 3,
+    messages: [
+      makeWireMessage({
+        threadId: "stream-1",
+        seq: 3,
+        role: "bot",
+        at: 3,
+        blocks: [{ kind: "text", text: "Final committed answer" }],
+      }),
+    ],
   });
   expect(activeTransitions).toBe(2);
   expect(model.sources.state.getSnapshot().active?.state).toBe("done");

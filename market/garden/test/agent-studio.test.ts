@@ -7,15 +7,27 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 8; i++) await new Promise<void>((r) => setTimeout(r, 0));
 };
 
-test("Garden reacts to services/changed and prefers async svc.agent over sync svc.ai for studio site generation", async () => {
+function botMsg(threadId: string, seq: number, text: string) {
+  return {
+    seq,
+    eventSeq: seq,
+    messageId: `msg_${threadId}_${seq}`,
+    threadId,
+    role: "bot",
+    createdAt: seq,
+    blocksJson: JSON.stringify([{ kind: "text", text }]),
+  };
+}
+
+test("Garden reacts to services/changed and prefers async svc.demos over sync svc.ai for studio site generation", async () => {
   const device = start(garden, { me: "did:zu:ada" });
   await settle();
   const model = device.model<GardenModel>("garden");
   expect(model.sources.garden.getSnapshot().aiAvailable).toBe(false);
 
   const agentCalls: string[] = [];
-  const viewInputs: unknown[] = [];
-  let viewCount = 0;
+  const getInputs: unknown[] = [];
+  let pollCount = 0;
   const studioJson = JSON.stringify({
     styleLabel: "Cloud Editorial",
     styleDna: "Warm serif editorial layout",
@@ -29,42 +41,45 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
 
   device.serve("demos", async (call, input) => {
     agentCalls.push(call);
-    if (call === "start") return { job: "ag_garden_1", state: "queued" };
-    if (call === "view") {
-      viewInputs.push(input);
-      viewCount++;
-      if (viewCount === 1) {
+    if (call === "threads-send") return { threadId: "thr_garden_1", state: "running" };
+    if (call === "threads-get") {
+      getInputs.push(input);
+      pollCount++;
+      if (pollCount === 1) {
         return {
-          job: "ag_garden_1",
-          revision: 1,
-          meta: {
+          thread: {
+            threadId: "thr_garden_1",
+            botId: "demos",
+            ownerDid: "did:zu:ada",
+            title: "Garden design",
             state: "running",
-            owner: "did:zu:ada",
-            role: "assistant",
-            steps: 1,
             tokens: 50,
+            artifactCount: 0,
             createdAt: 1,
             updatedAt: 2,
           },
-          entries: [],
+          messages: [],
+          cursor: 1,
           hasMoreBefore: false,
+          queued: [],
         };
       }
       return {
-        job: "ag_garden_1",
-        revision: 2,
-        meta: {
-          state: "done",
-          owner: "did:zu:ada",
-          role: "assistant",
-          steps: 2,
+        thread: {
+          threadId: "thr_garden_1",
+          botId: "demos",
+          ownerDid: "did:zu:ada",
+          title: "Garden design",
+          state: "idle",
           tokens: 200,
-          text: studioJson,
+          artifactCount: 0,
           createdAt: 1,
           updatedAt: 3,
         },
-        entries: [],
+        messages: [botMsg("thr_garden_1", 2, studioJson)],
+        cursor: 2,
         hasMoreBefore: false,
+        queued: [],
       };
     }
     return {};
@@ -77,12 +92,13 @@ test("Garden reacts to services/changed and prefers async svc.agent over sync sv
   expect(outcome.ok).toBe(true);
   await settle();
 
-  expect(agentCalls[0]).toBe("start");
-  expect(agentCalls.filter((c) => c === "view").length).toBeGreaterThanOrEqual(2);
-  expect(agentCalls).not.toContain("get");
-  expect(viewInputs).toEqual([
-    { job: "ag_garden_1", limit: 1 },
-    { job: "ag_garden_1", limit: 1 },
+  expect(agentCalls[0]).toBe("threads-send");
+  expect(agentCalls.filter((c) => c === "threads-get").length).toBeGreaterThanOrEqual(2);
+  expect(agentCalls).not.toContain("view");
+  expect(agentCalls).not.toContain("start");
+  expect(getInputs).toEqual([
+    { threadId: "thr_garden_1", limit: 1 },
+    { threadId: "thr_garden_1", limit: 1 },
   ]);
   const studio = model.sources.studio.getSnapshot();
   expect(studio.styleLabel).toBe("Cloud Editorial");
@@ -94,29 +110,30 @@ test("template generation uses the previous home and preserves local edits when 
   const model = device.model<GardenModel>("garden");
   const requests: string[] = [];
   device.serve("demos", async (call, input) => {
-    if (call === "start") {
+    if (call === "threads-send") {
       requests.push(JSON.stringify(input));
-      return { job: "style", state: "queued" };
+      return { threadId: "thr_style", state: "running" };
     }
-    if (call === "view") {
+    if (call === "threads-get") {
       if (requests.length === 2) await model.changeStudio((cur) => ({ ...cur, styleLabel: "Edited locally" }));
       const text =
         requests.length === 3 ? "Incomplete" : JSON.stringify({ homeTemplate: "<html><body><h1>First design</h1></body></html>" });
       return {
-        job: "style",
-        revision: requests.length,
-        meta: {
-          state: "done",
-          owner: "did:zu:owner",
-          role: "assistant",
-          steps: 1,
+        thread: {
+          threadId: "thr_style",
+          botId: "demos",
+          ownerDid: "did:zu:owner",
+          title: "Garden design",
+          state: "idle",
           tokens: 20,
-          text,
+          artifactCount: 0,
           createdAt: 1,
           updatedAt: 2,
         },
-        entries: [],
+        messages: [botMsg("thr_style", requests.length, text)],
+        cursor: requests.length,
         hasMoreBefore: false,
+        queued: [],
       };
     }
     return {};

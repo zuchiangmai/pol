@@ -8,113 +8,148 @@ import { createHostAgentCommands, runAgentCli } from "@pol/command/agent";
 import { description as demosDescription } from "@pol/contract/svc/demos";
 import { streamAgentView } from "@pol/device/agent-watch";
 import { Services, SvcFailure, svcCall, svcList } from "@pol/host";
+import { DemosServer } from "@pol/srv-demos";
 import { provider as createSvcProvider } from "@pol/svc-kit";
 import { decode, encode, NonceStore, randomSecretKey, secretKeySigner, toHex } from "@pol/zu";
 import { expect, onTestFinished, test } from "vitest";
+import { say, scripted } from "../../../packages/srv-demos/test/support.ts";
 
 const CITY = "did:zu:cccccccccccccccccccccccc";
 const ALICE = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 
-test("pol host-agent CLI drives start, watch, approve, and list over authenticated zu-svc HTTP", async () => {
+function msg(seq: number, role: "user" | "bot" | "system", blocks: unknown[], createdAt: number, threadId = "thr_cli_1") {
+  return {
+    seq,
+    eventSeq: seq,
+    messageId: `msg_${seq}`,
+    threadId,
+    role,
+    blocksJson: JSON.stringify(blocks),
+    createdAt,
+  };
+}
+
+test("pol host-agent CLI drives threads-send, threads-subscribe, devices-submit, threads-get, and threads-list over zu-svc HTTP", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pol-cli-agent-"));
   const secret = randomSecretKey();
   const signer = secretKeySigner(secret);
   const keyFile = join(dir, "alice.json");
   writeFileSync(keyFile, JSON.stringify({ did: ALICE, secret: toHex(secret) }));
 
-  let jobState: "waiting_approval" | "done" = "waiting_approval";
-  const jobId = "ag_cli_1";
-  const allEntries = () => [
-    { entryId: 1, kind: "user" as const, at: 20_000, text: "Draft a CLI note" },
-    { entryId: 2, kind: "tool_call" as const, at: 20_001, callId: "call_1", tool: "propose_draft", text: "CLI Draft" },
-    { entryId: 3, kind: "approval" as const, at: 20_002, callId: "call_1", tool: "propose_draft", text: "Approve CLI Draft" },
-    ...(jobState === "done"
+  let threadState: "waiting_input" | "idle" = "waiting_input";
+  const threadId = "thr_cli_1";
+  const allMessages = () => [
+    msg(1, "user", [{ kind: "text", text: "Draft a CLI note" }], 20_000),
+    msg(2, "bot", [{ kind: "tool", callId: "tc_1", tool: "propose_draft", status: "done", summary: "CLI Draft" }], 20_001),
+    msg(
+      3,
+      "bot",
+      [
+        {
+          kind: "device_work",
+          workId: "dw_cli_1",
+          connector: "pol",
+          action: "propose_draft",
+          summary: "Approve CLI Draft",
+          status: threadState === "idle" ? "submitted" : "pending",
+          payloadJson: '{"key":"cli-1"}',
+        },
+      ],
+      20_002,
+    ),
+    ...(threadState === "idle"
       ? [
-          { entryId: 4, kind: "tool_result" as const, at: 20_003, callId: "call_1", tool: "propose_draft", text: "Approved" },
-          { entryId: 5, kind: "assistant" as const, at: 20_004, text: "All done via CLI." },
+          msg(4, "system", [{ kind: "text", text: "Approved" }], 20_003),
+          msg(5, "bot", [{ kind: "text", text: "All done via CLI." }], 20_004),
         ]
       : []),
   ];
-  const sliceEntries = (args: { limit?: number | bigint; afterEntryId?: number | bigint; fromEntryId?: number | bigint }) => {
-    const entries = allEntries();
-    const max = Math.max(1, Number(args.limit ?? 100));
-    if (args.afterEntryId !== undefined) {
-      const afterId = Number(args.afterEntryId);
-      const filtered = entries.filter((e) => e.entryId > afterId);
+  const sliceMessages = (args: { limit?: number | bigint; afterSeq?: number | bigint }) => {
+    const messages = allMessages();
+    const max = Math.max(0, Number(args.limit ?? 100));
+    if (args.afterSeq !== undefined) {
+      const afterId = Number(args.afterSeq);
+      const filtered = messages.filter((m) => m.seq > afterId);
       return {
-        entries: filtered.slice(0, max),
-        hasMoreBefore: entries.some((e) => e.entryId <= afterId),
+        messages: filtered.slice(0, max),
+        hasMoreBefore: messages.some((m) => m.seq <= afterId),
         hasMoreAfter: filtered.length > max,
       };
     }
-    const from = args.fromEntryId !== undefined ? Number(args.fromEntryId) : undefined;
-    const filtered = from !== undefined ? entries.filter((e) => e.entryId >= from) : entries;
-    const window = from !== undefined ? filtered.slice(0, max) : filtered.slice(-max);
+    const window = max === 0 ? [] : messages.slice(-max);
     return {
-      entries: window,
-      hasMoreBefore: from !== undefined ? entries.some((e) => e.entryId < from) : entries.length > max,
-      hasMoreAfter: from !== undefined ? filtered.length > max : false,
+      messages: window,
+      hasMoreBefore: messages.length > window.length,
+      hasMoreAfter: false,
     };
   };
-  const buildView = (args: { job: string; limit?: number | bigint; fromEntryId?: number | bigint }) => {
-    if (args.job !== jobId) throw new SvcFailure("none", "no such job");
-    const sliced = sliceEntries(args);
+  const threadSummary = () => ({
+    threadId,
+    botId: "demos",
+    ownerDid: ALICE,
+    title: "Draft a CLI note",
+    state: threadState,
+    tokens: 80,
+    artifactCount: 0,
+    createdAt: 20_000,
+    updatedAt: 20_004,
+  });
+  const buildSubscribe = (args: { threadId: string; afterSeq?: number | bigint; limit?: number | bigint }) => {
+    if (args.threadId !== threadId) throw new SvcFailure("none", "no such thread");
+    const sliced = sliceMessages(args);
     return {
-      job: jobId,
-      revision: jobState === "done" ? 2 : 1,
-      meta: {
-        state: jobState,
-        owner: ALICE,
-        bot: "demos",
-        role: "general" as const,
-        steps: 1,
-        tokens: jobState === "done" ? 80 : 50,
-        createdAt: 20_000,
-        updatedAt: 20_004,
-        ...(jobState === "done" ? { text: "All done via CLI." } : {}),
-      },
-      entries: sliced.entries,
-      hasMoreBefore: sliced.hasMoreBefore,
-      ...(sliced.hasMoreAfter ? { hasMoreAfter: true } : {}),
-      ...(jobState === "waiting_approval" ? { pending: { callId: "call_1", tool: "propose_draft", input: '{"key":"cli-1"}' } } : {}),
+      threadId,
+      state: threadState,
+      cursor: allMessages().at(-1)?.seq ?? 0,
+      messages: sliced.messages,
+      events: [],
+      thread: threadSummary(),
     };
   };
   const stubHandlers = new Proxy({} as Parameters<typeof createSvcProvider<typeof demosDescription>>[1], {
     get(_target, prop) {
-      if (prop === "start") {
-        return async () => ({ job: jobId, state: "waiting_approval" as const, bot: "demos", owner: ALICE, role: "general" as const });
+      if (prop === "threads-send") {
+        return async () => ({ threadId, state: "waiting_input" as const });
       }
-      if (prop === "view") {
-        return async (args: { job: string; limit?: number | bigint; fromEntryId?: number | bigint }) => buildView(args);
-      }
-      if (prop === "entries") {
-        return async (args: { job: string; limit?: number | bigint; fromEntryId?: number | bigint }) => ({
-          job: args.job,
-          ...sliceEntries(args),
-        });
-      }
-      if (prop === "approve") {
-        return async () => {
-          jobState = "done";
-          return { job: jobId, state: "done" as const };
+      if (prop === "threads-get") {
+        return async (args: { threadId: string; limit?: number | bigint; afterSeq?: number | bigint }) => {
+          if (args.threadId !== threadId) throw new SvcFailure("none", "no such thread");
+          const sliced = sliceMessages(args);
+          return {
+            thread: threadSummary(),
+            messages: sliced.messages,
+            cursor: allMessages().at(-1)?.seq ?? 0,
+            hasMoreBefore: sliced.hasMoreBefore,
+            hasMoreAfter: sliced.hasMoreAfter,
+            queued: [],
+          };
         };
       }
-      if (prop === "list") {
-        return async () => ({
-          jobs: [
-            {
-              job: jobId,
-              bot: "demos",
-              owner: ALICE,
-              role: "general" as const,
-              state: jobState,
-              ask: "Draft a CLI note",
-              steps: 1,
-              tokens: 80,
-              createdAt: 20_000,
-              updatedAt: 20_004,
+      if (prop === "threads-subscribe") {
+        return async (args: { threadId: string; afterSeq?: number | bigint; limit?: number | bigint }) => buildSubscribe(args);
+      }
+      if (prop === "devices-submit") {
+        return async (args: { workId: string }) => {
+          threadState = "idle";
+          return {
+            item: {
+              workId: args.workId,
+              threadId,
+              botId: "demos",
+              connector: "pol",
+              action: "propose_draft",
+              summary: "Approve CLI Draft",
+              payloadJson: '{"key":"cli-1"}',
+              status: "submitted",
+              createdAt: 20_002,
+              updatedAt: 20_003,
             },
-          ],
+          };
+        };
+      }
+      if (prop === "threads-list") {
+        return async () => ({
+          threads: [threadSummary()],
         });
       }
       return async () => ({});
@@ -130,8 +165,8 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
     },
   });
   const provider = createSvcProvider(demosDescription, stubHandlers, (asker) => asker === ALICE, undefined, {
-    async *view(args) {
-      yield buildView(args);
+    async *"threads-subscribe"(args) {
+      yield buildSubscribe(args);
     },
   });
 
@@ -162,7 +197,7 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
         : path.startsWith("zu-svc/")
           ? await svcCall.handle(webReq, path.slice("zu-svc/".length), { services, keys, nonces })
           : new Response("not found", { status: 404 });
-    if (path === "zu-svc/demos/view" && webReq.headers.get("accept") === "text/event-stream") {
+    if (path === "zu-svc/demos/threads-subscribe" && webReq.headers.get("accept") === "text/event-stream") {
       watchResponses.push(response.headers.get("content-type")?.split(";")[0] ?? "");
     }
     res.statusCode = response.status;
@@ -196,12 +231,12 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
     const started = await capture(["start", "--host", host, "--key-file", keyFile, "--ask", "Draft a CLI note", "--json"]);
     expect(started.code, started.err.join("\n")).toBe(0);
     const { job } = JSON.parse(started.out[0] ?? "{}") as { job: string };
-    expect(job).toMatch(/^ag_/);
+    expect(job).toBe(threadId);
 
     const watched1 = await capture(["watch", "--host", host, "--key-file", keyFile, "--job", job, "--interval", "50"]);
     expect(watched1.code, watched1.err.join("\n")).toBe(0);
-    expect(watched1.out.join("\n")).toContain("state=waiting_approval");
-    expect(watched1.out.join("\n")).toContain("call=call_1");
+    expect(watched1.out.join("\n")).toContain("state=waiting_input");
+    expect(watched1.out.join("\n")).toContain("call=dw_cli_1");
     const entryIdsBeforeApproval = watched1.out
       .map((line) => /^\[#(\d+)\s+/.exec(line)?.[1])
       .filter((id): id is string => id !== undefined)
@@ -222,7 +257,7 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
       "--job",
       job,
       "--call",
-      "call_1",
+      "dw_cli_1",
       "--allow",
       "--json",
     ]);
@@ -242,7 +277,7 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
       "50",
     ]);
     expect(watched2.code, watched2.err.join("\n")).toBe(0);
-    expect(watched2.out.join("\n")).toContain("state=done");
+    expect(watched2.out.join("\n")).toContain("state=idle");
     expect(watched2.out.join("\n")).toContain("All done via CLI.");
     const entryIdsAfterApproval = watched2.out
       .map((line) => /^\[#(\d+)\s+/.exec(line)?.[1])
@@ -261,7 +296,7 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
       text: string;
       entries: Array<{ entryId: number; kind: string }>;
     };
-    expect(parsedGet).toMatchObject({ job, state: "done", text: "All done via CLI." });
+    expect(parsedGet).toMatchObject({ job, state: "idle", text: "All done via CLI." });
     expect(parsedGet.entries.length).toBeGreaterThanOrEqual(4);
 
     const page1 = await capture(["get", "--host", host, "--key-file", keyFile, "--job", job, "--limit", "2", "--json"]);
@@ -293,13 +328,14 @@ test("pol host-agent CLI drives start, watch, approve, and list over authenticat
     };
     expect(parsedPage2.entries.length).toBeGreaterThan(0);
     expect(parsedPage2.entries[0]?.entryId).toBeGreaterThan(parsedPage1.entries.at(-1)?.entryId ?? 0);
-    expect(calledPaths.includes("zu-svc/demos/entries")).toBe(true);
+    expect(calledPaths.includes("zu-svc/demos/threads-get")).toBe(true);
+    expect(calledPaths.includes("zu-svc/demos/entries")).toBe(false);
     expect(calledPaths.includes("zu-svc/demos/get")).toBe(false);
 
     const listed = await capture(["list", "--host", host, "--key-file", keyFile, "--json"]);
     expect(listed.code).toBe(0);
     const parsedList = JSON.parse(listed.out[0] ?? "{}") as { jobs: Array<{ job: string; state: string }> };
-    expect(parsedList.jobs[0]).toMatchObject({ job, state: "done" });
+    expect(parsedList.jobs[0]).toMatchObject({ job, state: "idle" });
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(dir, { recursive: true, force: true });
@@ -314,151 +350,60 @@ function testAccount() {
   return { dir, keyFile, host: "https://test.invalid" };
 }
 
-test.each(["CBOR", "406"])("signed watch resumes a non-streaming agent/view (%s) host at the last emitted entry", async (mode) => {
-  const { dir, keyFile, host } = testAccount();
-  const out: string[] = [];
-  const requests: unknown[] = [];
-  const entry1 = { entryId: 3, kind: "user", at: 0, text: "hello" };
-  const entry2 = { entryId: 4, kind: "assistant", at: 1, text: "world" };
-  const target = ["--host", host, "--city", CITY, "--dir", dir, "--key-file", keyFile];
-  const result = await runAgentCli(
-    ["watch", ...target, "--job", "j", "--after", "2", "--interval", "50", "--json"],
-    {
-      stdout: (line) => out.push(line),
-      stderr: (line) => out.push(line),
-      fetch: async (input, init) => {
-        const request = new Request(input, init);
-        const path = new URL(request.url).pathname;
-        expect(request.headers.has("authorization")).toBe(true);
-        expect(new URL(request.url).searchParams.get("to")).toBe(CITY);
-        requests.push([path, request.headers.get("accept"), decode(new Uint8Array(await request.arrayBuffer()))]);
-        if (mode === "406" && requests.length === 1) return new Response(null, { status: 406 });
-        const firstPoll = requests.length === (mode === "CBOR" ? 1 : 2);
-        const state = firstPoll ? "running" : "done";
-        const entries = firstPoll ? [entry1] : [entry1, entry2];
-        return new Response(
-          encode({
-            job: "j",
-            revision: firstPoll ? 1 : 2,
-            meta: {
+test.each(["CBOR", "406"])(
+  "signed watch resumes a non-streaming demos/threads-subscribe (%s) host at the last emitted message",
+  async (mode) => {
+    const { dir, keyFile, host } = testAccount();
+    const out: string[] = [];
+    const requests: unknown[] = [];
+    const msg1 = msg(3, "user", [{ kind: "text", text: "hello" }], 0, "thr_j");
+    const msg2 = msg(4, "bot", [{ kind: "text", text: "world" }], 1, "thr_j");
+    const target = ["--host", host, "--city", CITY, "--dir", dir, "--key-file", keyFile];
+    const result = await runAgentCli(
+      ["watch", ...target, "--job", "thr_j", "--after", "2", "--interval", "50", "--json"],
+      {
+        stdout: (line) => out.push(line),
+        stderr: (line) => out.push(line),
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          const path = new URL(request.url).pathname;
+          expect(request.headers.has("authorization")).toBe(true);
+          expect(new URL(request.url).searchParams.get("to")).toBe(CITY);
+          requests.push([path, request.headers.get("accept"), decode(new Uint8Array(await request.arrayBuffer()))]);
+          if (mode === "406" && requests.length === 1) return new Response(null, { status: 406 });
+          const firstPoll = requests.length === (mode === "CBOR" ? 1 : 2);
+          const state = firstPoll ? "running" : "idle";
+          const messages = firstPoll ? [msg1] : [msg1, msg2];
+          return new Response(
+            encode({
+              threadId: "thr_j",
               state,
-              owner: ALICE,
-              role: "general",
-              steps: 1,
-              tokens: 2,
-              createdAt: 0,
-              updatedAt: 1,
-            },
-            entries,
-            hasMoreBefore: true,
-          }).slice(),
-          { headers: { "content-type": "application/cbor" } },
-        );
+              cursor: firstPoll ? 3 : 4,
+              messages,
+              events: [],
+            }).slice(),
+            { headers: { "content-type": "application/cbor" } },
+          );
+        },
       },
-    },
-    streamAgentView,
-  );
-  expect(result, out.join("\n")).toBe(0);
-  expect(requests).toEqual([
-    ["/.well-known/zu-svc/demos/view", "text/event-stream", { job: "j", fromEntryId: 3 }],
-    ...(mode === "CBOR" ? [] : [["/.well-known/zu-svc/demos/view", null, { job: "j", fromEntryId: 3 }]]),
-    ["/.well-known/zu-svc/demos/view", null, { job: "j", fromEntryId: 4 }],
-  ]);
-  expect(out.map((line) => JSON.parse(line))).toEqual([
-    entry1,
-    entry2,
-    { job: "j", state: "done", steps: 1, tokens: 2, entries: [], hasMoreBefore: true },
-  ]);
-});
+      streamAgentView,
+    );
+    expect(result, out.join("\n")).toBe(0);
+    expect(requests).toEqual([
+      ["/.well-known/zu-svc/demos/threads-subscribe", "text/event-stream", { threadId: "thr_j", afterSeq: 2 }],
+      ...(mode === "CBOR" ? [] : [["/.well-known/zu-svc/demos/threads-subscribe", null, { threadId: "thr_j", afterSeq: 2 }]]),
+      ["/.well-known/zu-svc/demos/threads-subscribe", null, { threadId: "thr_j", afterSeq: 3 }],
+    ]);
+    expect(out.map((line) => JSON.parse(line))).toEqual([
+      { entryId: 3, kind: "user", at: 0, text: "hello" },
+      { entryId: 4, kind: "assistant", at: 1, text: "world" },
+      { job: "thr_j", state: "idle", steps: 0, tokens: 0, text: "world", entries: [] },
+    ]);
+  },
+);
 
-test.each(["x-zu-svc-missing", "406"])("signed watch falls back to legacy agent/get on older host (%s)", async (mode) => {
+test("host-agent get reports real 404 thread-not-found directly from demos/threads-get", async () => {
   const { dir, keyFile, host } = testAccount();
-  const out: string[] = [];
-  const requests: unknown[] = [];
-  const legacy1 = { seq: 3, kind: "user", at: 0, data: "{}" };
-  const legacy2 = { seq: 4, kind: "done", at: 1, data: "{}" };
-  const target = ["--host", host, "--city", CITY, "--dir", dir, "--key-file", keyFile];
-  const result = await runAgentCli(
-    ["watch", ...target, "--job", "j", "--after", "2", "--interval", "50", "--json"],
-    {
-      stdout: (line) => out.push(line),
-      stderr: (line) => out.push(line),
-      fetch: async (input, init) => {
-        const request = new Request(input, init);
-        const path = new URL(request.url).pathname;
-        requests.push([path, request.headers.get("accept"), decode(new Uint8Array(await request.arrayBuffer()))]);
-        if (path.endsWith("/demos/view")) {
-          if (mode === "406") return new Response(null, { status: 406 });
-          return new Response(encode({ err: "none" }).slice(), {
-            status: 404,
-            headers: { "content-type": "application/cbor", "x-zu-svc-missing": "1" },
-          });
-        }
-        const getCalls = requests.filter((r) => (r as string[])[0] === "/.well-known/zu-svc/demos/get").length;
-        const current = getCalls === 1 ? { state: "running", events: [legacy1] } : { state: "done", events: [legacy1, legacy2] };
-        return new Response(encode({ job: "j", steps: 1, tokens: 2, ...current }).slice(), {
-          headers: { "content-type": "application/cbor" },
-        });
-      },
-    },
-    streamAgentView,
-  );
-  expect(result, out.join("\n")).toBe(0);
-  expect(requests).toEqual([
-    ["/.well-known/zu-svc/demos/view", "text/event-stream", { job: "j", fromEntryId: 3 }],
-    ...(mode === "406" ? [["/.well-known/zu-svc/demos/view", null, { job: "j", fromEntryId: 3 }]] : []),
-    ["/.well-known/zu-svc/demos/get", null, { job: "j", after: 2 }],
-    ["/.well-known/zu-svc/demos/get", null, { job: "j", after: 3 }],
-  ]);
-  expect(out.map((line) => JSON.parse(line))).toEqual([
-    { entryId: 3, kind: "user", at: 0, data: "{}" },
-    { entryId: 4, kind: "done", at: 1, data: "{}" },
-    { job: "j", state: "done", steps: 1, tokens: 2, entries: [] },
-  ]);
-});
-
-test("host-agent get falls back to legacy agent/get on x-zu-svc-missing but does not mask real 404 job-not-found", async () => {
-  const { dir, keyFile, host } = testAccount();
-  const fallbackOut: string[] = [];
-  const fallbackPaths: string[] = [];
-  const fallbackCode = await runAgentCli(
-    ["get", "--host", host, "--dir", dir, "--key-file", keyFile, "--job", "j", "--after", "1", "--json"],
-    {
-      stdout: (line) => fallbackOut.push(line),
-      stderr: (line) => fallbackOut.push(line),
-      fetch: async (input) => {
-        const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
-        fallbackPaths.push(path);
-        if (path.endsWith("/demos/view")) {
-          return new Response(encode({ err: "none" }).slice(), {
-            status: 404,
-            headers: { "content-type": "application/cbor", "x-zu-svc-missing": "1" },
-          });
-        }
-        return new Response(
-          encode({
-            job: "j",
-            state: "done",
-            steps: 1,
-            tokens: 5,
-            text: "Legacy ok",
-            events: [{ seq: 2, kind: "assistant", at: 1, data: "{}" }],
-          }).slice(),
-          { headers: { "content-type": "application/cbor" } },
-        );
-      },
-    },
-    streamAgentView,
-  );
-  expect(fallbackCode, fallbackOut.join("\n")).toBe(0);
-  expect(fallbackPaths).toEqual(["/.well-known/zu-svc/demos/view", "/.well-known/zu-svc/demos/get"]);
-  expect(JSON.parse(fallbackOut[0] ?? "{}")).toMatchObject({
-    job: "j",
-    state: "done",
-    text: "Legacy ok",
-    entries: [{ entryId: 2, kind: "assistant", at: 1, data: "{}" }],
-  });
-
   const notFoundOut: string[] = [];
   const notFoundPaths: string[] = [];
   const notFoundCode = await runAgentCli(
@@ -469,7 +414,7 @@ test("host-agent get falls back to legacy agent/get on x-zu-svc-missing but does
       fetch: async (input) => {
         const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
         notFoundPaths.push(path);
-        return new Response(encode({ err: "none", text: "no such job" }).slice(), {
+        return new Response(encode({ err: "none", text: "no such thread" }).slice(), {
           status: 404,
           headers: { "content-type": "application/cbor" },
         });
@@ -478,7 +423,7 @@ test("host-agent get falls back to legacy agent/get on x-zu-svc-missing but does
     streamAgentView,
   );
   expect(notFoundCode).toBe(1);
-  expect(notFoundPaths).toEqual(["/.well-known/zu-svc/demos/view"]);
+  expect(notFoundPaths).toEqual(["/.well-known/zu-svc/demos/threads-get"]);
   expect(JSON.parse(notFoundOut[0] ?? "{}")).toMatchObject({ ok: false, error: { code: "not_found" } });
 });
 
@@ -495,11 +440,157 @@ test.each(["cancel", "deny"])("MCP watch does not poll after %s", async (mode) =
     throw new Error("Missing cancellation signal");
   };
   const commands = createHostAgentCommands({ stream: streamAgentView, getFetch: () => mock, getDataDir: () => dir });
-  const outcome = await commands.watch?.run({ host, keyFile, job: "j" }, { signal: controller.signal });
+  const outcome = await commands.watch?.run({ host, keyFile, job: "thr_j" }, { signal: controller.signal });
   expect(signals).toHaveLength(1);
   expect(signals[0]?.aborted).toBe(mode === "cancel");
   expect(outcome).toMatchObject({
     ok: false,
     error: mode === "deny" ? { code: "forbidden", retryable: false } : { code: "unavailable", messageKey: "Agent watch was cancelled." },
   });
+});
+
+test("pol host-agent say preserves non-default bot on existing thread while keeping default and explicit --bot targets intact", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-cli-bot-preserve-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const secret = randomSecretKey();
+  const signer = secretKeySigner(secret);
+  const keyFile = join(dir, "alice.json");
+  writeFileSync(keyFile, JSON.stringify({ did: ALICE, secret: toHex(secret) }));
+
+  const seenSystems: string[] = [];
+  const demos = await DemosServer.open({
+    dataDir: join(dir, "demos"),
+    ...scripted((seen) => {
+      seenSystems.push(seen.system);
+      return say("OK");
+    }),
+  });
+  onTestFinished(() => demos.close());
+
+  demos.bots.save({ ownerId: ALICE, botId: "writer", displayName: "Writer", soul: "CLI_WRITER_SOUL_42" });
+  demos.bots.save({ ownerId: ALICE, botId: "editor", displayName: "Editor", soul: "CLI_EDITOR_SOUL_43" });
+  const writerThread = demos.threads.create({ ownerId: ALICE, botId: "writer", title: "Writer thread" }).threadId;
+
+  const sentArgs: Record<string, unknown>[] = [];
+  const handlers = new Proxy({} as Parameters<typeof createSvcProvider<typeof demosDescription>>[1], {
+    get(_target, prop) {
+      if (prop === "threads-send") {
+        return async (args: { threadId?: string; bot?: string; text: string; requestId?: string }) => {
+          sentArgs.push({ ...args });
+          const explicitBot = args.bot?.trim() || undefined;
+          const res = await demos.threads.send({
+            ownerId: ALICE,
+            askerId: ALICE,
+            text: args.text,
+            ...(args.threadId !== undefined ? { threadId: args.threadId } : {}),
+            ...(explicitBot !== undefined ? { botId: explicitBot } : {}),
+            ...(args.requestId !== undefined ? { requestId: args.requestId } : {}),
+          });
+          await demos.waitForThreadIdle(res.threadId);
+          return { threadId: res.threadId, state: "idle" as const };
+        };
+      }
+      return async () => ({});
+    },
+    has() {
+      return true;
+    },
+    ownKeys() {
+      return Reflect.ownKeys(demosDescription.calls);
+    },
+    getOwnPropertyDescriptor() {
+      return { enumerable: true, configurable: true };
+    },
+  });
+
+  const services = new Services();
+  services.load(
+    CITY,
+    createSvcProvider(demosDescription, handlers, (asker) => asker === ALICE),
+  );
+  const nonces = new NonceStore();
+  const keys = {
+    isCurrentKey: (by: string, pub: string) => by === ALICE && pub === signer.pub,
+    isKeyOf: (by: string, pub: string) => by === ALICE && pub === signer.pub,
+  };
+  const customFetch: typeof fetch = async (input, init) => {
+    const req = new Request(input, init);
+    const path = new URL(req.url).pathname.replace(/^\/\.well-known\//, "");
+    if (path === "zu-svc") return svcList.handle(req, "", { services, keys, nonces });
+    if (path.startsWith("zu-svc/")) return svcCall.handle(req, path.slice("zu-svc/".length), { services, keys, nonces });
+    return new Response("not found", { status: 404 });
+  };
+
+  const out: string[] = [];
+  const err: string[] = [];
+  const cliSayCode = await runAgentCli(
+    [
+      "say",
+      "--host",
+      "https://test.invalid",
+      "--city",
+      CITY,
+      "--dir",
+      dir,
+      "--key-file",
+      keyFile,
+      "--job",
+      writerThread,
+      "--text",
+      "CLI follow-up",
+      "--json",
+    ],
+    { stdout: (line) => out.push(line), stderr: (line) => err.push(line), fetch: customFetch },
+    streamAgentView,
+  );
+  expect(cliSayCode, err.join("\n")).toBe(0);
+  expect(sentArgs.at(-1)).toEqual({ threadId: writerThread, text: "CLI follow-up" });
+  expect(seenSystems.at(-1)).toContain("CLI_WRITER_SOUL_42");
+
+  const commands = createHostAgentCommands({ stream: streamAgentView, getFetch: () => customFetch, getDataDir: () => dir });
+  const cmdSay = await commands.say?.run({
+    host: "https://test.invalid",
+    city: CITY,
+    keyFile,
+    job: writerThread,
+    text: "MCP follow-up",
+  });
+  expect(cmdSay?.ok).toBe(true);
+  expect(sentArgs.at(-1)).toEqual({ threadId: writerThread, text: "MCP follow-up" });
+  expect(seenSystems.at(-1)).toContain("CLI_WRITER_SOUL_42");
+
+  const defaultStart = await commands.start?.run({
+    host: "https://test.invalid",
+    city: CITY,
+    keyFile,
+    ask: "Default start",
+  });
+  expect(defaultStart?.ok).toBe(true);
+  expect(sentArgs.at(-1)).toEqual({ text: "Default start" });
+  const defaultThreadId = defaultStart?.ok ? String((defaultStart.data as { job?: unknown }).job ?? "") : "";
+  expect(demos.engine.collab.getThread(defaultThreadId)?.botId).toBe("demos");
+
+  const explicitStart = await runAgentCli(
+    [
+      "start",
+      "--host",
+      "https://test.invalid",
+      "--city",
+      CITY,
+      "--dir",
+      dir,
+      "--key-file",
+      keyFile,
+      "--bot",
+      "editor",
+      "--ask",
+      "Editor task",
+      "--json",
+    ],
+    { stdout: (line) => out.push(line), stderr: (line) => err.push(line), fetch: customFetch },
+    streamAgentView,
+  );
+  expect(explicitStart, err.join("\n")).toBe(0);
+  expect(sentArgs.at(-1)).toEqual({ text: "Editor task", bot: "editor" });
+  expect(seenSystems.at(-1)).toContain("CLI_EDITOR_SOUL_43");
 });

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cityKeys, deliver, Storage as HostStorage, madeBlobs, openBlob, Services, staticKeys } from "@pol/host";
-import { DemosServer } from "@pol/srv-demos";
+import { type DemosHarnessOptions, DemosServer } from "@pol/srv-demos";
 import { type MeterSpec, memoryLimits, type Provider, Quota, QuotaLedger } from "@pol/svc-kit";
 import {
   bodyCid,
@@ -30,14 +30,55 @@ const PEOPLE = [CITY, CAROL, ALICE, BOB];
 
 const openServer = DemosServer.open.bind(DemosServer);
 interface Reply {
-  readonly items: readonly { readonly workId: string; readonly payloadJson: string }[];
-  readonly item: { readonly status: string };
+  readonly items: readonly {
+    readonly workId: string;
+    readonly payloadJson: string;
+    readonly status?: string;
+    readonly errorReason?: string;
+  }[];
+  readonly item: { readonly workId?: string; readonly threadId?: string; readonly status: string; readonly errorReason?: string };
   readonly artifacts: readonly unknown[];
-  readonly bot: { readonly agentDid: string };
+  readonly artifact: { readonly artifactId: string; readonly name: string; readonly sizeBytes: number; readonly sha256?: string };
+  readonly bot: { readonly botId: string; readonly agentDid: string; readonly grantedScopes?: readonly string[] };
+  readonly bots: readonly { readonly botId: string; readonly agentDid: string; readonly grantedScopes?: readonly string[] }[];
+  readonly grants: readonly {
+    readonly grantId: string;
+    readonly botId: string;
+    readonly can: readonly string[];
+    readonly source: string;
+    readonly active: boolean;
+  }[];
+  readonly thread: {
+    readonly threadId: string;
+    readonly botId: string;
+    readonly state: string;
+    readonly error?: string;
+    readonly errorKind?: string;
+    readonly artifactCount: number;
+    readonly origin?: { readonly kind: string; readonly routineId?: string; readonly triggerJson?: string; readonly verified: boolean };
+  };
+  readonly messages: readonly { readonly seq: number; readonly role: string; readonly blocksJson: string; readonly createdAt: number }[];
+  readonly events?: readonly {
+    readonly eventSeq: number;
+    readonly type: string;
+    readonly seq?: number;
+    readonly message?: { readonly blocksJson: string };
+  }[];
+  readonly cursor: number;
+  readonly beforeSeq?: number;
+  readonly hasMoreBefore: boolean;
+  readonly hasMoreAfter: boolean;
   readonly textPreview: string;
-  readonly revision: string;
+  readonly rosterRevision: string;
+  readonly rosterState: string;
+  readonly conflict?: boolean;
   readonly uploadId: string;
+  readonly offset: number;
+  readonly size: number;
+  readonly complete: boolean;
   readonly threadId: string;
+  readonly state: string;
+  readonly revoked: boolean;
 }
 
 const cleanups: (() => unknown)[] = [];
@@ -53,7 +94,14 @@ export function makeRoot(): string {
   return root;
 }
 
-export async function openCity(root = makeRoot(), script: Script = obey, settings: { readonly tokensPerDay?: number } = {}) {
+export async function openCity(
+  root = makeRoot(),
+  script: Script = obey,
+  settings: {
+    readonly tokensPerDay?: number;
+    readonly modelOverride?: Pick<DemosHarnessOptions, "models" | "defaultModel">;
+  } = {},
+) {
   const storage = new HostStorage(root);
   const signers = new Map(PEOPLE.map((did) => [did, secretKeySigner(randomSecretKey())]));
   const keys = staticKeys(Object.fromEntries([...signers].map(([did, signer]) => [did, [signer.pub]])));
@@ -75,6 +123,27 @@ export async function openCity(root = makeRoot(), script: Script = obey, setting
     const { stat, cid } = await keep(await sign(by, type, key, body), body);
     if (stat !== "ok") throw new Error(`${type} ${key} was not kept: ${stat}`);
     return cid;
+  };
+  const remove = async (by: string, type: string, key: string, to = CITY) => {
+    const signer = signers.get(by);
+    if (!signer) throw new Error(`No key for ${by}`);
+    const existing = storage.existing(by)?.current(type, key);
+    clock += 1;
+    const header = await signRecord(
+      {
+        by,
+        to,
+        type,
+        key,
+        at: clock,
+        body: null,
+        ...(existing ? { prev: [existing.cid] } : {}),
+      },
+      signer,
+    );
+    const cid = recordCid(header);
+    const stats = await deliver({ storage, keys }, { recs: [header], blocks: {} });
+    return { stat: stats[cid.toString()] ?? "bad", cid };
   };
   const state = {
     residents: new Set([CAROL, ALICE, BOB]),
@@ -105,17 +174,19 @@ export async function openCity(root = makeRoot(), script: Script = obey, setting
       state: () => state,
       terms: () => [],
       putRecord: async (type: string, key: string, body: ValueMap) => keep(await sign(CITY, type, key, body), body),
+      remove: async (type: string, key: string) => remove(CITY, type, key),
     },
     quota: { city: quota, meter: (spec: MeterSpec) => quota.register(spec).meter },
     svc: { services, provide: (city: string, provider: Provider) => services.load(city, provider) },
   });
 
+  const { modelOverride, ...configSettings } = settings;
   let demos!: DemosServer;
   vi.spyOn(DemosServer, "open").mockImplementation(async (options) => {
-    demos = await openServer({ ...options, ...scripted(script) });
+    demos = await openServer({ ...options, ...(modelOverride ?? scripted(script)) });
     return demos;
   });
-  await apply(ctx, Config({ keyEnv: "POL_TEST_NO_KEY", exeTokenEnv: "POL_TEST_NO_TOKEN", ...settings }));
+  await apply(ctx, Config({ keyEnv: "POL_TEST_NO_KEY", exeTokenEnv: "POL_TEST_NO_TOKEN", ...configSettings }));
 
   let closed = false;
   const close = async () => {

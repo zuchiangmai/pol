@@ -3,7 +3,7 @@
 import { hashCommandInput } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
-import { AGENT_ATTACHMENT_MAX_BYTES, AGENT_SERVICE } from "@pol/contract/svc/demos";
+import { AGENT_ATTACHMENT_MAX_BYTES, DEMOS_SERVICE } from "@pol/contract/svc/demos";
 import * as locale from "@pol/locale";
 import { applyLanguages, appWords } from "@pol/locale/words";
 import { framed } from "@pol/page-testing";
@@ -40,7 +40,7 @@ import type { DemosFace } from "../src/client/shared.ts";
 import { demosUiStore, draftFor, draftOwner } from "../src/client/store.ts";
 import * as demos from "../src/index.ts";
 import type { DemosAttachment, DemosBot, DemosModel, DemosSnapshot } from "../src/model.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 beforeAll(async () => {
   await applyLanguages(["en"]);
@@ -680,26 +680,60 @@ test("two-step private attachment upload stages localId without CID/Base64, cach
   });
   const store = demosUiStore().create();
   const owner = draftOwner(snap);
+  const toWireSendArgs = (text: string, attachments?: readonly DemosAttachment[], threadId?: string): ValueMap => {
+    const artifactIds: string[] = [];
+    const inlineAttachments: ValueMap[] = [];
+    for (const a of attachments ?? []) {
+      const artId = a.artifactId ?? (a.text === undefined && a.base64 === undefined && a.cid === undefined ? a.uploadId : undefined);
+      if (artId) {
+        artifactIds.push(artId);
+      } else {
+        inlineAttachments.push({
+          name: a.name,
+          mime: a.mime,
+          ...(a.text !== undefined ? { text: a.text } : {}),
+          ...(a.base64 !== undefined ? { base64: a.base64 } : {}),
+          ...(a.cid !== undefined ? { cid: a.cid } : {}),
+        });
+      }
+    }
+    return {
+      text,
+      ...(threadId ? { threadId } : {}),
+      ...(artifactIds.length > 0 ? { artifactIds } : {}),
+      ...(inlineAttachments.length > 0 ? { inlineAttachments } : {}),
+    };
+  };
   let failOffline = true;
   let uploadCount = 0;
-  const uploadCalls: Array<{ readonly name: string; readonly mime: string; readonly bytes: Uint8Array; readonly clientNonce?: string }> =
-    [];
+  const uploadCalls: Array<{
+    readonly name: string;
+    readonly mime: string;
+    readonly bytes: Uint8Array;
+    readonly bot?: string;
+    readonly threadId?: string;
+    readonly clientNonce?: string;
+  }> = [];
   const uploadAttachment: NonNullable<DemosFace["uploadAttachment"]> = vi.fn(async (input) => {
-    expect(valueProblem(argsOf(AGENT_SERVICE, "upload"), { ...input })).toBeUndefined();
+    expect(valueProblem(argsOf(DEMOS_SERVICE, "artifacts-upload"), { ...input })).toBeUndefined();
     uploadCalls.push(input);
-    const id = `upl_${String(++uploadCount).padStart(32, "0")}`;
-    const reply = { uploadId: id, size: input.bytes.byteLength, mime: input.mime };
-    expect(valueProblem(retOf(AGENT_SERVICE, "upload"), reply)).toBeUndefined();
+    const seqNum = ++uploadCount;
+    const id = `upl_${String(seqNum).padStart(32, "0")}`;
+    const artId = `art_${String(seqNum).padStart(32, "0")}`;
+    const reply = {
+      uploadId: id,
+      artifactId: artId,
+      size: input.bytes.byteLength,
+      mime: input.mime,
+      offset: input.bytes.byteLength,
+      complete: true,
+    };
+    expect(valueProblem(retOf(DEMOS_SERVICE, "artifacts-upload"), reply)).toBeUndefined();
     return { ok: true as const, data: reply };
   });
   const dispatchCalls: Array<{ readonly ask: string; readonly attachments?: readonly Record<string, unknown>[] }> = [];
   const dispatch: DemosFace["dispatch"] = vi.fn(async (input: Parameters<DemosFace["dispatch"]>[0]) => {
-    expect(
-      valueProblem(argsOf(AGENT_SERVICE, "start"), {
-        ask: input.ask,
-        ...(input.attachments ? { attachments: input.attachments.map((a: DemosAttachment) => ({ ...a })) } : {}),
-      }),
-    ).toBeUndefined();
+    expect(valueProblem(argsOf(DEMOS_SERVICE, "threads-send"), toWireSendArgs(input.ask, input.attachments))).toBeUndefined();
     dispatchCalls.push(input as unknown as { readonly ask: string; readonly attachments?: readonly Record<string, unknown>[] });
     if (failOffline) {
       return {
@@ -789,6 +823,8 @@ test("two-step private attachment upload stages localId without CID/Base64, cach
   expect(uploadCalls[0]?.name).toBe("keep-me.png");
   expect(uploadCalls[0]?.mime).toBe("image/png");
   expect(uploadCalls[0]?.bytes).toEqual(pngBytes);
+  expect(uploadCalls[0]?.bot).toBe("demos");
+  expect(uploadCalls[0]?.threadId).toBeUndefined();
   expect(uploadCalls[0]?.clientNonce).toMatch(/^attachment:[a-z0-9]+:att_\d+_[a-z0-9]+$/);
 
   expect(draftFor(store.getSnapshot(), owner).attachments.map((a) => a.name)).toEqual(["keep-me.png"]);
@@ -810,6 +846,7 @@ test("two-step private attachment upload stages localId without CID/Base64, cach
       name: "keep-me.png",
       mime: "image/png",
       uploadId: `upl_${"1".padStart(32, "0")}`,
+      artifactId: `art_${"1".padStart(32, "0")}`,
     },
   ]);
 
@@ -828,8 +865,13 @@ test("two-step private attachment upload stages localId without CID/Base64, cach
   expect(uploadAttachment).toHaveBeenCalledTimes(3);
   const gardenWire = dispatchCalls[2]?.attachments ?? [];
   expect(gardenWire).toEqual([
-    { name: "Selected-Garden.html", mime: "text/html", uploadId: `upl_${"2".padStart(32, "0")}` },
-    { name: "hero.jpg", mime: "image/jpeg", uploadId: `upl_${"3".padStart(32, "0")}` },
+    {
+      name: "Selected-Garden.html",
+      mime: "text/html",
+      uploadId: `upl_${"2".padStart(32, "0")}`,
+      artifactId: `art_${"2".padStart(32, "0")}`,
+    },
+    { name: "hero.jpg", mime: "image/jpeg", uploadId: `upl_${"3".padStart(32, "0")}`, artifactId: `art_${"3".padStart(32, "0")}` },
     expect.objectContaining({ name: "Selected-Garden.json", mime: "application/json", text: expect.any(String) }),
   ]);
   expect(gardenWire.some((att) => "cid" in att || "base64" in att)).toBe(false);
@@ -840,11 +882,7 @@ test("two-step private attachment upload stages localId without CID/Base64, cach
   const steerCalls: Array<{ readonly job?: string; readonly text: string; readonly attachments?: readonly Record<string, unknown>[] }> = [];
   const steer: DemosFace["steer"] = vi.fn(async (input: Parameters<DemosFace["steer"]>[0]) => {
     expect(
-      valueProblem(argsOf(AGENT_SERVICE, "say"), {
-        job: input.job ?? "job-active",
-        text: input.text,
-        ...(input.attachments ? { attachments: input.attachments.map((a: DemosAttachment) => ({ ...a })) } : {}),
-      }),
+      valueProblem(argsOf(DEMOS_SERVICE, "threads-send"), toWireSendArgs(input.text, input.attachments, input.job ?? "job-active")),
     ).toBeUndefined();
     steerCalls.push(
       input as unknown as { readonly job?: string; readonly text: string; readonly attachments?: readonly Record<string, unknown>[] },
@@ -893,10 +931,19 @@ test("two-step private attachment upload stages localId without CID/Base64, cach
   await vi.waitFor(() => expect(draftFor(steerStore.getSnapshot(), owner).attachments).toHaveLength(1));
   steerBox.querySelector<HTMLButtonElement>("button.dm-send-btn")?.click();
   await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
-  expect(steerCalls[0]?.attachments).toEqual([{ name: "followup.png", mime: "image/png", uploadId: `upl_${"4".padStart(32, "0")}` }]);
+  expect(uploadCalls[3]?.bot).toBe("demos");
+  expect(uploadCalls[3]?.threadId).toBe("job-active");
+  expect(steerCalls[0]?.attachments).toEqual([
+    {
+      name: "followup.png",
+      mime: "image/png",
+      uploadId: `upl_${"4".padStart(32, "0")}`,
+      artifactId: `art_${"4".padStart(32, "0")}`,
+    },
+  ]);
 });
 
-test("full Cordis client integration uploads binary attachments via agent/upload before agent/start, unwraps semantic attachment errors, and revokes attachment URLs on fiber disposal", async () => {
+test("full Cordis client integration uploads binary attachments via demos/artifacts-upload before demos/threads-send, unwraps semantic attachment errors, and revokes attachment URLs on fiber disposal", async () => {
   await applyLanguages(["en"]);
   const revokedUrls: string[] = [];
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cordis-pooled-1");
@@ -906,40 +953,55 @@ test("full Cordis client integration uploads binary attachments via agent/upload
 
   expect(
     errorMessage({
-      service: "agent",
-      call: "upload",
+      service: "demos",
+      call: "artifacts-upload",
       word: "big",
-      detail: "agent/upload answered 413: Attachment exceeds the 10 MB limit.",
+      detail: "demos/artifacts-upload answered 413: Attachment exceeds the 10 MB limit.",
     }),
   ).toBe("Attachment exceeds the 10 MB limit.");
   expect(
     errorMessage({
-      service: "agent",
-      call: "start",
+      service: "demos",
+      call: "threads-send",
       word: "bad",
-      detail: "agent/start answered 400: Attachment expired. Attach the file again.",
+      detail: "demos/threads-send answered 400: Attachment expired. Attach the file again.",
     }),
   ).toBe("Attachment expired. Attach the file again.");
 
   let capturedUpload: ValueMap | undefined;
-  let capturedStart: ValueMap | undefined;
+  let capturedSend: ValueMap | undefined;
   const issuedUploadId = "upl_abcdef0123456789abcdef0123456789";
+  const issuedArtifactId = "art_abcdef0123456789abcdef0123456789";
   const device = start(demos, {
     me: "did:zu:coord",
     city: "did:zu:city",
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call, input): Promise<ValueMap> => {
-        if (call === "state") {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") {
           return { key: "ok", provider: "DeepSeek", maxAttachmentBytes: AGENT_ATTACHMENT_MAX_BYTES, maxAttachments: 20 };
         }
-        if (call === "list") return { jobs: [] };
-        if (call === "bots-status") return { bots: [] };
-        if (call === "routine-list") return { routines: [] };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "bots-get") {
+          return {
+            bot: {
+              botId: String(input.bot ?? "demos"),
+              ownerDid: "did:zu:coord",
+              agentDid: "did:zu:agent",
+              memoryCount: 0,
+              routineCount: 0,
+              skillCount: 1,
+              updatedAt: 1,
+            },
+            soul: "",
+            memoriesJson: "[]",
+            skillsJson: "[]",
+          };
+        }
+        if (call === "routines-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
-        if (call === "im-list") return { channels: [] };
-        if (call === "mail-list") return { items: [] };
-        if (call === "skill-list") {
+        if (call === "skills-list") {
           return {
             skills: [
               {
@@ -954,43 +1016,66 @@ test("full Cordis client integration uploads binary attachments via agent/upload
             ],
           };
         }
-        if (call === "upload") {
-          expect(valueProblem(argsOf(AGENT_SERVICE, "upload"), input)).toBeUndefined();
+        if (call === "artifacts-upload") {
+          expect(valueProblem(argsOf(DEMOS_SERVICE, "artifacts-upload"), input)).toBeUndefined();
           capturedUpload = input;
           const bytes = input.bytes as Uint8Array;
-          return { uploadId: issuedUploadId, size: bytes.byteLength, mime: String(input.mime) };
-        }
-        if (call === "start") {
-          expect(valueProblem(argsOf(AGENT_SERVICE, "start"), input)).toBeUndefined();
-          capturedStart = input;
-          return { job: "job-skill-1", bot: String(input.bot ?? "demos"), owner: "did:zu:coord", role: "general", state: "done" };
-        }
-        if (call === "get") {
-          return {
-            job: "job-skill-1",
-            bot: String(capturedStart?.bot ?? "demos"),
-            owner: "did:zu:coord",
-            role: "general",
-            state: "done",
-            ask: String(capturedStart?.ask ?? ""),
-            steps: 1,
-            tokens: 12,
-            plan: [],
-            checkpoints: [],
-            deliverables: [],
-            events: [
-              {
-                seq: 1,
-                kind: "user",
-                at: 1,
-                data: JSON.stringify({ text: String(capturedStart?.ask ?? ""), attachments: ["slide.png"], inChat: true }),
-              },
-              { seq: 2, kind: "done", at: 2, data: JSON.stringify({ text: "Applied @Press Calibration with @all.", verified: true }) },
-            ],
+          const reply = {
+            uploadId: issuedUploadId,
+            artifactId: issuedArtifactId,
+            size: bytes.byteLength,
+            mime: String(input.mime),
+            offset: bytes.byteLength,
+            complete: true,
           };
+          expect(valueProblem(retOf(DEMOS_SERVICE, "artifacts-upload"), reply)).toBeUndefined();
+          return reply;
+        }
+        if (call === "threads-send") {
+          expect(valueProblem(argsOf(DEMOS_SERVICE, "threads-send"), input)).toBeUndefined();
+          capturedSend = input;
+          return { threadId: "job-skill-1", state: "idle" };
+        }
+        if (call === "threads-get") {
+          const sentText = String(capturedSend?.text ?? "");
+          return {
+            thread: {
+              threadId: "job-skill-1",
+              botId: String(capturedSend?.bot ?? "demos"),
+              ownerDid: "did:zu:coord",
+              title: sentText,
+              state: "idle",
+              tokens: 12,
+              artifactCount: 0,
+              createdAt: 1,
+              updatedAt: 2,
+            },
+            messages: [
+              makeWireMessage({
+                threadId: "job-skill-1",
+                seq: 1,
+                role: "user",
+                at: 1,
+                blocks: [
+                  { kind: "text", text: sentText },
+                  { kind: "file", name: "slide.png", mime: "image/png", sizeBytes: 4, artifactId: issuedArtifactId },
+                ],
+              }),
+              makeWireMessage({
+                threadId: "job-skill-1",
+                seq: 2,
+                role: "bot",
+                at: 2,
+                blocks: [{ kind: "text", text: "Applied @Press Calibration with @all." }],
+              }),
+            ],
+            cursor: 2,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
 
@@ -1027,7 +1112,7 @@ test("full Cordis client integration uploads binary attachments via agent/upload
     input.setSelectionRange(1, 1);
     input.dispatchEvent(new Event("input", { bubbles: true }));
     const skillBtn = frame.box.querySelector('[data-mention="skill:press-calibration"]');
-    if (!skillBtn) throw new Error("waiting for skill-list hydration");
+    if (!skillBtn) throw new Error("waiting for skills-list hydration");
   });
 
   expect(frame.box.querySelector('[data-mention="all:all"]')).not.toBeNull();
@@ -1050,19 +1135,14 @@ test("full Cordis client integration uploads binary attachments via agent/upload
   if (!sendBtn) throw new Error("missing send button");
   sendBtn.click();
 
-  await vi.waitFor(() => expect(capturedStart).toBeDefined());
+  await vi.waitFor(() => expect(capturedSend).toBeDefined());
   expect(capturedUpload).toMatchObject({
     name: "slide.png",
     mime: "image/png",
     bytes: slideBytes,
+    bot: "reviewer",
   });
-  expect(capturedStart?.attachments).toEqual([
-    {
-      name: "slide.png",
-      mime: "image/png",
-      uploadId: issuedUploadId,
-    },
-  ]);
+  expect(capturedSend?.artifactIds).toEqual([issuedArtifactId]);
 
   await vi.waitFor(() => {
     const chips = [...frame.box.querySelectorAll(".dm-user-chip")].map((el) => el.textContent);
@@ -1099,18 +1179,21 @@ test("composer streams a 14.8 MB slide deck in sequential chunks with retryable 
     readonly done?: boolean;
     readonly length: number;
     readonly uploadId?: string;
+    readonly bot?: string;
   }> = [];
   let failedOnce = false;
   const receivedChunks = new Map<number, Uint8Array>();
   const issuedId = "upl_00000000000000000000000000000042";
+  const issuedArtifactId = "art_00000000000000000000000000000042";
 
   const uploadAttachment: NonNullable<DemosFace["uploadAttachment"]> = vi.fn(async (input) => {
-    expect(valueProblem(argsOf(AGENT_SERVICE, "upload"), { ...input })).toBeUndefined();
+    expect(valueProblem(argsOf(DEMOS_SERVICE, "artifacts-upload"), { ...input })).toBeUndefined();
     uploadCalls.push({
       ...(input.offset !== undefined ? { offset: input.offset } : {}),
       ...(input.totalSize !== undefined ? { totalSize: input.totalSize } : {}),
       ...(input.done !== undefined ? { done: input.done } : {}),
       ...(input.uploadId !== undefined ? { uploadId: input.uploadId } : {}),
+      ...(input.bot !== undefined ? { bot: input.bot } : {}),
       length: input.bytes.byteLength,
     });
     const offset = input.offset ?? 0;
@@ -1123,15 +1206,18 @@ test("composer streams a 14.8 MB slide deck in sequential chunks with retryable 
     }
     receivedChunks.set(offset, new Uint8Array(input.bytes));
     const nextOffset = offset + input.bytes.byteLength;
+    const reply = {
+      uploadId: issuedId,
+      ...(input.done === true ? { artifactId: issuedArtifactId } : {}),
+      size: nextOffset,
+      mime: input.mime,
+      offset: nextOffset,
+      complete: input.done === true,
+    };
+    expect(valueProblem(retOf(DEMOS_SERVICE, "artifacts-upload"), reply)).toBeUndefined();
     return {
       ok: true as const,
-      data: {
-        uploadId: issuedId,
-        size: nextOffset,
-        mime: input.mime,
-        offset: nextOffset,
-        complete: input.done === true,
-      },
+      data: reply,
     };
   });
 
@@ -1184,7 +1270,7 @@ test("composer streams a 14.8 MB slide deck in sequential chunks with retryable 
   await vi.waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
   expect(uploadCalls).toHaveLength(5);
   expect(uploadCalls.map((c) => c.offset)).toEqual([0, chunkSize, chunkSize, chunkSize * 2, chunkSize * 3]);
-  expect(uploadCalls.every((c) => c.length <= chunkSize)).toBe(true);
+  expect(uploadCalls.every((c) => c.length <= chunkSize && c.bot === "demos")).toBe(true);
   expect(uploadCalls[4]?.done).toBe(true);
   expect(dispatch).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -1193,6 +1279,7 @@ test("composer streams a 14.8 MB slide deck in sequential chunks with retryable 
           name: "keynote-14.8mb.pptx",
           mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
           uploadId: issuedId,
+          artifactId: issuedArtifactId,
         },
       ],
     }),

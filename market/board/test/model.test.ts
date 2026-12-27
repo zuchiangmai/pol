@@ -130,7 +130,7 @@ test("updateAgent and city agent svc.agent commands enforce coordinator scope, c
   expect((await offlineSetup.commands.listPasses.run({ cityId: city })).ok).toBe(false);
 
   const agentCall = vi.fn(async (method: string, params: Record<string, unknown>) => {
-    if (method === "skill-list" || method === "skill-change") {
+    if (method === "skills-list" || method === "skills-save" || method === "skills-remove") {
       return {
         skills: [
           {
@@ -156,16 +156,19 @@ test("updateAgent and city agent svc.agent commands enforce coordinator scope, c
     if (method === "memory-save") {
       return { memory: { id: "m1", bot: String(params.bot), topic: "Style", text: String(params.text), updatedAt: 20 } };
     }
-    if (method === "memory-delete") {
-      return { deleted: true };
+    if (method === "memory-remove") {
+      return { removed: true };
     }
-    if (method === "pass-list") {
+    if (method === "devices-grants") {
       return {
-        passes: [
+        grants: [
           {
-            bot: "replay",
-            key: "city-agent-replay",
-            who: "did:key:z6MkTest",
+            grantId: `cap:${city}:demos-bot-replay`,
+            botId: "replay",
+            ownerDid: city,
+            agentDid: "did:key:z6MkTest",
+            source: "cap_grant",
+            key: "demos-bot-replay",
             cap: "bafycap",
             can: ["ai/*", "stt/*"],
             active: true,
@@ -175,21 +178,34 @@ test("updateAgent and city agent svc.agent commands enforce coordinator scope, c
         ],
       };
     }
-    if (method === "pass-grant") {
+    if (method === "bots-save") {
       return {
-        pass: {
-          bot: String(params.bot),
-          key: `city-agent-${String(params.bot)}`,
-          who: "did:key:z6MkTest",
+        bot: {
+          botId: String(params.bot),
+          ownerDid: city,
+          agentDid: "did:key:z6MkTest",
+          memoryCount: 0,
+          routineCount: 0,
+          skillCount: 0,
+          updatedAt: 3,
+        },
+        grantedScopes: params.grantedScopes,
+        grant: {
+          grantId: `cap:${city}:demos-bot-${String(params.bot)}`,
+          botId: String(params.bot),
+          ownerDid: city,
+          agentDid: "did:key:z6MkTest",
+          source: "cap_grant",
+          key: `demos-bot-${String(params.bot)}`,
           cap: "bafycap2",
-          can: params.can,
+          can: params.grantedScopes,
           active: true,
           createdAt: 1,
           updatedAt: 3,
         },
       };
     }
-    if (method === "pass-revoke") {
+    if (method === "devices-revoke") {
       return { revoked: true };
     }
     return {};
@@ -211,7 +227,7 @@ test("updateAgent and city agent svc.agent commands enforce coordinator scope, c
   });
 
   expect((await commands.listSkills.run({ bot: "replay" })).ok).toBe(true);
-  expect(agentCall).toHaveBeenLastCalledWith("skill-list", { bot: "replay", cityBot: true });
+  expect(agentCall).toHaveBeenLastCalledWith("skills-list", { bot: "replay", owner: city });
 
   expect(
     (
@@ -241,19 +257,18 @@ test("updateAgent and city agent svc.agent commands enforce coordinator scope, c
       })
     ).ok,
   ).toBe(true);
-  expect(agentCall).toHaveBeenLastCalledWith("skill-change", {
+  expect(agentCall).toHaveBeenLastCalledWith("skills-save", {
     bot: "replay",
-    cityBot: true,
+    owner: city,
     slug: "",
     revision: "",
-    action: "save",
     name: "Verify",
     summary: "Check slides",
     steps: ["Compare quotes"],
   });
 
   expect((await commands.listMemories.run({ bot: "replay" })).ok).toBe(true);
-  expect(agentCall).toHaveBeenLastCalledWith("memory-list", { bot: "replay", cityBot: true, notesOnly: true });
+  expect(agentCall).toHaveBeenLastCalledWith("memory-list", { bot: "replay", owner: city, notesOnly: true });
   const firstPage = await commands.listMemories.run({ bot: "replay", limit: 1 });
   expect(firstPage.ok && firstPage.data.memories.map((m) => m.id)).toEqual(["m1"]);
   const cursor = firstPage.ok ? (firstPage.data.nextCursor ?? "") : "";
@@ -265,27 +280,27 @@ test("updateAgent and city agent svc.agent commands enforce coordinator scope, c
   expect((await commands.saveMemory.run({ bot: "replay", topic: "Style", text: "Cite page numbers." })).ok).toBe(true);
   expect(agentCall).toHaveBeenLastCalledWith("memory-save", {
     bot: "replay",
-    cityBot: true,
+    owner: city,
     topic: "Style",
     text: "Cite page numbers.",
   });
 
   expect((await commands.deleteMemory.run({ bot: "replay", id: "m1", expectedUpdatedAt: 20, confirmed: true })).ok).toBe(true);
-  expect(agentCall).toHaveBeenLastCalledWith("memory-delete", {
+  expect(agentCall).toHaveBeenLastCalledWith("memory-remove", {
     bot: "replay",
-    cityBot: true,
+    owner: city,
     id: "m1",
     expectedUpdatedAt: 20,
   });
 
   expect((await commands.listPasses.run({ cityId: city, bot: "replay" })).ok).toBe(true);
-  expect(agentCall).toHaveBeenLastCalledWith("pass-list", { bot: "replay" });
+  expect(agentCall).toHaveBeenLastCalledWith("devices-grants", { owner: city, bot: "replay" });
 
   expect((await commands.grantPass.run({ bot: "replay", can: ["ai/*", "stt/*"], confirmed: true })).ok).toBe(true);
-  expect(agentCall).toHaveBeenLastCalledWith("pass-grant", { bot: "replay", can: ["ai/*", "stt/*"] });
+  expect(agentCall).toHaveBeenLastCalledWith("bots-save", { owner: city, bot: "replay", grantedScopes: ["ai/*", "stt/*"] });
 
   expect((await commands.revokePass.run({ bot: "replay", confirmed: true })).ok).toBe(true);
-  expect(agentCall).toHaveBeenLastCalledWith("pass-revoke", { bot: "replay" });
+  expect(agentCall).toHaveBeenLastCalledWith("devices-revoke", { owner: city, bot: "replay" });
 
   view.set({ ...view.getSnapshot(), closed: 100 });
   expect((await commands.listSkills.run({ bot: "replay" })).ok).toBe(true);

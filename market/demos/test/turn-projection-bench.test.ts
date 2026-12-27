@@ -1,7 +1,7 @@
-import type { AgentViewSnapshot, PolTurnEntry } from "@pol/contract/svc/demos";
 import { expect, test } from "vitest";
-import { mergeRemoteViewSnapshot } from "../src/remote.ts";
+import { mergeRemoteThreadSnapshot, messagesToTurnEntries, type RemoteThreadSnapshot, type WireMessageLike } from "../src/remote.ts";
 import { createTurnStore } from "../src/turn-store.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const ENTRY_COUNT = 200;
 const FRAME_COUNT = 100;
@@ -10,110 +10,115 @@ const OWNER = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
 const JOB_ID = "ag_bench_projection_200";
 const BASE_NOW = 1_700_000_000_000;
 
-function buildSeedEntries(count: number): readonly PolTurnEntry[] {
-  const entries: PolTurnEntry[] = [];
-  for (let entryId = 1; entryId <= count; entryId++) {
-    const at = BASE_NOW + entryId * 1_000;
-    const pos = (entryId - 1) % 4;
+function buildSeedMessages(count: number): readonly WireMessageLike[] {
+  const messages: WireMessageLike[] = [];
+  for (let seq = 1; seq <= count; seq++) {
+    const at = BASE_NOW + seq * 1_000;
+    const pos = (seq - 1) % 4;
     if (pos === 0) {
-      entries.push({
-        entryId,
-        kind: "user",
-        at,
-        text: `Question round ${Math.ceil(entryId / 4)}: compare findings.`,
-        data: JSON.stringify({ inChat: true }),
-      });
+      messages.push(
+        makeWireMessage({
+          threadId: JOB_ID,
+          seq,
+          role: "user",
+          at,
+          blocks: [{ kind: "text", text: `Question round ${Math.ceil(seq / 4)}: compare findings.` }],
+        }),
+      );
     } else if (pos === 1) {
-      entries.push({
-        entryId,
-        kind: "tool_call",
-        at,
-        callId: `call_${entryId}`,
-        tool: "web_search",
-        data: JSON.stringify({ query: `zuzalu research round ${entryId}` }),
-      });
+      messages.push(
+        makeWireMessage({
+          threadId: JOB_ID,
+          seq,
+          role: "bot",
+          at,
+          blocks: [{ kind: "tool", callId: `call_${seq}`, tool: "web_search", status: "done", summary: `zuzalu research round ${seq}` }],
+        }),
+      );
     } else if (pos === 2) {
-      entries.push({
-        entryId,
-        kind: "tool_result",
-        at,
-        callId: `call_${entryId - 1}`,
-        tool: "web_search",
-        data: JSON.stringify({
-          citations: [
+      messages.push(
+        makeWireMessage({
+          threadId: JOB_ID,
+          seq,
+          role: "bot",
+          at,
+          blocks: [
             {
-              url: `https://example.org/round-${entryId}`,
-              title: `Round ${entryId} Notes`,
-              snippet: `Summary evidence collected in step ${entryId}.`,
+              kind: "tool",
+              callId: `call_result_${seq}`,
+              tool: "web_search",
+              status: "done",
+              detail: `Summary evidence collected in step ${seq}.`,
             },
           ],
         }),
-      });
-    } else if (entryId < count) {
-      entries.push({
-        entryId,
-        kind: "assistant",
-        at,
-        mode: "final",
-        text: `Completed synthesis for round ${entryId / 4}.`,
-      });
-    } else {
-      entries.push({
-        entryId,
-        kind: "status",
-        at,
-        mode: "plan",
-        data: JSON.stringify({
-          steps: [
-            { title: "Collect references", status: "done" },
-            { title: "Stream final answer", status: "in_progress" },
-          ],
+      );
+    } else if (seq < count) {
+      messages.push(
+        makeWireMessage({
+          threadId: JOB_ID,
+          seq,
+          role: "bot",
+          at,
+          blocks: [{ kind: "text", text: `Completed synthesis for round ${seq / 4}.` }],
         }),
-      });
+      );
+    } else {
+      messages.push(
+        makeWireMessage({
+          threadId: JOB_ID,
+          seq,
+          role: "bot",
+          at,
+          blocks: [{ kind: "tool", callId: `plan_${seq}`, tool: "plan", status: "running", summary: "Stream final answer" }],
+        }),
+      );
     }
   }
-  return entries;
+  return messages;
 }
 
-test("incremental turn store: 100 live frames over 200 committed PolTurnEntry items causes 0 committedTurns reallocations", () => {
-  const entries = buildSeedEntries(ENTRY_COUNT);
-  expect(entries).toHaveLength(ENTRY_COUNT);
+test("incremental turn store: 100 live frames over 200 committed wire messages causes 0 committedTurns reallocations", () => {
+  const messages = buildSeedMessages(ENTRY_COUNT);
+  expect(messages).toHaveLength(ENTRY_COUNT);
+  const initialEntries = messagesToTurnEntries(messages);
+  expect(initialEntries).toHaveLength(ENTRY_COUNT);
 
-  const plan = [
-    { title: "Collect references", status: "done" as const },
-    { title: "Stream final answer", status: "in_progress" as const },
-  ];
   const store = createTurnStore();
-  const initialView: AgentViewSnapshot = {
-    job: JOB_ID,
-    conversationId: 7,
-    revision: ENTRY_COUNT,
-    meta: {
+  const initialSnapshot: RemoteThreadSnapshot = {
+    thread: {
+      threadId: JOB_ID,
+      botId: "demos",
+      ownerDid: OWNER,
+      title: "Question round 1: compare findings.",
       state: "running",
-      owner: OWNER,
-      bot: "demos",
-      role: "general",
-      ask: "Question round 1: compare findings.",
-      steps: 50,
       tokens: 24_000,
+      artifactCount: 0,
       createdAt: BASE_NOW,
       updatedAt: BASE_NOW + ENTRY_COUNT * 1_000,
     },
-    entries: [...entries],
+    messages,
+    cursor: ENTRY_COUNT,
     hasMoreBefore: false,
-    plan,
+    queued: [],
     live: { phase: "thinking" },
   };
-  const initialDetail = mergeRemoteViewSnapshot({
+  const initialDetail = mergeRemoteThreadSnapshot({
     jobId: JOB_ID,
-    view: initialView,
+    snapshot: initialSnapshot,
     cityDid: CITY,
     now: BASE_NOW + ENTRY_COUNT * 1_000,
     replaceEntries: true,
   });
   const seeded = store.applyView({
     job: JOB_ID,
-    view: initialView,
+    view: {
+      revision: initialDetail.revision ?? 0,
+      entries: initialEntries,
+      hasMoreBefore: initialSnapshot.hasMoreBefore,
+      live: initialSnapshot.live,
+      queued: initialSnapshot.queued,
+    },
     candidate: initialDetail,
     replaceEntries: true,
     immediateLive: true,
@@ -130,24 +135,22 @@ test("incremental turn store: 100 live frames over 200 committed PolTurnEntry it
   for (let frame = 1; frame <= FRAME_COUNT; frame++) {
     settledPrefix = settledPrefix ? `${settledPrefix}\n\nParagraph ${frame}.` : `Paragraph ${frame}.`;
     const liveText = `${settledPrefix}\n\ntoken_${frame}`;
-    const view: AgentViewSnapshot = {
-      job: JOB_ID,
-      conversationId: 7,
-      revision: ENTRY_COUNT + frame,
-      meta: {
-        ...initialView.meta,
+    const snapshot: RemoteThreadSnapshot = {
+      thread: {
+        ...initialSnapshot.thread,
         tokens: 24_000 + frame,
         updatedAt: BASE_NOW + (ENTRY_COUNT + frame) * 1_000,
       },
-      entries: [],
+      messages: [],
+      cursor: ENTRY_COUNT + frame,
       hasMoreBefore: false,
-      plan,
+      queued: [],
       live: { phase: "streaming", text: liveText },
     };
     const started = performance.now();
-    const candidate = mergeRemoteViewSnapshot({
+    const candidate = mergeRemoteThreadSnapshot({
       jobId: JOB_ID,
-      view,
+      snapshot,
       existing: initialDetail,
       committedEntries: store.getCommitted(JOB_ID)?.entries,
       cityDid: CITY,
@@ -155,7 +158,13 @@ test("incremental turn store: 100 live frames over 200 committed PolTurnEntry it
     });
     const res = store.applyView({
       job: JOB_ID,
-      view,
+      view: {
+        revision: candidate.revision ?? 0,
+        entries: [],
+        hasMoreBefore: snapshot.hasMoreBefore,
+        live: snapshot.live,
+        queued: snapshot.queued,
+      },
       candidate,
       existing: initialDetail,
       immediateLive: true,
@@ -178,30 +187,39 @@ test("incremental turn store: 100 live frames over 200 committed PolTurnEntry it
     }
   }
 
-  const finalView: AgentViewSnapshot = {
-    ...initialView,
-    revision: ENTRY_COUNT + FRAME_COUNT + 1,
-    meta: { ...initialView.meta, state: "done", text: settledPrefix },
-    entries: [
-      {
-        entryId: ENTRY_COUNT + 1,
-        kind: "assistant",
-        at: BASE_NOW + (ENTRY_COUNT + FRAME_COUNT + 1) * 1_000,
-        mode: "final",
-        text: settledPrefix,
-      },
-    ],
+  const finalMessage = makeWireMessage({
+    threadId: JOB_ID,
+    seq: ENTRY_COUNT + 1,
+    role: "bot",
+    at: BASE_NOW + (ENTRY_COUNT + FRAME_COUNT + 1) * 1_000,
+    blocks: [{ kind: "text", text: settledPrefix }],
+  });
+  const finalSnapshot: RemoteThreadSnapshot = {
+    thread: {
+      ...initialSnapshot.thread,
+      state: "idle",
+      updatedAt: BASE_NOW + (ENTRY_COUNT + FRAME_COUNT + 1) * 1_000,
+    },
+    messages: [finalMessage],
+    cursor: ENTRY_COUNT + FRAME_COUNT + 1,
+    hasMoreBefore: false,
+    queued: [],
   };
-  const finalCandidate = mergeRemoteViewSnapshot({
+  const finalCandidate = mergeRemoteThreadSnapshot({
     jobId: JOB_ID,
-    view: finalView,
+    snapshot: finalSnapshot,
     existing: initialDetail,
     cityDid: CITY,
     now: BASE_NOW + (ENTRY_COUNT + FRAME_COUNT + 1) * 1_000,
   });
   const settled = store.applyView({
     job: JOB_ID,
-    view: finalView,
+    view: {
+      revision: finalCandidate.revision ?? 0,
+      entries: messagesToTurnEntries(finalSnapshot.messages),
+      hasMoreBefore: finalSnapshot.hasMoreBefore,
+      queued: finalSnapshot.queued,
+    },
     candidate: finalCandidate,
     existing: initialDetail,
     immediateLive: true,

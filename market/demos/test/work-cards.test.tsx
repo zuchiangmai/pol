@@ -36,18 +36,33 @@ async function setup(route = "/demos", source?: string, waiting = false, agent?:
     roles: ["coordinator"],
     services: {
       demos: async (call, input): Promise<ValueMap> => {
-        if (agent && (/^(mail|skill)-/.test(call) || (input.cityBot && call.startsWith("memory-")))) return agent(call, input);
-        if (call === "state") return { key: "ok" };
-        if (call === "mail-list") return { items: [] };
-        if (call === "routine-save") {
+        if (agent && (/^skills-/.test(call) || (input.owner === city && call.startsWith("memory-")))) return agent(call, input);
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "routines-save") {
           saved.push(input);
-          return { routine: { ...input, id: "routine", triggerKind: "schedule", createdAt: 1, updatedAt: 2 } };
+          return {
+            routine: {
+              id: "routine",
+              ownerDid: String(input.owner ?? me),
+              botId: String(input.bot ?? bot),
+              name: String(input.name ?? ""),
+              prompt: String(input.prompt ?? ""),
+              enabled: input.enabled !== false,
+              ...(typeof input.schedule === "string" ? { schedule: input.schedule } : {}),
+              createdAt: 1,
+              updatedAt: 2,
+            },
+          };
         }
-        if (call === "routine-run") {
+        if (call === "routines-run") {
           runs.push(input);
-          return { state: "skipped", reason: "No new slides", skipped: true };
+          return { state: "idle", reason: "No new slides", skipped: true };
         }
-        return { jobs: [], bots: [], memories: [], routines: [] };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "routines-list") return { routines: [] };
+        return {};
       },
       workflow: async (call, args): Promise<ValueMap> => {
         if (call === "act") calls.push(args);
@@ -233,144 +248,36 @@ test("a direct work room waits quietly for service discovery and retries cleanly
 
 const scope = { owner: me, cityId: city };
 
-test("cross-owner human-gated mail routes inline cards to owning Bots, lights attention dots, and never blocks typing in the composer", async () => {
-  const writes: ValueMap[] = [];
-  let items: ValueMap[] = [
-    {
-      id: "draft-ext",
-      from: me,
-      to: "did:zu:peer",
-      kind: "ask",
-      text: "Share event dates?",
-      state: "draft",
-      job: "",
-      bot: "",
-      answer: "",
-      reply: "",
-      createdAt: 1,
-      updatedAt: 1,
-    },
-    {
-      id: "incoming-ask",
-      from: "did:zu:peer",
-      to: me,
-      kind: "ask",
-      text: "Check this term",
-      state: "pending",
-      job: "",
-      bot: "",
-      answer: "",
-      reply: "",
-      createdAt: 2,
-      updatedAt: 2,
-    },
-    {
-      id: "ready-specialist",
-      from: "did:zu:peer",
-      to: me,
-      kind: "handoff",
-      text: "Review formatting",
-      state: "ready",
-      job: "j1",
-      bot: "demos",
-      answer: "Initial draft reply",
-      reply: "",
-      createdAt: 3,
-      updatedAt: 3,
-    },
-    {
-      id: "check-item",
-      from: "did:zu:peer",
-      to: me,
-      kind: "ask",
-      text: "Interrupted check",
-      state: "check",
-      job: "j2",
-      bot: "one",
-      answer: "",
-      reply: "",
-      createdAt: 4,
-      updatedAt: 4,
-    },
-  ];
+test("assistant mail RPCs are retired in v2: teamInbox returns empty without mail-* RPCs, teamAction returns unavailable, and composer stays enabled", async () => {
+  const { model, box, device } = await setup("/demos");
 
-  const { model, click, box, device } = await setup("/demos", undefined, false, (call, input) => {
-    if (call === "mail-list") return { items };
-    writes.push(input);
-    const current = items.find((i) => i.id === input.id) ?? items[0]!;
-    const updated: ValueMap =
-      input.action === "approve"
-        ? { ...current, state: "pending" }
-        : input.action === "accept"
-          ? { ...current, state: "ready", bot: String(input.bot || "one"), answer: "Checked term." }
-          : input.action === "reply"
-            ? { ...current, state: "replied", reply: String(input.text) }
-            : { ...current, state: input.action === "withdraw" ? "withdrawn" : "declined" };
-    items = [updated, ...items.filter((i) => i.id !== updated.id)];
-    return { item: updated };
-  });
+  const inbox = await model.commands.teamInbox.run(scope);
+  expect(inbox.ok).toBe(true);
+  if (inbox.ok) {
+    expect(inbox.data.items).toEqual([]);
+    expect(inbox.data.nextCursor).toBeUndefined();
+  }
 
   expect((await model.commands.teamAction.run({ ...scope, action: "accept", id: "incoming-ask", confirmed: false })).ok).toBe(false);
   expect(
     (await model.commands.teamAction.run({ ...scope, owner: "did:zu:peer", action: "accept", id: "incoming-ask", confirmed: true })).ok,
   ).toBe(false);
-  expect(writes).toHaveLength(0);
 
-  await vi.waitFor(() => expect(box.querySelector("[data-handoff-mail='draft-ext']")).not.toBeNull());
-  expect(box.querySelector("[data-handoff-mail='incoming-ask']")).not.toBeNull();
-  expect(box.querySelector("[data-handoff-mail='check-item']")).not.toBeNull();
-  expect(box.querySelector("[data-handoff-mail='ready-specialist']")).toBeNull();
+  const actResult = await model.commands.teamAction.run({
+    ...scope,
+    action: "accept",
+    id: "incoming-ask",
+    confirmed: true,
+  });
+  expect(actResult.ok).toBe(false);
+  if (!actResult.ok) {
+    expect(actResult.error.code).toBe("unavailable");
+  }
 
-  expect(box.querySelector("[data-bot-id='one'] .dm-dock-dot[data-presence='attention']")).not.toBeNull();
-  expect(box.querySelector("[data-bot-id='demos'] .dm-dock-dot[data-presence='attention']")).not.toBeNull();
-
+  expect(device.calls.some((c) => c.service === "demos" && c.call.startsWith("mail-"))).toBe(false);
+  expect(box.querySelector("[data-handoff-mail]")).toBeNull();
   const composer = box.querySelector<HTMLTextAreaElement>(".dm-capsule-input");
   expect(composer?.disabled).toBe(false);
-
-  const draftCard = box.querySelector<HTMLElement>("[data-handoff-mail='draft-ext']");
-  Array.from(draftCard?.querySelectorAll<HTMLButtonElement>("button") ?? [])
-    .find((b) => b.textContent === "Send")
-    ?.click();
-  await vi.waitFor(() => expect(box.querySelector("[data-handoff-mail='draft-ext']")).toBeNull());
-  expect(writes[0]).toMatchObject({ action: "approve", id: "draft-ext" });
-
-  const pendingCard = box.querySelector<HTMLElement>("[data-handoff-mail='incoming-ask']");
-  expect(pendingCard?.querySelector("select[aria-label='Bot']")).not.toBeNull();
-  Array.from(pendingCard?.querySelectorAll<HTMLButtonElement>("button") ?? [])
-    .find((b) => b.textContent === "Accept")
-    ?.click();
-  await vi.waitFor(() => expect(box.querySelector("[data-handoff-mail='incoming-ask'][data-mail-state='ready']")).not.toBeNull());
-  expect(writes[1]).toMatchObject({ action: "accept", id: "incoming-ask", bot: "one" });
-
-  const readyCard = box.querySelector<HTMLElement>("[data-handoff-mail='incoming-ask']");
-  const replyArea = readyCard?.querySelector<HTMLTextAreaElement>("textarea");
-  if (!replyArea) throw new Error("Missing reply textarea");
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(replyArea, "Approved term");
-  flushSync(() => {
-    replyArea.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  Array.from(readyCard?.querySelectorAll<HTMLButtonElement>("button") ?? [])
-    .find((b) => b.textContent === "Send Reply")
-    ?.click();
-  await vi.waitFor(() => expect(box.querySelector("[data-handoff-mail='incoming-ask']")).toBeNull());
-  expect(writes[2]).toMatchObject({ action: "reply", id: "incoming-ask", text: "Approved term" });
-
-  await click("Dismiss");
-  await vi.waitFor(() => expect(box.querySelector("[data-handoff-mail='check-item']")).toBeNull());
-  expect(box.querySelector("[data-bot-id='one'] .dm-dock-dot[data-presence='attention']")).toBeNull();
-
-  await model.commands.configure.run({ bot: "demos" });
-  await device.settle();
-  const specialistCard = await vi.waitFor(() => {
-    const el = box.querySelector<HTMLElement>("[data-handoff-mail='ready-specialist']");
-    if (!el) throw new Error("Missing specialist ready card on pol");
-    return el;
-  });
-  Array.from(specialistCard.querySelectorAll<HTMLButtonElement>("button"))
-    .find((b) => b.textContent === "Decline")
-    ?.click();
-  await vi.waitFor(() => expect(box.querySelector("[data-handoff-mail='ready-specialist']")).toBeNull());
-  expect(box.querySelector("[data-bot-id='demos'] .dm-dock-dot[data-presence='attention']")).toBeNull();
 });
 
 test("pol_assistant_mail tool calls fold quietly into work logs and specialist peer exchange turns", () => {
@@ -521,8 +428,7 @@ test("city skill edits require the selected city assistant, a revision and revie
     canRestore: true,
   };
   const { click, model } = await setup("/demos?citySkills=slides", undefined, false, (call, input) => {
-    if (call === "mail-list") return { items: [] };
-    if (call === "skill-change") writes.push(input);
+    if (call === "skills-save") writes.push(input);
     return { skills: [skill] };
   });
   await vi.waitFor(() => expect(document.querySelector(".dm-work-item")?.textContent).toContain("Translate"));
@@ -532,9 +438,8 @@ test("city skill edits require the selected city assistant, a revision and revie
   await click("Confirm");
   await vi.waitFor(() =>
     expect(writes[0]).toMatchObject({
-      action: "save",
       bot: "slides",
-      cityBot: true,
+      owner: city,
       slug: "translate",
       revision: "v1",
       steps: ["Check names"],
@@ -553,13 +458,15 @@ test("team mail commands stay closed to writes when the assistant service is off
 
 test("a city note deletion is scoped to the reviewed assistant and version", async () => {
   const writes: ValueMap[] = [];
-  const note = { id: "n", topic: "Spelling", text: "Keep names", updatedAt: 123 };
+  const note = { id: "n", bot: "slides", topic: "Spelling", text: "Keep names", updatedAt: 123 };
   const { click } = await setup("/demos?citySkills=slides", undefined, false, (call, input) => {
-    if (call === "mail-list") return { items: [] };
-    if (call === "skill-list") return { skills: [] };
+    if (call === "skills-list") return { skills: [] };
     if (call === "memory-list") return { memories: writes.length ? [] : [note] };
-    writes.push(input);
-    return { deleted: true };
+    if (call === "memory-remove") {
+      writes.push(input);
+      return { removed: true };
+    }
+    return {};
   });
   await click("Memory");
   await vi.waitFor(() => expect(document.querySelector(".dm-work-item")?.textContent).toContain("Keep names"));
@@ -567,33 +474,34 @@ test("a city note deletion is scoped to the reviewed assistant and version", asy
   await click("Delete");
   expect(writes).toEqual([]);
   await click("Confirm Deletion");
-  await vi.waitFor(() => expect(writes).toEqual([{ bot: "slides", id: "n", cityBot: true, expectedUpdatedAt: 123 }]));
+  await vi.waitFor(() => expect(writes).toEqual([{ owner: city, bot: "slides", id: "n", expectedUpdatedAt: 123 }]));
 });
 
-test("assistant lists expose working cursors while the default inbox keeps all open requests", async () => {
-  const { model } = await setup("/demos", undefined, false, () => ({
-    items: ["a", "b", "c"].map((id) => ({
-      id,
-      from: "did:zu:sender",
-      to: scope.owner,
-      kind: "ask",
-      text: id,
-      state: "pending",
-      job: "",
-      bot: "",
-      answer: "",
-      reply: "",
-      createdAt: 1,
-      updatedAt: 1,
-    })),
-  }));
-  const list = model.commands.teamInbox;
-  const first = await list.run({ ...scope, limit: 2 });
+test("assistant lists expose working cursors while the default list keeps all entries", async () => {
+  const { model } = await setup("/demos", undefined, false, (call) => {
+    if (call === "memory-list") {
+      return {
+        memories: ["a", "b", "c"].map((id) => ({
+          id,
+          bot: "slides",
+          topic: `Topic ${id}`,
+          text: id,
+          updatedAt: 1,
+        })),
+      };
+    }
+    return {};
+  });
+  const list = model.commands.cityBotNotes;
+  const first = await list.run({ ...scope, bot: "slides", limit: 2 });
   if (!first.ok || !first.data.nextCursor) throw Error("missing continuation");
-  expect(first.data.items.map((item) => item.id)).toEqual(["a", "b"]);
-  const next = await list.run({ ...scope, limit: 2, cursor: first.data.nextCursor });
+  expect(first.data.memories.map((item) => item.id)).toEqual(["a", "b"]);
+  const next = await list.run({ ...scope, bot: "slides", limit: 2, cursor: first.data.nextCursor });
   if (!next.ok) throw Error();
-  expect(next.data.items.map((item) => item.id)).toEqual(["c"]);
+  expect(next.data.memories.map((item) => item.id)).toEqual(["c"]);
   expect(next.data.nextCursor).toBeUndefined();
-  expect(await list.run(scope)).toMatchObject({ ok: true, data: { items: [{ id: "a" }, { id: "b" }, { id: "c" }] } });
+  expect(await list.run({ ...scope, bot: "slides" })).toMatchObject({
+    ok: true,
+    data: { memories: [{ id: "a" }, { id: "b" }, { id: "c" }] },
+  });
 });

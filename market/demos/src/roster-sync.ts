@@ -149,7 +149,13 @@ export function createRosterSync(ctx: DemosCtx, read: (scope: Scope) => Local | 
     if (!agent) return;
     const current = () => (generation === revision && ctx["svc.demos"] ? read(scope) : undefined);
     if (!current()) return;
-    let reply: RosterReply = initialReply ?? (await agent.call("roster-read", {}));
+    let reply: RosterReply;
+    if (initialReply) {
+      reply = initialReply;
+    } else {
+      const settings = await agent.call("settings-get", {});
+      reply = { revision: settings.rosterRevision ?? "", state: settings.rosterState ?? "" };
+    }
     for (let attempt = 0; attempt < 3; attempt++) {
       const local = current();
       if (!local || typeof reply.revision !== "string" || typeof reply.state !== "string") return;
@@ -172,10 +178,16 @@ export function createRosterSync(ctx: DemosCtx, read: (scope: Scope) => Local | 
       if (!same(next, remote)) {
         const state = JSON.stringify(next);
         if (!parseAssistantRoster(state)) return;
-        reply = await agent.call("roster-save", { base: reply.revision, state });
+        const saved = await agent.call("settings-save", { rosterBase: reply.revision, rosterState: state });
+        reply = {
+          revision: saved.rosterRevision ?? "",
+          state: saved.rosterState ?? "",
+          ...(saved.conflict !== undefined ? { conflict: saved.conflict } : {}),
+        };
         if (reply.conflict) {
           if (!current()) return;
-          reply = await agent.call("roster-read", {});
+          const fresh = await agent.call("settings-get", {});
+          reply = { revision: fresh.rosterRevision ?? "", state: fresh.rosterState ?? "" };
           continue;
         }
         if (reply.conflict !== false || reply.state !== state) return;

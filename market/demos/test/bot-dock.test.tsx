@@ -9,13 +9,14 @@ import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
+import type { ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { pickNewBotIcon } from "../src/bots.ts";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import { DEMOS_AGENT_TONES, DEMOS_BOT_SHAPES, type DemosModel, parseBotIconSpec, resolveBotConnectedPlugins } from "../src/model.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 async function setupDock() {
   await applyLanguages(["en"]);
@@ -55,14 +56,14 @@ test("only supporting hosts offer short texts and the editor saves or discards t
   edit.click();
   await button(".dm-creator-submit");
   expect(box.querySelector(selector)).toBeNull();
-  device.serve(
-    "demos",
-    adaptAgentView(async (call) => {
-      if (call === "state") return { key: "ok", shortTexts: true };
-      if (call === "list") return { jobs: [] };
-      return {};
-    }),
-  );
+  device.serve("demos", async (call): Promise<ValueMap> => {
+    if (call === "settings-get") return { key: "ok", shortTexts: true };
+    if (call === "threads-list") return { threads: [] };
+    if (call === "bots-list") return { bots: [] };
+    if (call === "routines-list") return { routines: [] };
+    if (call === "memory-list") return { memories: [] };
+    return {};
+  });
   await device.settle();
   const toggle = await button(selector);
   expect(toggle.textContent).toBe("Short texts on this device");
@@ -254,20 +255,49 @@ test("duplicate opens a clean conversation immediately and leaves the original B
       })
     ).ok,
   ).toBe(true);
+  const savedRoutine = model.sources.state.getSnapshot().routines.find((routine) => routine.bot === source.id);
   const granted: string[] = [];
-  device.serve(
-    "demos",
-    adaptAgentView(async (call, input) => {
-      if (call === "state") return { key: "ok" };
-      if (call === "list") return { jobs: [] };
-      if (call === "bots-status") return { bots: [] };
-      if (call === "pass-grant") {
-        granted.push(String(input.bot));
-        return { pass: { ...input, who: "did:zu:reader", key: "reader", cap: "fixture", active: true, createdAt: 1, updatedAt: 1 } };
-      }
-      return {};
-    }),
-  );
+  device.serve("demos", async (call, input): Promise<ValueMap> => {
+    if (call === "settings-get") return { key: "ok" };
+    if (call === "threads-list") return { threads: [] };
+    if (call === "bots-list") return { bots: [] };
+    if (call === "routines-list") {
+      return {
+        routines:
+          savedRoutine && input.bot === source.id
+            ? [
+                {
+                  id: savedRoutine.id,
+                  ownerDid: savedRoutine.owner,
+                  botId: savedRoutine.bot,
+                  name: savedRoutine.name,
+                  prompt: savedRoutine.prompt,
+                  enabled: savedRoutine.enabled,
+                  ...(savedRoutine.schedule ? { schedule: savedRoutine.schedule } : {}),
+                  createdAt: savedRoutine.createdAt,
+                  updatedAt: savedRoutine.updatedAt,
+                },
+              ]
+            : [],
+      };
+    }
+    if (call === "memory-list") return { memories: [] };
+    if (call === "bots-save" && Array.isArray(input.grantedScopes)) {
+      granted.push(String(input.bot));
+      return {
+        bot: {
+          botId: String(input.bot ?? "demos"),
+          ownerDid: "did:zu:writer",
+          agentDid: "did:zu:reader",
+          memoryCount: 0,
+          routineCount: 0,
+          skillCount: 0,
+          updatedAt: 1,
+        },
+      };
+    }
+    return {};
+  });
   await device.settle();
   expect(model.commands).not.toHaveProperty("grantPass");
   const active = () => model.sources.state.getSnapshot().activeBot;
@@ -387,15 +417,14 @@ async function eventChat(muted = false) {
       ),
     ),
   );
-  device.serve(
-    "demos",
-    adaptAgentView(async (call) => {
-      if (call === "state") return { key: "ok" };
-      if (call === "list") return { jobs: [] };
-      if (call === "bots-status") return { bots: [] };
-      return {};
-    }),
-  );
+  device.serve("demos", async (call): Promise<ValueMap> => {
+    if (call === "settings-get") return { key: "ok" };
+    if (call === "threads-list") return { threads: [] };
+    if (call === "bots-list") return { bots: [] };
+    if (call === "routines-list") return { routines: [] };
+    if (call === "memory-list") return { memories: [] };
+    return {};
+  });
   device.seed(me, {
     type: "ev/event",
     key: "talk",
@@ -635,23 +664,45 @@ test("the roster keeps the main face, drafts and selected Bot when collapsing an
 test("private @ preserves the selected name inline, sends to this Bot only and does not create a group", async () => {
   const { model, device, button, box } = await eventChat(true);
   const starts: Record<string, unknown>[] = [];
-  device.serve(
-    "demos",
-    adaptAgentView(async (method, input) => {
-      if (method === "state") return { key: "ok" };
-      if (method === "start") starts.push(input);
-      if (method === "start" || method === "get")
-        return {
-          job: "review",
-          owner: "did:zu:writer",
-          bot: "demos",
-          state: "done",
-          text: "Reviewed",
-          events: [{ seq: 1, at: Date.now(), kind: "assistant", data: JSON.stringify({ text: "Reviewed" }) }],
-        };
-      return { jobs: [], bots: [], routines: [], memories: [] };
-    }),
-  );
+  device.serve("demos", async (method, input): Promise<ValueMap> => {
+    if (method === "settings-get") return { key: "ok" };
+    if (method === "threads-send") {
+      starts.push(input);
+      return { threadId: "review", state: "idle" };
+    }
+    if (method === "threads-get") {
+      return {
+        thread: {
+          threadId: "review",
+          botId: "demos",
+          ownerDid: "did:zu:writer",
+          title: "Reviewed",
+          state: "idle",
+          tokens: 1,
+          artifactCount: 0,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+        messages: [
+          makeWireMessage({
+            threadId: "review",
+            seq: 1,
+            role: "bot",
+            at: Date.now(),
+            blocks: [{ kind: "text", text: "Reviewed" }],
+          }),
+        ],
+        cursor: 1,
+        hasMoreBefore: false,
+        queued: [],
+      } as unknown as ValueMap;
+    }
+    if (method === "threads-list") return { threads: [] };
+    if (method === "bots-list") return { bots: [] };
+    if (method === "routines-list") return { routines: [] };
+    if (method === "memory-list") return { memories: [] };
+    return {};
+  });
   await model.commands.saveBot.run({ id: "reviewer", name: "Review Bot" });
   await model.commands.configure.run({ bot: "demos", refresh: true });
   await device.settle();
@@ -672,9 +723,9 @@ test("private @ preserves the selected name inline, sends to this Bot only and d
   await vi.waitFor(() => expect(box.querySelector("[data-mention-chip]")?.textContent).toBe("@Review Bot"));
   (await button(".dm-send-btn")).click();
   await vi.waitFor(() => expect(starts).toHaveLength(1));
-  expect(starts[0]).toMatchObject({ bot: "demos", owner: "did:zu:writer", ask: "请@Review Bot Check the title" });
-  expect(JSON.parse(String(starts[0]?.collaborators))).toEqual([{ id: "reviewer", name: "Review Bot", instructions: expect.any(String) }]);
-  expect(starts[0]).not.toHaveProperty("attachments");
+  expect(starts[0]).toMatchObject({ bot: "demos", owner: "did:zu:writer", text: "请@Review Bot Check the title" });
+  expect(starts[0]).not.toHaveProperty("inlineAttachments");
+  expect(starts[0]).not.toHaveProperty("artifactIds");
   await vi.waitFor(() => expect(field()?.value).toBe(""));
   expect(model.sources.state.getSnapshot().activeBot.id).toBe("demos");
 });
@@ -707,12 +758,13 @@ test("dock Connect Apps icon button opens the 2-column catalog and Manage Plugin
       },
     },
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "bots-status") return { bots: [] };
-        if (call === "im-list") return { channels: [] };
-        if (call === "skill-list") {
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "skills-list") {
           return {
             skills: [
               {
@@ -728,7 +780,7 @@ test("dock Connect Apps icon button opens the 2-column catalog and Manage Plugin
           };
         }
         return {};
-      }),
+      },
     },
   });
   await device.settle();
@@ -810,9 +862,9 @@ test("dock Connect Apps icon button opens the 2-column catalog and Manage Plugin
   expect(installedSection().querySelectorAll(".dm-connector-card")).toHaveLength(6);
 
   const showAllBtn = sheet.querySelector<HTMLButtonElement>("[data-connectors-show-all]");
-  expect(showAllBtn?.textContent).toBe("Show all 9 plugins");
+  expect(showAllBtn?.textContent).toBe("Show all 8 plugins");
   showAllBtn?.click();
-  await vi.waitFor(() => expect(installedSection().querySelectorAll(".dm-connector-card")).toHaveLength(9));
+  await vi.waitFor(() => expect(installedSection().querySelectorAll(".dm-connector-card")).toHaveLength(8));
   expect(sheet.querySelector("[data-connectors-show-all]")).toBeNull();
 
   const privateSkills = sheet.querySelector<HTMLElement>("[data-connectors-private-skills]");
@@ -844,147 +896,206 @@ test("sidebar tiles and hover previews show already-outputted replies and never 
   let hiPhase: "done" | "followup_thinking" = "done";
   let freshLiveText = "";
 
-  device.serve(
-    "demos",
-    adaptAgentView(async (call, raw) => {
-      const args = (raw ?? {}) as Record<string, unknown>;
-      if (call === "state") return { key: "ok" };
-      if (call === "bots-status") {
-        return {
-          bots: [
-            {
-              bot: "hi",
-              owner: "did:zu:writer",
-              job: "job-hi",
-              state: hiPhase === "done" ? "done" : "running",
-              unread: 0,
-              memoryCount: 0,
-              routineCount: 0,
-              lastSummary: "Ready to monitor schedules.",
-              updatedAt: 1000,
-            },
-            {
-              bot: "fresh",
-              owner: "did:zu:writer",
-              job: "job-fresh",
-              state: "running",
-              unread: 0,
-              memoryCount: 0,
-              routineCount: 0,
-              updatedAt: 1200,
-            },
-          ],
-        };
-      }
-      if (call === "bot-home") {
-        const bot = String(args.bot ?? "");
-        if (bot === "hi") {
-          return {
-            bot: "hi",
-            owner: "did:zu:writer",
-            job: "job-hi",
-            state: hiPhase === "done" ? "done" : "running",
+  device.serve("demos", async (call, raw): Promise<ValueMap> => {
+    const args = (raw ?? {}) as Record<string, unknown>;
+    if (call === "settings-get") return { key: "ok" };
+    if (call === "bots-list") {
+      return {
+        bots: [
+          {
+            botId: "hi",
+            ownerDid: "did:zu:writer",
+            agentDid: "did:zu:agent-hi",
+            homeThreadId: "job-hi",
+            homeState: hiPhase === "done" ? "idle" : "running",
             unread: 0,
             memoryCount: 0,
             routineCount: 0,
+            skillCount: 0,
             updatedAt: 1000,
-          };
-        }
-        if (bot === "fresh") {
-          return {
-            bot: "fresh",
-            owner: "did:zu:writer",
-            job: "job-fresh",
-            state: "running",
+          },
+          {
+            botId: "fresh",
+            ownerDid: "did:zu:writer",
+            agentDid: "did:zu:agent-fresh",
+            homeThreadId: "job-fresh",
+            homeState: "running",
             unread: 0,
             memoryCount: 0,
             routineCount: 0,
+            skillCount: 0,
             updatedAt: 1200,
-          };
-        }
-        return { bot, owner: "did:zu:writer", unread: 0, memoryCount: 0, routineCount: 0 };
-      }
-      if (call === "list") {
+          },
+        ],
+      };
+    }
+    if (call === "bots-get") {
+      const bot = String(args.bot ?? "");
+      if (bot === "hi") {
         return {
-          jobs: [
-            {
-              job: "job-hi",
-              bot: "hi",
-              owner: "did:zu:writer",
-              role: "general",
-              state: hiPhase === "done" ? "done" : "running",
-              ask: "Initial user question",
-              steps: 1,
-              tokens: 80,
-              createdAt: 900,
-              updatedAt: hiPhase === "done" ? 1000 : 1500,
-            },
-            {
-              job: "job-fresh",
-              bot: "fresh",
-              owner: "did:zu:writer",
-              role: "general",
-              state: "running",
-              ask: "First user prompt without reply",
-              steps: 0,
-              tokens: 10,
-              createdAt: 1100,
-              updatedAt: freshLiveText ? 1600 : 1200,
-            },
-          ],
+          bot: {
+            botId: "hi",
+            ownerDid: "did:zu:writer",
+            agentDid: "did:zu:agent-hi",
+            homeThreadId: "job-hi",
+            homeState: hiPhase === "done" ? "idle" : "running",
+            unread: 0,
+            memoryCount: 0,
+            routineCount: 0,
+            skillCount: 0,
+            updatedAt: 1000,
+          },
+          soul: "",
+          memoriesJson: "[]",
+          skillsJson: "[]",
         };
       }
-      if (call === "view") {
-        const job = String(args.job ?? "");
-        if (job === "job-hi") {
-          const entries = [
-            { entryId: 1, at: 910, kind: "user", text: "Initial user question" },
-            { entryId: 2, at: 990, kind: "assistant", mode: "final", text: "Ready to monitor schedules." },
-            ...(hiPhase === "followup_thinking" ? [{ entryId: 3, at: 1500, kind: "user", text: "Follow-up user input" }] : []),
-          ];
-          return {
-            job: "job-hi",
-            revision: hiPhase === "done" ? 2 : 3,
-            meta: {
-              owner: "did:zu:writer",
-              bot: "hi",
-              role: "general",
-              state: hiPhase === "done" ? "done" : "running",
-              ask: hiPhase === "done" ? "Initial user question" : "Follow-up user input",
-              ...(hiPhase === "done" ? { text: "Ready to monitor schedules." } : {}),
-              steps: 1,
-              tokens: 80,
-              createdAt: 900,
-              updatedAt: hiPhase === "done" ? 1000 : 1500,
-            },
-            entries,
-            hasMoreBefore: false,
-          };
-        }
-        if (job === "job-fresh") {
-          return {
-            job: "job-fresh",
-            revision: freshLiveText ? 2 : 1,
-            meta: {
-              owner: "did:zu:writer",
-              bot: "fresh",
-              role: "general",
-              state: "running",
-              ask: "First user prompt without reply",
-              steps: 0,
-              tokens: 10,
-              createdAt: 1100,
-              updatedAt: freshLiveText ? 1600 : 1200,
-            },
-            ...(freshLiveText ? { live: { phase: "responding", text: freshLiveText } } : {}),
-            entries: [{ entryId: 1, at: 1110, kind: "user", text: "First user prompt without reply" }],
-            hasMoreBefore: false,
-          };
-        }
+      if (bot === "fresh") {
+        return {
+          bot: {
+            botId: "fresh",
+            ownerDid: "did:zu:writer",
+            agentDid: "did:zu:agent-fresh",
+            homeThreadId: "job-fresh",
+            homeState: "running",
+            unread: 0,
+            memoryCount: 0,
+            routineCount: 0,
+            skillCount: 0,
+            updatedAt: 1200,
+          },
+          soul: "",
+          memoriesJson: "[]",
+          skillsJson: "[]",
+        };
       }
-      return { jobs: [], bots: [], items: [] };
-    }),
-  );
+      return {
+        bot: {
+          botId: bot || "demos",
+          ownerDid: "did:zu:writer",
+          agentDid: "did:zu:agent",
+          unread: 0,
+          memoryCount: 0,
+          routineCount: 0,
+          skillCount: 0,
+          updatedAt: 0,
+        },
+        soul: "",
+        memoriesJson: "[]",
+        skillsJson: "[]",
+      };
+    }
+    if (call === "threads-list") {
+      return {
+        threads: [
+          {
+            threadId: "job-hi",
+            botId: "hi",
+            ownerDid: "did:zu:writer",
+            title: "Initial user question",
+            state: hiPhase === "done" ? "idle" : "running",
+            tokens: 80,
+            artifactCount: 0,
+            createdAt: 900,
+            updatedAt: hiPhase === "done" ? 1000 : 1500,
+          },
+          {
+            threadId: "job-fresh",
+            botId: "fresh",
+            ownerDid: "did:zu:writer",
+            title: "First user prompt without reply",
+            state: "running",
+            tokens: 10,
+            artifactCount: 0,
+            createdAt: 1100,
+            updatedAt: freshLiveText ? 1600 : 1200,
+          },
+        ],
+      };
+    }
+    if (call === "threads-get") {
+      const threadId = String(args.threadId ?? "");
+      const afterSeq = Number(args.afterSeq ?? 0);
+      if (threadId === "job-hi") {
+        const messages = [
+          makeWireMessage({
+            threadId: "job-hi",
+            seq: 1,
+            role: "user",
+            at: 910,
+            blocks: [{ kind: "text", text: "Initial user question" }],
+          }),
+          makeWireMessage({
+            threadId: "job-hi",
+            seq: 2,
+            role: "bot",
+            at: 990,
+            blocks: [{ kind: "text", text: "Ready to monitor schedules." }],
+          }),
+          ...(hiPhase === "followup_thinking"
+            ? [
+                makeWireMessage({
+                  threadId: "job-hi",
+                  seq: 3,
+                  role: "user",
+                  at: 1500,
+                  blocks: [{ kind: "text", text: "Follow-up user input" }],
+                }),
+              ]
+            : []),
+        ];
+        return {
+          thread: {
+            threadId: "job-hi",
+            botId: "hi",
+            ownerDid: "did:zu:writer",
+            title: hiPhase === "done" ? "Initial user question" : "Follow-up user input",
+            state: hiPhase === "done" ? "idle" : "running",
+            tokens: 80,
+            artifactCount: 0,
+            createdAt: 900,
+            updatedAt: hiPhase === "done" ? 1000 : 1500,
+          },
+          messages: messages.filter((m) => Number(m.seq) > afterSeq),
+          cursor: hiPhase === "done" ? 2 : 3,
+          hasMoreBefore: false,
+          queued: [],
+        } as unknown as ValueMap;
+      }
+      if (threadId === "job-fresh") {
+        const messages = [
+          makeWireMessage({
+            threadId: "job-fresh",
+            seq: 1,
+            role: "user",
+            at: 1110,
+            blocks: [{ kind: "text", text: "First user prompt without reply" }],
+          }),
+        ];
+        return {
+          thread: {
+            threadId: "job-fresh",
+            botId: "fresh",
+            ownerDid: "did:zu:writer",
+            title: "First user prompt without reply",
+            state: "running",
+            tokens: 10,
+            artifactCount: 0,
+            createdAt: 1100,
+            updatedAt: freshLiveText ? 1600 : 1200,
+          },
+          ...(freshLiveText ? { live: { phase: "streaming", text: freshLiveText } } : {}),
+          messages: messages.filter((m) => Number(m.seq) > afterSeq),
+          cursor: freshLiveText ? 2 : 1,
+          hasMoreBefore: false,
+          queued: [],
+        } as unknown as ValueMap;
+      }
+    }
+    if (call === "routines-list") return { routines: [] };
+    if (call === "memory-list") return { memories: [] };
+    return {};
+  });
 
   await model.commands.saveBot.run({ id: "hi", name: "hi", icon: "clepsydra:aegean" });
   await model.commands.saveBot.run({ id: "fresh", name: "fresh", icon: "stylus:teal" });
