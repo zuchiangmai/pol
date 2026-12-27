@@ -49,6 +49,129 @@ const press = async (selector: string) => {
   await settle();
 };
 
+function preparing(): Archive {
+  return { ...visitor(), here: null, read: false, syncing: true, chans: new Map() };
+}
+
+test("the public event accepts a guest item without reading Archive or navigating away", async () => {
+  const guest = guestApi();
+  const go = vi.fn();
+  const owner = { guestUpload: true, uploadTitle: event.title, uploadRequest: 1 } as const;
+  await materials(ref, { owner }, undefined, [], { go, guest, useArchive: hookOf(preparing()) });
+  expect(document.querySelector(".aa-dest-name")?.textContent).toBe(event.title);
+  expect(document.querySelector(".aa-guest-note")).not.toBeNull();
+  expect(document.querySelector(".arc-mat, [data-upload], .aa-sel, .aa-who, #aa-priv")).toBeNull();
+  await act(async () => type(document.querySelector(".aa-in") as HTMLTextAreaElement, "Guest note"));
+  await press(".aa-go");
+  expect(guest.submit).toHaveBeenCalledWith(ref, expect.objectContaining({ body: "Guest note" }));
+  expect(document.querySelector(".ui-sheet-close")).toBeNull();
+  expect(go).not.toHaveBeenCalled();
+});
+
+test("a signed-in draft and its selected file survive the arrival of the archive and submit to the authorized channel", async () => {
+  const guest = guestApi();
+  const data = cell(preparing());
+  const asked: unknown[][] = [];
+  const owner = { guestUpload: true, uploadTitle: event.title, uploadRequest: 1 } as const;
+  await materials(ref, { owner }, undefined, asked, { guest, useArchive: hookOf(data), useMe: hookOf({ did: ADA }) });
+  const draft = document.querySelector(".aa-in") as HTMLTextAreaElement;
+  const input = document.querySelector(".aa-sheet input[type=file]") as HTMLInputElement;
+  const file = new File(["photo"], "event.jpg", { type: "image/jpeg" });
+  expect(input.disabled).toBe(false);
+  expect(document.querySelector(".aa-dest-name")?.textContent).toBe(event.title);
+  expect(document.querySelector(".aa-guest-note, [data-upload], .arc-mat")).toBeNull();
+  Object.defineProperty(input, "files", { value: [file] });
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    type(draft, "Host note");
+  });
+  expect((document.querySelector(".aa-go") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => data.set({ ...preparing(), me: ADA, read: true, syncing: false }));
+  expect(document.querySelector(".aa-in")).toBe(draft);
+  expect((document.querySelector(".aa-go") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => data.set({ ...archiveOf({ me: ADA }), syncing: true }));
+  expect(document.querySelector(".aa-in")).toBe(draft);
+  expect(draft.value).toBe("Host note");
+  expect(document.querySelector(".aa-pic")).not.toBeNull();
+  expect(document.querySelector(".aa-who")).not.toBeNull();
+  expect(document.querySelector(".arc-guest-review")).not.toBeNull();
+  expect(document.querySelector(".arc-mat-see")).not.toBeNull();
+  expect(document.querySelector("[data-upload]")).toBeNull();
+  await press("#aa-priv");
+  await press(".aa-go");
+  expect(asked).toContainEqual(["add", EVENT, expect.objectContaining({ file }), true, null]);
+  expect(asked).toContainEqual(["add", EVENT, expect.objectContaining({ body: "Host note" }), true, null]);
+  expect(guest.submit).not.toHaveBeenCalled();
+  expect(document.querySelector(".ui-sheet-close")).toBeNull();
+});
+
+test("identity recovery holds submission until a non-contributor sees the guest approval terms", async () => {
+  const guest = guestApi();
+  const data = cell(preparing());
+  const identity = cell<{ did: string | undefined; loading?: boolean }>({ did: undefined, loading: true });
+  const owner = { guestUpload: true, uploadTitle: event.title, uploadRequest: 1 } as const;
+  await materials(ref, { owner }, undefined, [], { guest, useArchive: hookOf(data), useMe: hookOf(identity) });
+  const draft = document.querySelector(".aa-in") as HTMLTextAreaElement;
+  await act(async () => {
+    type(draft, "Review note");
+    draft.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Enter" }));
+  });
+  await act(async () => identity.set({ did: "visitor" }));
+  expect((document.querySelector(".aa-go") as HTMLButtonElement).disabled).toBe(true);
+  expect(guest.submit).not.toHaveBeenCalled();
+  await act(async () => data.set(visitor("visitor")));
+  expect(document.querySelector(".aa-in")).toBe(draft);
+  expect(document.querySelector(".aa-guest-note")).not.toBeNull();
+  expect(document.querySelector("#aa-priv")).toBeNull();
+  await press(".aa-go");
+  expect(guest.submit).toHaveBeenCalledWith(
+    ref,
+    expect.objectContaining({ id: expect.stringMatching(/^[a-f0-9]{32}$/), body: "Review note" }),
+  );
+});
+
+test("closing while Archive loads dismisses the public sheet, and revoked access never sends a private draft as a guest", async () => {
+  const guest = guestApi();
+  const owner = { guestUpload: true, uploadTitle: event.title, uploadRequest: 1 } as const;
+  const data = cell(preparing());
+  const options = { guest, useArchive: hookOf(data), useMe: hookOf({ did: ADA }) };
+  await materials(ref, { owner }, undefined, [], options);
+  await press(".ui-sheet-close");
+  expect(document.querySelector(".ui-sheet-close")).toBeNull();
+  await unmount();
+  data.set(archiveOf({ me: ADA }));
+  await materials(ref, { owner }, undefined, [], options);
+  await press("#aa-priv");
+  await act(async () => type(document.querySelector(".aa-in") as HTMLTextAreaElement, "Still private"));
+  await act(async () => data.set(visitor(ADA)));
+  expect(document.querySelector(".aa-go, .aa-guest-note")).toBeNull();
+  expect(document.querySelector("[role=alert]")?.textContent).toContain("aren’t available");
+  expect(guest.submit).not.toHaveBeenCalled();
+});
+
+test("the instant upload sheet refuses a closed city or a stale destination and remains dismissible", async () => {
+  const w = visitor();
+  const c = w.chans.get(EVENT);
+  if (!w.here || !c?.ev) throw new Error("Missing fixture event");
+  const guest = guestApi();
+  const owner = { guestUpload: true, uploadTitle: event.title, uploadRequest: 1 } as const;
+  const data = cell<Archive>({ ...w, closed: true });
+  await materials(ref, { owner }, undefined, [], { guest, useArchive: hookOf(data) });
+  for (const snapshot of [
+    data.getSnapshot(),
+    { ...w, here: { ...w.here, id: "other" } },
+    { ...w, chans: new Map([[EVENT, { ...c, ev: { ...c.ev, ref: "stale" } }]]) },
+    { ...w, chans: new Map([[EVENT, { ...c, ev: { ...c.ev, state: "cancelled" as const } }]]) },
+  ]) {
+    await act(async () => data.set(snapshot));
+    expect(document.querySelector(".aa-sheet, [data-upload], .arc-mat")).toBeNull();
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("aren’t available");
+  }
+  await press(".ui-sheet-close");
+  expect(document.querySelector(".ui-sheet-close")).toBeNull();
+  expect(guest.submit).not.toHaveBeenCalled();
+});
+
 test("a signed-out visitor scans a direct upload link, waits for the event and retries only the unsent item", async () => {
   const guest = guestApi();
   guest.submit.mockRejectedValueOnce(new Error("Check your connection."));

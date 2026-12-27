@@ -294,6 +294,17 @@ span.ar-sheet-meta { margin: 0; }
 .mm .mm-body { font: inherit; line-height: 1.6; resize: vertical; min-height: 280px; }
 
 .arc-mat { display: inline-flex; align-items: stretch; max-width: 100%; height: 34px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 4%, transparent); color: var(--ink); font-size: 14px; }
+.arc-mat[data-summary] { height: 44px; }
+.arc-mat[data-summary] .arc-mat-see { padding-inline-start: 12px; }
+.arc-mat[data-summary] svg { flex: none; width: 17px; height: 17px; color: var(--muted); }
+@container ev-one (max-width: 540px) {
+  .arc-mat[data-summary] .arc-mat-up { justify-content: center; width: 44px; padding: 0; }
+  .arc-mat[data-summary] .arc-mat-up .arc-mat-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .arc-mat[data-summary] .arc-mat-chev { display: none; }
+}
+@container ev-one (max-width: 400px) {
+  .arc-mat[data-summary] .arc-mat-see .arc-mat-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .arc-mat > * + * { border-inline-start: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
 .arc-mat-see, .arc-mat-up { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0 12px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; transition: background-color .15s; }
 .arc-mat-see { padding-inline-start: 5px; border-radius: 999px 0 0 999px; }

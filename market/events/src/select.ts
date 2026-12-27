@@ -33,7 +33,7 @@ const dayIn = (at: number, zone: string): string => {
   }
 };
 
-export function eventPhase(e: Ev, now: number): EventPhase {
+export function eventPhase(e: Pick<Ev, "start" | "end" | "state" | "stateAt" | "tz">, now: number): EventPhase {
   if (e.state === "cancelled") return "cancelled";
   if (e.state === "ended") return "after";
   const end = e.end ?? e.start + EVENT_SPAN_MS;
@@ -71,7 +71,13 @@ export function eventRole(e: Ev, who: string, city: EvCity | null): EventRole {
   return "visitor";
 }
 
-export function slotOwnerOf(e: Ev, surface: EventSurface, role: EventRole, phase: EventPhase, from: InternalRoute): EventSlotOwner {
+export function slotOwnerOf(
+  e: Pick<Ev, "id" | "polis">,
+  surface: EventSurface,
+  role: EventRole,
+  phase: EventPhase,
+  from: InternalRoute,
+): EventSlotOwner {
   return { event: { city: e.polis, event: e.id }, sub: e.id, phase, surface, role, from: isSafeInternalRoute(from) ? from : "/events" };
 }
 

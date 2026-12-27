@@ -60,6 +60,7 @@ export interface ExistingSlideOption {
 }
 export type AddApi = {
   readonly guest?: true;
+  readonly checkingAccess?: true;
   readonly dests: (keep: string) => readonly Dest[];
   readonly have: (chanId: string) => readonly string[];
   readonly card: (url: string) => Promise<Card | null>;
@@ -139,7 +140,8 @@ const fileLine = (f?: File): string => {
 
 export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAdded, onSee, initial, tidy, t }: AddSheetProps): ReactNode {
   const guest = api.guest;
-  const [dest, setDest] = useState(preset);
+  const [selected, setDest] = useState(preset);
+  const dest = locked ? preset : selected;
   const [warn, setWarn] = useState(false);
   const [raw, setRaw] = useState<IntakeItem[]>(() => initial ?? []);
   const [draft, setDraft] = useState("");
@@ -157,8 +159,10 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
   const seq = useRef(0);
   const newId = useCallback(
     () =>
-      guest ? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("") : `t${seq.current++}`,
-    [guest],
+      guest || api.checkingAccess
+        ? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("")
+        : `t${seq.current++}`,
+    [guest, api.checkingAccess],
   );
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -306,7 +310,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
       setRaw((xs) => retitle(xs, id, title));
 
   const start = async (list?: IntakeItem[]): Promise<void> => {
-    if (saving.current || quit || overLimit) return;
+    if (saving.current || quit || overLimit || api.checkingAccess) return;
     let tray = items;
     if (!list && draft.trim()) {
       const next = addPaste(raw, draft, newId, pasteKind);
@@ -521,7 +525,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
         <span className="aa-guest-note">{t("No sign-in needed. Items become public after host approval.")}</span>
       ) : (
         <span className="aa-opt" title={t("Only you and coordinators can see this.")}>
-          <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} />
+          <Switch id="aa-priv" checked={priv} onCheckedChange={setPriv} disabled={api.checkingAccess} />
           <label htmlFor="aa-priv">{t("Private")}</label>
         </span>
       )}
@@ -538,7 +542,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
       ) : null}
       {!guest && <span className="aa-grow" />}
       {empty && !count ? null : (
-        <Button variant="primary" className="aa-go" disabled={!count || overLimit} onClick={() => start()}>
+        <Button variant="primary" className="aa-go" disabled={!count || overLimit || !!api.checkingAccess} onClick={() => start()}>
           {guest ? t("Submit") : t("{n, plural, one {Add # Item} other {Add # Items}}", { n: count })}
         </Button>
       )}
@@ -590,7 +594,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
         )}
         {!guest && (
           <div className="aa-who" hidden={done}>
-            <CreatorEditor value={credits ?? {}} onChange={setCredits} people={people} disabled={!!run} />
+            <CreatorEditor value={credits ?? {}} onChange={setCredits} people={people} disabled={!!run || !!api.checkingAccess} />
           </div>
         )}
 
@@ -623,7 +627,7 @@ export function AddSheet({ api, dest: preset = "", locked = false, onClose, onAd
             ) : null}
             <div className="aa-done-a">
               {run.failed.length && !run.failed.some((f) => tooLong(f.item)) ? (
-                <Button variant="primary" onClick={() => start(run.failed.map((f) => f.item))}>
+                <Button variant="primary" disabled={api.checkingAccess} onClick={() => start(run.failed.map((f) => f.item))}>
                   {t("Try Again")}
                 </Button>
               ) : null}

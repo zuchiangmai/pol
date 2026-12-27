@@ -248,6 +248,66 @@ test("an anonymous scan only returns the canonical reference and current title, 
   expect(r.published).toHaveLength(0);
 });
 
+test("a detail request returns only the current public fields of one event without expanding the QR response", async () => {
+  const r = await room();
+  const slug = recordSlug(event, "Talk");
+  const cover = blobRef(png, "image/png");
+  const { start, end, place } = r.eventBody;
+  await r.edit({
+    title: "Workshop",
+    about: "Bring a notebook.",
+    plan: 50,
+    tint: "blue",
+    motif: "rings",
+    state: "live",
+    coverFile: cover,
+    checkinCode: "private",
+    guests: [{ who: other, at: 1 }],
+    crew: [other],
+    link: "https://example.org/private",
+    image: "https://example.org/unused.png",
+  });
+  const target = { event, title: "Workshop" };
+  expect(await r.call("resolve", { slug })).toEqual(target);
+  expect(await r.call("resolve", { slug, details: true })).toEqual({
+    ...target,
+    details: {
+      start,
+      end,
+      place,
+      tz: "UTC",
+      state: "live",
+      tint: "blue",
+      motif: "rings",
+      cover: cover.ref.toString(),
+      coverType: "image/png",
+    },
+  });
+  expect(await r.call("resolve", { slug, details: false })).toEqual(target);
+  await r.edit({ end: start, allDay: true, coverFile: blobRef(png, "text/plain") });
+  expect(await r.call("resolve", { slug, details: true })).toEqual({
+    event,
+    title: "Talk",
+    details: { start, place, tz: "UTC", state: "", allDay: true },
+  });
+  await expect(r.call("resolve", { slug, details: true }, host)).rejects.toMatchObject({ word: "deny" });
+  await expect(r.call("resolve", { slug, details: true }, undefined, true)).rejects.toMatchObject({ word: "deny" });
+});
+
+test("a public event preview exposes an imported poster without the source record or unsafe URLs", async () => {
+  const r = await room();
+  const src = { from: "sola", id: "workshop", url: "https://example.org/source" };
+  const poster = "https://example.org/poster.jpg";
+  const details = { start: r.eventBody.start, end: r.eventBody.end, place: "Hall", tz: "UTC", state: "" };
+  const preview = () => r.call("resolve", { slug: "talk", details: true });
+  await r.edit({ src, image: poster });
+  expect(await preview()).toEqual({ event, title: "Talk", details: { ...details, image: poster } });
+  for (const image of ["https://name@example.org/photo", "data:text/plain,hello", "not a URL"]) {
+    await r.edit({ src, image });
+    expect(await preview()).toEqual({ event, title: "Talk", details });
+  }
+});
+
 test("QR codes distinguish authors without exposing hidden events or guessing an ambiguous short code", async () => {
   const r = await room();
   const hidden = `${other}~talk`;
@@ -262,10 +322,12 @@ test("QR codes distinguish authors without exposing hidden events or guessing an
   }
   await r.put(other, "ev/edit", hidden, { ...r.eventBody, title: "Second" });
   await expect(r.call("resolve", { slug: second })).rejects.toMatchObject({ word: "deny" });
+  await expect(r.call("resolve", { slug: second, details: true })).rejects.toMatchObject({ word: "deny" });
   await r.put(coord, "ev/review", hidden, { ok: true });
   expect(await r.call("resolve", { slug: second })).toEqual({ event: hidden, title: "Second" });
   await expect(r.call("resolve", { slug: "talk" })).rejects.toMatchObject({ word: "deny" });
   await r.put(coord, "ev/review", hidden, { ok: false, why: "Private reason" });
+  await expect(r.call("resolve", { slug: second, details: true })).rejects.toMatchObject({ word: "deny", message: "deny" });
   await expect(r.call("resolve", { slug: second })).rejects.toMatchObject({ word: "deny", message: "deny" });
   await expect(r.call("submit", { ...note, event: hidden })).rejects.toMatchObject({ word: "deny" });
 });
@@ -328,6 +390,7 @@ test("calendar changes apply to lookups, submissions and reviews", async () => {
   ]) {
     await r.edit(change);
     await expect(scan()).rejects.toMatchObject({ word: "deny" });
+    await expect(r.call("resolve", { slug: "talk", details: true })).rejects.toMatchObject({ word: "deny" });
     await expect(r.call("submit", note)).rejects.toMatchObject({ word: "deny" });
     await expect(r.call("review", { event, id, approve: true }, host)).rejects.toMatchObject({ word: "deny" });
   }
@@ -404,6 +467,11 @@ test("the city service directory advertises anonymous upload, and the HTTP handl
   await expect(handle("resolve", { slug: "talk-talk" })).rejects.toMatchObject({ err: "busy", status: 503 });
   r.updateView({ loaded: true });
   expect(await handle("resolve", { slug: "talk-talk" })).toEqual({ event, title: "Talk" });
+  expect(await handle("resolve", { slug: "talk-talk", details: true })).toEqual({
+    event,
+    title: "Talk",
+    details: { start: r.eventBody.start, end: r.eventBody.end, place: "Hall", tz: "UTC", state: "" },
+  });
   await expect(handle("resolve", { slug: "unknown" })).rejects.toMatchObject({ err: "deny", status: 403 });
   await expect(handle("resolve", { slug: "talk" }, true)).rejects.toMatchObject({ err: "deny", status: 403 });
   const bytes = new Uint8Array(4 * 1024 * 1024);

@@ -2,6 +2,24 @@ import { type Args, service } from "@pol/zu";
 
 const string = { type: "string" } as const;
 const integer = { type: "integer" } as const;
+const flag = { type: "boolean" } as const;
+const details = {
+  type: "map",
+  req: ["start", "tz", "place", "state"],
+  fields: {
+    start: integer,
+    end: integer,
+    tz: string,
+    place: string,
+    state: string,
+    tint: string,
+    motif: string,
+    cover: string,
+    coverType: string,
+    image: string,
+    allDay: flag,
+  },
+} as const;
 const fields = { id: string, kind: string, title: string, size: integer, name: string, mime: string, text: string, url: string };
 const event = { type: "string", doc: "Canonical event reference (host~key)." } as const;
 
@@ -13,9 +31,9 @@ export const description = service({
   calls: {
     resolve: {
       anon: true,
-      doc: "Resolve an event upload URL slug to the current public event accepting guest submissions.",
-      args: { type: "map", req: ["slug"], fields: { slug: string } },
-      ret: { type: "map", req: ["event", "title"], fields: { event, title: string } },
+      doc: "Resolve a public event accepting guest submissions. Set details to true for a public event preview.",
+      args: { type: "map", req: ["slug"], fields: { slug: string, details: flag } },
+      ret: { type: "map", req: ["event", "title"], fields: { event, title: string, details } },
     },
     submit: {
       anon: true,

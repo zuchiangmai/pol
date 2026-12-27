@@ -62,7 +62,28 @@ interface EventsStateRead {
   readonly codes: ReadonlyMap<string, string>;
 }
 
+const previewSchema = s.object({
+  event: s.text(600),
+  title: s.string(),
+  details: s.object({
+    start: s.int(),
+    end: s.optional(s.int()),
+    tz: s.string(),
+    place: s.string(),
+    state: s.oneOf("", "live", "ended"),
+    allDay: s.optional(s.boolean()),
+    tint: s.optional(s.string(20)),
+    motif: s.optional(s.string(20)),
+    cover: s.optional(s.string()),
+    coverType: s.optional(s.string()),
+    image: s.optional(s.string()),
+  }),
+});
+
+export type PublicPreview = Infer<typeof previewSchema>;
+
 interface EventsCommandOps {
+  preview?(slug: string): Promise<unknown>;
   readState(): Promise<EventsStateRead>;
   readVenues?(): Promise<VenueBoard>;
   queryRange(from: number, until: number, limit?: number): Promise<readonly Ev[]>;
@@ -1799,6 +1820,18 @@ export function eventsCommands(ops: EventsCommandOps) {
         guard("Check local device storage and retry events.setPref.", async () => {
           await ops.setPref(key, value);
           return { ok: true, data: { key, value } };
+        }),
+    }),
+    preview: cmd({
+      doc: "Read the published details of one public event by slug before local calendar sync.",
+      effect: "read",
+      args: s.object({ slug: s.doc(s.text(600), "Public event slug") }),
+      ret: previewSchema,
+      run: ({ slug }) =>
+        guard("Read the event from the local calendar when available.", async () => {
+          const result = await ops.preview?.(slug);
+          if (!previewSchema.is(result)) return notFoundEvent("slug");
+          return { ok: true, data: result };
         }),
     }),
     look: cmd({

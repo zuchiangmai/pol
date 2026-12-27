@@ -6,10 +6,10 @@ import { Unsent } from "@pol/ui-kit/unsent";
 import { Link2 } from "lucide-react";
 import { Fragment, type ReactNode, useMemo, useState } from "react";
 import type { Ev, PublicEventView } from "../model.ts";
-import { slotOwnerOf } from "../select.ts";
+import { eventPhase, slotOwnerOf } from "../select.ts";
 import type { PageProps } from "./event.tsx";
 import { CAL, Raw } from "./icons.tsx";
-import { coverOf, evSlug, handleOf, isAccountHost, type Kit, materialOwner, type T } from "./kit.ts";
+import { coverOf, evSlug, handleOf, isAccountHost, type Kit, type T } from "./kit.ts";
 import { ics, phase, unheld } from "./lib/ev.ts";
 import { StatusBadge } from "./manage/ui.tsx";
 import {
@@ -21,6 +21,7 @@ import {
   facesOf,
   kickerOf,
   Mark,
+  MeetingLink,
   Poster,
   personHref,
   reviewOf,
@@ -31,25 +32,126 @@ import {
 } from "./parts.tsx";
 import { SeasonLink } from "./season.tsx";
 
-export function PublicPage(props: PageProps): ReactNode {
-  const { k, e, m, now, run, owner, view } = props;
-  const { t } = k;
+type Detail = Pick<Ev, "id" | "polis" | "title" | "start" | "end" | "tz" | "state" | "stateAt" | "place" | "allDay"> &
+  Partial<Pick<Ev, "cover" | "coverType" | "image" | "tint" | "motif" | "src">>;
+
+function EventHeading({
+  k,
+  e,
+  at,
+  phaseName,
+  kicker,
+}: {
+  k: Kit;
+  e: Detail;
+  at: PublicEventView["phase"];
+  phaseName: string;
+  kicker: string;
+}) {
   const [expanded, setExpanded] = useState(false);
+  const cover = coverOf(e);
+  const poster = <Poster k={k} e={e} kind="big" cover={cover} />;
+  const heading = (
+    <>
+      {kicker ? <p className={`ev-kicker ${phaseName}`}>{kicker}</p> : null}
+      <h2 className="ev-title" data-len={[...e.title].length > 16 ? "long" : undefined}>
+        {e.title || k.t("No name")}
+      </h2>
+    </>
+  );
+  return at === "after" ? (
+    <div className="ev-past-heading">
+      <div>{heading}</div>
+      {cover && (
+        <button
+          type="button"
+          className="ev-past-poster"
+          aria-label={k.t("Poster")}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {poster}
+        </button>
+      )}
+    </div>
+  ) : (
+    <>
+      <div className="ev-cover">{poster}</div>
+      {heading}
+    </>
+  );
+}
+
+function About({ t, about }: { t: T; about: string }) {
+  if (!about.trim()) return null;
+  return (
+    <>
+      <h4 className="ev-sec">
+        {t("About the event", { $ctx: "Heading: event description section, used in the drawer and on the public page" })}
+      </h4>
+      <div className="ev-about">{about}</div>
+    </>
+  );
+}
+
+type PreviewProps = { k: Kit; preview: Detail; from: InternalRoute; upload: boolean };
+
+export function PublicPage(props: PageProps | PreviewProps): ReactNode {
+  const [uploadRequest, requestUpload] = useState(0);
+  const { k } = props;
+  const full = "preview" in props ? undefined : props;
+  const e = "preview" in props ? props.preview : props.e;
+  if (full && !full.view) return null;
+  const from: InternalRoute = "preview" in props ? props.from : `/events/${evSlug(k, props.e)}`;
+  const materials = !full || !!full.materials;
+  const upload = "preview" in props ? props.upload : props.materials === "upload";
+  const at = full?.view?.phase ?? eventPhase(e, k.now);
+  const status = full ? phase(full.e, k.now) : e.state || (at === "after" ? "past" : k.now >= e.start ? "due" : "upcoming");
+  const kicker = full && unheld(full.e, k.closed) ? "" : kickerOf(k.t, status, at, e);
+  const owner = slotOwnerOf(e, "public", full?.view?.role ?? "visitor", at, from);
+  return (
+    <div className="ev-pub">
+      <EventHeading k={k} e={e} at={at} phaseName={status} kicker={kicker} />
+      <WhenWhere k={k} e={e} hideLink />
+      {materials && (
+        <div className="ev-strip ev-materials">
+          <ButtonLink
+            href={`${from}/upload`}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              if (event.button !== 0 || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+              event.preventDefault();
+              requestUpload((n) => n + 1);
+            }}
+          >
+            {k.t("Upload Materials")}
+          </ButtonLink>
+          {k.renderSlot("events.strip", {
+            ...owner,
+            guestUpload: true,
+            uploadTitle: e.title,
+            ...(uploadRequest ? { uploadRequest } : {}),
+            ...(upload ? { upload: true } : {}),
+          })}
+        </div>
+      )}
+      {full && <PublicBody {...full} />}
+    </div>
+  );
+}
+
+function PublicBody(props: PageProps): ReactNode {
+  const { k, e, m, run, owner, view } = props;
+  const { t } = k;
   const role = view?.role ?? "visitor";
   const at = view?.phase ?? "before";
   const slotOwner = useMemo(() => slotOwnerOf(e, "public", role, at, `/events/${evSlug(k, e)}`), [k, e, role, at]);
   if (!view) return null;
-  const p = phase(e, now);
   const nh = unheld(e, k.closed);
-  const kicker = nh ? "" : kickerOf(t, p, m, e);
-  const long = [...e.title].length > 16 ? "long" : undefined;
   const speakers = speakersOf(e);
   const speaking = new Set(speakers.flatMap((p) => p.did ?? []));
   const hosts = facesOf(e, k.city).filter((face) => !("who" in face && speaking.has(face.who)));
-  const strip = (): ReactNode =>
-    k.renderSlot("events.strip", materialOwner(slotOwner, props.materials), {
-      fallback: props.materials === "available" ? <ButtonLink href={`${slotOwner.from}/upload`}>{t("Upload Materials")}</ButtonLink> : null,
-    });
+  const strip = () => k.renderSlot("events.strip", slotOwner);
   const hosting = hostsEvent(view.role);
   const showPastFeedbackBar = props.role === "host" && m === "after" && !e.archived && k.closed === undefined;
   const copyFeedbackLink = run(async () => {
@@ -57,18 +159,8 @@ export function PublicPage(props: PageProps): ReactNode {
     if (await k.a.copyText(url)) k.toast(t("Copied"));
     else k.toast(t("Couldn’t copy."), true);
   });
-  const cover = coverOf(e);
-  const poster = <Poster k={k} e={e} kind="big" cover={cover} />;
-  const heading = (
-    <>
-      {kicker ? <p className={`ev-kicker ${p}`}>{kicker}</p> : null}
-      <h2 className="ev-title" data-len={long}>
-        {e.title || t("No name")}
-      </h2>
-    </>
-  );
   return (
-    <div className="ev-pub">
+    <>
       {showPastFeedbackBar ? (
         <div className="ev-past-feedback-bar">
           <span className="ev-past-feedback-txt">{t("Event ended")}</span>
@@ -89,29 +181,8 @@ export function PublicPage(props: PageProps): ReactNode {
         }
         slot={() => k.renderSlot("events.banner", slotOwner)}
       />
-      {at === "after" ? (
-        <div className="ev-past-heading">
-          <div>{heading}</div>
-          {cover && (
-            <button
-              type="button"
-              className="ev-past-poster"
-              aria-label={t("Poster")}
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-            >
-              {poster}
-            </button>
-          )}
-        </div>
-      ) : (
-        <>
-          <div className="ev-cover">{poster}</div>
-          {heading}
-        </>
-      )}
+      {e.link && <MeetingLink t={t} link={e.link} />}
       {speakers.length > 0 && <SpeakerLine k={k} people={speakers} />}
-      <WhenWhere k={k} e={e} />
       <SeasonLink k={k} e={e} />
       {nh ? <Unheld t={t} /> : null}
       {at === "after" && (
@@ -131,19 +202,10 @@ export function PublicPage(props: PageProps): ReactNode {
           calendar: () => saveIcs(k, e),
           scan: () => k.open({ kind: "scan" }),
         }}
-        strip={strip}
+        strip={props.materials ? undefined : strip}
       />
-      {(at === "before" && props.materials) || (hosting && (at === "day" || at === "after") && k.closed === undefined) ? (
-        <Strip slot={strip} />
-      ) : null}
-      {e.about?.trim() ? (
-        <>
-          <h4 className="ev-sec">
-            {t("About the event", { $ctx: "Heading: event description section, used in the drawer and on the public page" })}
-          </h4>
-          <div className="ev-about">{e.about}</div>
-        </>
-      ) : null}
+      {!props.materials && hosting && (at === "day" || at === "after") && k.closed === undefined ? <Strip slot={strip} /> : null}
+      <About t={t} about={e.about} />
       {e.agenda.length ? <Agenda k={k} e={e} host={false} run={run} /> : null}
       {hosts.length > 0 && (
         <>
@@ -182,7 +244,7 @@ export function PublicPage(props: PageProps): ReactNode {
         </>
       )}
       {!e.src ? k.renderSlot("events.out", owner) : null}
-    </div>
+    </>
   );
 }
 
@@ -199,7 +261,7 @@ interface ActionCardProps {
   readonly signedIn: boolean;
   readonly closed: boolean;
   readonly acts: CardActs;
-  readonly strip: () => ReactNode;
+  readonly strip: (() => ReactNode) | undefined;
   readonly here: InternalRoute;
 }
 
@@ -246,14 +308,14 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, here: from 
       </Card>
     );
   if (at === "after") {
-    if (!checked) return <Strip slot={strip} />;
+    if (!checked) return strip ? <Strip slot={strip} /> : null;
     return (
       <Card at={at} head={t("Attendance")}>
         <div className="ev-line">
           {here}
           {sync}
         </div>
-        <Strip slot={strip} />
+        {strip && <Strip slot={strip} />}
       </Card>
     );
   }
@@ -356,7 +418,7 @@ export function ActionCard({ t, view, signedIn, closed, acts, strip, here: from 
   return (
     <Card at={at} head={countOf(t, view)}>
       {body}
-      {at === "day" ? <Strip slot={strip} /> : null}
+      {at === "day" && strip ? <Strip slot={strip} /> : null}
     </Card>
   );
 }

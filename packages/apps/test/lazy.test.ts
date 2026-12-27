@@ -1427,6 +1427,8 @@ async function lifecyclePage(path = "/", shipped: readonly ShippedEntry[] = []) 
         "@pol-market/events": evaluate,
         "@pol-market/events/client": client,
         "@pol-market/plaza": unrelated,
+        "@pol-market/archive": async () => objectPlugin("archive"),
+        "@pol-market/archive/client": async () => ({ inject: ["model.archive"], apply() {} }),
       },
     },
   );
@@ -1480,7 +1482,27 @@ test("install, warm and enable only register released code, first use mounts, un
   expect(data.get("events:notes")).toBe("draft");
 });
 
-test("an event detail asks only for its own model and UI, even after idle and reconnect", async () => {
+test.each(["/events/picnic-3489", "/events/picnic-3489/upload?via=qr"])("only Archive starts alongside Events on %s", async (path) => {
+  vi.useFakeTimers();
+  try {
+    const { apps, events, companion, client, unrelated, loader } = await lifecyclePage(path);
+    const archive = catalogListing("archive", { fills: ["events"] });
+    const defaults = [companion, events, archive];
+    await apps.applyDefaults(CITY, defaults, new Set(defaults.map((a) => a.id)));
+    await loader.await();
+    await apps.activate(events.id);
+    await vi.advanceTimersByTimeAsync(5000);
+    await loader.await();
+    expect(client).toHaveBeenCalled();
+    expect(apps.modelOf(archive.id)).toBeDefined();
+    expect(loader.store[`app-${archive.id}-ui`]?.innerFiber?.isReady).toBe(true);
+    expect(unrelated).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an event detail asks only for its own model and UI without Archive, even after idle and reconnect", async () => {
   vi.useFakeTimers();
   try {
     const { ctx, apps, events, companion, client, files, unrelated, loader } = await lifecyclePage("/events/picnic-3489");

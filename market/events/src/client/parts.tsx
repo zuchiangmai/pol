@@ -154,7 +154,7 @@ const PHASE = (t: T): Readonly<Record<string, string>> => ({
   ended: t("Ended"),
   cancelled: t("Canceled"),
 });
-export const kickerOf = (t: T, p: string, m: string, e: Ev): string =>
+export const kickerOf = (t: T, p: string, m: string, e: Pick<Ev, "start" | "tz">): string =>
   PHASE(t)[p] || (m === "day" ? t("Starts {time}", { time: clock(wall(e.start, e.tz)) + zoneSuffix(e.tz, e.start) }) : "");
 
 type PosterOf = Pick<Ev, "id" | "title" | "start" | "tz"> & { readonly tint?: string; readonly motif?: string };
@@ -209,10 +209,12 @@ function Drawn({ k, e, kind, shown }: { readonly k: Kit; readonly e: PosterOf; r
 }
 
 export function WhenWhere({
+  hideLink,
   k,
   e,
 }: {
   readonly k: Pick<Kit, "t"> & Partial<Pick<Kit, "open">>;
+  readonly hideLink?: boolean;
   readonly e: Pick<Ev, "start" | "end" | "tz" | "place" | "allDay" | "link">;
 }): ReactNode {
   const { t } = k;
@@ -259,20 +261,24 @@ export function WhenWhere({
           </button>
         ) : null}
       </div>
-      {k.open && e.link ? (
-        <div className="ev-row">
-          <span className="ev-tile pin">
-            <Link2 aria-hidden />
-          </span>
-          <span className="ev-row-t">
-            <a className="link" href={e.link} target="_blank" rel="noopener noreferrer">
-              {e.link}
-            </a>
-            <span className="m">{t("Meeting link")}</span>
-          </span>
-        </div>
-      ) : null}
+      {!hideLink && k.open && e.link && <MeetingLink t={t} link={e.link} />}
     </>
+  );
+}
+
+export function MeetingLink({ t, link }: { t: T; link: string }) {
+  return (
+    <div className="ev-row">
+      <span className="ev-tile pin">
+        <Link2 aria-hidden />
+      </span>
+      <span className="ev-row-t">
+        <a className="link" href={link} target="_blank" rel="noopener noreferrer">
+          {link}
+        </a>
+        <span className="m">{t("Meeting link")}</span>
+      </span>
+    </div>
   );
 }
 

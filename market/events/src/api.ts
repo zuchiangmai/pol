@@ -109,7 +109,7 @@ import {
 import { eventKeyOf, eventPhase, hasControls, publicEventOf, signupFor } from "./select.ts";
 import { eventFormsUnit, eventsProofUnit, eventsUnit, eventVenuesUnit } from "./units.ts";
 
-export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola", "domain.services"] as const;
+export const OPTIONAL = ["svc.link", "svc.geo", "svc.sola", "svc.eventinbox", "domain.services"] as const;
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number] | "pod" | "data" | "files" | "keys", (typeof OPTIONAL)[number]>;
 
 export const PREF = "events/pref";
@@ -1161,6 +1161,11 @@ export function eventsBundleOf(ctx: Ctx): {
   let venueSlice: ReturnType<typeof registerVenues> | undefined;
 
   const commands = eventsCommands({
+    async preview(slug) {
+      const city = ctx.city.source.getSnapshot();
+      if (!cityDid || city.did !== cityDid || city.closed !== undefined) return;
+      return ctx["svc.eventinbox"]?.call("resolve", { slug, details: true });
+    },
     async readVenues() {
       venueSlice ??= registerVenues();
       await Promise.all([unitReady(venueSlice), unitReady(slice), unitReady(formSlice)]);

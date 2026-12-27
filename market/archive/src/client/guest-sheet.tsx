@@ -14,26 +14,29 @@ interface GuestSheetProps {
   readonly t: T;
 }
 
-export function GuestSheet({ event, title, submit, preview, unpreview, onClose, onAdded, t }: GuestSheetProps): ReactNode {
+export function guestAddApi({
+  event,
+  title,
+  submit,
+  preview,
+  unpreview,
+}: Pick<GuestSheetProps, "event" | "title" | "submit" | "preview" | "unpreview">): AddApi {
+  return {
+    guest: true,
+    dests: () => [{ id: event, kind: "event", title, files: true, open: true }],
+    have: () => [],
+    card: async () => null,
+    addItem: (_, item) => submit(event, item),
+    me: "",
+    people: () => [],
+    preview,
+    unpreview,
+  };
+}
+
+export function GuestSheet(props: GuestSheetProps): ReactNode {
+  const { event, onClose, onAdded, t } = props;
   return (
-    <AddSheet
-      locked
-      dest={event}
-      api={{
-        guest: true,
-        dests: () => [{ id: event, kind: "event", title, files: true, open: true }],
-        have: () => [],
-        card: async () => null,
-        addItem: (_, item) => submit(event, item),
-        me: "",
-        people: () => [],
-        preview,
-        unpreview,
-      }}
-      onClose={onClose}
-      {...(onAdded ? { onAdded } : {})}
-      onSee={onClose}
-      t={t}
-    />
+    <AddSheet locked dest={event} api={guestAddApi(props)} onClose={onClose} {...(onAdded ? { onAdded } : {})} onSee={onClose} t={t} />
   );
 }

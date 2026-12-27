@@ -1090,8 +1090,10 @@ export class AppsService extends Service {
     const app = this.roster.apps.find((a) => a.id === id && a.enabled !== false);
     if (!app) return;
     await this.ensureMounted(app, true);
-    if (app.name === "events" && this.detailRoute()) return;
-    const companions = this.roster.apps.filter((a) => a.enabled !== false && a.id !== app.id && (a.fills?.includes(app.name) ?? false));
+    const detail = app.name === "events" && this.detailRoute();
+    const companions = this.roster.apps.filter(
+      (a) => a.enabled !== false && a.id !== app.id && a.fills?.includes(app.name) && (!detail || a.name === "archive"),
+    );
     this.scheduleCompanions(companions);
   }
 
@@ -1806,7 +1808,7 @@ export class AppsService extends Service {
   private detailRoute(info = this.routeSnapshot()): boolean {
     if (!info) return false;
     const path = info.path.split(/[?#]/)[0] ?? "";
-    return /^\/events\/(?!new\/?$)[^/]+\/?$/.test(path);
+    return /^\/events\/(?!new\/?$)[^/]+(?:\/upload)?\/?$/.test(path);
   }
 
   private routeNeeds(app: Pick<Installed, "id" | "name" | "fills">, primary = false): boolean {
@@ -1818,7 +1820,9 @@ export class AppsService extends Service {
     const first = info.path.replace(/^\/+/, "").split(/[/?#]/)[0] ?? "";
     if (first === app.name || (first === "app" && info.path.startsWith(`/app/${app.id}`))) return true;
     if (first.startsWith("@") && app.fills?.includes("garden")) return true;
-    return !primary && owner !== "" && !this.detailRoute(info) && app.fills?.includes(owner) === true;
+    if (primary) return false;
+    if (this.detailRoute(info)) return app.name === "archive" && app.fills?.includes("events") === true;
+    return owner !== "" && app.fills?.includes(owner) === true;
   }
 
   private async syncRoute(): Promise<void> {

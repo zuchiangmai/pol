@@ -179,14 +179,14 @@ function ReviewSheet({ close, ...props }: Props & { close: () => void }) {
   );
 }
 
-export function GuestInbox(props: Props) {
+export function GuestInbox(props: Props & { compact?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <span className="arc-mat">
-        <button type="button" className="arc-mat-up arc-guest-review" onClick={() => setOpen(true)}>
+      <span className="arc-mat" data-summary={props.compact || undefined}>
+        <button type="button" className="arc-mat-up arc-guest-review" title={props.t("Guest Uploads")} onClick={() => setOpen(true)}>
           <Inbox aria-hidden />
-          {props.t("Guest Uploads")}
+          <span className="arc-mat-label">{props.t("Guest Uploads")}</span>
         </button>
       </span>
       {open && <ReviewSheet {...props} close={() => setOpen(false)} />}
