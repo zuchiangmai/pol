@@ -128,10 +128,25 @@ async function readBaselineSpecifierFiles(siteDir: string): Promise<Readonly<Rec
   }
 }
 
+function preloadCityModules(page: string): string {
+  const manifest = /<script type="application\/json" id="boot-assets">([^<]+)<\/script>/.exec(page)?.[1];
+  if (!manifest) return page;
+  try {
+    const { files } = JSON.parse(manifest);
+    const links = Object.keys(files)
+      .filter((file) => /^\/assets\/city-(?:shell|kernel)-[\w-]{8}\.js$/.test(file) && !page.includes(`href="${file}"`))
+      .map((file) => `<link rel="modulepreload" crossorigin href="${file}">`);
+    return page.replace(/<\/head>/i, (end) => links.join("") + end);
+  } catch {
+    return page;
+  }
+}
+
 export function apply(ctx: Context, config: LiveFields<Config>): void {
   if (config.page === undefined) return;
   const file = resolve(config.page);
   const page = readFileSync(file, "utf8");
+  const eventPage = preloadCityModules(page);
   const uploadFile = join(dirname(file), "event-upload.html");
   const guestPage = existsSync(uploadFile) ? readFileSync(uploadFile, "utf8") : undefined;
   if (!hasHead(page)) throw new HeadError(`${file} has no </head>`);
@@ -359,6 +374,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
             new URLSearchParams(rawUri?.split("?")[1]).get("full") !== "1"
               ? preview.gallery
               : undefined;
+          const appPage = reqPath?.startsWith("/events/") && isPublicMarkdownRoute(reqPath) ? eventPage : page;
           const html = isScriptlessCrawlerUa(req.headers.get("user-agent"))
             ? crawlerPage(card, head, preview)
             : gallery && guestPage
@@ -373,7 +389,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
                     `<script type="application/json" id="event-gallery">${jsonLd(gallery)}</script>`,
                   ],
                 })
-              : fillPage(forUpload && guestPage ? guestPage : page, head);
+              : fillPage(forUpload && guestPage ? guestPage : appPage, head);
           return text(
             html,
             "text/html; charset=utf-8",

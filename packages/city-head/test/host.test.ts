@@ -1259,6 +1259,39 @@ test("pol-head/page injects #pol-config with the operated city DID and configure
   expect(crawlerHtml).not.toContain('id="pol-config"');
 });
 
+test("event details preload the two city modules after the import map without warming them on other routes", async () => {
+  const kernel = "/assets/city-kernel-1Abc3_xY.js";
+  const shell = "/assets/city-shell-X9s-aBB1.js";
+  const files = {
+    [kernel]: "a",
+    [shell]: "b",
+    "/assets/boot-test-12345678.js": "c",
+    "https://example.org/assets/city-shell-12345678.js": "d",
+  };
+  const built = PAGE.replace(
+    "</head>",
+    `<script type="application/json" id="boot-assets">${JSON.stringify({ files })}</script><script type="importmap">{}</script></head>`,
+  );
+  await start({ page: BUILT }, built, built.replace("index-AbCdEf12.js", "guest.js"));
+  const html = await text(page("/events/open-day-k1a2b3?from=test"));
+  expect(html.match(/rel="modulepreload"/g)).toHaveLength(2);
+  for (const file of [kernel, shell]) {
+    expect(html.indexOf(`<link rel="modulepreload" crossorigin href="${file}">`)).toBeGreaterThan(html.indexOf('type="importmap"'));
+  }
+  for (const route of [
+    "/",
+    "/events",
+    "/events/new",
+    "/events/host-apply",
+    "/events/open-day-k1a2b3/upload",
+    "/events/open-day-k1a2b3/edit",
+    "/archive/e/sample-abcdef1234",
+    "/health",
+  ]) {
+    expect(await text(page(route)), route).not.toContain('rel="modulepreload"');
+  }
+});
+
 test("a public Archive event sends a scoped guest page without changing crawler, full app or other routes", async () => {
   await start({ page: BUILT }, PAGE, PAGE.replace("index-AbCdEf12.js", "guest.js"));
   const route = "/archive/e/sample-abcdef1234";
