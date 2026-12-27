@@ -2257,7 +2257,12 @@ export async function publicRoutePreview(
       mats.length === 0,
     );
     if (!result || ev.archived || ev.standing !== "on" || !isPublicCalendarEvent(ev)) return result;
-    const gallery = { event: ev.ref, title: result.page.title, items: match.blocks.map((b) => galleryItem(b, index.blockCodes)) };
+    const gallery = {
+      event: ev.ref,
+      uploadHref: `/events/${eventSlug(ev, index.eventCodes)}/upload`,
+      title: result.page.title,
+      items: match.blocks.map((b) => galleryItem(b, index.blockCodes)),
+    };
     return { ...result, page: { ...result.page, gallery } };
   }
 

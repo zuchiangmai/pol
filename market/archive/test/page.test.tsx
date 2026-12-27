@@ -3,8 +3,12 @@
 import { ARCHIVE_TEXT_LIMIT, cell } from "@pol/app-kit";
 import { appWords } from "@pol/locale/words";
 import type { CityNow } from "@pol/ui";
+import * as renderer from "@pol/ui/renderer";
 import { hookOf } from "@pol/ui/testing";
+import { LayoutService } from "@pol/ui-layout";
+import { ViewService } from "@pol/views";
 import type { EventPhase, EventSurface } from "@pol-market/events";
+import { Context } from "cordis";
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ArchiveProps } from "../src/client/store.ts";
@@ -313,6 +317,118 @@ test("only a public, approved event offers a guest upload, even if the viewer ca
   expect(document.querySelector(".aa-sheet")).toBeNull();
   expect(toast).toHaveBeenCalledWith(appWords("archive")("Sent {n}. They’ll be public once the host approves them.", { n: 1 }));
   expect(added(asked)).toEqual([]);
+});
+
+function publicEventArchive(me = data.ME) {
+  const a = archiveOf({ me });
+  const chan = a.chans.get(data.EVENT);
+  if (!chan?.ev) throw new Error("Missing event");
+  const event = { ...chan, ev: { ...chan.ev, guestUpload: true as const } };
+  const snapshot = (c: Chan): Archive => ({ ...a, chans: new Map(a.chans).set(c.id, c) });
+  return { event, snapshot, source: cell(snapshot(event)) };
+}
+
+test("the shell leaves a public event’s materials link to the same tab but still handles a private event", async () => {
+  const { event, source } = publicEventArchive("");
+  const shell = new Context();
+  const initial = location.href;
+  try {
+    await shell.use(ViewService);
+    await shell.use(renderer);
+    await shell.use(LayoutService, { prefix: "" });
+    shell.layout.go("/events/e1");
+    const box = await materials(event.ref, { owner: { guestUpload: true, uploadTitle: event.title } }, undefined, [], {
+      useArchive: hookOf(source),
+      usePanelInfo: hookOf(shell.layout.panelInfo),
+    });
+    const press = async (target: string) => {
+      const link = box.querySelector<HTMLAnchorElement>(".arc-mat-see");
+      if (!link) throw new Error("Missing materials link");
+      expect(link.target).toBe(target);
+      const handled = vi.fn();
+      link.addEventListener(
+        "click",
+        (e) => {
+          handled(e.defaultPrevented);
+          e.preventDefault();
+        },
+        { once: true },
+      );
+      await act(async () => link.click());
+      return handled;
+    };
+    expect(await press("_top")).toHaveBeenCalledWith(false);
+    expect(shell.layout.panelInfo.getSnapshot().path).toBe("/events/e1");
+    await act(async () => source.set(archiveOf({ me: "" })));
+    expect(await press("")).toHaveBeenCalledWith(true);
+    expect(shell.layout.panelInfo.getSnapshot().path).toBe(`/archive/e/${short(event.id)}`);
+  } finally {
+    await unmount();
+    await shell.fiber.dispose();
+    history.replaceState(null, "", initial);
+  }
+});
+
+test("viewing a new item on the current event’s full page does not reload the public gallery", async () => {
+  const { event, source } = publicEventArchive();
+  const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+  const go = vi.fn();
+  await page(`e/${short(event.id)}`, {}, (box) => click(box, ".ar-add-b"), [], { useArchive: hookOf(source), go });
+  await act(async () => type(document.querySelector(".aa-in") as HTMLTextAreaElement, "New notes"));
+  await act(async () => click(document, ".aa-go"));
+  await settle();
+  await act(async () => click(document, ".aa-done-a button"));
+  await settle();
+  expect(document.querySelector(".aa-sheet")).toBeNull();
+  expect(assign).not.toHaveBeenCalled();
+  expect(go).not.toHaveBeenCalled();
+});
+
+test("the event picker uses a document navigation only for a public event in the online web app", async () => {
+  const { event, snapshot, source } = publicEventArchive();
+  const go = vi.fn();
+  const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+  const box = await page("", {}, blocksView, [], { go, useArchive: hookOf(source) });
+  const pick = async () => {
+    await act(async () => click(box, ".ar-date-btn"));
+    const row = [...document.querySelectorAll<HTMLButtonElement>(".ar-cal-ev-row")].find((b) => b.textContent?.includes(event.title));
+    if (!row) throw new Error("Missing event picker row");
+    await act(async () => row.click());
+  };
+  const href = `/archive/e/${short(event.id)}`;
+  await pick();
+  expect(assign).toHaveBeenCalledWith(href);
+  expect(go).not.toHaveBeenCalled();
+  await act(async () => source.set(snapshot({ ...event, pending: true })));
+  await pick();
+  await act(async () => source.set(snapshot(event)));
+  const offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await pick();
+  offline.mockRestore();
+  const prefix = vi.spyOn(window.location, "pathname", "get").mockReturnValue("/another.test/archive");
+  await pick();
+  prefix.mockRestore();
+  const frame = vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
+  await pick();
+  frame.mockRestore();
+  vi.spyOn(window.location, "protocol", "get").mockReturnValue("app:");
+  await pick();
+  expect(assign).toHaveBeenCalledTimes(1);
+  expect(go.mock.calls).toEqual([[href], [href], [href], [href], [href]]);
+});
+
+test("the event in a material’s details opens its public gallery, leaving collections and offline links in the shell", async () => {
+  const { event, source } = publicEventArchive();
+  const link = cell<"up" | "down">("up");
+  const box = await page(`b/${short(data.PHOTO)}`, {}, undefined, [], { useArchive: hookOf(source), useLink: hookOf(link) });
+  const eventLink = () => box.querySelector<HTMLAnchorElement>(".ar-evs a");
+  expect(eventLink()?.getAttribute("href")).toBe(`/archive/e/${short(event.id)}`);
+  expect(eventLink()?.target).toBe("_top");
+  await act(async () => link.set("down"));
+  expect(eventLink()?.target).toBe("");
+  await act(async () => link.set("up"));
+  await moveTo(`b/${short(data.NOTE)}`);
+  expect(box.querySelector<HTMLAnchorElement>(".ar-ins a")?.target).toBe("");
 });
 
 test("the person's own page is 我的 with its choice of space; choosing the city's goes to the home", async () => {

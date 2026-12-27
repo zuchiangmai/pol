@@ -22,7 +22,7 @@ import { endonym, formatDeckTranscriptText, manuscriptLang, trLines } from "./li
 import { hostOf, linkParts } from "./lib/link.ts";
 import { nearWatch } from "./lib/near.ts";
 import type { OpeningPage } from "./lib/opening-pages.ts";
-import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, eventMatsHref, personHrefOf } from "./lib/routes.ts";
+import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, personHrefOf, useEventMaterials } from "./lib/routes.ts";
 import {
   audioFormatLabel,
   audioPartFileName,
@@ -256,7 +256,7 @@ interface BlockProps {
     | "articleLanguage"
   > &
     Partial<Pick<ArchiveFace, "addDeck" | "createReplay" | "composeArticle" | "readBytes">> &
-    Pick<ArchiveProps, "go" | "usePanelInfo" | "useStore" | "actions" | "usePref" | "useTranslateProgress">;
+    Pick<ArchiveProps, "go" | "useLink" | "usePanelInfo" | "useStore" | "actions" | "usePref" | "useTranslateProgress">;
   readonly toast: ArchiveProps["toast"];
   readonly useFile: ArchiveProps["useFile"];
   readonly t: T;
@@ -370,6 +370,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const [edition, setEdition] = useState<{ readonly draftId: string; readonly articleLang: string }>();
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
+  const materials = useEventMaterials(w, face, chanCodes);
   const momentMs = face.usePanelInfo(({ search }) => {
     const at = new URLSearchParams(search).get("t")?.trim();
     const ms = Math.round(Number(at) * 1000);
@@ -697,7 +698,7 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
                     {events.map((c, i) => (
                       <Fragment key={c.id}>
                         {i ? t(", ", { $ctx: "Separator between several names in a list" }) : ""}
-                        <a href={eventMatsHref(w, c, chanCodes)}>{c.title || t("No name")}</a>
+                        <a {...materials.link(c)}>{c.title || t("No name")}</a>
                         {c.ev ? ` · ${mdLabel(wall(c.ev.start, c.ev.tz))}` : ""}
                       </Fragment>
                     ))}

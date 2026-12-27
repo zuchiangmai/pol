@@ -1297,6 +1297,7 @@ test("a public Archive event sends a scoped guest page without changing crawler,
   const route = "/archive/e/sample-abcdef1234";
   const gallery = {
     event: "host~sample",
+    uploadHref: "/events/an-event-sample/upload",
     title: "An event </script><script>untrusted()</script>",
     items: [
       { title: "Photo", href: "/archive/b/picture-abcdef1234", photo: "/.well-known/rasl/photo", preview: "/.well-known/rasl/small" },
