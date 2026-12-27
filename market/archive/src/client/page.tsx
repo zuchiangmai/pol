@@ -11,6 +11,7 @@ import { type AddApi, AddSheet } from "./add.tsx";
 import { designOf } from "./ai.ts";
 import { BlockPage, type MinutesOk } from "./block.tsx";
 import { GuestSheet } from "./guest-sheet.tsx";
+import { articlePreview } from "./home.tsx";
 import { BlockLayer } from "./layer.tsx";
 import { autoFact, autoLine } from "./lib/auto.ts";
 import { withCityName } from "./lib/city-name.ts";
@@ -79,6 +80,9 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         : kind === "u"
           ? resolveArchivePerson(w, names, rawTarget)
           : rawTarget;
+  const [edition, showEdition] = useState<{ id: string; key: string }>();
+  const reading = kind === "b" ? w.blocks.get(id) : undefined;
+  const preview = reading?.may.see ? articlePreview(reading, w.here?.id, edition?.id === id ? edition.key : undefined) : undefined;
   const root = !kind;
   const frame = useRef<HTMLDivElement | null>(null);
   const [measured, setMeasured] = useState<boolean | null>(null);
@@ -261,6 +265,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
           id={id}
           inChan={inChan}
           layered={false}
+          preview={preview}
+          showEdition={showEdition}
           names={names}
           back={back}
           ask={ask}
@@ -361,7 +367,7 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
       : under === "u"
         ? names.of(id) || undefined
         : under === "b" && !w.blocks.get(id)?.publication
-          ? w.blocks.get(id)?.title || undefined
+          ? preview?.title || reading?.title || undefined
           : undefined;
   const plain = (
     <PageBar
@@ -450,6 +456,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         id={id}
         inChan={inChan}
         layered
+        preview={preview}
+        showEdition={showEdition}
         names={names}
         back={back}
         ask={ask}

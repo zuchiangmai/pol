@@ -66,8 +66,23 @@ function click(selector: string) {
   if (!button) throw new Error("Button not found");
   act(() => button.click());
 }
+function panelAt(workPath: string, search: string) {
+  return hookOf({
+    activePanelId: null,
+    app: "plaza",
+    rest: workPath.slice("/plaza/".length),
+    missing: null,
+    path: workPath,
+    search,
+    hash: "",
+    from: undefined,
+    move: 0,
+    moved: false,
+    y: 0,
+  });
+}
 
-test("uses interface language, sends the original Archive key and displays only edition credits", async () => {
+test("defaults to English across interface languages, preserving the selected edition's Archive key and credits", async () => {
   draw(article, event);
   expect(box.querySelector("h1")?.textContent).toBe("Shared conversations");
   expect(renderSlot).toHaveBeenLastCalledWith(
@@ -81,14 +96,60 @@ test("uses interface language, sends the original Archive key and displays only 
   expect(onEvent).toHaveBeenCalledOnce();
   await applyLanguages(["zh-Hans"]);
   draw(article);
+  expect(box.querySelector("h1")?.textContent).toBe("Shared conversations");
+  expect(box.querySelector('button[aria-pressed="true"]')?.getAttribute("lang")).toBe("en");
+  click('button[lang="zh-Hans"]');
   expect(box.querySelector("h1")?.textContent).toBe("共同讨论");
   expect(box.querySelector(".pz-credit b")?.textContent).toBe("B");
   expect(box.querySelector(".pz-related")).toBeNull();
   click('button[lang="en"]');
   expect(box.querySelector("h1")?.textContent).toBe("Shared conversations");
+  click('button[lang="zh-Hans"]');
   draw({ ...article, id: "other" });
-  expect(box.querySelector("h1")?.textContent).toBe("共同讨论");
+  expect(box.querySelector("h1")?.textContent).toBe("Shared conversations");
   expect(useFile).not.toHaveBeenCalled();
+});
+
+test("recaps prefer English over the original and the original over other translations", async () => {
+  await applyLanguages(["zh-Hans"]);
+  const editions = [
+    { key: "zh-Hans", lang: "zh-Hans", title: "中文" },
+    { key: "", lang: "", title: "Original recap" },
+  ];
+  draw({ ...base, kind: "recap", editions });
+  expect(box.querySelector("h1")?.textContent).toBe("Original recap");
+  draw({ ...base, kind: "recap", editions: [...editions, { key: "en", lang: "en", title: "English recap" }] });
+  expect(box.querySelector("h1")?.textContent).toBe("English recap");
+});
+
+test.each(["", "fr"])("shared recap links retain the original (%s) even when an English translation exists", (lang) => {
+  const work: PlazaWork = {
+    ...base,
+    kind: "recap",
+    editions: [
+      { key: "", lang, title: "Original recap" },
+      { key: "en", lang: "en", title: "English recap" },
+    ],
+  };
+  const go = vi.fn();
+  const workPath = "/plaza/work/item";
+  const render = (search: string) => {
+    const page = {
+      ...standardKit({ useFile, go, usePanelInfo: panelAt(workPath, search) }),
+      t: appWords("plaza"),
+      renderSlot,
+    };
+    act(() => root.render(<WorkReader work={work} page={page} workPath={workPath} event={undefined} onEvent={onEvent} />));
+  };
+  render("?article=orig");
+  expect(box.querySelector("h1")?.textContent).toBe("Original recap");
+  render("?article=");
+  expect(box.querySelector("h1")?.textContent).toBe("Original recap");
+  render("");
+  expect(box.querySelector("h1")?.textContent).toBe("English recap");
+  expect(box.querySelector(".pz-versions button:first-child")?.getAttribute("lang")).toBe("en");
+  click(".pz-versions button:last-child");
+  expect(go).toHaveBeenLastCalledWith(`${workPath}?article=orig`, { replace: true });
 });
 
 test("photos expand, a broken image can be retried, and only the open video loads its file", () => {
@@ -246,6 +307,7 @@ test("RecapManuscript renders hero cover from work.cover without photos entry, f
 });
 
 test("G3 Plaza Gallery navigates original Articles top-level to primaryPath while saving WallPosition, preserves /plaza/work/<slug> for Recaps/Photos, and WorkReader links creator handles, syncs ?article=<lang>, and links primaryPath", async () => {
+  await applyLanguages(["zh-Hans"]);
   const soloArticle: PlazaWork = {
     id: "work:solo-essay",
     blockId: "e".repeat(64),
@@ -279,7 +341,10 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
     kind: "recap",
     title: "Townhall Recap",
     at: 4000,
-    editions: [{ key: "en", lang: "en", cid: "recap-cid", title: "Townhall Recap", creator: [{ name: "Speaker A", roleName: "Speaker" }] }],
+    editions: [
+      { key: "zh-Hans", lang: "zh-Hans", cid: "recap-zh-cid", title: "会议回顾" },
+      { key: "en", lang: "en", cid: "recap-cid", title: "Townhall Recap", creator: [{ name: "Speaker A", roleName: "Speaker" }] },
+    ],
   };
   const plazaSnap: Plaza = {
     loaded: true,
@@ -345,6 +410,9 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
 
   const articleTile = box.querySelector<HTMLAnchorElement>("a.pz-work.pz-article");
   const recapTile = box.querySelector<HTMLAnchorElement>("a.pz-work.pz-recap");
+  expect(articleTile?.getAttribute("aria-label")).toContain("Solo River Essay");
+  expect(articleTile?.textContent).toContain("Solo River Essay");
+  expect(recapTile?.textContent).toContain("Townhall Recap");
   expect(articleTile?.getAttribute("href")).toBe("/@lin/solo-river-essay");
   expect(recapTile?.getAttribute("href")).toMatch(/^\/plaza\/work\/townhall-recap-/);
 
@@ -361,19 +429,7 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
   const bookmarkKit = standardKit({
     useFile,
     go,
-    usePanelInfo: hookOf({
-      activePanelId: null,
-      app: "plaza",
-      rest: `work/${soloArticle.blockId}`,
-      missing: null,
-      path: `/plaza/work/${soloArticle.blockId}`,
-      search: "?article=zh-Hans",
-      hash: "",
-      from: undefined,
-      move: 0,
-      moved: false,
-      y: 0,
-    }),
+    usePanelInfo: panelAt(`/plaza/work/${soloArticle.blockId}`, "?article=zh-Hans"),
   });
   await act(async () => {
     root.render(
@@ -396,4 +452,36 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
   click('button[lang="en"]');
   expect(go).toHaveBeenLastCalledWith(`/plaza/work/${soloArticle.blockId}`, { replace: true });
   expect(box.querySelector<HTMLAnchorElement>("[data-primary-article-link]")?.getAttribute("href")).toBe("/@lin/solo-river-essay");
+});
+
+test.each(["button", "arrival"])("the direct Plaza reader can recover from a stalled file via %s", async (via) => {
+  vi.useFakeTimers();
+  try {
+    const work: PlazaWork = { ...base, kind: "article", editions: [{ key: "en", lang: "en", cid: "english", title: "Essay" }] };
+    const readArticle = vi
+      .fn(async () => ({
+        title: "Essay",
+        sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: "Recovered prose" }] }],
+      }))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    let wake: (() => void) | undefined;
+    const onArticleAvailable = (cid: string, listener: () => void) => {
+      expect(cid).toBe("english");
+      wake = listener;
+      return () => {
+        wake = undefined;
+      };
+    };
+    const page = { ...standardKit({ useFile }), t: appWords("plaza"), renderSlot, readArticle, onArticleAvailable };
+    await act(async () => root.render(<WorkReader work={work} page={page} event={undefined} onEvent={onEvent} />));
+    await act(async () => vi.advanceTimersByTime(15_000));
+    expect(box.querySelector(".pz-missing button")).not.toBeNull();
+    if (via === "button") await act(async () => box.querySelector<HTMLButtonElement>(".pz-missing button")?.click());
+    else await act(async () => wake?.());
+    expect(box.textContent).toContain("Recovered prose");
+    expect(readArticle).toHaveBeenCalledTimes(2);
+    expect(wake).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
 });

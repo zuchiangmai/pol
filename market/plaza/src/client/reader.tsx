@@ -1,12 +1,12 @@
 import { type Creator, classifyCreatorRole, type Manuscript, type ManuscriptPara } from "@pol/app-kit";
-import { fmt, lang } from "@pol/locale/words";
+import { fmt } from "@pol/locale/words";
 import type { OpenedDeckSlides } from "@pol/ui-kit/deck-slides";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { CalendarDays, ChevronRight, Maximize2, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { PlazaWork, PlazaWorkPhoto, ShowcaseEvent } from "../model.ts";
 import { wall } from "../when.ts";
-import { editionOf } from "../works.ts";
+import { editionOf, editionPath } from "../works.ts";
 import { wallFmt } from "./format.ts";
 import type { PlazaProps } from "./page.tsx";
 import "./reader.css";
@@ -27,7 +27,7 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
   }
 }
 
-type Page = Pick<PlazaProps, "t" | "useFile" | "useName" | "renderSlot" | "readArticle" | "readSlideBytes"> &
+type Page = Pick<PlazaProps, "t" | "useFile" | "useName" | "renderSlot" | "readArticle" | "readSlideBytes" | "onArticleAvailable"> &
   Partial<Pick<PlazaProps, "go" | "usePanelInfo">>;
 interface ReaderProps {
   readonly work: PlazaWork;
@@ -425,19 +425,15 @@ type UsePanelSearch = (sel: (info: { readonly search: string }) => string) => st
 const useFallbackPanelSearch: UsePanelSearch = (sel) => sel({ search: "" });
 
 export function WorkReader({ work, event, page, workPath, onEvent }: ReaderProps): ReactNode {
-  const { t, renderSlot, readArticle, go, usePanelInfo } = page;
+  const { t, renderSlot, readArticle, onArticleAvailable, go, usePanelInfo } = page;
   const usePanelSearch: UsePanelSearch = usePanelInfo ?? useFallbackPanelSearch;
   const panelSearch = usePanelSearch(({ search }) => search);
-  const requestedLang = useMemo(() => (panelSearch ? (new URLSearchParams(panelSearch).get("article")?.trim() ?? "") : ""), [panelSearch]);
-  const [picked, setPicked] = useState<{ id: string; key: string }>();
+  const requestedLang = useMemo(() => new URLSearchParams(panelSearch).get("article")?.trim(), [panelSearch]);
+  const [picked, setPicked] = useState<{ id: string; key: string; search: string }>();
   const [attempt, setAttempt] = useState(0);
-  const defaultEdition = useMemo(() => editionOf(work, "en") ?? work.editions?.[0], [work]);
-  const urlEdition = useMemo(
-    () => (requestedLang ? work.editions?.find((v) => v.key === requestedLang || v.lang === requestedLang) : undefined),
-    [requestedLang, work.editions],
-  );
-  const edition =
-    (picked?.id === work.id ? work.editions?.find((v) => v.key === picked.key) : undefined) ?? urlEdition ?? editionOf(work, lang());
+  const edition = editionOf(work, picked?.id === work.id && picked.search === panelSearch ? picked.key : requestedLang);
+  const first = editionOf(work);
+  const versions = first ? [first, ...(work.editions ?? []).filter((item) => item !== first)] : [];
   const credits = edition ?? work;
   const kind =
     work.kind === "recap" ? t("Recap") : work.kind === "article" ? t("Article") : work.kind === "video" ? t("Video") : t("Photo");
@@ -452,29 +448,39 @@ export function WorkReader({ work, event, page, workPath, onEvent }: ReaderProps
   useEffect(() => {
     if (!cid || !readArticle) return;
     let closed = false;
-    void readArticle(cid, work.slides?.pages || undefined).then(
-      (manuscript) => {
-        if (!closed) setLoaded({ key: requestKey, manuscript });
-      },
-      () => {
-        if (!closed) setLoaded({ key: requestKey, manuscript: null });
-      },
-    );
+    let timer: ReturnType<typeof setTimeout>;
+    const fail = () => setLoaded({ key: requestKey, manuscript: null });
+    const open = async (retry: boolean) => {
+      timer = setTimeout(fail, 15_000);
+      const manuscript = await readArticle(cid, work.slides?.pages || undefined).catch(() => null);
+      if (closed) return;
+      clearTimeout(timer);
+      if (manuscript) setLoaded({ key: requestKey, manuscript });
+      else if (retry) timer = setTimeout(() => void open(false), 1500);
+      else fail();
+    };
+    void open(attempt === 0);
     return () => {
       closed = true;
+      clearTimeout(timer);
     };
-  }, [cid, readArticle, requestKey, work.slides?.pages]);
+  }, [cid, readArticle, requestKey, work.slides?.pages, attempt]);
 
   const currentManuscript = direct && loaded?.key === requestKey ? loaded.manuscript : undefined;
+  const recovered = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (recovered.current !== cid) recovered.current = undefined;
+    if (!cid || currentManuscript !== null || recovered.current === cid) return;
+    return onArticleAvailable?.(cid, () => {
+      if (recovered.current === cid) return;
+      recovered.current = cid;
+      setAttempt((n) => n + 1);
+    });
+  }, [cid, currentManuscript, onArticleAvailable]);
   const directHeading = currentManuscript?.title || title;
 
-  const personalPrimaryHref = useMemo(() => {
-    if (work.kind !== "article" || !work.primaryPath?.startsWith("/@")) return undefined;
-    if (edition && defaultEdition && edition.key !== defaultEdition.key && edition.lang) {
-      return `${work.primaryPath}?article=${encodeURIComponent(edition.lang)}`;
-    }
-    return work.primaryPath;
-  }, [work.kind, work.primaryPath, edition, defaultEdition]);
+  const personalPrimaryHref =
+    work.kind === "article" && work.primaryPath?.startsWith("/@") ? editionPath(work.primaryPath, work, edition) : undefined;
 
   const byline = (
     <>
@@ -536,23 +542,17 @@ export function WorkReader({ work, event, page, workPath, onEvent }: ReaderProps
       </div>
       {article ? (
         <div className="pz-paper">
-          {work.editions && work.editions.length > 1 ? (
+          {versions.length > 1 ? (
             <div className="pz-versions">
-              {work.editions.map((v) => (
+              {versions.map((v) => (
                 <button
                   type="button"
                   key={v.key}
                   lang={v.lang || undefined}
                   aria-pressed={edition?.key === v.key}
                   onClick={() => {
-                    setPicked({ id: work.id, key: v.key });
-                    if (go && workPath) {
-                      const nextPath =
-                        defaultEdition && v.key !== defaultEdition.key && v.lang
-                          ? `${workPath}?article=${encodeURIComponent(v.lang)}`
-                          : workPath;
-                      go(nextPath, { replace: true });
-                    }
+                    setPicked({ id: work.id, key: v.key, search: panelSearch });
+                    if (go && workPath) go(editionPath(workPath, work, v), { replace: true });
                   }}
                 >
                   {v.lang ? fmt.language(v.lang) : t("Original")}

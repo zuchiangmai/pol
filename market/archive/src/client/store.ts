@@ -8,6 +8,7 @@ import type {
   ArcMarkTo,
   ArcTapePart,
   Block,
+  EditionResult,
   TranscriptComparison,
   TranscriptMode,
   TranslateProgress,
@@ -130,6 +131,7 @@ export interface ArchiveFace {
   design(payload: unknown): Promise<unknown>;
   fillCard(id: string): Promise<void>;
   loadTapes?: (takeIds?: readonly string[]) => Promise<void>;
+  loadEdition?: (blockId: string, language: string) => Promise<EditionResult>;
   loadArticles?: (blockIds: readonly string[], edition?: string) => Promise<void>;
   loadReports?: (reportIds?: readonly string[]) => Promise<void>;
   loadLinkCaches?: (cids?: readonly string[]) => Promise<void>;
@@ -175,6 +177,7 @@ export interface ArchiveFace {
   saveText(text: string, name: string, type?: string): void;
   saveRecording(parts: readonly ArcTapePart[], title: string, merged: boolean, totalParts?: number, partIndex?: number): Promise<boolean>;
   online(): boolean;
+  onReconnect?(retry: () => void): () => void;
 
   keys(heard: (e: KeyboardEvent) => void): () => void;
   drops(heard: DropHeard): () => void;

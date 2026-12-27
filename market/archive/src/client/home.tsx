@@ -1,9 +1,9 @@
-import { defaultVenueReelTitle, isArchiveText } from "@pol/app-kit";
+import { defaultVenueReelTitle, isArchiveText, isManuscript } from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { preferredManuscript } from "../article-languages.ts";
+import { readingEditions } from "../article-languages.ts";
 import { catalogEntry } from "../catalog.ts";
 import type { Archive, ArcTape, Block, Chan } from "../model.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
@@ -89,16 +89,39 @@ function excerptTitle(raw: string, max = 64): string {
   return `${trimmed || head}…`;
 }
 
-export function nameOf(b: Block, c: Chan | null | undefined, t: T): string {
+export function articlePreview(b: Block, city?: string, selected?: string) {
+  if (b.kind !== "recap" && b.kind !== "article") return;
+  const key = selected ?? readingEditions(b, city).values().next().value;
+  if (key === undefined) return;
+  const cached = b.articles?.get(key);
+  const art = cached && isManuscript(cached) ? cached : undefined;
+  const meta = b.articleCredits?.get(key);
+  return {
+    key,
+    file: art ? undefined : meta?.file,
+    title: b.titleEdited ? b.title : art?.title?.trim() || meta?.title?.trim(),
+    lead: b.bodyEdited ? b.body : art?.lead?.trim() || meta?.about?.trim(),
+  };
+}
+
+export function useArticlePreview(b: Block, city: string | undefined, load: ArchiveFace["loadArticles"], withLead: boolean) {
+  const preview = articlePreview(b, city);
+  const file = preview && (!preview.title || (withLead && !preview.lead && !b.bodyEdited)) ? preview.file : undefined;
+  const key = preview?.key;
+  useEffect(() => {
+    if (file) void load?.([b.id], key);
+  }, [file, key, load, b.id]);
+  return preview;
+}
+
+export function nameOf(b: Block, c: Chan | null | undefined, t: T, preview = articlePreview(b, c?.city)): string {
   if (b.reel) {
     const def = defaultVenueReelTitle(b.reel.spaceName);
     if (!b.title || b.title === def) {
       return b.reel.spaceName ? t("{space} · Venue Recording", { space: b.reel.spaceName }) : t("Venue Recording");
     }
   }
-  const msTitle =
-    (b.kind === "recap" || b.kind === "article") && !b.titleEdited ? preferredManuscript(b, lang())?.title?.trim() : undefined;
-  const title = msTitle || (b.catalog?.title === b.title ? (catalogEntry(b.catalog, lang())?.title ?? b.title) : b.title);
+  const title = preview?.title || (b.catalog?.title === b.title ? (catalogEntry(b.catalog, lang())?.title ?? b.title) : b.title);
   const n = niceTitle(title, b.kind, c?.title || "");
   if (n.whole) return t("Full recording");
   if (n.text) return b.kind === "link" ? linkParts({ ...b, title: n.text }).main : n.text;

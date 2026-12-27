@@ -1316,10 +1316,10 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       }
     : undefined;
 
-  const articleCache = new Map<string, Promise<Manuscript | null>>();
+  const articleCache = new Map<string, Manuscript>();
   const readArticle = ctx.files
-    ? (cid: string, maxPages?: number): Promise<Manuscript | null> => {
-        if (!cid) return Promise.resolve(null);
+    ? async (cid: string, maxPages?: number): Promise<Manuscript | null> => {
+        if (!cid || !ctx.files) return null;
         const cacheKey = `${cid}:${maxPages ?? ""}`;
         const cached = articleCache.get(cacheKey);
         if (cached) {
@@ -1327,30 +1327,17 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
           articleCache.set(cacheKey, cached);
           return cached;
         }
-        const files = ctx.files;
-        if (!files) return Promise.resolve(null);
-        const pending = files
-          .read(cid)
-          .then((bytes) => {
-            if (!bytes) {
-              articleCache.delete(cacheKey);
-              return null;
-            }
-            const parsed = parseArticleManuscript(bytes, maxPages && maxPages > 0 ? maxPages : Number.POSITIVE_INFINITY);
-            if (!parsed) articleCache.delete(cacheKey);
-            return parsed;
-          })
-          .catch(() => {
-            articleCache.delete(cacheKey);
-            return null;
-          });
-        articleCache.set(cacheKey, pending);
+        const bytes = await ctx.files.read(cid).catch(() => undefined);
+        if (!bytes) return null;
+        const parsed = parseArticleManuscript(bytes, maxPages && maxPages > 0 ? maxPages : Number.POSITIVE_INFINITY);
+        if (!parsed) return null;
+        articleCache.set(cacheKey, parsed);
         while (articleCache.size > MAX_ARTICLE_CACHE) {
           const oldest = articleCache.keys().next().value;
           if (oldest === undefined) break;
           articleCache.delete(oldest);
         }
-        return pending;
+        return parsed;
       }
     : undefined;
 
@@ -1368,6 +1355,13 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
   return {
     sources: { plaza },
     commands,
+    onArticleAvailable(cid, ready) {
+      return (
+        ctx.files?.watch((changed) => {
+          if (changed === cid) ready();
+        }) ?? (() => {})
+      );
+    },
     ...(readArticlePreview ? { readArticlePreview } : {}),
     ...(readArticle ? { readArticle } : {}),
     ...(readSlideBytes ? { readSlideBytes } : {}),

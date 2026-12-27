@@ -312,16 +312,17 @@ test("new photos lead the city wall while bilingual Recaps lead the event, colle
     const recapCard = box.querySelector(`[data-block="${splitRecapId}"]`);
     const rowPreview = box.querySelector(".ar-row-cells");
     expect(recapCard ?? rowPreview).not.toBeNull();
-    expect(model.sources.archive.getSnapshot().blocks.get(splitRecapId)?.articles?.size).toBe(2);
+    expect([...(model.sources.archive.getSnapshot().blocks.get(splitRecapId)?.articles?.keys() ?? [])]).toEqual([""]);
   });
 
   expect(requestedCids).not.toContain("bafy-remote-dead-orphan");
+  expect(requestedCids).not.toContain("bafy-remote-gene-zh");
   expect(model.sources.archive.getSnapshot().blocks.get(splitRecapId)?.addedAt).toBe(NOW - 140_000);
 
   const rowCells = [...box.querySelectorAll(".ar-row .ar-row-cell")];
   expect(rowCells[0]?.classList.contains("k-recap")).toBe(true);
   expect(rowCells[1]?.classList.contains("k-deck")).toBe(true);
-  expect(rowCells[0]?.textContent).toContain("基因治疗实战指南：从细胞基础到质粒 DNA 与 mRNA");
+  expect(rowCells[0]?.textContent).toContain("What Happens After a Gene Therapy Injection?");
 
   await act(async () => {
     (box.querySelector(".ar-sp-tools .ar-seg button:nth-child(2)") as HTMLElement | null)?.click();
@@ -335,11 +336,11 @@ test("new photos lead the city wall while bilingual Recaps lead the event, colle
 
   const recapEl = box.querySelector(`.ar-wall > .ar-wc[data-block="${splitRecapId}"]`) as HTMLElement;
   expect(recapEl.querySelector(".ar-wc-box.lk.pic .ar-wc-lkpic")).not.toBeNull();
-  expect(recapEl.querySelector(".ar-wc-lkw b")?.textContent).toBe("基因治疗实战指南：从细胞基础到质粒 DNA 与 mRNA");
+  expect(recapEl.querySelector(".ar-wc-lkw b")?.textContent).toBe("What Happens After a Gene Therapy Injection?");
   expect(recapEl.querySelector(".ar-wc-t")).toBeNull();
   expect(recapEl.querySelector(".ar-wc-ev")?.textContent).toBe("Zuzalu Longevity Day");
   expect(recapEl.querySelector(".ar-wc-by")?.textContent).toContain("Dr. Guest Speaker");
-  expect(recapEl.textContent).toContain("从细胞基础出发，拆解质粒 DNA 与 mRNA。");
+  expect(recapEl.textContent).toContain("From cell basics to plasmid DNA and mRNA.");
   expect(recapEl.textContent).not.toContain("Gene_Therapy_Field_Guide_AV");
 
   await act(async () => {

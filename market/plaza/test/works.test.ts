@@ -118,6 +118,8 @@ test.each([false, true])("works preserve attribution, editions, ordering and vis
   expect((await unwrapOutcome(commands.work.run({ id: deck, lang: "zh-Hans" }))).work.starred).toBe(true);
   expect((await unwrapOutcome(commands.works.run({ lang: "en" }))).items.filter((w) => w.starred).map((w) => w.id)).toEqual([deck]);
   expect(slide.creator).toEqual([{ name: "Speaker" }]);
+  expect((await unwrapOutcome(commands.work.run({ id: deck }))).work.creator).toEqual([{ name: "Speaker" }]);
+  expect(page.items[1]?.href).toMatch(/\?article=zh-Hans$/);
   const slug = slide.href.slice("/plaza/work/".length);
   expect((await unwrapOutcome(commands.work.run({ id: slug }))).work.id).toBe(deck);
   expect(editionOf(slide, "constructor")?.lang).toBe("en");

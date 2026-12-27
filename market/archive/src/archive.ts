@@ -20,6 +20,7 @@ import {
   inferPresentationSlides,
   isArchiveText,
   isCameraPhotoFileLike,
+  isManuscript,
   type LivePackFile,
   type LiveReport,
   localReady,
@@ -53,6 +54,7 @@ import {
   translationLang,
 } from "@pol/app-kit";
 import { type ArticleFile, articleBytes, type LinkedArticle, readArticle, restoreFigureMetadata } from "./article.ts";
+import { readingEditions } from "./article-languages.ts";
 import { cleanName } from "./byline.ts";
 import { readCaptions } from "./captions.ts";
 import { CATALOG_TEXT, type CatalogSource, catalogLanguages } from "./catalog.ts";
@@ -106,6 +108,8 @@ import {
   AUTO_TAGS,
   type Block,
   type Chan,
+  EDITION_WAIT_MS,
+  type EditionResult,
   isCommunityCollection,
   isSlidePreview,
   ORDER_MAX,
@@ -478,30 +482,20 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
 
   const readBytes = (cid: string) => files.read(cid).catch(() => undefined);
   const backgroundReads = new Map<string, ReturnType<typeof readBytes>>();
-  const waitingReads: { cid: string; resume: () => void }[] = [];
+  const waitingReads: (() => void)[] = [];
   let activeReads = 0;
   let disposed = false;
-  const readInBackground = (cid: string, priority = false) => {
+  const readInBackground = (cid: string, read = readBytes) => {
     const existing = backgroundReads.get(cid);
-    if (existing) {
-      if (priority) {
-        const index = waitingReads.findIndex((r) => r.cid === cid);
-        if (index > 0) waitingReads.unshift(...waitingReads.splice(index, 1));
-      }
-      return existing;
-    }
+    if (existing) return existing;
     const task = (async () => {
-      if (activeReads === 2) {
-        await new Promise<void>((resume) => {
-          if (priority) waitingReads.unshift({ cid, resume });
-          else waitingReads.push({ cid, resume });
-        });
-      } else activeReads++;
-      return disposed ? undefined : readBytes(cid);
+      if (activeReads === 2) await new Promise<void>((resume) => waitingReads.push(resume));
+      else activeReads++;
+      return disposed ? undefined : read(cid);
     })().finally(() => {
       backgroundReads.delete(cid);
       const next = waitingReads.shift();
-      if (next) next.resume();
+      if (next) next();
       else activeReads--;
     });
     backgroundReads.set(cid, task);
@@ -595,22 +589,50 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
     return loaded;
   };
 
+  const unpublished = new Set<string>();
+  type EditionRequest = { viewer: string; city: string; id: string; key: string };
+  const missedEditions = new Map<string, EditionRequest>();
+  const canReadEdition = (block: Block) =>
+    block.may.see && !block.supersededBy && (block.by === me() || (!block.private && block.state === "open"));
+  const currentEdition = ({ viewer, city, id, key }: EditionRequest, cid: string): boolean => {
+    if (disposed || viewer !== me() || city !== to()) return false;
+    const block = archive.getSnapshot().blocks.get(id);
+    const credit = block?.articleCredits?.get(key);
+    return !!block && canReadEdition(block) && (credit?.file === cid || !!credit?.candidateFiles?.includes(cid));
+  };
+  const publishEdition = (cid: string) => {
+    if (disposed || !unpublished.has(cid)) return;
+    const prev = fileExtras.getSnapshot();
+    fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
+  };
+  const readArticleFile = async (cid: string, read = readBytes, request?: EditionRequest): Promise<EditionResult> => {
+    if (articles.has(cid)) return "ready";
+    const bytes = await read(cid);
+    if (bytes === undefined) return "unavailable";
+    await breath();
+    if (disposed || (request && !currentEdition(request, cid))) return "stale";
+    if (articles.has(cid)) return "ready";
+    const file = readArticle(bytes);
+    if (!file) return "invalid";
+    articles.set(cid, file);
+    unpublished.add(cid);
+    if (missedEditions.delete(cid)) publishEdition(cid);
+    return "ready";
+  };
   const readArticleFiles = async (arts: ArchiveSlice["arts"], read = readBytes): Promise<boolean> => {
     const cids = [...new Set(arts.map((a) => a.body.file).filter((cid) => cid !== "" && !articles.has(cid)))];
-    let loaded = false;
-    await Promise.all(
-      cids.map(async (cid) => {
-        const bytes = await read(cid);
-        if (bytes === undefined) return;
-        await breath();
-        const file = readArticle(bytes);
-        if (file) {
-          articles.set(cid, file);
-          loaded = true;
-        }
-      }),
-    );
-    return loaded;
+    const results = await Promise.all(cids.map((cid) => readArticleFile(cid, read)));
+    return results.includes("ready");
+  };
+
+  const recoverEdition = async (cid: string) => {
+    const request = missedEditions.get(cid);
+    if (!request || (await files.state(cid)) === "absent" || missedEditions.get(cid) !== request) return;
+    missedEditions.delete(cid);
+    if (!currentEdition(request, cid)) return;
+    if ((await readArticleFile(cid, readBytes, request)) === "unavailable" && currentEdition(request, cid))
+      missedEditions.set(cid, request);
+    publishEdition(cid);
   };
 
   let generation = 0;
@@ -733,6 +755,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
   ] as const;
   const archive = derive(inputs, (data, status, view, extras, stt, saved, paused, times, aiAccess, linkAccess, shotAccess): Archive => {
     if (!status.ready) return lastArchive;
+    unpublished.clear();
     const city: CityNow = {
       did: view.did,
       label: view.label,
@@ -848,7 +871,6 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
   };
 
   let viewers = 0;
-  const failedRemoteArticleCids = new Set<string>();
   const triggerSync = (): void => void syncFiles(false, readInBackground).catch(() => undefined);
   const loadingTranscripts = cell(false);
   const visibleArchive = derive(
@@ -869,7 +891,13 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
       };
     },
   };
-  const stopRecords = slice.subscribe(triggerSync);
+  const stopRecords = slice.subscribe(() => {
+    if (missedEditions.size > 0) {
+      const live = new Set(slice.getSnapshot().arts.map((a) => a.body.file));
+      for (const cid of missedEditions.keys()) if (!live.has(cid)) missedEditions.delete(cid);
+    }
+    triggerSync();
+  });
   ctx.effect(
     () => () => {
       disposed = true;
@@ -880,7 +908,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
   ctx.effect(
     () =>
       files.watch((cid) => {
-        failedRemoteArticleCids.delete(cid);
+        if (missedEditions.has(cid)) void recoverEdition(cid).catch(() => undefined);
         if (fileExtras.getSnapshot().waiting.has(cid)) triggerSync();
       }),
     "archive.files",
@@ -1758,52 +1786,76 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
     }
   };
 
+  const editionReads = new Map<string, ReturnType<typeof readBytes>>();
+  const readSelected = (cid: string) => {
+    const active = editionReads.get(cid);
+    if (active) return active;
+    const remote = readBytes(cid);
+    const until = ctx.clock.now() + EDITION_WAIT_MS;
+    let done = false;
+    const timeout = async () => {
+      while (!done && !disposed && ctx.clock.pause) {
+        const left = until - ctx.clock.now();
+        if (left <= 0) break;
+        await ctx.clock.pause(Math.min(left, 1000));
+      }
+      return undefined;
+    };
+    const task = (ctx.clock.pause ? Promise.race([remote, timeout()]) : remote).finally(() => {
+      done = true;
+      editionReads.delete(cid);
+    });
+    editionReads.set(cid, task);
+    return task;
+  };
+  const previewBytes = (cid: string) => readInBackground(cid, readSelected);
+  const readEdition = async (block: Block, key: string, read: typeof readBytes): Promise<EditionResult> => {
+    if (disposed) return "stale";
+    if (!canReadEdition(block)) return "forbidden";
+    const credit = block.articleCredits?.get(key);
+    if (!credit?.file) return "missing";
+    if (credit.pending || block.waiting) return "unavailable";
+    const viewer = me();
+    const city = to();
+    const request = { viewer, city, id: block.id, key };
+    const cids = new Set([credit.file, ...(credit.candidateFiles ?? [])]);
+    const results = await Promise.all(
+      [...cids].map(async (cid) => {
+        const result = await readArticleFile(cid, read, request);
+        if (!currentEdition(request, cid)) return "stale";
+        if (result === "unavailable") {
+          missedEditions.set(cid, request);
+          void recoverEdition(cid).catch(() => undefined);
+        } else publishEdition(cid);
+        return result;
+      }),
+    );
+    if (disposed || viewer !== me() || city !== to()) return "stale";
+    const latest = archive.getSnapshot().blocks.get(block.id);
+    if (!latest || !canReadEdition(latest)) return "forbidden";
+    if (!cids.has(latest.articleCredits?.get(key)?.file ?? "")) return "stale";
+    const body = latest.articles?.get(key);
+    if (body && isManuscript(body)) return "ready";
+    return results.includes("unavailable") ? "unavailable" : "invalid";
+  };
+  const loadEdition = async (blockId: string, language: string): Promise<EditionResult> => {
+    await localReady(slice);
+    const block = archive.getSnapshot().blocks.get(blockId);
+    if (!block || (block.kind !== "recap" && block.kind !== "article")) return "missing";
+    return readEdition(block, language, readSelected);
+  };
   const loadArticles = async (blockIds: readonly string[], edition?: string): Promise<void> => {
     if (disposed || blockIds.length === 0) return;
     await localReady(slice);
-    const data = slice.getSnapshot();
     const blocks = archive.getSnapshot().blocks;
-    const targets = new Set<string>();
-    const selected = new Set<string>();
-    for (const id of blockIds) {
-      const block = blocks.get(id);
-      if (!block?.may.see || (block.kind !== "recap" && block.kind !== "article")) continue;
-      if (edition !== undefined) {
-        const credit = block.articleCredits?.get(edition);
-        const ownerReading = block.by === me();
-        if (
-          !credit?.file ||
-          credit.pending ||
-          block.waiting ||
-          block.supersededBy ||
-          (!ownerReading && (block.private || block.state !== "open"))
-        )
-          continue;
-        selected.add(credit.file);
-        for (const file of credit.candidateFiles ?? []) selected.add(file);
-      }
-      targets.add(block.ref);
-      if (block.deckRef) targets.add(block.deckRef);
-    }
-    if (targets.size === 0) return;
-    const matching = liveArticleRecords(data).filter(
-      (a) =>
-        a.body.file !== "" &&
-        !articles.has(a.body.file) &&
-        !failedRemoteArticleCids.has(a.body.file) &&
-        (edition === undefined || selected.has(a.body.file)) &&
-        [...targets].some((target) => matchesArticleTarget(a, target, data.v02.here)),
+    await Promise.all(
+      [...new Set(blockIds)].map(async (id) => {
+        const block = blocks.get(id);
+        if (!block || (block.kind !== "recap" && block.kind !== "article")) return;
+        const key = edition ?? readingEditions(block, cityDid).values().next().value;
+        if (key !== undefined) await readEdition(block, key, previewBytes);
+      }),
     );
-    if (matching.length === 0) return;
-    const loaded = await readArticleFiles(matching, async (cid) => {
-      const bytes = await readInBackground(cid, edition !== undefined);
-      if (bytes === undefined) failedRemoteArticleCids.add(cid);
-      return bytes;
-    });
-    if (loaded && !disposed) {
-      const prev = fileExtras.getSnapshot();
-      fileExtras.set({ waiting: prev.waiting, revision: prev.revision + 1 });
-    }
   };
 
   const loadReports = async (reportIds?: readonly string[]): Promise<void> => {
@@ -2258,12 +2310,8 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
       const data = slice.getSnapshot();
       let loaded = false;
       if ("deck" in target) {
-        const matching = data.arts.filter(
-          (a) =>
-            matchesArticleTarget(a, target.deck, data.v02.here) &&
-            (target.lang === "" ? a.body.lang === "" : translationLang(a.body.lang) === target.lang),
-        );
-        loaded = await readArticleFiles(matching);
+        const block = archive.getSnapshot().blocks.get(idOf(target.deck));
+        if (block) await readEdition(block, target.lang, readSelected);
       } else if ("take" in target) {
         const matching = data.takes.filter((t) => `${t.by}~${t.key}` === target.take);
         loaded = await readTapeFiles(matching, data.trs, readBytes, target.lang);
@@ -3026,6 +3074,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
     sources: { archive: archiveSource, pref, translateProgress: editions.progress },
     commands,
     loadTapes,
+    loadEdition,
     loadArticles,
     loadReports,
     loadLinkCaches,

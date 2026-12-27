@@ -129,6 +129,7 @@ export interface PlazaCity {
 }
 
 export interface PlazaEdition extends CreatorCredits {
+  readonly about?: string;
   readonly key: string;
   readonly lang: string;
   readonly title: string;
@@ -199,5 +200,6 @@ export interface PlazaModel {
   readonly commands: PlazaCommands;
   readonly readArticlePreview?: (cid: string) => Promise<PlazaArticlePreview | null>;
   readonly readArticle?: (cid: string, maxPages?: number) => Promise<Manuscript | null>;
+  readonly onArticleAvailable?: (cid: string, ready: () => void) => () => void;
   readonly readSlideBytes?: (cid: string) => Promise<Uint8Array | null>;
 }

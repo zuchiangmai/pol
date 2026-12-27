@@ -46,6 +46,7 @@ export interface PlazaFace {
   readonly configure: (patch: Partial<PlazaConfig>) => Promise<ActionOutcome<PlazaConfigureOutput>>;
   readonly readArticlePreview?: (cid: string) => Promise<PlazaArticlePreview | null>;
   readonly readArticle?: (cid: string, maxPages?: number) => Promise<Manuscript | null>;
+  readonly onArticleAvailable?: (cid: string, ready: () => void) => () => void;
   readonly readSlideBytes?: (cid: string) => Promise<Uint8Array | null>;
   readonly onEscape: (fn: () => void) => () => void;
 }

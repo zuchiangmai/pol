@@ -4,6 +4,7 @@ import {
   type CityCreditScope,
   type CreatorCredits,
   type GardenSiteRouteInfo,
+  normalizeArticleLang,
   type ResolvedPublicArticle,
   recapBlockId,
   recordCodeMap,
@@ -11,7 +12,6 @@ import {
   resolvePublicOriginalArticle,
   resolvePublicOriginalArticles,
   SITE_NAME,
-  translationLang,
 } from "@pol/app-kit";
 import type { PlazaEdition, PlazaSlideSource, PlazaWork, PlazaWorkKind, PlazaWorkPhoto, ShowcaseEvent } from "./model.ts";
 
@@ -42,17 +42,30 @@ interface WorkFilter {
   readonly oldest?: boolean | undefined;
 }
 
-export function editionOf(work: PlazaWork, language: string): PlazaEdition | undefined {
+export function editionOf(work: PlazaWork, language?: string): PlazaEdition | undefined {
   const list = work.editions;
   if (!list?.length) return;
-  const preferred = translationLang(language);
-  const lang = typeof preferred === "string" ? preferred : language;
-  const family = lang.startsWith("zh") ? ["zh-Hant", "zh-Hans"] : [lang.split("-")[0]];
-  for (const code of [lang, ...family, "en", "zh-Hans"]) {
-    const match = code && list.find((item) => item.lang === code);
-    if (match) return match;
+  if (language !== undefined) {
+    const requested = list.find((item) => item.key === language);
+    if (requested) return requested;
+    const lang = normalizeArticleLang(language) ?? "";
+    const family = lang.startsWith("zh") ? ["zh-Hant", "zh-Hans"] : [lang.split("-")[0]];
+    for (const code of [lang === "orig" ? "" : lang, ...family]) {
+      const match = list.find((item) => item.key === code || item.lang === code);
+      if (match) return match;
+    }
   }
-  return list.find((item) => item.lang) ?? list[0];
+  return (
+    list.find((item) => item.key === "en") ??
+    list.find((item) => normalizeArticleLang(item.lang) === "en") ??
+    list.find((item) => item.key === "") ??
+    list[0]
+  );
+}
+
+export function editionPath(path: string, work: PlazaWork, edition: PlazaEdition | undefined): string {
+  if (!edition || edition.key === editionOf(work)?.key) return path;
+  return `${path}?article=${encodeURIComponent(edition.key || "orig")}`;
 }
 
 function byline({ creator, creditText }: CreatorCredits): string {
@@ -88,6 +101,7 @@ export function visibleWorks(works: readonly PlazaWork[], events: readonly Showc
 }
 
 export interface WorkArticle extends CreatorCredits {
+  readonly about?: string;
   readonly creditsCleared?: boolean;
   readonly lang: string;
   readonly language?: string;
@@ -152,6 +166,7 @@ export function asWork(item: WorkItem, articles: readonly WorkArticle[] = [], bl
       key: a.lang,
       lang: a.language ?? (a.legacyPending ? "en" : a.lang),
       title: a.title?.trim() || item.title,
+      ...(a.about?.trim() ? { about: a.about.trim() } : {}),
       ...(a.cid ? { cid: a.cid } : {}),
       ...(a.creator || a.creditText || a.agent || a.contributor || a.translator || a.creditsCleared ? archiveCreditsOf(a) : deckCredits),
     }))

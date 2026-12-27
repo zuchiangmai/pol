@@ -1,12 +1,13 @@
-import { isManuscript } from "@pol/app-kit";
+import { isManuscript, type Manuscript, normalizeArticleLang } from "@pol/app-kit";
 import { fmt, lang as uiLang } from "@pol/locale/words";
 import { AlertDialog } from "@pol/ui-kit/alert-dialog";
 import { Button } from "@pol/ui-kit/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Check, ChevronDown, Globe, Sparkles, X } from "lucide-react";
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { readingEditions } from "../article-languages.ts";
 import type { Archive, ArcTape, Block, TranslateProgress } from "../model.ts";
-import { endonym, firstLang, legacyCityPair, manuscriptLang, TR_LANGS, transcriptLanguages } from "./lib/flip.ts";
+import { endonym, firstLang, legacyCityPair, TR_LANGS, transcriptLanguages } from "./lib/flip.ts";
 import type { ArchiveFace, ArchiveProps, T } from "./store.ts";
 
 export type TrPref = Pick<ArchiveProps, "usePref" | "useTranslateProgress"> & Pick<ArchiveFace, "setPref" | "articleLanguage">;
@@ -19,50 +20,52 @@ interface Batch {
 
 const languageNames = (codes: readonly string[]) => fmt.list(codes.map(endonym));
 
-export function useReading(tp: ArcTape | undefined, face: TrPref, deck?: Block, city?: string) {
+export function useReading(tp: ArcTape | undefined, face: TrPref, deck?: Block, city?: string, linked?: string | null) {
   const chosen = face.usePref((p) => p.tr);
   const translating: TranslateProgress | undefined = face.useTranslateProgress((map) => map.get(tp?.id ?? ""));
   const articleProgress = face.useTranslateProgress((map) => map.get(deck?.id ?? ""));
   const [picked, setPicked] = useState<{ readonly id: string; readonly mode: ReadingMode; readonly code: string }>();
-  const id = deck?.id ?? tp?.id ?? "";
+  const work = deck?.kind === "article" || deck?.kind === "recap" ? deck : undefined;
+  const request = work ? (linked === undefined ? face.articleLanguage?.() : linked) : undefined;
+  const id = JSON.stringify([city, deck?.id ?? tp?.id, request]);
   const active = picked?.id === id ? picked : undefined;
+  useLayoutEffect(() => {
+    if (picked && picked.id !== id) setPicked(undefined);
+  }, [id, picked]);
   const preferred = active?.code || chosen;
   const versions = useMemo(() => transcriptLanguages(tp), [tp]);
   const complete = useMemo(() => new Set([...versions].filter(([, full]) => full).map(([code]) => code)), [versions]);
-  const legacy = useMemo(() => (deck ? manuscriptLang(deck, "", city) : ""), [deck, city]);
+  const editions = useMemo(() => (work ? readingEditions(work, city) : new Map<string, string>()), [work, city]);
   const manuscripts = useMemo(() => {
-    const entries = new Map([...(deck?.articles ?? [])].filter(([, art]) => isManuscript(art)));
-    const original = entries.get("");
-    if (legacy && original) {
-      entries.delete("");
-      entries.set(legacy, original);
+    const loaded = new Map<string, Manuscript>();
+    for (const [language, key] of editions) {
+      const art = work?.articles?.get(key);
+      if (art && isManuscript(art)) loaded.set(language, art);
     }
-    return entries;
-  }, [deck?.articles, legacy]);
-  const request = deck ? face.articleLanguage?.() : undefined;
-  const requested = request === "" || (request === "orig" && !manuscripts.has(request)) ? legacy : request;
-  const target = requested != null && manuscripts.has(requested) ? requested : undefined;
+    return loaded;
+  }, [editions, work]);
+  const original = [...editions].find(([, key]) => key === "")?.[0] ?? "";
+  const requested =
+    request === "" || ((request === "orig" || request === "original") && !editions.has(request))
+      ? original
+      : request && !editions.has(request)
+        ? normalizeArticleLang(request)
+        : request;
   const timed =
     active?.mode === "sync" && (!active.code || versions.has(active.code))
       ? active.code
       : firstLang(complete, preferred, uiLang()) || translating?.lang || "";
-  const article =
-    active?.mode === "article" && manuscripts.has(active.code)
-      ? active.code
-      : request != null
-        ? (target ?? requested ?? "")
-        : firstLang(manuscripts, preferred, uiLang());
+  const article = active?.mode === "article" ? active.code : (requested ?? editions.keys().next().value ?? "");
   const choose =
     (mode: ReadingMode) =>
     (code: string): void => {
       setPicked({ id, mode, code });
-      if (code && code !== chosen) void face.setPref("tr", code).catch(() => undefined);
+      if (mode === "sync" && code && code !== chosen) void face.setPref("tr", code).catch(() => undefined);
     };
   return {
-    target,
-    articleKey: article === legacy ? "" : article,
+    articleKey: editions.get(article) ?? article,
     sync: { lang: timed, onLang: choose("sync"), versions, progress: translating },
-    article: { lang: article, onLang: choose("article"), manuscripts, progress: articleProgress },
+    article: { lang: article, onLang: choose("article"), editions, manuscripts, progress: articleProgress },
   };
 }
 
@@ -79,7 +82,13 @@ interface LanguageProps {
 
 type LanguageTarget =
   | { readonly tp: ArcTape; readonly versions?: ReadonlyMap<string, boolean>; readonly manuscripts?: never }
-  | { readonly tp?: never; readonly block: Block; readonly versions?: never; readonly manuscripts: NonNullable<Block["articles"]> };
+  | {
+      readonly tp?: never;
+      readonly block: Block;
+      readonly versions?: never;
+      readonly manuscripts: NonNullable<Block["articles"]>;
+      readonly editions?: ReadonlyMap<string, string>;
+    };
 
 export function TranslateBar(props: LanguageProps & LanguageTarget): ReactNode {
   const { w, tp, block } = props;
@@ -97,7 +106,8 @@ function LanguageMenu(props: LanguageProps & LanguageTarget): ReactNode {
   const stopper = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => stopper.current?.abort(), []);
   const versions = useMemo(() => props.versions ?? transcriptLanguages(tp), [props.versions, tp]);
-  const existing = manuscripts ?? versions;
+  const editions = manuscripts ? props.editions : undefined;
+  const existing = editions ?? manuscripts ?? versions;
   const progress = busy ?? props.progress;
   const published = !block || (block.state === "open" && !block.private && !block.waiting && block.may.see);
   const canAi =
@@ -128,7 +138,8 @@ function LanguageMenu(props: LanguageProps & LanguageTarget): ReactNode {
   const confirm = ask?.targets.filter(needsTranslation) ?? [];
   const available = TR_LANGS.filter((code) => !existing.has(code) && needsTranslation(code));
   const selected = selection.filter((code) => available.includes(code));
-  const shown = [...existing.keys()].filter(Boolean);
+  const shown = [...existing.keys()].filter((code) => code || (editions && (lang || editions.size > 1)));
+
   const label = manuscripts ? (block?.kind === "article" ? t("Article") : t("Recap")) : t("Transcript");
   const notice = manuscripts
     ? block.kind === "article"
@@ -208,7 +219,7 @@ function LanguageMenu(props: LanguageProps & LanguageTarget): ReactNode {
         changeOpen(false);
       }}
     >
-      <span>{code ? endonym(code) : label}</span>
+      <span>{code ? endonym(code) : editions ? t("Original") : label}</span>
       {lang === code ? <Check size={13} aria-hidden="true" /> : null}
     </button>
   );
@@ -241,9 +252,13 @@ function LanguageMenu(props: LanguageProps & LanguageTarget): ReactNode {
       {!busy && (shown.length || !progress) ? (
         <Popover open={open} onOpenChange={changeOpen}>
           <PopoverTrigger asChild>
-            <button type="button" className={`ar-lang-btn${lang ? " on" : ""}`} aria-label={t("Transcript language")}>
+            <button
+              type="button"
+              className={`ar-lang-btn${lang ? " on" : ""}`}
+              aria-label={manuscripts ? t("Reading language") : t("Transcript language")}
+            >
               <Globe size={14} aria-hidden="true" />
-              <span lang={lang || undefined}>{lang ? endonym(lang) : label}</span>
+              <span lang={lang || undefined}>{lang ? endonym(lang) : editions ? t("Original") : label}</span>
               <ChevronDown size={12} className="ar-chev" aria-hidden="true" />
             </button>
           </PopoverTrigger>
@@ -284,7 +299,7 @@ function LanguageMenu(props: LanguageProps & LanguageTarget): ReactNode {
                 </div>
               </div>
             ) : null}
-            {canInspect && shown.length > 0 ? <div className="ar-lang-source">{select("")}</div> : null}
+            {!editions && canInspect && shown.length > 0 ? <div className="ar-lang-source">{select("")}</div> : null}
           </PopoverContent>
         </Popover>
       ) : null}

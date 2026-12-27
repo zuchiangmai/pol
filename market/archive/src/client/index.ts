@@ -709,6 +709,7 @@ export function apply(ctx: Context): void {
           loadTapes: (takeIds?: readonly string[]) => model.loadTapes?.(takeIds) ?? Promise.resolve(),
         }
       : {}),
+    ...(model.loadEdition ? { loadEdition: model.loadEdition } : {}),
     ...(model.loadArticles
       ? {
           loadArticles: (blockIds: readonly string[], edition?: string) =>
@@ -850,6 +851,10 @@ export function apply(ctx: Context): void {
       return true;
     },
     online: () => (typeof navigator === "undefined" ? true : navigator.onLine !== false),
+    onReconnect(retry) {
+      window.addEventListener("online", retry, { once: true });
+      return () => window.removeEventListener("online", retry);
+    },
     keys(heard) {
       document.addEventListener("keydown", heard);
       return () => document.removeEventListener("keydown", heard);
@@ -887,7 +892,7 @@ export function apply(ctx: Context): void {
   );
 
   const articleArchive = shareSnapshot(archive);
-  const loadEdition = (ref: string, language: string) =>
+  const previewEdition = (ref: string, language: string) =>
     cmds.readRange({ ref, part: "article", lang: language, limit: 1 }, { silent: true });
   ctx.slots.inject("plaza.article", () =>
     ctx.slots.register(
@@ -895,7 +900,13 @@ export function apply(ctx: Context): void {
         name: "plaza.article",
         key: "archive",
         locale: "archive",
-        inject: () => ({ hooks: { archive: articleArchive }, openDeck: face.openDeck, loadEdition }),
+        inject: () => ({
+          hooks: { archive: articleArchive },
+          openDeck: face.openDeck,
+          loadEdition: face.loadEdition,
+          onReconnect: face.onReconnect,
+          previewEdition,
+        }),
       },
       PlazaArticle,
     ),

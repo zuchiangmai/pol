@@ -1,10 +1,9 @@
 import { type Creator, recordCodeMap, recordSlug, resolveCityDid, resolveRecordSlug } from "@pol/app-kit";
-import { lang } from "@pol/locale/words";
 import { PageBar } from "@pol/ui-kit/page-bar";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { ArrowRight, BookOpen, Play, Star } from "lucide-react";
 import { Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { PlazaArticlePreview, PlazaWork, ShowcaseEvent } from "../model.ts";
+import type { PlazaArticlePreview, PlazaEdition, PlazaWork, ShowcaseEvent } from "../model.ts";
 import { prefix, recommend, recommendAlbums } from "../recommend.ts";
 import { editionOf, filterWorks } from "../works.ts";
 import { Albums } from "./albums.tsx";
@@ -228,18 +227,19 @@ function CreatorName({ person, useName }: { readonly person: Creator; readonly u
 
 function Preview({
   work,
+  edition,
   page,
   active,
   height,
   onTitle,
 }: {
   work: PlazaWork;
+  edition: PlazaEdition | undefined;
   page: PlazaProps;
   active: boolean;
   height: number;
   onTitle?: () => void;
 }) {
-  const edition = editionOf(work, lang());
   const seatDids = page.usePlaza((p) => p.seatDids);
   const kindLabel = work.kind === "recap" ? page.t("Recap") : page.t("Article");
   const title = edition?.title || work.title || kindLabel;
@@ -254,7 +254,7 @@ function Preview({
   });
 
   useEffect(() => {
-    if (!active || !cid || !readPreview) return;
+    if (!active || !cid || !readPreview || edition?.about) return;
     const cached = articlePreviews.get(cid);
     if (cached) {
       setLoadedPreview((prev) => (prev?.cid === cid ? prev : { cid, preview: cached }));
@@ -270,9 +270,10 @@ function Preview({
     return () => {
       closed = true;
     };
-  }, [active, cid, readPreview, onTitle]);
+  }, [active, cid, readPreview, onTitle, edition?.about]);
 
   const preview = cid && loadedPreview?.cid === cid ? loadedPreview.preview : cid ? articlePreviews.get(cid) : undefined;
+  const excerpt = preview?.excerpt || edition?.about;
   const stats = preview
     ? [preview.sections > 1 ? page.t("{n} sections", { n: preview.sections }) : "", page.t("{n} min read", { n: preview.minutes })]
         .filter(Boolean)
@@ -284,9 +285,9 @@ function Preview({
       <strong dir="auto" lang={edition?.lang || undefined} className="pz-edition-title">
         {preview?.title || title}
       </strong>
-      {preview?.excerpt ? (
+      {excerpt ? (
         <span dir="auto" lang={edition?.lang || undefined} className="pz-edition-excerpt">
-          {preview.excerpt}
+          {excerpt}
         </span>
       ) : null}
       {creators.length || stats ? (
@@ -392,7 +393,6 @@ interface GalleryProps {
 function Gallery({ scroll, page, frame, works, ranking, codes, position, save, freeze }: GalleryProps) {
   const editable = page.useCity((c) => c.loaded && c.closed === undefined && c.roles.includes("coordinator"));
   const { t, useFile } = page;
-  const language = lang();
   const wall = useRef<HTMLDivElement>(null);
   const view = useViewport(scroll, frame, wall);
   const width = view.width || 390;
@@ -463,7 +463,7 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
           const isReading = work.kind === "recap" || work.kind === "article";
           const kind =
             work.kind === "recap" ? t("Recap") : work.kind === "article" ? t("Article") : work.kind === "photo" ? t("Photo") : t("Video");
-          const chosenEdition = editionOf(work, language);
+          const chosenEdition = editionOf(work);
           const cachedPreview = chosenEdition?.cid ? articlePreviews.get(chosenEdition.cid) : undefined;
           const label = cachedPreview?.title || chosenEdition?.title || work.title;
           const articlePrimaryHref = work.kind === "article" && work.primaryPath ? work.primaryPath : undefined;
@@ -497,7 +497,16 @@ function Gallery({ scroll, page, frame, works, ranking, codes, position, save, f
                   if (e.key === "Enter") remember(e.currentTarget);
                 }}
               >
-                {isReading && <Preview work={work} page={page} active={near} height={bottom - y - media} onTitle={bumpPreviewTitle} />}
+                {isReading && (
+                  <Preview
+                    work={work}
+                    edition={chosenEdition}
+                    page={page}
+                    active={near}
+                    height={bottom - y - media}
+                    onTitle={bumpPreviewTitle}
+                  />
+                )}
                 {media > 0 && (
                   <span className="pz-media" style={{ height: media }}>
                     {work.cover && near && (!view.moving || seenCovers.current.has(work.cover.cid)) && (

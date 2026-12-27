@@ -239,9 +239,17 @@ function normalizedEditionLang(raw: string): string {
   return BCP47_TAG.test(trimmed) ? trimmed : "en";
 }
 
-function chooseDefaultEdition(item: ArchiveMaterialItem, editions: readonly DeckArticleRef[]): DeckArticleRef | undefined {
+export function defaultPublicEdition(
+  item: ArchiveMaterialItem,
+  editions: readonly DeckArticleRef[] = item.article?.articles ?? [],
+): DeckArticleRef | undefined {
   if (editions.length === 0) return undefined;
-  return editions.find((a) => a.cid === item.fileCid) ?? editions.find((a) => normalizeArticleLang(a.lang) === "en") ?? editions[0];
+  return (
+    editions.find((a) => normalizeArticleLang(a.lang) === "en") ??
+    editions.find((a) => !a.lang) ??
+    editions.find((a) => a.cid === item.fileCid) ??
+    editions[0]
+  );
 }
 
 export function archiveSlugTitleOf(titles: {
@@ -278,14 +286,14 @@ export function resolvePublicOriginalArticle(
   });
   if (readableRefs.length === 0) return undefined;
 
-  const defRef = chooseDefaultEdition(item, readableRefs);
+  const defRef = defaultPublicEdition(item, readableRefs);
   if (!defRef) return undefined;
 
   const workRef = item.origin?.blockRef ?? item.article.workKey ?? item.ref;
   const blockId = recapBlockId(workRef);
   const shortCode = shortCodeOfId(blockId, options?.blockCodes);
 
-  const enRef = readableRefs.find((ed) => normalizedEditionLang(ed.lang) === "en");
+  const enRef = readableRefs.find((ed) => normalizeArticleLang(ed.lang) === "en");
   const slugTitle =
     (enRef?.title && titleSlug(enRef.title) !== "" ? enRef.title : undefined) ??
     (defRef.title && titleSlug(defRef.title) !== "" ? defRef.title : undefined) ??
@@ -355,10 +363,11 @@ export function resolvePublicOriginalArticle(
   const primaryPath = primaryHandle && gardenSlug ? `/@${primaryHandle}/${gardenSlug}` : archivePath;
 
   const editions: PublicArticleEdition[] = editionCredits.map(({ ed, resolved }) => {
-    const lang = normalizedEditionLang(ed.lang);
+    const lang = !ed.lang && enRef ? "und" : normalizedEditionLang(ed.lang);
+    const selector = ed.lang ? encodeURIComponent(lang) : "orig";
     const isDefault = ed === defRef;
-    const edArchivePath = isDefault ? archivePath : `${archivePath}?article=${encodeURIComponent(lang)}`;
-    const edPrimaryPath = isDefault ? primaryPath : `${primaryPath}?article=${encodeURIComponent(lang)}`;
+    const edArchivePath = isDefault ? archivePath : `${archivePath}?article=${selector}`;
+    const edPrimaryPath = isDefault ? primaryPath : `${primaryPath}?article=${selector}`;
     const title = ed.title?.trim() || item.title;
     const about = ed.about?.trim() || (isDefault ? item.excerpt.trim() || undefined : undefined);
     const edUpdatedAt = ed.at && ed.at > 0 ? ed.at : item.at;
@@ -379,6 +388,7 @@ export function resolvePublicOriginalArticle(
     };
   });
 
+  editions.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
   const defaultEdition = editions.find((e) => e.isDefault) ?? editions[0];
   if (!defaultEdition) return undefined;
 
@@ -424,8 +434,9 @@ function withGardenPath(art: ResolvedPublicArticle, handle: string, gardenSlug: 
   }
   const editions: PublicArticleEdition[] = art.editions.map((ed) => ({
     ...ed,
-    primaryPath: ed.isDefault ? primaryPath : `${primaryPath}?article=${encodeURIComponent(ed.lang)}`,
+    primaryPath: ed.isDefault ? primaryPath : `${primaryPath}?article=${encodeURIComponent(ed.ref.lang ? ed.lang : "orig")}`,
   }));
+  editions.sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
   const defaultEdition = editions.find((e) => e.isDefault) ?? editions[0] ?? art.defaultEdition;
   return {
     ...art,

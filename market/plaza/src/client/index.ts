@@ -45,6 +45,14 @@ export function apply(ctx: Context): void {
     ...(model.readArticle
       ? { readArticle: (cid: string, maxPages?: number) => model.readArticle?.(cid, maxPages) ?? Promise.resolve(null) }
       : {}),
+    onArticleAvailable(cid, ready) {
+      const stop = model.onArticleAvailable?.(cid, ready);
+      window.addEventListener("online", ready, { once: true });
+      return () => {
+        stop?.();
+        window.removeEventListener("online", ready);
+      };
+    },
     ...(model.readSlideBytes ? { readSlideBytes: (cid: string) => model.readSlideBytes?.(cid) ?? Promise.resolve(null) } : {}),
     onEscape,
   };
