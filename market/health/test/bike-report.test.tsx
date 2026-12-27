@@ -57,10 +57,10 @@ test("the report shows the ride's VO2 max with what it used, or why there is non
   const show = async (r: BikeRide, who = rider) => {
     const box = mount(<BikeReport rides={[r]} series={async () => null} rider={who} go={go} back={() => {}} />);
     await act(async () => {});
-    return box.querySelector(".h-vo2");
+    return box.querySelector('[aria-label="Maximal oxygen uptake"]');
   };
   const ok = (await show({ ...ride, fitness }))?.textContent ?? "";
-  expect(ok).toMatch(/^This ride’s resultVO2 max4\d mL\/kg\/min The most oxygen your body can use/);
+  expect(ok).toMatch(/^Maximal oxygen uptakeVO2 maxThe most oxygen your body can use.*4\d mL\/kg\/min/);
   expect(ok).toContain("Weight used75 kg");
   expect(ok).toContain("Max heart rate, from your age180 /min");
   expect(ok).toContain("sometimes more than 20% off");
@@ -73,9 +73,9 @@ test("the report shows the ride's VO2 max with what it used, or why there is non
   );
   expect((await show({ ...ride, fitness }, { ...rider, pregnant: true }))?.textContent).toContain("Pregnancy raises heart rate");
   expect(
-    (await show({ ...ride, start_ms: Date.now() - 100 * 86_400_000, fitness: { ...fitness, kg: null } }))?.querySelector("button"),
+    (await show({ ...ride, start_ms: Date.now() - 100 * 86_400_000, fitness: { ...fitness, kg: null } }))?.querySelector(".h-res-go"),
   ).toBeNull();
   const noKg = await show({ ...ride, start_ms: Date.now() - 86_400_000, fitness: { ...fitness, kg: null } });
-  noKg?.querySelector("button")?.click();
+  noKg?.querySelector<HTMLButtonElement>(".h-res-go")?.click();
   expect(go).toHaveBeenCalledWith("health/profile");
 });

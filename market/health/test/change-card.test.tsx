@@ -132,20 +132,20 @@ test("a station's own name is a heading once, and every report has the same hist
   const rider = { birth: "1986-05", bpMed: false, pregnant: false, careful: false };
   const back = () => {};
   const none = async () => null;
-  for (const [title, page] of [
-    ["Body Fat & Muscle", <SecaReport key="s" scans={[scan(7), scan(0)]} back={back} />],
-    ["Grip Strength", <DynamoReport key="d" tests={[pull(7), pull(0)]} series={async () => []} back={back} />],
-    ["Jump & Power", <FdReport key="f" sessions={sessionsOf([jump(0), jump(7)])} back={back} />],
-    ["VO2 max", <BikeReport key="b" rides={[ride(7), ride(0)]} series={none} rider={rider} go={back} back={back} />],
+  for (const [title, result, page] of [
+    ["Body Fat & Muscle", "skeletal muscle mass", <SecaReport key="s" scans={[scan(7), scan(0)]} back={back} />],
+    ["Grip Strength", "peak force", <DynamoReport key="d" tests={[pull(7), pull(0)]} series={async () => []} back={back} />],
+    ["Jump & Power", "jump height", <FdReport key="f" sessions={sessionsOf([jump(0), jump(7)])} back={back} />],
+    [
+      "VO2 max",
+      "maximal oxygen uptake",
+      <BikeReport key="b" rides={[ride(7), ride(0)]} series={none} rider={rider} go={back} back={back} />,
+    ],
   ] as const) {
     const box = await mount(page);
     const heads = [...box.querySelectorAll("h1, h2, h3")].map((x) => x.textContent?.toLowerCase());
     expect(heads.filter((x) => x === title.toLowerCase())).toHaveLength(1);
-    const first =
-      title === "Body Fat & Muscle"
-        ? ["skeletal muscle mass", "body fat percentage", "visceral adipose tissue", "over time"]
-        : ["over time"];
-    expect(heads.slice(1, 1 + first.length)).toEqual(first);
+    expect(heads.slice(1, 3)).toEqual([result, "over time"]);
     expect(box.querySelector(".h-top p")?.textContent).toMatch(/ · Oct 8, 2026$/);
     const button = box.querySelector<HTMLButtonElement>('.h-top-r [aria-label="History"]');
     await act(async () => button?.click());
@@ -158,7 +158,7 @@ test("a station's own name is a heading once, and every report has the same hist
   }
 });
 
-test("a ride without a result shows its figures first, then why", async () => {
+test("a ride without a result says why first, then shows its figures", async () => {
   const ride = {
     source_id: 1,
     uid: "t",
@@ -172,5 +172,5 @@ test("a ride without a result shows its figures first, then why", async () => {
   };
   const rider = { birth: "1986-05", bpMed: false, pregnant: false, careful: false };
   const box = await mount(<BikeReport rides={[ride]} series={async () => null} rider={rider} go={() => {}} back={() => {}} />);
-  expect([...box.querySelectorAll("h2")].map((x) => x.textContent)).toEqual(["Ride details", "This ride’s result"]);
+  expect([...box.querySelectorAll("h2")].map((x) => x.textContent)).toEqual(["Maximal oxygen uptake", "Ride details"]);
 });

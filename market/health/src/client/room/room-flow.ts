@@ -61,6 +61,7 @@ export const heardOf = (stays: readonly RoomStay[]): Record<string, number> =>
 interface Kept {
   gen: number;
   stays: Record<string, RoomStay>;
+  tried: number | null;
 }
 
 type Ended = { stay: string; room: string; name: string; reason: Reason; to: number; voided: boolean; movedTo: string | null };
@@ -80,6 +81,8 @@ export const roomLocks = (): RoomLocks | undefined => {
   };
 };
 
+const TRIED_MS = 24 * 3_600_000;
+
 export interface RoomDeps {
   scratch: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown> };
   box: { seal(v: unknown): Promise<unknown>; open(b: unknown): Promise<unknown> };
@@ -90,6 +93,7 @@ export interface RoomDeps {
   now(): number;
   tz(at: number): number;
   locks?: RoomLocks | undefined;
+  linked?(): Promise<boolean>;
 }
 
 export interface RoomSelf {
@@ -98,6 +102,7 @@ export interface RoomSelf {
   leave(stay: string): Promise<{ ok: true } | Failure | { ok: false; code: "none" }>;
   refresh(): Promise<{ ok: true; current: string | null } | Failure>;
   pull(stay: string): Promise<RoomPull>;
+  due(again: boolean): Promise<boolean>;
   sync(): Promise<{ ok: true; written: number } | Failure>;
   missed(stay: string): boolean;
   stays(): Promise<RoomStay[]>;
@@ -182,7 +187,7 @@ function readKept(v: unknown): Kept {
       const s = readStay(e);
       if (s) stays[s.stay] = s;
     }
-  return { gen, stays };
+  return { gen, stays, tried: isObj(v) ? nat(v.tried) : null };
 }
 
 export function createRoomSelf(d: RoomDeps): RoomSelf {
@@ -348,7 +353,13 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       if (!ROOM.test(room)) return { ok: false, code: "gone" };
       const gen = (await read(opened)).gen;
       const r = await post({ op: "in", room });
-      if (!r.ok) return r;
+      if (!r.ok) {
+        if (r.code === "network" || r.code === "server")
+          await update((k) => {
+            k.tried = d.now();
+          }).catch(() => {});
+        return r;
+      }
       const stay = str(r.body.stay);
       const from = nat(r.body.from);
       const until = nat(r.body.until);
@@ -361,6 +372,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
           const old = k.stays[ended.stay];
           if (old) old.endShown = true;
         }
+        k.tried = null;
         const again = !!k.stays[stay];
         const s = k.stays[stay] ?? fresh(stay, room, str(r.body.name) ?? place?.name ?? room, from, until, place ?? null);
         if (place) {
@@ -405,6 +417,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       let needPlace: string | null = null;
       const current = await update((k) => {
         if (k.gen !== gen) return null;
+        k.tried = null;
         if (ended) markEnded(k, ended);
         for (const v of voided) {
           const s = k.stays[v.stay];
@@ -582,6 +595,15 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       return run;
     },
 
+    async due(again) {
+      const k = await read();
+      const all = Object.values(k.stays);
+      if (all.some((s) => !s.finished && !s.voided)) return true;
+      if (k.tried !== null && d.now() - k.tried < TRIED_MS) return true;
+      if (again) return false;
+      return all.length > 0 || voidIds.size > 0 || ((await d.linked?.().catch(() => true)) ?? false);
+    },
+
     async sync() {
       const now = await self.refresh().catch((): Failure => ({ ok: false, code: "network" }));
       if (!now.ok) for (const s of Object.values((await read()).stays)) if (s.pulled === null && !flights.has(s.stay)) mark(s.stay, true);
@@ -653,6 +675,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       await update((k) => {
         k.gen += 1;
         k.stays = {};
+        k.tried = null;
       }, load);
     },
   };

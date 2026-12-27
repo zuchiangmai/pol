@@ -94,6 +94,6 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
         </LiveCtx.Provider>
       </div>
     );
-  if (wiring.k === "failed") return <HealthLoadFailed onRetry={retry} />;
+  if (wiring.k === "failed") return <HealthLoadFailed why={wiring.why} onRetry={retry} />;
   return <HealthOpeningFallback switcher={switcher} sub={p.sub ?? ""} />;
 }

@@ -8,6 +8,7 @@ import type { ChatRun } from "../src/client/chat/chat-run.ts";
 import { createDbClient, type DbStatus } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
 import type { Live } from "../src/client/face.ts";
+import type { Net } from "../src/client/lib/health/proto/request.ts";
 import { LiveCtx } from "../src/client/parts.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { AppleState } from "../src/client/sources/apple-state.ts";
@@ -23,7 +24,7 @@ export const flush = async (ms = 0) => {
   });
 };
 
-export async function openApp(sub: string, setup: (d: Deps) => void | Promise<void>) {
+export async function openApp(sub: string, setup: (d: Deps) => void | Promise<void>, fetch: Net["fetch"] = async () => new Response("{}")) {
   const kept = new Map<string, string>();
   const model: HealthModel = {
     sources: {},
@@ -36,13 +37,14 @@ export async function openApp(sub: string, setup: (d: Deps) => void | Promise<vo
     { go: (p) => void went.push(p), toast: (m) => void toasts.push(m) },
     model,
     { scan: cell<ScanAsk | null>(null), apple: cell<AppleState>({ s: "idle" }), chat: cell<ChatRun | null>(null) },
-    { base: "https://b.test", aud: "b.test", fetch: async () => new Response("{}") },
+    { base: "https://b.test", aud: "b.test", fetch },
   );
   deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
   await deps.db.open();
   deps.fd.catchUp = async () => ({ taken: 0, following: false, failed: false });
   deps.bike.catchUp = async () => ({ taken: 0, following: false, failed: false });
   deps.whoop.sync = async () => ({ ok: true, written: 0 }) as Awaited<ReturnType<Deps["whoop"]["sync"]>>;
+  deps.calm.set();
   await setup(deps);
   const db = cell<DbStatus>(deps.db.status());
   const box = document.createElement("div");

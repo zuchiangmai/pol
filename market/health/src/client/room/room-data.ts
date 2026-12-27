@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
+import { reachOf } from "../lib/calm.ts";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import { DAY_MS, HOUR_MS } from "../lib/health/time.ts";
 import { useLive } from "../parts.tsx";
@@ -88,11 +89,13 @@ export function useRoom(deps: Deps, ready: boolean, changed: () => void, auto = 
   }, [tick]);
   useEffect(() => {
     if (!ready || !auto) return;
-    void sync();
-    const timer = setInterval(() => {
-      if (deps.visible()) void sync();
-    }, ROOM_PULL_MS);
-    const off = deps.onVisible(() => void sync());
+    const { visible, onVisible } = reachOf(deps);
+    const ask = async (again: boolean) => {
+      if (visible() && (await deps.room.due(again).catch(() => true))) await sync();
+    };
+    void ask(false);
+    const timer = setInterval(() => void ask(true), ROOM_PULL_MS);
+    const off = onVisible(() => void ask(false));
     return () => {
       clearInterval(timer);
       off();

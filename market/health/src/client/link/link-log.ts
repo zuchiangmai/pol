@@ -30,6 +30,7 @@ export function createLinkLog(d: {
   box: { seal(v: unknown): Promise<unknown>; open(b: unknown): Promise<unknown> };
   random?: (n: number) => Uint8Array;
   now?: () => number;
+  added?: () => void;
 }): LinkLog {
   const random = d.random ?? ((n: number) => crypto.getRandomValues(new Uint8Array(n)));
   const now = d.now ?? (() => Date.now());
@@ -63,6 +64,7 @@ export function createLinkLog(d: {
         if (!s) throw new Error("links unreadable");
         const entry: LinkEntry = { id: b64u(random(8)), dir: e.dir, at: now(), check: e.check };
         await d.scratch.set(K, await d.box.seal({ ...s, [account]: [...(s[account] ?? []), entry] }));
+        d.added?.();
       });
       chain = run.catch(() => undefined);
       return run;

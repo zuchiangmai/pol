@@ -28,6 +28,10 @@ function dependencies(file: Rolldown.OutputChunk | Rolldown.OutputAsset): string
   ];
 }
 
+const HEALTH_ENTRY = /[\\/]market[\\/]health[\\/]src[\\/]client[\\/]index\.ts$/;
+const HEALTH_MODULE = /[\\/]market[\\/]health[\\/]/;
+const HEALTH_ON_DEMAND = /\.(?:bcmap|ttf|pfb)$|\/(?:pdf|ort|ocr|openjpeg|jbig2|qcms|loinc|zxing)[\w.-]*$/i;
+
 const PLATFORM = "virtual:pol-platform";
 const SPEC = "virtual:pol-spec/";
 
@@ -116,6 +120,25 @@ export function releaseGraph() {
           },
         },
       };
+    },
+    health(bundle: Rolldown.OutputBundle): string[] {
+      const files = Object.values(bundle);
+      const byName = new Map(files.map((file) => [file.fileName, file]));
+      const seen = new Set<string>();
+      const add = (name: string, needed = true): void => {
+        if (seen.has(name) || (!needed && HEALTH_ON_DEMAND.test(name))) return;
+        seen.add(name);
+        const file = byName.get(name);
+        const imports = file?.type === "chunk" ? file.imports : [];
+        for (const one of imports) add(one);
+        const later = file?.type === "chunk" && file.moduleIds.some((id) => HEALTH_MODULE.test(id)) ? file.dynamicImports : [];
+        for (const one of [...(file ? dependencies(file) : []), ...later, ...(workers.get(name) ?? [])]) add(one, false);
+      };
+      for (const file of files) {
+        if (file.type === "chunk" && file.moduleIds.some((id) => HEALTH_ENTRY.test(id))) add(file.fileName);
+        if (/^assets\/l10n\/(?:zh|en)-/.test(file.fileName)) add(file.fileName);
+      }
+      return [...seen].map((name) => `/${name}`).sort();
     },
     collect(bundle: Rolldown.OutputBundle) {
       const graph = new Map<string, string[]>();

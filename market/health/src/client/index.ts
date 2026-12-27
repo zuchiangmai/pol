@@ -8,6 +8,7 @@ import type { HealthFace, Wiring } from "./face.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import { inTime, isLate } from "./lib/limits.ts";
+import { failureOf, filesMissing } from "./open-failure.ts";
 import { HealthSlotPage } from "./opening.tsx";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import type { AppleState } from "./sources/apple-state.ts";
@@ -71,7 +72,7 @@ export function apply(ctx: Context): void {
   const scan = cell<ScanAsk | null>(null);
   const take = cell<TakeState>("idle");
   const apple = cell<AppleState>({ s: "idle" });
-  const lan = cell<LanLive>({ clock_off: false, peers: [] });
+  const lan = cell<LanLive>({ idle: "starting", clock_off: false, peers: [] });
   const chat = cell<ChatRun | null>(null);
   const rooms = cell<number>(0);
   let wired: Wired | undefined;
@@ -87,12 +88,14 @@ export function apply(ctx: Context): void {
     if (wiring.getSnapshot().k !== "idle" && wiring.getSnapshot().k !== "failed") return;
     const mine = ++round;
     wiring.set({ k: "opening" });
-    const work = import("./wire.ts").then((m) => m.wire({ shell, sinks: { db, inbox, scan, take, apple, lan, chat, rooms } }));
+    const work = import("./wire.ts")
+      .catch(filesMissing)
+      .then((m) => m.wire({ shell, sinks: { db, inbox, scan, take, apple, lan, chat, rooms } }));
     const failed = (err: unknown) => {
       if (mine !== round || wired) return;
       hung = isLate(err);
       ctx.logger("health").warn(err);
-      wiring.set({ k: "failed" });
+      wiring.set({ k: "failed", why: failureOf(err) });
     };
     void inTime(work, WIRE_MS).catch((err: unknown) => isLate(err) && failed(err));
     void work.then((w) => {

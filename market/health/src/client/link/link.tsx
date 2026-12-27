@@ -84,7 +84,13 @@ async function fetchLast(deps: Deps): Promise<void> {
   const seca = async () => {
     if ((await deps.seca.pending()) !== null) await deps.seca.poll();
   };
-  for (const take of [() => deps.inbox.pollOnce(), () => deps.fd.catchUp(), () => deps.bike.catchUp(), () => deps.dynamo.catchUp(), seca])
+  for (const take of [
+    () => deps.inbox.pollOnce(),
+    () => deps.fd.catchUp(true),
+    () => deps.bike.catchUp(),
+    () => deps.dynamo.catchUp(),
+    seca,
+  ])
     await take().catch(() => undefined);
 }
 

@@ -5,6 +5,7 @@ import { type CaughtUp, FEED, KEEP_MS, keepAsking, keptIn, publicKey, type Stati
 
 export const FD_INFO = new TextEncoder().encode("zu-health-fd-1");
 export const GRACE_MS = 5 * 60_000;
+export const LATE_ASK_MS = 6 * 3600_000;
 
 const K = "fd";
 const EXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -31,6 +32,11 @@ interface Entry {
   cursor: number;
   lastLease: number | null;
   bad: number;
+  ended: number | null;
+  endedOf: number | null;
+  got: boolean;
+  done: boolean;
+  asked: number | null;
 }
 interface Kept {
   gen: number;
@@ -61,7 +67,7 @@ export interface FdSelf {
   following(device: string, view: FdView): boolean;
   follow(device: string, o: FollowOptions): () => void;
   followDevice(device: string, o: DeviceFollowOptions): () => void;
-  catchUp(): Promise<CaughtUp>;
+  catchUp(all?: boolean): Promise<CaughtUp>;
   forget(): Promise<void>;
 }
 
@@ -77,7 +83,20 @@ function readKept(v: unknown): Kept {
       const label = str(e.label);
       const g = int(e.gen);
       if (!ext || !EXT.test(ext) || !feed || !FEED.test(feed) || !label || g === null) continue;
-      devices[device] = { ext, feed, label, gen: g, cursor: int(e.cursor) ?? 0, lastLease: int(e.lastLease), bad: int(e.bad) ?? 0 };
+      devices[device] = {
+        ext,
+        feed,
+        label,
+        gen: g,
+        cursor: int(e.cursor) ?? 0,
+        lastLease: int(e.lastLease),
+        bad: int(e.bad) ?? 0,
+        ended: int(e.ended),
+        endedOf: int(e.endedOf),
+        got: e.got === true,
+        done: e.done === true,
+        asked: int(e.asked),
+      };
     }
   return { gen, devices };
 }
@@ -101,7 +120,7 @@ function readView(b: Record<string, unknown>): FdView | null {
 
 export function createFdSelf(d: FdSelfDeps): FdSelf {
   const { read, update } = keptIn(d, K, readKept);
-  const ended = new Map<string, number>();
+  const ended = new Map<string, { at: number; since: number }>();
 
   const self: FdSelf = {
     async saved(device) {
@@ -132,7 +151,22 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
         if (k.gen !== gen) return false;
         const old = k.devices[device];
         k.devices[device] =
-          old && old.ext === ext ? { ...old, feed, label, gen } : { ext, feed, label, gen, cursor: 0, lastLease: null, bad: 0 };
+          old && old.ext === ext
+            ? { ...old, feed, label, gen }
+            : {
+                ext,
+                feed,
+                label,
+                gen,
+                cursor: 0,
+                lastLease: null,
+                bad: 0,
+                ended: null,
+                endedOf: null,
+                got: false,
+                done: false,
+                asked: null,
+              };
         return true;
       });
       return kept ? { ok: true, label, state } : { ok: false, code: "server" };
@@ -153,6 +187,9 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
         if (!e) return;
         e.lastLease = now;
         e.bad = 0;
+        e.ended = null;
+        e.got = false;
+        e.done = false;
       });
       return { ok: true };
     },
@@ -189,7 +226,11 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
         ids.push(...got.ids);
         const now = d.now();
         if (view.lease && view.lease.state !== "opening" && view.lease.state !== "open") {
-          if (!ended.has(device)) ended.set(device, now);
+          const since = view.lease.since;
+          if (ended.get(device)?.since !== since) {
+            const e = (await read()).devices[device];
+            ended.set(device, { since, at: (e?.endedOf === since ? e.ended : null) ?? now });
+          }
         } else ended.delete(device);
         const bad = await update((k) => {
           const e = k.devices[device];
@@ -199,6 +240,11 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
             e.bad += got.bad;
           }
           if (view.lease) e.lastLease = Math.max(e.lastLease ?? 0, view.lease.since);
+          e.ended = ended.get(device)?.at ?? null;
+          e.endedOf = ended.get(device)?.since ?? null;
+          e.asked = now;
+          e.got ||= got.ids.length > 0;
+          e.done = e.got && !got.stuck && r.body.more !== true && !self.following(device, view);
           return e.bad;
         });
         if (got.stuck || r.body.more !== true) return { ok: true, view, taken: ids.length, ids, bad, unsaved: got.stuck };
@@ -211,7 +257,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       const l = view.lease;
       if (!l) return false;
       if (l.state === "opening" || l.state === "open") return true;
-      const at = ended.get(device);
+      const at = ended.get(device)?.at;
       return at === undefined || d.now() - at < GRACE_MS;
     },
 
@@ -240,7 +286,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       );
     },
 
-    async catchUp() {
+    async catchUp(all = false) {
       const k = await read();
       const now = d.now();
       let taken = 0;
@@ -248,6 +294,7 @@ export function createFdSelf(d: FdSelfDeps): FdSelf {
       let failed = false;
       for (const [device, e] of Object.entries(k.devices)) {
         if (e.gen !== k.gen || e.lastLease === null || now - e.lastLease > KEEP_MS) continue;
+        if (e.done && !all && now - (e.asked ?? 0) < LATE_ASK_MS) continue;
         const r = await self.check(device);
         if (!r.ok) {
           failed ||= r.code === "network" || r.code === "server" || r.code === "slow";

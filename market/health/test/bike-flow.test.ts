@@ -288,8 +288,6 @@ describe("power bike test, against the backend", () => {
   it("catches up on opening the app for a test started in the last week, not an older one, nor after the account went", async () => {
     const r = rig();
     await started(r);
-    r.answer(`/h/1/bike/${FEED}`, r.feed({ state: "closed", result: "ready" }, [{ seq: 1, ct: await sealed(ride(S1)) }]));
-    expect(await r.bike.catchUp()).toEqual({ taken: 1, following: false, failed: false });
     r.answer(`/h/1/bike/${FEED}`, r.feed({ state: "open", result: null }, []));
     expect(await r.bike.catchUp()).toEqual({ taken: 0, following: true, failed: false });
     r.tick(KEEP_MS + 1);
@@ -298,6 +296,19 @@ describe("power bike test, against the backend", () => {
     expect(r.gets.length).toBe(asked);
     await r.bike.forget();
     expect(await r.bike.saved(DEV)).toBeNull();
+  });
+
+  it("stops asking once a ride's result is in, and asks again for the next ride", async () => {
+    const r = rig();
+    await started(r);
+    r.answer(`/h/1/bike/${FEED}`, r.feed({ state: "closed", result: "ready" }, [{ seq: 1, ct: await sealed(ride(S1)) }]));
+    expect(await r.bike.catchUp()).toEqual({ taken: 1, following: false, failed: false });
+    const asked = r.gets.length;
+    expect(await r.bike.catchUp()).toEqual({ taken: 0, following: false, failed: false });
+    expect(r.gets.length).toBe(asked);
+    await started(r);
+    r.answer(`/h/1/bike/${FEED}`, r.feed({ state: "open", result: null }, []));
+    expect((await r.bike.catchUp()).following).toBe(true);
   });
 
   it("offline: a feed it can't reach is a network failure, and what it kept stays", async () => {

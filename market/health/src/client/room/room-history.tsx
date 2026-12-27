@@ -11,7 +11,7 @@ import type { RoomReport } from "../lib/health/db/room-report.ts";
 import { clockNights, type RoomNight } from "../lib/health/score/room/report.ts";
 import { BoneNight, Bones } from "../loading/dots.tsx";
 import { metricName } from "../names.ts";
-import { Failed, RowButton, TopBar } from "../parts.tsx";
+import { Dotted, Failed, RowButton, TopBar } from "../parts.tsx";
 import { Duration } from "../value.tsx";
 import { Farewell, takeLeft } from "./door.tsx";
 import { Mattress } from "./mattress.tsx";
@@ -157,7 +157,9 @@ function StayRow({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path
     <button type="button" className="h-report" onClick={() => go(`health/sleep-room/history/${stay.stay}`)}>
       <span className="h-report-t">
         <b>{stay.name}</b>
-        <small>{stayLine(stay)}</small>
+        <small>
+          <Dotted text={stayLine(stay)} />
+        </small>
       </span>
       {avg ? (
         <Averages avg={avg} asleep={asleep} waiting={waiting} />
@@ -192,7 +194,7 @@ export function RoomPastCard({ deps, stay, go }: { deps: Deps; stay: RoomPastSta
   return (
     <HeroFrame name={stay.name} open={() => go(`health/sleep-room/history/${stay.stay}`)}>
       <p className="h-hero-k">
-        {nightsOf(stay) ? t("Latest overnight stay") : t("Latest stay")} · {stayLine(stay)}
+        <Dotted text={`${nightsOf(stay) ? t("Latest overnight stay") : t("Latest stay")} · ${stayLine(stay)}`} />
       </p>
       <div className="h-hero-b" data-lead={night || reading ? "night" : "air"}>
         {night ? (

@@ -1,10 +1,10 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { useId } from "react";
 import type { BikeRide } from "../../lib/health/lab/bike.ts";
 import type { Reading } from "../../lib/health/score/change.ts";
 import { type Vo2Result, type Vo2Why, vo2Of, vo2Upto } from "../../lib/health/score/fitness/vo2max.ts";
 import { ageOf } from "../../profile.ts";
+import { ResultCard } from "../result-card.tsx";
 
 const t = domain("health");
 
@@ -84,67 +84,74 @@ export function HeartNotes({ bpMed, pregnant }: { bpMed: boolean; pregnant: bool
   );
 }
 
-export function RideVo2({ result, rider, recent, go }: { result: Vo2Result; rider: Rider; recent: boolean; go: (path: string) => void }) {
-  const id = useId();
+export function RideVo2({
+  at,
+  result,
+  rider,
+  recent,
+  go,
+}: {
+  at: number;
+  result: Vo2Result;
+  rider: Rider;
+  recent: boolean;
+  go: (path: string) => void;
+}) {
   const r = result;
   const tip = r.ok || rider.careful ? null : tipText(r.why);
   const num = (v: number, d = 0) => fmt.number(v, { maximumFractionDigits: d });
-  return (
-    <section className="h-sec h-vo2" aria-labelledby={`${id}-h`}>
-      <header className="h-sec-h">
-        <h2 id={`${id}-h`}>{t("This ride’s result")}</h2>
-      </header>
-      {r.ok ? (
-        <>
-          <div className="h-vo2-top">
-            <p className="h-vo2-l">{t("VO2 max", { $ctx: "result name" })}</p>
-            <p className="h-vo2-v">
-              <b>{vo2Text(r.value)}</b> mL/kg/min {r.rough ? <span className="h-tag">{t("Lower precision")}</span> : null}
-            </p>
-            <p className="h-note">{t("The most oxygen your body can use: milliliters per minute for each kilogram of body weight.")}</p>
-          </div>
-          <HeartNotes bpMed={rider.bpMed} pregnant={rider.pregnant} />
-          <dl className="h-bike-figs">
-            <div>
-              <dt>{t("Weight used")}</dt>
-              <dd>
-                <b>{num(r.kg, 1)}</b> kg · {fmt.date(r.kgAt, "short")}
-              </dd>
-            </div>
-            <div>
-              <dt>{r.seen ? t("Max heart rate, from your rides") : t("Max heart rate, from your age")}</dt>
-              <dd>
-                <b>{num(r.hrMax)}</b> {t("/min")}
-              </dd>
-            </div>
-            {r.rest !== null ? (
-              <div>
-                <dt>{t("Resting heart rate, 30-day average")}</dt>
-                <dd>
-                  <b>{num(r.rest)}</b> {t("/min")}
-                </dd>
-              </div>
-            ) : null}
-          </dl>
-          {r.method === "max" ? (
-            <p className="h-note">{t("A resting heart rate from a watch or ring makes this result more reliable.")}</p>
-          ) : null}
-          <Vo2About bpMed={rider.bpMed} />
-          <Button variant="secondary" className="h-vo2-ref" onClick={() => go("health/references")}>
-            {t("References")}
+  const card = {
+    kind: "bike" as const,
+    at,
+    title: t("Maximal oxygen uptake"),
+    abbr: t("VO2 max", { $ctx: "result name" }),
+    about: [t("The most oxygen your body can use: milliliters per minute for each kilogram of body weight.")],
+  };
+  if (!r.ok)
+    return (
+      <ResultCard {...card} value={null} label={whyText(r.why)}>
+        {tip ? <p className="h-note">{tip}</p> : null}
+        {r.why === "birth" || (r.why === "weight" && recent) ? (
+          <Button variant="secondary" className="h-res-go" onClick={() => go("health/profile")}>
+            {t("Open Personal Details")}
           </Button>
-        </>
-      ) : (
-        <>
-          <p>{whyText(r.why)}</p>
-          {tip ? <p className="h-note">{tip}</p> : null}
-          {r.why === "birth" || (r.why === "weight" && recent) ? (
-            <Button variant="secondary" onClick={() => go("health/profile")}>
-              {t("Open Personal Details")}
-            </Button>
-          ) : null}
-        </>
-      )}
-    </section>
+        ) : null}
+      </ResultCard>
+    );
+  return (
+    <ResultCard
+      {...card}
+      value={vo2Text(r.value)}
+      unit="mL/kg/min"
+      label={r.rough ? <span className="h-tag">{t("Lower precision")}</span> : null}
+    >
+      <HeartNotes bpMed={rider.bpMed} pregnant={rider.pregnant} />
+      <Vo2About bpMed={rider.bpMed} />
+      {r.method === "max" ? (
+        <p className="h-note">{t("A resting heart rate from a watch or ring makes this result more reliable.")}</p>
+      ) : null}
+      <dl className="h-sec-sub">
+        <div>
+          <dt>{t("Weight used")}</dt>
+          <dd>
+            {num(r.kg, 1)} kg · {fmt.date(r.kgAt, "short")}
+          </dd>
+        </div>
+        <div>
+          <dt>{r.seen ? t("Max heart rate, from your rides") : t("Max heart rate, from your age")}</dt>
+          <dd>
+            {num(r.hrMax)} {t("/min")}
+          </dd>
+        </div>
+        {r.rest !== null ? (
+          <div>
+            <dt>{t("Resting heart rate, 30-day average")}</dt>
+            <dd>
+              {num(r.rest)} {t("/min")}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+    </ResultCard>
   );
 }

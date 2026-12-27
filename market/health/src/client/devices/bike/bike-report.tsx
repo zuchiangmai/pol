@@ -3,7 +3,6 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, Placeholder } from "../../bones.tsx";
 import type { BikeRide, BikeSeries } from "../../lib/health/lab/bike.ts";
-import { dailyOf } from "../../lib/health/score/change.ts";
 import { Failed } from "../../parts.tsx";
 import { ChangeCard } from "../change-card.tsx";
 import { clockOf } from "../clock.ts";
@@ -120,8 +119,9 @@ export function BikeReport({
     return was?.ok && vo2Text(was.value) !== vo2Text(v);
   });
   const result =
-    cur && vo2 && rider ? <RideVo2 result={vo2} rider={rider} recent={Date.now() - cur.start_ms < 90 * 86_400_000} go={go} /> : null;
-  const lone = dailyOf(past, TRACKED.bike.pick).length < 2;
+    cur && vo2 && rider ? (
+      <RideVo2 at={cur.start_ms} result={vo2} rider={rider} recent={Date.now() - cur.start_ms < 90 * 86_400_000} go={go} />
+    ) : null;
   const history =
     cur && rider ? (
       <ChangeCard
@@ -154,9 +154,8 @@ export function BikeReport({
       back={back}
       start={start}
     >
-      {lone ? null : history}
-      {vo2?.ok ? result : null}
-      {lone ? history : null}
+      {result}
+      {history}
       {cur ? (
         <section className="h-sec">
           <header className="h-sec-h">
@@ -189,7 +188,6 @@ export function BikeReport({
           )}
         </section>
       ) : null}
-      {vo2?.ok ? null : result}
     </ReportPage>
   );
 }

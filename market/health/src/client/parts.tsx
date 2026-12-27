@@ -30,6 +30,26 @@ const takeFocus = (at: HTMLHeadingElement | null) => {
     at.focus({ preventScroll: true });
 };
 
+export function Dotted({ text }: { text: string }) {
+  const parts = text.split(" · ");
+  if (parts.length < 2) return text;
+  return (
+    <>
+      <span className="visually-hidden">{text}</span>
+      <span className="h-parts" aria-hidden="true">
+        <span>
+          {[...parts.entries()].map(([i, part]) => (
+            <span key={`${i}:${part}`}>
+              <i>{i ? " · " : null}</i>
+              <span>{part}</span>
+            </span>
+          ))}
+        </span>
+      </span>
+    </>
+  );
+}
+
 export function TopBar({
   title,
   sub,
@@ -78,7 +98,9 @@ export function TopBar({
           </h1>
         )}
         {sub ? (
-          <p>{sub}</p>
+          <p>
+            <Dotted text={sub} />
+          </p>
         ) : sub === null ? (
           <p aria-hidden="true">
             <span className="h-top-wait" data-sub="" />
@@ -120,7 +142,7 @@ export function RowButton({
       </span>
       {value ? (
         <span className="h-rowbtn-v" data-tone={tone}>
-          {value}
+          {typeof value === "string" ? <Dotted text={value} /> : value}
         </span>
       ) : null}
       <ChevronRight aria-hidden="true" />

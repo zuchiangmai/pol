@@ -1,6 +1,6 @@
 import { x25519 } from "@noble/curves/ed25519.js";
 import { describe, expect, it, vi } from "vitest";
-import { createFdSelf, FD_INFO, type FetchResult, GRACE_MS } from "../src/client/devices/forcedecks/fd-self-flow.ts";
+import { createFdSelf, FD_INFO, type FetchResult, GRACE_MS, LATE_ASK_MS } from "../src/client/devices/forcedecks/fd-self-flow.ts";
 import { deviceKind } from "../src/client/devices/self-flow.ts";
 import { KEEP_MS } from "../src/client/devices/station-flow.ts";
 import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
@@ -264,6 +264,28 @@ describe("starting and results", () => {
     const before = r.gets.length;
     expect((await r.fd.catchUp()).taken).toBe(0);
     expect(r.gets.length).toBe(before);
+  });
+
+  it("stops asking once a finished test's jumps are in; a test with none yet is still asked about", async () => {
+    const r = await ready();
+    r.replies.push({ ok: true, body: { state: "opening" } });
+    await r.fd.start(DEV);
+    const closed = { lease: { state: "closed", since: 1, code: null } };
+    r.answer(`/h/1/fd/${FEED}`, r.view(closed));
+    expect((await r.fd.catchUp()).following).toBe(true);
+    r.tick(GRACE_MS + 1);
+    r.answer(`/h/1/fd/${FEED}`, r.view(closed));
+    expect((await r.fd.catchUp()).following).toBe(false);
+    r.answer(`/h/1/fd/${FEED}`, r.view({ ...closed, items: [{ seq: 9, ct: await sealed(result("late")) }] }));
+    expect((await r.fd.catchUp()).taken).toBe(1);
+    const asked = r.gets.length;
+    expect(await r.fd.catchUp()).toEqual({ taken: 0, following: false, failed: false });
+    expect(r.gets.length).toBe(asked);
+    r.answer(`/h/1/fd/${FEED}`, r.view({ ...closed, items: [{ seq: 10, ct: await sealed(result("later")) }] }));
+    expect((await r.fd.catchUp(true)).taken).toBe(1);
+    r.tick(LATE_ASK_MS + 1);
+    r.answer(`/h/1/fd/${FEED}`, r.view({ ...closed, items: [{ seq: 11, ct: await sealed(result("latest")) }] }));
+    expect((await r.fd.catchUp()).taken).toBe(1);
   });
 });
 

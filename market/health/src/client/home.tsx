@@ -189,7 +189,7 @@ export function Home(p: HomeProps) {
             </Button>
           }
         >
-          {t("Add PhysiMind to your Home Screen and back up regularly.")}
+          {t("The browser may clear data on this device. Back up regularly.")}
         </Banner>
       ) : null}
       {view === "ready" && p.rows && p.fresh > 0 ? (

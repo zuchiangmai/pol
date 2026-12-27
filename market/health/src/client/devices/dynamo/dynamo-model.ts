@@ -1,5 +1,6 @@
 import { type DynamoMode, type DynamoSide, type DynamoTake, type DynamoTest, REPS } from "../../lib/health/lab/dynamo.ts";
 import type { Reading } from "../../lib/health/score/change.ts";
+import { localDay } from "../../lib/health/score/sleep/clock.ts";
 
 export interface Tally {
   reps: number;
@@ -41,8 +42,12 @@ interface DynamoCompare {
 
 export function compareOf(tests: readonly DynamoTest[]): DynamoCompare {
   const view = (side: DynamoSide): DynamoSideView | null => {
-    const mine = tests.filter((x) => x.side === side && x.best !== null).sort((a, b) => b.start_ms - a.start_ms);
-    const [now, before] = mine;
+    const days = new Map<string, DynamoTest>();
+    for (const x of tests.filter((y) => y.side === side && y.best !== null).sort((a, b) => b.start_ms - a.start_ms)) {
+      const day = localDay(x.start_ms, x.tz_min);
+      if ((x.best ?? 0) > (days.get(day)?.best ?? Number.NEGATIVE_INFINITY)) days.set(day, x);
+    }
+    const [now, before] = [...days.values()];
     if (!now || now.best === null) return null;
     return { test: now, delta: before?.best === null || before?.best === undefined ? null : now.best - before.best };
   };

@@ -170,6 +170,7 @@ function device(
   rtc: () => Rtc,
   clock: { skew: number } = { skew: 0 },
   slow?: (h: SessionHost) => SessionHost,
+  linked: () => Promise<boolean> = async () => true,
 ): Dev {
   const dir = mkdtempSync(join(root, "d-"));
   const db = freshDb(join(dir, "health.db"));
@@ -210,6 +211,7 @@ function device(
     amk: async () => AMK,
     deviceId: async () => id,
     state: kept.state,
+    linked,
     host: async () => {
       const host = createSessionHost({ deviceId: id, db: h, kept });
       return slow ? slow(host) : host;
@@ -281,6 +283,29 @@ describe("LAN sync between two web devices of one account", () => {
       b.lan.stop();
     }
   }, 30_000);
+
+  it("with no other device connected nothing is sent; connecting one starts it at once", async () => {
+    const r = relay();
+    let asked = 0;
+    const counted = {
+      ...r,
+      post: async (...a: Parameters<typeof r.post>) => (asked++, r.post(...a)),
+      poll: async (...a: Parameters<typeof r.poll>) => (asked++, r.poll(...a)),
+    };
+    let has = false;
+    const a = device(`${"0".repeat(30)}41`, counted, fakeRtc(), undefined, undefined, async () => has);
+    a.lan.start();
+    try {
+      await until(() => a.lan.live().idle === "not_linked");
+      expect(asked).toBe(0);
+      has = true;
+      a.lan.refresh();
+      await until(() => asked > 1);
+      expect(a.lan.live().idle).toBeUndefined();
+    } finally {
+      a.lan.stop();
+    }
+  });
 
   it("a change made while a session is running is sent by the next one, with nothing else to prompt it", async () => {
     const r = relay();

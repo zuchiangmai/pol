@@ -130,6 +130,7 @@ function Peer({ deps, p, answered }: { deps: Deps; p: PeerRow; answered: () => P
 function idleText(why: string | undefined): string | undefined {
   if (why === "no_account")
     return t("This device doesn’t have a PhysiMind identity yet. To sync, connect your earlier device in More → Connect Another Device.");
+  if (why === "not_linked") return t("No other device is connected yet.");
   if (why === "other_tab") return t("Another tab is syncing");
   if (why === "failed") return t("Couldn’t start syncing.");
   if (why === "locked") return t("Available once the database on this device is open.");
@@ -186,6 +187,11 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
       ) : idle ? (
         <p className="h-note">{idle}</p>
       ) : null}
+      {live.idle === "not_linked" ? (
+        <Button variant="secondary" onClick={() => deps.shell.go("health/link")}>
+          {t("Connect Another Device")}
+        </Button>
+      ) : null}
       {live.clock_off ? (
         <p className="h-note" data-tone="warn">
           {t("This device’s clock is more than 2 minutes off from your other devices, so sync can’t connect. Set the correct time.")}
@@ -200,7 +206,7 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
           ))}
         </ul>
       ) : null}
-      {st?.enabled && !st.paused && !live.peers.length && !idle ? (
+      {st?.enabled && !st.paused && !live.peers.length && !idle && live.idle !== "starting" ? (
         <Waiting title={t("Looking for your other devices on this network…")} soon />
       ) : null}
       <p className="h-note">{t("Connected devices sync automatically when PhysiMind is open on the same local network.")}</p>

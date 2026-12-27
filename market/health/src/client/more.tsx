@@ -1,4 +1,4 @@
-import { domain } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Input } from "@pol/ui-kit/input";
 import { Sheet } from "@pol/ui-kit/sheet";
@@ -463,6 +463,14 @@ export function More({
 }) {
   const clouds = useMemo(() => [whoopCloud, ouraCloud, withingsCloud, polarCloud, wahooCloud].map((of) => of(deps)), [deps]);
   const [assess, setAssess] = useState(false);
+  const [contact, setContact] = useState<number | null>(null);
+  useEffect(() => {
+    let live = true;
+    void deps.contact.last().then((at) => live && setContact(at));
+    return () => {
+      live = false;
+    };
+  }, [deps]);
   const [past, setPast] = useState(0);
   const [last, setLast] = useState<Record<string, number | null> | null>(null);
   useEffect(() => {
@@ -607,7 +615,8 @@ export function More({
       </ul>
 
       {past > 0 ? <p className="h-note">{t("Couldn’t verify {n, number} results, so they were discarded.", { n: past })}</p> : null}
-      <p className="h-note">{t("The browser may clear data on this device. Add PhysiMind to your Home Screen and back up regularly.")}</p>
+      {contact ? <p className="h-note">{t("Last online update: {when}", { when: fmt.dateTime(contact) })}</p> : null}
+      <p className="h-note">{t("The browser may clear data on this device. Back up regularly.")}</p>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { WAIT_MS } from "./seca/seca-self-flow.ts";
 
 const WATCH_MS = 5_000;
 const WATCH_MAX_MS = 60_000;
+const FAIL_MAX_MS = 5 * 60_000;
 
 type Watched = Pick<Deps, "fd" | "bike" | "dynamo" | "seca" | "visible" | "onVisible" | "now" | "lock">;
 
@@ -43,7 +44,7 @@ export function watchTests(deps: Watched, taken: (n: number) => void): () => voi
     if (stopped) return;
     if (got > 0) taken(got);
     fails = failed ? fails + 1 : 0;
-    if (following || failed) timer = setTimeout(() => void once(), Math.min(WATCH_MAX_MS, WATCH_MS * 2 ** Math.min(fails, 4)));
+    if (following || failed) timer = setTimeout(() => void once(), Math.min(FAIL_MAX_MS, WATCH_MS * 2 ** Math.min(fails, 6)));
   };
   const off = deps.onVisible(() => {
     clearTimeout(timer);
