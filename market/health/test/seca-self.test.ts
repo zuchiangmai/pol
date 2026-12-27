@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createSecaSelf, needsWarning, SECA_INFO, SECA_PDF_INFO } from "../src/client/devices/seca/seca-self-flow.ts";
 import { sha256Hex } from "../src/client/lib/health/packs.ts";
 import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
+import vector from "./fixtures/seca/sealed-pdf.json" with { type: "json" };
 
 const SK = x25519.utils.randomSecretKey();
 const PK = Buffer.from(x25519.getPublicKey(SK)).toString("base64url");
@@ -14,8 +15,8 @@ async function sealed(payload: Record<string, unknown>, pk = x25519.getPublicKey
   return Buffer.from([...enc, ...ct]).toString("base64url");
 }
 
-function rig() {
-  let now = T0;
+function rig(secret = SK, start = T0) {
+  let now = start;
   const scratch = new Map<string, unknown>();
   const posts: { path: string; type: string; body: Record<string, unknown>; opts?: unknown }[] = [];
   const replies: Record<string, unknown>[] = [];
@@ -29,7 +30,7 @@ function rig() {
     keys: {
       registeredPk: async () => PK,
       register: async () => ({ ok: true, pk: PK }),
-      secret: async () => SK,
+      secret: async () => secret,
       post: async (path: string, type: string, body: Record<string, unknown>, opts?: unknown) => {
         posts.push(opts === undefined ? { path, type, body } : { path, type, body, opts });
         const r = replies.shift();
@@ -343,5 +344,22 @@ describe("the PDF report", () => {
     expect(r.scratch.has(`seca-pdf:${DEVICE}|${at}`)).toBe(true);
     r.tick(8 * 86_400_000);
     expect(await read(r)).toBe("none");
+  });
+
+  it("sealed by the backend's own code opens here, and is refused with one byte changed", async () => {
+    const bytes = (b64: string) => new Uint8Array(Buffer.from(b64, "base64url"));
+    const { at } = vector;
+    for (const flip of [false, true]) {
+      const r = rig(bytes(vector.sk), at);
+      r.scratch.set("seca-ticket", { ticket: T, device: DEVICE, at });
+      r.gets[`/h/1/seca/result/${T}`] = () => ({ state: "ready", ct: vector.resultCt });
+      const body = bytes(vector.pdfCt);
+      if (flip) body[60] = (body[60] ?? 0) ^ 1;
+      r.files[vector.path] = () => new Response(body);
+      expect((await r.s.poll()).state).toBe("ready");
+      const got = await r.s.pdfFor(DEVICE, at);
+      expect(got.got).toBe(flip ? "failed" : "file");
+      if (got.got === "file") expect(Buffer.from(await got.file.arrayBuffer()).toString("base64url")).toBe(vector.pdf);
+    }
   });
 });
