@@ -386,7 +386,7 @@ span.ar-sheet-meta { margin: 0; }
 .ar-wc-evs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .ar-wc-ev { max-width: 100%; overflow: hidden; padding: 0 6px; border-radius: 4px; background: var(--soft, var(--line)); color: var(--muted); font-size: 12px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .ar-hid-n { color: var(--ink); font-weight: 600; }
-.ar-wall-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
+.ar-wall-filters { display: flex; margin: 0 0 14px; }
 .ar-tag-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; }
 .ar-tag-chip { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid var(--ui-line, var(--line)); border-radius: 999px; background: transparent; color: var(--ui-muted, var(--muted)); font: inherit; font-size: 13px; cursor: pointer; }
 .ar-tag-chip.on { border-color: var(--ui-accent, var(--accent)); background: color-mix(in srgb, var(--ui-accent, var(--accent)) 12%, transparent); color: var(--ui-accent, var(--accent)); font-weight: 600; }
@@ -482,7 +482,7 @@ span.ar-sheet-meta { margin: 0; }
 .ar-search input::-webkit-search-cancel-button { display: none; }
 .ar-search-clear { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin-inline-end: -11px; border-radius: 50%; color: var(--ui-muted); }
 .ar-search-clear:hover, .ar-date-btn:hover, .ar-tag-chip:not(.on):hover { background: var(--ui-soft); color: var(--ui-ink); }
-.ar-space :is(.ar-date-btn, .ar-date-clear, .ar-tag-chip, .ar-search-clear, .ar-hit):focus-visible, .ar-cal-dual button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
+.ar-space :is(.ar-date-btn, .ar-date-clear, .ar-search-clear, .ar-hit):focus-visible, .ar-cal-dual button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
 .ar-sp-head > .ar-search:only-child { flex: 1; }
 .ar-search input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; outline: none; -webkit-appearance: none; appearance: none; }
 .ar-search input::placeholder { color: var(--muted); }
@@ -563,14 +563,12 @@ span.ar-sheet-meta { margin: 0; }
 .ar-sp-look .ar-look button.on { color: var(--ui-soft-ink); background: var(--ui-soft); }
 .ar-sp-look .ar-look button:not(.on):hover { background: var(--ui-hover); }
 .ar-sp-look .ar-look .n { font-variant-numeric: tabular-nums; margin-inline-start: auto; }
-.ar-sp-look .ar-date-filter { order: -1; width: 100%; }
+.ar-sp-look .ar-date-filter { width: 100%; }
 .ar-sp-look .ar-date-btn { flex: 1; min-width: 0; height: 38px; border-radius: 10px; gap: 8px; font-size: 14px; color: var(--ui-ink); }
 .ar-date-btn > span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .ar-date-btn > svg { flex: none; }
 .ar-date-btn .ar-chev { margin-inline-start: auto; }
 .ar-date-btn[aria-expanded="true"] .ar-chev { transform: rotate(180deg); }
-.ar-wall-filters .ar-tag-chips { min-width: 0; }
-.ar-wall-filters .ar-tag-chip { min-height: 34px; height: auto; overflow-wrap: anywhere; font-weight: 500; }
 .ar-space .ui-bulk:has(.ar-reveal) { justify-content: center; }
 .ar-space .ui-bulk-extra .ar-reveal { white-space: normal; color: var(--ui-accent); }
 @media (prefers-reduced-motion: no-preference) {
@@ -802,11 +800,8 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
   .ar-row-cells { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .ar-sp-blocks { display: block; }
   .ar-sp-look { display: flex; align-items: center; gap: 10px; margin-block: 0 12px; margin-inline-end: -16px; }
-  .ar-sp-look:has(.ar-tag-chips) { flex-wrap: wrap; }
   .ar-sp-look .ar-wall-filters { margin: 0; max-width: 48%; }
-  .ar-sp-look .ar-wall-filters:has(.ar-tag-chips) { max-width: 100%; margin-inline-end: 16px; }
   .ar-sp-look .ar-look { flex: 1; min-width: 0; margin: 0; padding: 3px 16px 3px 3px; gap: 6px; }
-  .ar-sp-look:has(.ar-tag-chips) .ar-look { flex-basis: 100%; }
   .ar-sp-look .ar-look button { border-radius: 999px; gap: 6px; padding-inline: 12px; }
   .ar-sp-look .ar-look button.on { background: var(--ui-ink); color: var(--ui-bg); }
   .ar-sp-look .ar-look .ar-ic { display: none; }
