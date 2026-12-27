@@ -1,4 +1,4 @@
-import type { GardenSiteRouteInfo, Manuscript, ManuscriptPara } from "@pol/app-kit";
+import type { GardenSiteRouteInfo, Manuscript, ManuscriptPara, ManuscriptSection } from "@pol/app-kit";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Check, Download, FileText, Layers, Link2, List, Play } from "lucide-react";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -185,11 +185,18 @@ function manuscriptKeys() {
   };
 }
 
+function chapterLabel(sec: ManuscriptSection, pageName: TextProps["pageName"]) {
+  return sec.title ?? (sec.slide > 0 ? pageName(sec.slide) : undefined);
+}
+
 export function ManuscriptText(props: TextProps): ReactNode {
   const { article, deck, blocks, useFile, title, lang, now, d, Slide, pageName, sectionRef, nowRef, t } = props;
   const Photo = title === undefined ? InlinePhoto : EventPhoto;
   const photos = useMemo(() => deck && articlePhotos(article, deck, blocks), [article, deck, blocks]);
-  const name = (i: number): string => article.sections[i]?.title ?? pageName(article.sections[i]?.slide ?? 0);
+  const heading = (sec: ManuscriptSection) => {
+    const label = deck?.publication ? sec.title : chapterLabel(sec, pageName);
+    return label ? <h3 tabIndex={sectionRef ? -1 : undefined}>{label}</h3> : null;
+  };
 
   const keyOf = manuscriptKeys();
 
@@ -274,7 +281,7 @@ export function ManuscriptText(props: TextProps): ReactNode {
           data-chapter={sectionRef ? i : undefined}
           data-t={deck?.publication ? undefined : sec.t}
         >
-          {deck?.publication && !sec.title ? null : <h3 tabIndex={sectionRef ? -1 : undefined}>{name(i)}</h3>}
+          {heading(sec)}
           {manuscriptGroups(sec.paragraphs).map((group) => {
             const first = group.items[0];
             if (!first) return null;
@@ -562,13 +569,17 @@ export function ArticleRead({
     section.scrollIntoView?.({ behavior: reduce ? "instant" : "smooth", block: "start" });
   };
 
-  const pageName = (n: number) => (n ? t("Page {n}", { n }) : t("No slide"));
+  const pageName = (n: number) => t("Page {n}", { n });
+  const chapters = article?.sections.flatMap((sec, i) => {
+    const label = chapterLabel(sec, pageName);
+    return label ? [{ sec, i, label }] : [];
+  });
   const activeChapter = article?.sections[readChapter] ? readChapter : 0;
   const keyOf = manuscriptKeys();
   const contents =
-    article && article.sections.length > 1 ? (
+    chapters && chapters.length > 1 ? (
       <nav className="ar-ms-toc" aria-label={t("Contents")}>
-        {article.sections.map((sec, i) => (
+        {chapters.map(({ sec, i, label }) => (
           <button
             key={keyOf(`${sec.t}-${sec.slide}-${sec.title}`)}
             type="button"
@@ -576,7 +587,7 @@ export function ArticleRead({
             aria-current={i === activeChapter ? "true" : undefined}
             onClick={() => openChapter(i)}
           >
-            <span dir="auto">{sec.title ?? pageName(sec.slide)}</span>
+            <span dir="auto">{label}</span>
           </button>
         ))}
       </nav>
