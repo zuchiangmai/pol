@@ -81,6 +81,7 @@ const SLEEP: SleepBoard = {
     goal: null,
     deviation: null,
     regularity: null,
+    regularityNeeds: 4,
     jetlag: null,
     trend: [{ day: "2026-12-12", asleep: 457, bed: 480, shifted: false, sourceId: 1, efficiency: 90 }],
     score: {

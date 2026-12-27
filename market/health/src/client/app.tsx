@@ -63,7 +63,7 @@ import { Review } from "./review.tsx";
 import { isLeaving } from "./room/door.tsx";
 import { liveStayOf, useRoom, useStayList } from "./room/room-data.ts";
 import { RoomNotices } from "./room/room-entry.tsx";
-import { PastStayPage, RoomHistory, RoomPastCard, RoomUnread } from "./room/room-history.tsx";
+import { nightsOf, PastStayPage, RoomHistory, RoomPastCard, RoomUnread } from "./room/room-history.tsx";
 import { RoomIntro } from "./room/room-intro.tsx";
 import { StayPage } from "./room/stay-page.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
@@ -77,6 +77,7 @@ const t = domain("health");
 
 type Tab = "home" | "chat" | "more";
 const CLOUD_PULL_MS = 15 * 60_000;
+const STAGE_PART = /^x:sleep_(?:analysis_)?(?:asleep_(?:core|deep|rem)|awake)$/;
 const NEEDS_DB =
   /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lab|lab\/.*|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync|usual\/.+)$/;
 const TAB_PATH: Record<Tab, string> = { home: "health", chat: "health/chat", more: "health/more" };
@@ -174,6 +175,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const stayList = useStayList(deps, ready, `${version}|${room.stays.map((s) => `${s.stay}:${s.winTo ?? ""}:${s.to ?? ""}`).join(",")}`);
   const stayRetry = stayList.failed ? stayList.retry : undefined;
   const pastStays = stayList.stays?.filter((s) => s.stay !== liveStay?.stay) ?? null;
+  const past = pastStays?.find((s) => nightsOf(s) > 0) ?? pastStays?.[0];
   const navRoom = liveStay ? { room: liveStay.room, name: liveStay.name } : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: version is how a refresh asks for a new reading
   useEffect(() => {
@@ -337,6 +339,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   if (guide) fromGuide.current = guide;
   else if (report !== fromGuide.current) fromGuide.current = null;
   const leaveReport = () => (fromGuide.current ? go(`health/check-in/${fromGuide.current}`) : up());
+  const start = () => go(`health/check-in/${report}`);
   let page: React.ReactNode;
   let at: Tab | null = null;
   const needsDb = NEEDS_DB.test(sub) || report !== null || onCloudPage || device !== null || secaDevice !== null;
@@ -371,7 +374,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   } else if ((device || secaDevice) && !ready) page = <Opening title={device ? t("Self-Service Test") : null} back={up} />;
   else if (cloud) page = <CloudReturn key={sub} deps={deps} cloud={cloud} ready={ready} done={cloudDone} back={toMore} />;
   else if (sub === "sleep") {
-    const sleepRows = latestGroups({ rows, scans, fd, dynamo: dyn }).find((g) => g.category === "sleep")?.rows ?? [];
+    const sleepRows = (latestGroups({ rows, scans, fd, dynamo: dyn }).find((g) => g.category === "sleep")?.rows ?? []).filter(
+      (r) => !STAGE_PART.test(r.code),
+    );
     page = (
       <>
         <SleepDetail
@@ -560,11 +565,22 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       </div>
     );
   else if (report === "seca")
-    page = <SecaReport scans={held ? scans : null} back={leaveReport} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
-  else if (report === "fd") page = <FdReport sessions={held ? fd : null} back={leaveReport} />;
+    page = <SecaReport scans={held ? scans : null} back={leaveReport} start={start} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
+  else if (report === "fd") page = <FdReport sessions={held ? fd : null} back={leaveReport} start={start} />;
   else if (report === "bike")
-    page = <BikePage deps={deps} rides={held ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={leaveReport} />;
-  else if (report === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={leaveReport} />;
+    page = (
+      <BikePage
+        deps={deps}
+        rides={held ? rides : null}
+        series={bikeSeries}
+        stamp={version}
+        on={ready}
+        go={go}
+        back={leaveReport}
+        start={start}
+      />
+    );
+  else if (report === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={leaveReport} start={start} />;
   else if (sub === "more") {
     at = "more";
     page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} flash={flash} onFlashed={unflash} />;
@@ -604,11 +620,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             roomLive={liveStay ? <SleepHero deps={deps} room={room} trend={sleep?.summary.trend ?? null} /> : null}
             settled={room.loaded && (!!liveStay || (sleep !== undefined && (pastStays !== null || stayList.failed)))}
             roomPast={
-              !liveStay && pastStays?.[0] ? (
-                <RoomPastCard deps={deps} stay={pastStays[0]} go={go} />
-              ) : stayList.failed ? (
-                <RoomUnread go={go} />
-              ) : null
+              !liveStay && past ? <RoomPastCard deps={deps} stay={past} go={go} /> : stayList.failed ? <RoomUnread go={go} /> : null
             }
             board={board}
             risk={heart && hasBoardCard(heart) ? <RiskRow view={heart} go={go} /> : null}

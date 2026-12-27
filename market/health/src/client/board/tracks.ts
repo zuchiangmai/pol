@@ -2,7 +2,7 @@ import { domain } from "@pol/locale/words";
 import { type Rider, vo2Readings } from "../devices/bike/bike-vo2.tsx";
 import { handReadings } from "../devices/dynamo/dynamo-model.ts";
 import { movementName } from "../devices/dynamo/dynamo-movements.ts";
-import { figureOf, readingsOf as jumpReadings, KEY } from "../devices/forcedecks/fd-model.ts";
+import { figureOf, readingsOf as jumpReadings, KEY, soundBest } from "../devices/forcedecks/fd-model.ts";
 import type { Kind } from "../devices/registry.tsx";
 import { C, readingsOf as scanReadings } from "../devices/seca/seca-model.ts";
 import { TRACKED } from "../devices/tracked.ts";
@@ -34,8 +34,11 @@ function muscle({ scans }: Results): Track | null {
 function jump({ fd }: Results): Track | null {
   const list = fd ?? [];
   const code = KEY.cmj as string;
-  const i = list.findIndex((s) => s.test === "cmj" && figureOf(s.trials[s.best], code) !== null);
-  return trackOf("fd", jumpReadings(list, i, code), t("Best jump"));
+  const jumps = list.map((s, i) => ({ s, i, v: figureOf(s.trials[s.best], code) })).filter((x) => x.s.test === "cmj" && x.v !== null);
+  const sound = jumps.find((x) => soundBest(x.s));
+  if (sound) return trackOf("fd", jumpReadings(list, sound.i, code), t("Best jump"));
+  const last = jumps[0];
+  return last ? untracked({ label: t("Best jump"), value: fixed(last.v ?? 0, TRACKED.fd.digits), unit: TRACKED.fd.unit }) : null;
 }
 
 function grip({ dynamo }: Results): Track | null {

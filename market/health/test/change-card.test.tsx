@@ -40,19 +40,21 @@ const card = async (...v: number[]) => {
 
 test("states the change plainly, and is surer the more tests there are", async () => {
   const one = (await card(30)).box;
-  expect(one.textContent).toBe("Over timeOnly one day of data so far, so there’s no trend to show yetOct 1, 2026");
+  expect(one.textContent).toBe("Over timeMuscle30.0 kgStarting point, Oct 1, 2026Your next test will be compared with this one.");
   expect(one.querySelector(".h-chg-plot")).toBeNull();
   expect((await card()).box.childElementCount).toBe(0);
   const two = await card(30, 34);
   expect(two.said).toBe("Muscle34.0 kgAbout 4.0 kg higher than last time.");
   expect(two.note).toBe("A few more tests will make it clearer. Tests compare best at the same time of day and in the same state.");
+  expect(two.box.querySelector(".h-chg-plot")).toBeNull();
+  expect([...two.box.querySelectorAll(".h-chg-two li")].map((x) => x.textContent)).toEqual(["Oct 1, 202630.0 kg", "Oct 8, 202634.0 kg"]);
   const four = await card(30, 30, 30, 26);
   expect([four.said, four.note]).toEqual(["Muscle26.0 kgAbout 4.0 kg lower than before.", "A few more tests will make it clearer."]);
   const six = await card(30, 30, 30, 34, 34, 34);
   expect([six.said, six.note]).toEqual(["Muscle34.0 kgAbout 4.0 kg higher than when you started.", undefined]);
   expect(six.box.querySelector(".h-chg-from")).toBeTruthy();
   const calm = await card(30, 30, 30, 30, 30, 31);
-  expect([calm.said, calm.note]).toEqual(["Muscle31.0 kgAbout the same as when you started.", undefined]);
+  expect([calm.said, calm.note]).toEqual(["Muscle31.0 kgAbout the same as when you started.Highest so far", undefined]);
   expect([...calm.box.querySelectorAll(".visually-hidden li")].at(-1)?.textContent).toBe("Muscle Nov 5, 2026 31.0 kg");
 });
 
@@ -93,7 +95,7 @@ test("the body report shows one chart for muscle, not one on every card", async 
   const box = await mount(<SecaReport scans={[scan(21, 31), scan(14, 30), scan(7, 28.2), scan(0, 28)]} back={() => {}} />);
   expect(box.querySelectorAll("figure")).toHaveLength(0);
   expect(box.querySelectorAll(".h-chg-plot")).toHaveLength(1);
-  expect(box.querySelector(".h-chg-l")?.textContent).toBe("Skeletal muscle mass31.0 kgAbout 2.8 kg higher than before.");
+  expect(box.querySelector(".h-chg-l")?.textContent).toBe("Skeletal muscle mass31.0 kgAbout 2.8 kg higher than before.Highest so far");
 });
 
 test("a station's own name is a heading once, and every report has the same history button and banner", async () => {
@@ -126,7 +128,7 @@ test("a station's own name is a heading once, and every report has the same hist
     np: null,
     fitness: { efforts: [{ power: 140, hr: 138, late: false }], peak: null, hasHr: true, kg: { value: 75, at: T0 }, rest: 60 },
   });
-  const scan = (n: number) => ({ ...start(n), device: "s", values: { "x:body_skeletal_muscle_mass": 30 } });
+  const scan = (n: number) => ({ ...start(n), device: "s", values: { "x:body_skeletal_muscle_mass": 30, "loinc:41982-0": 20 } });
   const rider = { birth: "1986-05", bpMed: false, pregnant: false, careful: false };
   const back = () => {};
   const none = async () => null;

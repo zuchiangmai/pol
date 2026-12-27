@@ -38,8 +38,10 @@ const boxIn = (w: RoomNight["window"], from: number, to: number) => ({
   inlineSize: `${shareOf(w, to) - shareOf(w, from)}%`,
 });
 
+const isStaged = (n: RoomNight): boolean => n.stages.some((s) => s.stage !== "awake");
+
 export function StageBars({ n, since = null }: { n: RoomNight; since?: number | null }) {
-  if (n.stages.length)
+  if (isStaged(n) || (n.stages.length && !n.sleep))
     return (
       <div className="h-sky-s" data-settle={since === null ? undefined : ""} aria-hidden="true">
         {n.stages.map((s) => (
@@ -58,6 +60,9 @@ export function StageBars({ n, since = null }: { n: RoomNight; since?: number | 
   return n.sleep ? (
     <div className="h-sky-s" data-bed="" aria-hidden="true">
       <span style={boxIn(n.window, n.sleep.start, n.sleep.end)} />
+      {n.stages.map((s) => (
+        <span key={s.start} data-stage={s.stage} style={boxIn(n.window, s.start, s.end)} />
+      ))}
     </div>
   ) : null;
 }
@@ -71,6 +76,14 @@ export function StageTotals({ n }: { n: RoomNight }) {
   const used = stagesIn(n);
   return used.length ? (
     <ul className="h-sky-k h-hero-g">
+      {!isStaged(n) && n.sleep?.asleepMs != null ? (
+        <li data-stage="bed">
+          {t("Asleep")}{" "}
+          <b>
+            <Duration ms={n.sleep.asleepMs} />
+          </b>
+        </li>
+      ) : null}
       {[...used].reverse().map((s) => (
         <li key={s} data-stage={s}>
           {stageName(s)}{" "}
@@ -128,7 +141,7 @@ function Track({ n, zone }: { n: RoomNight; zone: string }) {
             </span>
           </li>
         ))}
-        {!used.length && n.sleep ? <li data-stage="bed">{t("In bed")}</li> : null}
+        {!isStaged(n) && n.sleep ? <li data-stage="bed">{used.length && n.sleep.asleepMs !== null ? t("Asleep") : t("In bed")}</li> : null}
         {off.length ? <li data-stage="air">{t("Longest time out of range")}</li> : null}
       </ul>
     </>

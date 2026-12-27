@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, Placeholder } from "../../bones.tsx";
 import type { BikeRide, BikeSeries } from "../../lib/health/lab/bike.ts";
+import { dailyOf } from "../../lib/health/score/change.ts";
 import { Failed } from "../../parts.tsx";
 import { ChangeCard } from "../change-card.tsx";
 import { clockOf } from "../clock.ts";
@@ -80,12 +81,14 @@ export function BikeReport({
   rider,
   go,
   back,
+  start,
 }: {
   rides: BikeRide[] | null;
   series: (r: BikeRide) => Promise<BikeSeries | null>;
   rider: Rider | null;
   go: (path: string) => void;
   back: () => void;
+  start?: (() => void) | undefined;
 }) {
   const list = rides ?? [];
   const [at, setAt] = usePicked(list.map(keyOf));
@@ -118,6 +121,16 @@ export function BikeReport({
   });
   const result =
     cur && vo2 && rider ? <RideVo2 result={vo2} rider={rider} recent={Date.now() - cur.start_ms < 90 * 86_400_000} go={go} /> : null;
+  const lone = dailyOf(past, TRACKED.bike.pick).length < 2;
+  const history =
+    cur && rider ? (
+      <ChangeCard
+        lines={[{ key: "vo2", label: t("VO2 max"), readings: past }]}
+        latest={at === 0}
+        rule={TRACKED.bike}
+        note={redone ? t("Earlier rides are worked out again with the same max heart rate, so they compare fairly.") : null}
+      />
+    ) : null;
   return (
     <ReportPage
       kind="bike"
@@ -139,30 +152,27 @@ export function BikeReport({
       viewing={(date) => t("Viewing the ride from {date}", { date })}
       empty={{ title: t("No rides yet"), body: t("Rides on the testing room’s power bike show up here.") }}
       back={back}
+      start={start}
     >
-      {cur && rider ? (
-        <ChangeCard
-          lines={[{ key: "vo2", label: t("VO2 max"), readings: past }]}
-          latest={at === 0}
-          rule={TRACKED.bike}
-          note={redone ? t("Earlier rides are worked out again with the same max heart rate, so they compare fairly.") : null}
-        />
-      ) : null}
+      {lone ? null : history}
       {vo2?.ok ? result : null}
+      {lone ? history : null}
       {cur ? (
         <section className="h-sec">
           <header className="h-sec-h">
             <h2>{t("Ride details")}</h2>
           </header>
           <dl className="h-bike-figs">
-            {figures(cur).map(([label, v, unit]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>
-                  <b>{v}</b> {v === "–" ? null : unit}
-                </dd>
-              </div>
-            ))}
+            {figures(cur)
+              .filter(([, v]) => v !== "–")
+              .map(([label, v, unit]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <b>{v}</b> {unit}
+                  </dd>
+                </div>
+              ))}
           </dl>
           {curves === null ? (
             <Placeholder>

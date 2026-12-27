@@ -1,7 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { BedDouble, ChevronRight, Info } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { NightPart } from "../board/sleep-hero.tsx";
+import { NightPart, RoomInvite } from "../board/sleep-hero.tsx";
 import { Bar, BoneCard, BoneFolds, BoneRows, Placeholder } from "../bones.tsx";
 import { roomNightData } from "../chat/chat-room.ts";
 import type { Deps } from "../deps.ts";
@@ -12,6 +12,7 @@ import { clockNights, type RoomNight } from "../lib/health/score/room/report.ts"
 import { BoneNight, Bones } from "../loading/dots.tsx";
 import { metricName } from "../names.ts";
 import { Failed, RowButton, TopBar } from "../parts.tsx";
+import { Duration } from "../value.tsx";
 import { Farewell, takeLeft } from "./door.tsx";
 import { Mattress } from "./mattress.tsx";
 import { AskAssistant, StaySummary, useRoomReport } from "./night-report.tsx";
@@ -26,6 +27,7 @@ const t = domain("health");
 
 const MINUTE = 60_000;
 const CARD_NIGHTS = 3;
+const ROW_NIGHTS = 14;
 
 const endOf = (to: number): number => Math.floor((to + MINUTE) / MINUTE) * MINUTE;
 
@@ -116,11 +118,19 @@ function useNights(deps: Deps, s: RoomPastStay | null): { nights: RoomReading[];
   return got;
 }
 
-function Averages({ avg }: { avg: Map<string, number> }) {
-  const codes = AIR_CODES.filter((c) => avg.has(c)).slice(0, 3);
-  if (!codes.length) return null;
+function Averages({ avg, asleep, waiting }: { avg: Map<string, number>; asleep: number | null; waiting: boolean }) {
+  const codes = AIR_CODES.filter((c) => avg.has(c)).slice(0, asleep === null && !waiting ? 3 : 2);
+  if (!codes.length && asleep === null) return null;
   return (
     <span className="h-report-v">
+      {asleep === null ? null : (
+        <span>
+          <small>{t("Average asleep")}</small>
+          <b>
+            <Duration ms={asleep} />
+          </b>
+        </span>
+      )}
       {codes.map((code) => {
         const v = avg.get(code) ?? 0;
         return (
@@ -136,6 +146,13 @@ function Averages({ avg }: { avg: Map<string, number> }) {
 
 function StayRow({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path: string) => void }) {
   const { avg, failed } = useAverages(deps, stay);
+  const span = useMemo(() => (nightsOf(stay) ? spanOf(stay) : null), [stay]);
+  const { report, failed: unread } = useRoomReport(deps, span, "", ROW_NIGHTS);
+  const waiting = !!span && !report && !unread;
+  const slept = (report && !report.more ? report.nights : []).flatMap((n) =>
+    n.kind === "night" && n.sleep?.asleepMs != null ? [n.sleep.asleepMs] : [],
+  );
+  const asleep = slept.length ? slept.reduce((a, b) => a + b, 0) / slept.length : null;
   return (
     <button type="button" className="h-report" onClick={() => go(`health/sleep-room/history/${stay.stay}`)}>
       <span className="h-report-t">
@@ -143,7 +160,7 @@ function StayRow({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path
         <small>{stayLine(stay)}</small>
       </span>
       {avg ? (
-        <Averages avg={avg} />
+        <Averages avg={avg} asleep={asleep} waiting={waiting} />
       ) : failed ? null : (
         <span className="h-report-v">
           <Bones inline>
@@ -175,7 +192,7 @@ export function RoomPastCard({ deps, stay, go }: { deps: Deps; stay: RoomPastSta
   return (
     <HeroFrame name={stay.name} open={() => go(`health/sleep-room/history/${stay.stay}`)}>
       <p className="h-hero-k">
-        {t("Latest stay")} · {stayLine(stay)}
+        {nightsOf(stay) ? t("Latest overnight stay") : t("Latest stay")} · {stayLine(stay)}
       </p>
       <div className="h-hero-b" data-lead={night || reading ? "night" : "air"}>
         {night ? (
@@ -189,7 +206,13 @@ export function RoomPastCard({ deps, stay, go }: { deps: Deps; stay: RoomPastSta
             </Bones>
           </div>
         ) : (
-          <p className="h-hero-n h-hero-t">{view.failed ? t("Can’t read the data.") : t("No sleep record")}</p>
+          <p className="h-hero-n h-hero-t">
+            {view.failed
+              ? t("Can’t read the data.")
+              : nightsOf(stay)
+                ? t("No sleep record")
+                : t("Stay a full night to see your sleep report in the morning.")}
+          </p>
         )}
         {values.length ? (
           <div className="h-hero-r">
@@ -223,6 +246,7 @@ export function RoomHistory({
   go: (path: string) => void;
   retry?: (() => void) | undefined;
 }) {
+  const bare = !!stays && !stays.length && !current;
   return (
     <div className="h-page h-room-hist">
       <TopBar
@@ -260,6 +284,7 @@ export function RoomHistory({
           <p className="h-note">{t("After you check out, the stay’s data stays in this browser.")}</p>
         </div>
       ) : null}
+      {bare ? <RoomInvite go={go} /> : null}
       {stays?.length ? (
         <section className="h-hist-list" aria-label={t("Past stays")}>
           {stays.map((s) => (
@@ -267,7 +292,7 @@ export function RoomHistory({
           ))}
         </section>
       ) : null}
-      {stays || retry ? (
+      {(stays && !bare) || retry ? (
         <ul className="h-rows">
           <li>
             <RowButton icon={<Info />} label={t("About the Sleep Room")} onClick={() => go("health/sleep-room")} />

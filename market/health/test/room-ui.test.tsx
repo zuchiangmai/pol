@@ -767,10 +767,10 @@ const PAST = [
   },
 ];
 
-function fakePast(d: Deps, asked: { room?: string; from: number; to: number; size: number }[] = []) {
+function fakePast(d: Deps, asked: { room?: string; from: number; to: number; size: number }[] = [], past = PAST) {
   const rpc = d.db.rpc;
   const fake: Record<string, unknown> = {
-    roomStays: async () => PAST.map((s) => ({ ...s })),
+    roomStays: async () => past.map((s) => ({ ...s })),
     roomSeries: async (a: { room?: string; from: number; to: number; size: number }) => {
       asked.push(a);
       const buckets = [0, 1].map((i) => ({ at: a.from + i * a.size, avg: 22 + i, min: 21 + i, max: 23 + i, ms: a.size }));
@@ -783,6 +783,15 @@ function fakePast(d: Deps, asked: { room?: string; from: number; to: number; siz
   d.db = { ...d.db, rpc: new Proxy(rpc, { get: (o, k) => (typeof k === "string" && k in fake ? fake[k] : Reflect.get(o, k)) }) };
 }
 
+test("the home card passes over a brief visit for the latest stay with a night", async () => {
+  vi.setSystemTime(NOW);
+  const { box } = await open("", (d) => {
+    fakeRoom(d, []);
+    fakePast(d, [], [{ ...PAST[2], from: NOW - 4_000_000, to: NOW - 2_000_000 } as (typeof PAST)[number], ...PAST]);
+  });
+  expect(box.querySelector(".h-hero")?.textContent).toContain("E2 West");
+});
+
 test("after checking out, the home screen shows the last stay in a card that opens that stay", async () => {
   vi.setSystemTime(NOW);
   const { box, went } = await open("", (d) => {
@@ -791,7 +800,7 @@ test("after checking out, the home screen shows the last stay in a card that ope
   });
   const card = box.querySelector(".h-hero");
   expect(card?.textContent).toContain("E2 West");
-  expect(card?.textContent).toContain("Latest stay");
+  expect(card?.textContent).toContain("Latest overnight stay");
   expect(card?.textContent).not.toContain("Checked in");
   expect(card?.textContent).toContain("2 nights");
   expect(card?.textContent).toContain("Averages for this stay");

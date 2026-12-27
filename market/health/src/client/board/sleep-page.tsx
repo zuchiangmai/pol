@@ -6,6 +6,7 @@ import { BoneCard, Placeholder } from "../bones.tsx";
 import { sleepData } from "../chat/chat-sleep.ts";
 import { localToday, useToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
+import { LEAST } from "../devices/spark.tsx";
 import type { SleepPage as PageData, SleepSource } from "../lib/health/db/sleep-night.ts";
 import { goalFor } from "../lib/health/score/sleep/baseline.ts";
 import { addDays, circMean, DEFAULT_WORKDAYS, localMinute } from "../lib/health/score/sleep/clock.ts";
@@ -14,8 +15,8 @@ import { shiftedDays } from "../lib/health/score/sleep/timing.ts";
 import { Failed, TopBar } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
 import { Duration } from "../value.tsx";
-import { SleepLine, SleepSpark, SleepTiming } from "./sleep-chart.tsx";
-import { BedOnly, Deviation, hasLatest, LatestSleep, napText } from "./sleep-latest.tsx";
+import { daysFrom, FEW, NightRows, SleepLine, SleepSpark, SleepTiming } from "./sleep-chart.tsx";
+import { BedOnly, Deviation, hasLatest, LatestSleep, NEED, napText } from "./sleep-latest.tsx";
 import { bandLabel, SleepSources } from "./sleep-words.tsx";
 
 const t = domain("health");
@@ -267,6 +268,7 @@ export function Trend({
   period: string;
 }) {
   const avg = mean(points.map((p) => p.value));
+  const shown = daysFrom(points, days);
   return (
     <div className="h-slp-trend">
       <Stat
@@ -276,8 +278,12 @@ export function Trend({
       >
         {avg === null ? "–" : show(avg)}
       </Stat>
-      <SleepLine points={points} days={days} avg={avg} label={label} show={show} />
-      <DayEnds days={days} />
+      {points.length < LEAST ? null : (
+        <>
+          <SleepLine points={points} days={shown} avg={avg} label={label} show={show} />
+          <DayEnds days={shown} />
+        </>
+      )}
     </div>
   );
 }
@@ -335,6 +341,7 @@ export function SleepPageView({
 }) {
   const nights: Night[] = data?.nights ?? [];
   const days = Array.from({ length: range }, (_, i) => addDays(today, i - range + 1));
+  const since = daysFrom(nights, days);
   const s = data?.summary ?? null;
   const goal = s?.goal ?? null;
   const asleep = nights.map((n) => n.asleepMs).filter((v): v is number => v !== null);
@@ -462,7 +469,15 @@ export function SleepPageView({
             <div className="h-slp-key">
               {avg !== null ? (
                 <Stat
-                  label={asleep.length ? t("Average asleep") : t("Average in bed")}
+                  label={
+                    nights.length === 1
+                      ? asleep.length
+                        ? t("Asleep")
+                        : t("In bed")
+                      : asleep.length
+                        ? t("Average asleep")
+                        : t("Average in bed")
+                  }
                   change={avgBefore === null ? null : <Change d={(avg - avgBefore) / 60_000} show={minText} period={period} />}
                 >
                   <Duration ms={avg} />
@@ -478,7 +493,9 @@ export function SleepPageView({
                   <small>%</small>
                 </Stat>
               ) : null}
-              {usual ? <Stat label={t("Usual bedtime and wake time")}>{usual}</Stat> : null}
+              {usual ? (
+                <Stat label={nights.length === 1 ? t("Bedtime and wake time") : t("Usual bedtime and wake time")}>{usual}</Stat>
+              ) : null}
             </div>
             <BedOnly duration={s?.duration ?? null} />
             {nap ? <p className="h-cat-none">{nap}</p> : null}
@@ -490,33 +507,44 @@ export function SleepPageView({
               <LatestSleep summary={s} />
             </Section>
           ) : null}
-          <div className="h-slp-pair">
+          {nights.length <= FEW ? (
             <Section
-              title={t("Duration")}
-              about={
-                goal ? t("Shaded band: goal {min}–{max} h", { min: fmt.number(goal.min / 60), max: fmt.number(goal.max / 60) }) : undefined
-              }
+              title={t("Each night")}
+              about={goal ? t("Goal {min}–{max} h", { min: fmt.number(goal.min / 60), max: fmt.number(goal.max / 60) }) : undefined}
             >
-              <SleepSpark
-                nights={nights.map((n) => ({
-                  day: n.day,
-                  asleep: n.asleepMs === null ? null : min(n.asleepMs),
-                  bed: min(n.bedMs),
-                  efficiency: n.efficiency,
-                }))}
-                days={days}
-                goal={goal}
-                avg={avg === null ? null : min(avg)}
-              />
-              <DayEnds days={days} />
+              <NightRows nights={nights.map((n) => ({ ...n, asleep: n.asleepMs === null ? null : min(n.asleepMs), bed: min(n.bedMs) }))} />
             </Section>
-            <Section title={t("Timing")} about={t("Each line is one night, 18:00 to 18:00")}>
-              <SleepTiming nights={nights} days={days} shifted={shifted} />
-              {shifted.size ? (
-                <p className="h-cat-none">{t("Highlighted nights began more than 3 hours away from the usual bedtime.")}</p>
-              ) : null}
-            </Section>
-          </div>
+          ) : (
+            <div className="h-slp-pair">
+              <Section
+                title={t("Duration")}
+                about={
+                  goal
+                    ? t("Shaded band: goal {min}–{max} h", { min: fmt.number(goal.min / 60), max: fmt.number(goal.max / 60) })
+                    : undefined
+                }
+              >
+                <SleepSpark
+                  nights={nights.map((n) => ({
+                    day: n.day,
+                    asleep: n.asleepMs === null ? null : min(n.asleepMs),
+                    bed: min(n.bedMs),
+                    efficiency: n.efficiency,
+                  }))}
+                  days={since}
+                  goal={goal}
+                  avg={avg === null ? null : min(avg)}
+                />
+                <DayEnds days={since} />
+              </Section>
+              <Section title={t("Timing")} about={t("Each line is one night")}>
+                <SleepTiming nights={nights} days={since} shifted={shifted} />
+                {shifted.size ? (
+                  <p className="h-cat-none">{t("Highlighted nights began more than 3 hours away from the usual bedtime.")}</p>
+                ) : null}
+              </Section>
+            </div>
+          )}
           <Section title={t("Stages and regularity")}>
             <div className="h-slp-duo">
               {staged.length ? (
@@ -566,9 +594,9 @@ export function SleepPageView({
                   )
                 ) : (
                   <p className="h-cat-none">
-                    {nights.every((n) => n.asleepMs === null)
-                      ? t("Needs 5 nights of data in the last 14 days.")
-                      : t("Needs sleep data for 6 days in a row in the last 14 days.")}
+                    {t("{n, plural, one {Needs # more night of data} other {Needs # more nights of data}}", {
+                      n: s?.regularityNeeds ?? NEED,
+                    })}
                   </p>
                 )}
                 {s?.jetlag ? (
@@ -584,9 +612,9 @@ export function SleepPageView({
                   >
                     {minText(sjlSc)}
                   </Stat>
-                ) : (
+                ) : s?.regularity ? (
                   <p className="h-cat-none">{t("Social jetlag needs 3 workday nights and 2 free-day nights in the last 28 days.")}</p>
-                )}
+                ) : null}
               </div>
             </div>
           </Section>

@@ -70,3 +70,9 @@ export function changeOf(days: readonly Reading[], noise: Noise): Change | null 
   const now = middle(v.slice(-recent));
   return { ...judge(start, now, (SPREAD[FIRST] as number) + (SPREAD[recent] as number)), start, now, recent };
 }
+
+export function isHighest(days: readonly Reading[], digits: number): boolean {
+  const shown = days.map((d) => Number(d.v.toFixed(digits)));
+  const last = shown.at(-1);
+  return last !== undefined && shown.length >= FIRST && shown.slice(0, -1).every((v) => v < last);
+}

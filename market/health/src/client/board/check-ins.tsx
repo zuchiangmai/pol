@@ -11,7 +11,7 @@ import { TRACKED } from "../devices/tracked.ts";
 import { fixed } from "../devices/visit/outcome.ts";
 import { Stamp } from "../devices/visit/stamp.tsx";
 import { type Stamped, type Visits, visitDay } from "../devices/visit/visits.ts";
-import { changeOf } from "../lib/health/score/change.ts";
+import { changeOf, isHighest } from "../lib/health/score/change.ts";
 import { localDay } from "../lib/health/score/sleep/clock.ts";
 import { StampAward } from "./stamp-award.tsx";
 import { keepSeen, wasSeen } from "./stations-seen.ts";
@@ -52,6 +52,7 @@ export function newsOf(kind: Kind, track: Track | null | undefined, today: strin
   const change = changeOf(track.days, noise);
   if (!change) return null;
   const age = daysBetween(localDay(last.at, last.tz), today);
+  if (change.way === "same" && age < NEWS_DAYS && isHighest(track.days, digits)) return t("Highest so far");
   return age <= 0 || (change.way !== "same" && age < NEWS_DAYS) ? sayOf(change, `${fixed(change.by, digits)} ${unit}`) : null;
 }
 

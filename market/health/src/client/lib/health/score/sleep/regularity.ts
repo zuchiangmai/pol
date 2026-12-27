@@ -1,8 +1,8 @@
 import { circSd, DAY_MIN, localMinute, MIN } from "./clock.ts";
 import type { Span } from "./night.ts";
 
-const SRI_MIN_DAYS = 5;
-const BEDTIME_MIN_NIGHTS = 5;
+export const SRI_MIN_DAYS = 5;
+export const BEDTIME_MIN_NIGHTS = 5;
 const TZ_JUMP_MIN = 120;
 
 export interface Sri {

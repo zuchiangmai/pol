@@ -4,7 +4,7 @@ import { applyLanguages } from "@pol/locale/words";
 import { act } from "react";
 import { beforeAll, expect, test, vi } from "vitest";
 import { SecaReport } from "../src/client/devices/seca/seca.tsx";
-import { adultAt, arcPoint, bandAt, bmiScale } from "../src/client/devices/seca/seca-model.ts";
+import { adultAt, arcPoint, bandAt, bmiScale, C, SSMM, SSMM_BI } from "../src/client/devices/seca/seca-model.ts";
 import { StampBookProvider } from "../src/client/devices/visit/book.ts";
 import { mount, settle, setupHealthTestEnv } from "./health-harness.tsx";
 
@@ -84,10 +84,15 @@ test("the muscle gauge runs from left at -3 through the top at 0 to right at +3"
   expect(arcPoint(9, 50, 60, 60)).toEqual({ x: 110, y: 60 });
 });
 
-const older = { ...scan({ "x:body_skeletal_muscle_mass": 24 }), start_ms: AT - 30 * 86_400_000 };
+const older = { ...scan({ "x:body_skeletal_muscle_mass": 24, [C.fmp]: 20, [SSMM.torso]: 11 }), start_ms: AT - 30 * 86_400_000 };
+
+const full = scan({
+  ...Object.fromEntries([...Object.values(C), ...Object.values(SSMM), ...Object.values(SSMM_BI)].map((c) => [c, 20])),
+  [C.bcc]: "Normal",
+});
 
 test("the six key cards come first, and the other fifteen wait closed under More measurements", async () => {
-  const box = mount(<SecaReport scans={[scan({ "loinc:29463-7": 70 })]} back={() => {}} />);
+  const box = mount(<SecaReport scans={[full]} back={() => {}} />);
   await settle(2);
   const titles = (root: Element) => [...root.querySelectorAll(".h-sec h3")].map((h) => h.textContent);
   expect(titles(box)).toEqual([...KEY, ...MORE]);
@@ -99,8 +104,18 @@ test("the six key cards come first, and the other fifteen wait closed under More
   expect(helps).toEqual(KEY.map((k) => `What is ${k}?`));
 });
 
+test("a card with nothing measured is left out, and visceral fat still says what it needs", async () => {
+  const box = mount(<SecaReport scans={[scan({ "loinc:29463-7": 70 })]} back={() => {}} />);
+  await settle(2);
+  const titles = [...box.querySelectorAll(".h-sec h3")].map((h) => h.textContent);
+  expect(titles).toEqual(["Visceral adipose tissue", "Body mass index", "Weight"]);
+  expect(box.textContent).not.toContain("No data");
+});
+
 test("the muscle history sits between the fat tiles and the body figure, for an earlier test too", async () => {
-  const box = mount(<SecaReport scans={[scan({ "x:body_skeletal_muscle_mass": 25 }), older]} back={() => {}} />);
+  const box = mount(
+    <SecaReport scans={[scan({ "x:body_skeletal_muscle_mass": 25, [C.fmp]: 20, [SSMM.torso]: 11 }), older]} back={() => {}} />,
+  );
   await settle(2);
   const heads = () => [...box.querySelectorAll(".h-sec :is(h2, h3)")].map((h) => h.textContent).slice(0, 5);
   const order = ["Skeletal muscle mass", "Body fat percentage", "Visceral adipose tissue", "Over time", "Segmental skeletal muscle mass"];

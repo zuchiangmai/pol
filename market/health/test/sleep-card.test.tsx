@@ -53,6 +53,7 @@ test("shows the weekly average, the goal, a flagged change, the trend and bedtim
       goal: { min: 420, max: 540, custom: false },
       deviation: { z: -2.4, median: 420, delta: -48, flag: true },
       regularity: { kind: "bedtime", sd: 24, n: 14, band: 1, sourceId: 1 },
+      regularityNeeds: 0,
       jetlag: null,
       trend,
       score: null,
@@ -93,6 +94,7 @@ test("shows the latest night's score as a ring with its parts, and explains how 
       goal: null,
       deviation: null,
       regularity: null,
+      regularityNeeds: 4,
       jetlag: null,
       trend,
       score: {
@@ -131,6 +133,7 @@ const scored = (total: number, more: Partial<SleepBoard> = {}): SleepBoard => ({
     goal: null,
     deviation: null,
     regularity: null,
+    regularityNeeds: 4,
     jetlag: null,
     trend,
     score: {
@@ -199,7 +202,17 @@ test("sources fold into one line that names each source once and opens to the li
 test("compares the latest night in bed with earlier nights in bed only, and says when it matches the average", async () => {
   const bedNights = trend.map((n) => ({ ...n, asleep: null, bed: 480, efficiency: null }));
   const { host } = await draw({
-    summary: { duration: null, goal: null, deviation: null, regularity: null, jetlag: null, trend: bedNights, score: null, recent: 0 },
+    summary: {
+      duration: null,
+      goal: null,
+      deviation: null,
+      regularity: null,
+      regularityNeeds: 4,
+      jetlag: null,
+      trend: bedNights,
+      score: null,
+      recent: 0,
+    },
     sources: [source],
   });
   const text = host.textContent ?? "";
@@ -231,6 +244,7 @@ test("says when a source records only time in bed, with no goal, and shows the r
       goal: null,
       deviation: null,
       regularity: { kind: "sri", value: 81.6, days: 13, sourceId: 1 },
+      regularityNeeds: 0,
       jetlag: null,
       trend: null,
       score: null,
@@ -247,7 +261,17 @@ test("says when a source records only time in bed, with no goal, and shows the r
 
 test("says how many nights are missing when there are too few, and still opens the detail page", async () => {
   const { host } = await draw({
-    summary: { duration: null, goal: null, deviation: null, regularity: null, jetlag: null, trend: null, score: null, recent: 0 },
+    summary: {
+      duration: null,
+      goal: null,
+      deviation: null,
+      regularity: null,
+      regularityNeeds: 4,
+      jetlag: null,
+      trend: null,
+      score: null,
+      recent: 0,
+    },
     sources: [],
   });
   expect(host.textContent).toContain("Needs 5 more nights of data");
@@ -279,6 +303,7 @@ const page: SleepPage = {
     goal: { min: 420, max: 540, custom: false },
     deviation: null,
     regularity: { kind: "sri", value: 90, days: 13, sourceId: 1 },
+    regularityNeeds: 0,
     jetlag: { sjl: 90, sjlSc: 75, msw: 180, msf: 270, msfSc: 255, work: 10, free: 4 },
     trend: null,
     score: null,
@@ -552,4 +577,33 @@ test("a period that can't be read leaves the numbers under the period they belon
 test("the card says it is loading until the summary has been read", async () => {
   const { host } = await draw(null);
   expect(host.querySelector('[role="status"]')?.textContent).toBe("Loading…");
+});
+
+test("a week or less of nights is listed night by night, and more nights become charts", async () => {
+  const show = async (nights: Night[]) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () =>
+      createRoot(host).render(
+        <SleepPageView
+          data={{ ...page, nights }}
+          range={30}
+          setRange={() => {}}
+          today={TODAY}
+          onSetting={async () => true}
+          onAsk={() => {}}
+          metrics={null}
+        />,
+      ),
+    );
+    return [...host.querySelectorAll(".h-slp-sec h2")].map((h) => h.textContent);
+  };
+  const one = page.nights[0] as Night;
+  const nights = (n: number) => Array.from({ length: n }, (_, i) => ({ ...one, day: addDays(TODAY, -i) }));
+  const few = await show(nights(2));
+  expect(few).toContain("Each night");
+  expect(few).not.toContain("Timing");
+  const many = await show(nights(8));
+  expect(many).toEqual(expect.arrayContaining(["Duration", "Timing"]));
+  expect(many).not.toContain("Each night");
 });

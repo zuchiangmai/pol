@@ -95,7 +95,7 @@ export function BedSleep({ bed }: { bed: BedNights }) {
               />
               <DayEnds days={days} />
             </Section>
-            <Section title={t("Timing")} about={t("Each line is one night, 18:00 to 18:00")} level={4}>
+            <Section title={t("Timing")} about={t("Each line is one night")} level={4}>
               <SleepTiming nights={nights} days={days} shifted={new Set()} />
             </Section>
           </div>

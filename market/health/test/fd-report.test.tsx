@@ -51,10 +51,11 @@ test("shows the latest time's best jump, its change from the time before's best,
   expect(box.textContent).toContain("3 跳");
   expect(box.textContent).toContain("下面是这次最好的一跳（第 2 跳）");
   expect(value(box, "跳跃高度（冲量-动量法）")).toContain("23.3");
-  expect(value(box, "跳跃高度（冲量-动量法）")).toBe("23.3 cm2.75");
+  expect(value(box, "跳跃高度（冲量-动量法）")).toBe("23.3 cm");
   expect(box.textContent).toContain("各项指标较上次");
   expect(box.querySelector(".h-chg")?.textContent).toMatch(/^历次变化跳跃高度/);
   expect(box.querySelectorAll(".h-chg-plot i")).toHaveLength(3);
+  expect(value(box, "峰值功率")).toContain("200");
   press(box, "第 3 跳");
   expect(box.textContent).toContain("下面是第 3 跳");
   expect(value(box, "跳跃高度（冲量-动量法）")).toContain("21");

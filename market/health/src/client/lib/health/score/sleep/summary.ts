@@ -1,7 +1,7 @@
 import { BASELINE_NIGHTS, type Goal, goalFor, robustZ, Z_FLAG } from "./baseline.ts";
 import { addDays, localNoon } from "./clock.ts";
 import { better, type Night, pickNights, type Span } from "./night.ts";
-import { type Bedtime, bedtimeSd, type Sri, sri } from "./regularity.ts";
+import { BEDTIME_MIN_NIGHTS, type Bedtime, bedtimeSd, SRI_MIN_DAYS, type Sri, sri } from "./regularity.ts";
 import { type NightScore, scoreNight } from "./score.ts";
 import { type Jetlag, shiftedDays, socialJetlag } from "./timing.ts";
 
@@ -31,6 +31,7 @@ export interface Summary {
   goal: Goal | null;
   deviation: { z: number; median: number; delta: number; flag: boolean } | null;
   regularity: Regularity | null;
+  regularityNeeds: number;
   jetlag: Jetlag | null;
   trend: Array<{ day: string; asleep: number | null; bed: number; shifted: boolean; sourceId: number; efficiency: number | null }> | null;
   score: NightScore | null;
@@ -43,22 +44,28 @@ const mean = (xs: readonly number[]): number => xs.reduce((t, x) => t + x, 0) / 
 const measure = (n: Night, bedOnly: boolean): number | null =>
   bedOnly ? minutes(n.bedMs) : n.asleepMs === null ? null : minutes(n.asleepMs);
 
-function regularityOf(input: SummaryInput): Regularity | null {
+function regularityOf(input: SummaryInput): Pick<Summary, "regularity" | "regularityNeeds"> {
   const from = addDays(input.today, -(REGULARITY_DAYS - 1));
   const recent = input.candidates.filter((n) => inRange(n, from, input.today));
-  if (!recent.length) return null;
+  if (!recent.length) return { regularity: null, regularityNeeds: BEDTIME_MIN_NIGHTS };
   const count = new Map<number, Night[]>();
   for (const n of recent) count.set(n.sourceId, [...(count.get(n.sourceId) ?? []), n]);
   const ranked = [...count.entries()].sort(([, a], [, b]) => b.length - a.length || better(a[0] as Night, b[0] as Night));
   const chosen = ranked[0]?.[1] as Night[];
   const sourceId = (chosen[0] as Night).sourceId;
+  const days = new Set(chosen.map((n) => n.day));
   if (chosen.some((n) => n.kind === "staged")) {
     const tz = (chosen.at(-1) as Night).tz;
     const got = sri(input.asleepOf(sourceId), localNoon(addDays(input.today, -REGULARITY_DAYS), tz), REGULARITY_DAYS);
-    return got ? { kind: "sri", ...got, sourceId } : null;
+    if (got) return { regularity: { kind: "sri", ...got, sourceId }, regularityNeeds: 0 };
+    const pairs = [...days].filter((d) => days.has(addDays(d, 1))).length;
+    const going = days.has(input.today) || days.has(addDays(input.today, -1));
+    return { regularity: null, regularityNeeds: Math.max(1, SRI_MIN_DAYS - pairs + (going ? 0 : 1)) };
   }
   const got = bedtimeSd(chosen.map((n) => ({ start: n.start, tz: n.tz })));
-  return got ? { kind: "bedtime", ...got, sourceId } : null;
+  return got
+    ? { regularity: { kind: "bedtime", ...got, sourceId }, regularityNeeds: 0 }
+    : { regularity: null, regularityNeeds: Math.max(1, BEDTIME_MIN_NIGHTS - chosen.length) };
 }
 
 const freshScore = (s: NightScore | null, today: string): NightScore | null => (s && s.day >= addDays(today, -SCORE_FRESH_DAYS) ? s : null);
@@ -93,7 +100,7 @@ export function summarize(input: SummaryInput): Summary {
     duration,
     goal: bedOnly ? null : goalFor(input.age, input.goal),
     deviation: z && avg !== null ? { z: z.z, median: z.median, delta: avg - z.median, flag: Math.abs(z.z) >= Z_FLAG } : null,
-    regularity: regularityOf(input),
+    ...regularityOf(input),
     jetlag: socialJetlag(jetNights, input.workdays),
     trend:
       trendNights.length >= TREND_MIN_NIGHTS

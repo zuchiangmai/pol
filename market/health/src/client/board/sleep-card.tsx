@@ -10,7 +10,7 @@ import type { Summary } from "../lib/health/score/sleep/summary.ts";
 import { RowButton } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
 import { Duration } from "../value.tsx";
-import { type Pointer, SleepSpark } from "./sleep-chart.tsx";
+import { daysFrom, type Pointer, SleepSpark } from "./sleep-chart.tsx";
 import { BedOnly, Deviation, LatestSleep, napText } from "./sleep-latest.tsx";
 import { NIGHT_TRENDS } from "./sleep-page.tsx";
 import { bandLabel, SleepSources } from "./sleep-words.tsx";
@@ -88,7 +88,7 @@ export function SleepCardView({ board, today, go }: { board: SleepBoard | null; 
         </p>
       ) : null}
       <Deviation deviation={s?.deviation ?? null} />
-      {s?.trend ? <SleepSpark nights={s.trend} days={days} goal={s.goal} pointer={pointer} /> : null}
+      {s?.trend ? <SleepSpark nights={s.trend} days={daysFrom(s.trend, days)} goal={s.goal} pointer={pointer} /> : null}
       {s?.regularity ? (
         <p className="h-sl-reg">
           {s.regularity.kind === "sri"

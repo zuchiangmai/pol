@@ -18,14 +18,24 @@ const num = (t: FdTrial | undefined, code: string): number | null => {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 };
 
+const FLIGHT: Readonly<Record<string, string>> = { cmj: "x:fd/cmj/jump_height_flight_time" };
+const APART = 2;
+
+export function isSound(t: FdTrial, test: string): boolean {
+  const a = num(t, KEY[test] ?? "");
+  const b = num(t, FLIGHT[test] ?? "");
+  return a === null || b === null || (a <= b * APART && b <= a * APART);
+}
+
 export function bestOf(trials: readonly FdTrial[], test: string): number {
   const key = KEY[test];
   let best = -1;
   let top = Number.NEGATIVE_INFINITY;
+  const sound = trials.some((tr) => num(tr, key ?? "") !== null && isSound(tr, test));
   if (key)
     trials.forEach((tr, i) => {
       const v = num(tr, key);
-      if (v !== null && v > top) {
+      if (v !== null && v > top && (!sound || isSound(tr, test))) {
         top = v;
         best = i;
       }
@@ -61,17 +71,18 @@ export function sessionsOf(trials: readonly FdTrial[], gap = GAP_MS): FdSession[
 export const startOf = (s: FdSession): number => (s.trials[0] as FdTrial).start_ms;
 export const zoneOf = (s: FdSession): number => (s.trials[0] as FdTrial).tz_min;
 const bestTrial = (s: FdSession): FdTrial => s.trials[s.best] as FdTrial;
+export const soundBest = (s: FdSession): boolean => isSound(bestTrial(s), s.test);
 
 function previousOf(sessions: readonly FdSession[], i: number): FdSession | undefined {
   const s = sessions[i];
   if (!s) return undefined;
-  return sessions.slice(i + 1).find((p) => p.test === s.test && p.device === s.device);
+  return sessions.slice(i + 1).find((p) => p.test === s.test && p.device === s.device && soundBest(p));
 }
 
 export function deltaOf(sessions: readonly FdSession[], i: number, code: string): number | null {
   const s = sessions[i];
   const p = previousOf(sessions, i);
-  if (!s || !p) return null;
+  if (!s || !p || !soundBest(s)) return null;
   const a = num(bestTrial(s), code);
   const b = num(bestTrial(p), code);
   return a === null || b === null ? null : a - b;
@@ -79,11 +90,11 @@ export function deltaOf(sessions: readonly FdSession[], i: number, code: string)
 
 export function readingsOf(sessions: readonly FdSession[], i: number, code: string): Reading[] {
   const s = sessions[i];
-  if (!s || num(bestTrial(s), code) === null) return [];
+  if (!s || !soundBest(s) || num(bestTrial(s), code) === null) return [];
   const out: Reading[] = [];
   for (let k = sessions.length - 1; k >= i; k--) {
     const p = sessions[k] as FdSession;
-    if (p.test !== s.test || p.device !== s.device) continue;
+    if (p.test !== s.test || p.device !== s.device || !soundBest(p)) continue;
     const v = num(bestTrial(p), code);
     if (v !== null) out.push({ v, at: startOf(p), tz: bestTrial(p).tz_min });
   }

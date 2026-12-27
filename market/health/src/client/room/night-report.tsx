@@ -541,7 +541,7 @@ export function StaySummary({ report, nights, ms }: { report: RoomReport; nights
   const best = slept.reduce<(typeof slept)[number] | null>((a, b) => (a && a.ms >= b.ms ? a : b), null);
   const noted = notedOf(report);
   return (
-    <Fold title={t("Your stay at a glance")}>
+    <Fold title={t("Your stay at a glance")} open>
       <div className="h-slp-key">
         {nights ? (
           <Stat label={t("Nights")}>{num(nights)}</Stat>
