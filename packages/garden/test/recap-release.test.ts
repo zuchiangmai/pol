@@ -1,7 +1,9 @@
 import { createCanvas } from "@napi-rs/canvas";
+import type { ArchiveMaterialItem } from "@pol/app-kit/kinds";
 import { blobRef, type Cid } from "@pol/zu";
 import { expect, test } from "vitest";
 import { createArticleDelivery } from "../src/article-delivery.ts";
+import { warmPublicRecaps } from "../src/public-preview.ts";
 
 function fixture() {
   const storage = new Map<string, Uint8Array>();
@@ -31,6 +33,49 @@ function fixture() {
   );
   return { storage, put, cover, inline, edition, proof };
 }
+test("startup verifies recent default recaps first, stops on invalidation and never caches visibility", async () => {
+  const { storage, inline, edition } = fixture();
+  const current = edition([{ cid: inline }]);
+  const earlier = edition([]);
+  const reads: string[] = [];
+  const delivery = createArticleDelivery(
+    async (cid) => {
+      reads.push(cid.toString());
+      return storage.get(cid.toString());
+    },
+    undefined,
+    undefined,
+    (cid) => storage.has(cid.toString()),
+  );
+  function recap(at: number, record: typeof current): ArchiveMaterialItem {
+    const ref = `work:${at}`;
+    return {
+      id: ref,
+      ref,
+      source: "archive",
+      kind: "text",
+      workKind: "recap",
+      title: "Writing",
+      excerpt: "",
+      fileCid: record.cid,
+      fileMime: "application/json",
+      size: record.size,
+      tags: [],
+      at,
+      article: { workKey: ref, kind: "recap", pages: 0, from: [], articles: [{ ...record, lang: "fr", cid: "other" }, record] },
+    };
+  }
+  const blocks = [recap(1, earlier), recap(2, current)].map((item) => ({ id: item.id, item }));
+  await warmPublicRecaps({ blocks, materials: [] }, delivery, () => !reads.length);
+  expect(reads).toEqual([current.cid, inline]);
+  const selection = { current, pages: 0, photos: new Map(), slides: new Map() };
+  expect((await delivery.resolve(selection))?.images.size).toBe(1);
+  expect(reads).toEqual([current.cid, inline]);
+  storage.delete(inline);
+  expect(await delivery.resolve(selection)).toBeUndefined();
+  expect(reads).toEqual([current.cid, inline, inline]);
+});
+
 test("a missing file keeps the previous edition visible until readback succeeds", async () => {
   const { storage, cover, inline, edition, proof } = fixture();
   const old = edition([]);

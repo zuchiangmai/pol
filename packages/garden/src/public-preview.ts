@@ -1093,7 +1093,7 @@ function itemImageCid(item: ArchiveMaterialItem): string | undefined {
 
 const DIRECT_PHOTO_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
 
-export function workPhotoCids(item: ArchiveMaterialItem, index: PublicIndex): ReadonlyMap<string, string> {
+export function workPhotoCids(item: ArchiveMaterialItem, index: Pick<PublicIndex, "materials">): ReadonlyMap<string, string> {
   const out = new Map<string, string>();
   const register = (m: ArchiveMaterialItem, rawRef?: string, overwrite = true) => {
     const cid = itemImageCid(m);
@@ -1762,6 +1762,29 @@ function renderAboutParagraphs(about: string): string {
   return blocks.map((p) => `<p>${escapeHtml(p)}</p>`).join("");
 }
 
+type RecapIndex = Pick<PublicIndex, "blocks" | "materials" | "articleHistory">;
+
+function verifiedEdition(index: RecapIndex, delivery: ArticleDelivery, item: ArchiveMaterialItem, current: DeckArticleRef) {
+  return delivery.resolve({
+    current,
+    prior: current.by && current.key ? index.articleHistory?.get(ref(current.by, current.key)) : undefined,
+    pages: item.article?.pages,
+    deck: item.article?.slides?.cid,
+    cover: item.article?.cover?.cid,
+    photos: workPhotoCids(item, index),
+    slides: workSlideCids(item),
+  });
+}
+
+export async function warmPublicRecaps(index: RecapIndex, delivery: ArticleDelivery, active: () => boolean) {
+  const recent = index.blocks.filter(({ item }) => item.workKind === "recap").sort((a, b) => b.item.at - a.item.at);
+  for (const { item } of recent) {
+    if (!active()) return;
+    const edition = defaultPublicEdition(item);
+    if (edition) await verifiedEdition(index, delivery, item, edition);
+  }
+}
+
 export async function publicRoutePreview(
   path: string,
   index: PublicIndex,
@@ -1780,17 +1803,6 @@ export async function publicRoutePreview(
   const segments = parts as string[];
   const city = options?.city;
   const delivery = options?.delivery;
-  function verified(item: ArchiveMaterialItem, current: DeckArticleRef) {
-    return delivery?.resolve({
-      current,
-      prior: current.by && current.key ? index.articleHistory?.get(ref(current.by, current.key)) : undefined,
-      pages: item.article?.pages,
-      deck: item.article?.slides?.cid,
-      cover: item.article?.cover?.cid,
-      photos: workPhotoCids(item, index),
-      slides: workSlideCids(item),
-    });
-  }
   const site = city?.site;
   const base = site ?? "";
   const cityName = city?.cityName ?? "";
@@ -2291,7 +2303,7 @@ export async function publicRoutePreview(
         available.push(block);
         continue;
       }
-      const ready = await verified(item, edition);
+      const ready = await verifiedEdition(index, delivery, item, edition);
       if (!ready) continue;
       available.push({
         ...block,
@@ -2510,7 +2522,7 @@ export async function publicRoutePreview(
       segments[0] === "archive" &&
       (item.workKind === "recap" || (item.workKind === "article" && meta.indexed))
     ) {
-      release = await verified(item, selectedEdition);
+      release = await verifiedEdition(index, delivery, item, selectedEdition);
       if (!release) return { page: { title: "Archive", description: "", article: false, noindex: true, articlePending: true } };
       selectedEdition = release.ref;
       manuscript = release.manuscript;

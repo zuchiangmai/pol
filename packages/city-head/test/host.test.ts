@@ -514,6 +514,33 @@ test("AI and social bots receive scriptless preview HTML with Vary: User-Agent, 
   }
 });
 
+test("an incomplete edition retains its retry response through the public page and Markdown gateway", async () => {
+  await start({ page: BUILT });
+  const path = "/archive/b/writing-abcdef1234";
+  host?.ctx.on(
+    "head/preview",
+    async (target) =>
+      target === path ? { title: "Archive", description: "", article: false, noindex: true, articlePending: true } : undefined,
+    true,
+  );
+  for (const suffix of ["", ".md"]) {
+    const response = await page(path + suffix);
+    expect(response.status).toBe(409);
+    expect(response.headers.get("retry-after")).toBe("10");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex");
+    expect(response.headers.get("content-type")).toContain(suffix ? "text/markdown" : "text/html");
+    const body = await response.text();
+    expect(body).toContain("This edition is not ready yet.");
+    expect(body).not.toContain("index-AbCdEf12.js");
+    if (!suffix) {
+      expect(response.headers.get("x-pol-article")).toBe("1");
+      expect(body).toContain("Try Again");
+    }
+  }
+  expect(await text(page(`${path}?full=1`))).toContain("index-AbCdEf12.js");
+});
+
 test("head/preview forwards ?article=<lang>, marks missing entity routes noindex while keeping release-smoke invariants, and serves head/sitemap", async () => {
   await start({ page: BUILT });
   await host?.loader.update("garden", { disabled: true });
