@@ -1501,6 +1501,7 @@
   .h-rw > .h-bones-b { gap: 12px; }
   .h-bones-b i { animation: h-rw 2.4s ease-in-out infinite; }
   .h-bones-b i { display: block; max-inline-size: 100%; border-radius: 8px; background: color-mix(in srgb, var(--h-ink) 9%, transparent); }
+  @media (forced-colors: active) { .h-bones-b i { forced-color-adjust: none; background: GrayText; } }
   .h-rw-row { display: flex; justify-content: space-between; align-items: center; padding-block: 8px; }
   .h-rw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px; }
   .h-rw-grid span { display: grid; gap: 6px; }
