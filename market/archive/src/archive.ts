@@ -2292,7 +2292,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
         lang,
         file: manuscriptFile.cid,
         created,
-        pending: true,
+        pending: delivery.state !== "verifying" && delivery.state !== "verified",
         delivery,
         publishedAt,
         updatedAt,

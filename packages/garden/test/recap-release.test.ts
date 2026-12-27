@@ -104,3 +104,40 @@ test("a previous edition resolves the original deck, never the candidate's page"
   });
   expect(resolved?.slides.get(2)).toBe(inline);
 });
+
+test("delivery diagnostics distinguish missing bytes, failed reads, corruption, decode errors and recovery", async () => {
+  const { storage, inline, edition, put } = fixture();
+  const current = edition([{ cid: inline }]);
+  const original = storage.get(inline);
+  if (!original) throw Error("missing fixture");
+  const reports: string[] = [];
+  let unreadable = false;
+  const delivery = createArticleDelivery(
+    async (cid) => {
+      if (unreadable && cid.toString() === inline) throw Error("failed read");
+      return storage.get(cid.toString());
+    },
+    undefined,
+    undefined,
+    (cid) => storage.has(cid.toString()),
+    (id, stage, pos) => {
+      expect(id.length).toBeLessThan(current.cid.length);
+      reports.push(`${stage}/${pos}`);
+    },
+  );
+  const check = (ref = current) => delivery.resolve({ current: ref, photos: new Map(), slides: new Map() });
+  storage.delete(inline);
+  await check();
+  await check();
+  unreadable = true;
+  await check();
+  unreadable = false;
+  storage.set(inline, new Uint8Array([5]));
+  await check();
+  storage.set(inline, original);
+  expect((await check())?.ref.cid).toBe(current.cid);
+  await check();
+  await check(edition([{ cid: put(new Uint8Array([1, 2, 3])) }]));
+  await check(edition([{ photo: "gone" }]));
+  expect(reports).toEqual(["missing/1", "read/1", "integrity/1", "recovered/-1", "decode/1", "reference/1"]);
+});

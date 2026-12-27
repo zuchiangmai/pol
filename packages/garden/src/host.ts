@@ -1245,6 +1245,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
 
   const rendered = ctx.records.madeBlobs("archive-page-marks");
   const pages = new Map<string, string>();
+  const deliveryLog = ctx.logger("archive-delivery");
   const delivery = createArticleDelivery(
     readBlobBytes,
     async (source, page) => {
@@ -1274,6 +1275,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       return;
     },
     (cid) => rendered.has(cid),
+    (body, stage, position) => {
+      if (stage === "recovered") deliveryLog.info("Edition %s is readable again.", body);
+      else deliveryLog.warn("Edition %s at position %d failed the %s check.", body, position, stage);
+    },
   );
   const manuscriptCache: ManuscriptCache = new Map();
   let publicIndex: PublicIndex | undefined;
