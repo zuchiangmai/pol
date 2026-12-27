@@ -90,3 +90,11 @@ test("says so when there's no test yet, and the home page's row opens the record
   press(row, "弹跳与爆发力");
   expect(went).toEqual(["health/fd"]);
 });
+
+test("calls a jump changed only beyond what two tests normally differ by", () => {
+  const said = (second: number) =>
+    mount(<FdReport sessions={sessionsOf([jump(T0, 20, 2000), jump(T0 + DAY, second, 2000)])} back={() => {}} />).querySelector(".h-chg")
+      ?.textContent;
+  expect(said(23.6)).toContain("和上次差不多");
+  expect(said(24.4)).not.toContain("和上次差不多");
+});

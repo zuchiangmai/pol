@@ -39,9 +39,10 @@ const run = (period: number, ...days: number[]) => {
 };
 
 describe("check-in periods", () => {
-  it("asks for the next visit two days ahead and still knows when the day has passed", () => {
+  it("keeps a visit good until the day the next one is due, and knows when that day has passed", () => {
     expect(run(7, 4)).toEqual(["done", 3, 1]);
-    expect(run(7, 5)).toEqual(["due", 2, 1]);
+    expect(run(7, 5)).toEqual(["done", 2, 1]);
+    expect(run(7, 6)).toEqual(["done", 1, 1]);
     expect(run(7, 7)).toEqual(["due", 0, 1]);
     expect(run(7, 8)).toEqual(["late", -1, 1]);
   });
@@ -99,21 +100,25 @@ it("titles each station by what it tests and opens it", async () => {
   expect(cards.map(spoken)).toEqual([
     "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days",
     "Grip StrengthVALD DynaMo PlusNo check-ins yet",
-    "Jump & PowerVALD ForceDecksNext in 2 days",
+    "Jump & PowerVALD ForceDecksChecked in Dec 12Next in 2 days",
     "VO2 MaxKICKR BIKE SHIFT30 days since your last visit",
   ]);
   expect(host.querySelector("a")).toBeNull();
   const dates = [...host.querySelectorAll("svg .h-st-d")].map((d) => d.textContent);
-  expect(dates).toEqual(["Dec 18", "Dec 18"]);
+  expect(dates).toEqual(["Dec 18", "Dec 18", "Dec 12", "Dec 12"]);
   for (const c of cards) c.click();
-  expect(go.mock.calls.flat()).toEqual(["health/seca", "health/check-in/dynamo", "health/check-in/fd", "health/check-in/bike"]);
+  expect(go.mock.calls.flat()).toEqual(["health/seca", "health/check-in/dynamo", "health/fd", "health/check-in/bike"]);
 });
 
 it("says a test can be done again on the day it is due", async () => {
   vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ["Date"] });
   const visits = { seca: [], dynamo: [], fd: [], bike: [new Date(2026, 11, 17, 9).getTime()] };
-  const host = await draw(<CheckIns go={vi.fn()} visits={visits} />);
-  expect(spoken(host.querySelectorAll("button")[3])).toBe("VO2 MaxKICKR BIKE SHIFTYou can test again today");
+  const go = vi.fn();
+  const host = await draw(<CheckIns go={go} visits={visits} />);
+  const card = host.querySelectorAll("button")[3];
+  expect(spoken(card)).toBe("VO2 MaxKICKR BIKE SHIFTYou can test again today");
+  card?.click();
+  expect(go.mock.calls).toEqual([["health/check-in/bike"]]);
 });
 
 it("points to the testing place instead of four empty cards", async () => {
@@ -220,7 +225,7 @@ describe("the stamp given after a test", () => {
     expect(dueStamps(visits({ bike: [at(0)] }), { bike: at(0) }, NOW)).toEqual({});
     expect(dueStamps(visits({ bike: [at(0), at(0, 11)] }), { bike: at(0) }, NOW)).toEqual({});
     expect(dueStamps(visits({ bike: [at(0), at(4)] }), { bike: at(4) }, NOW)).toEqual({ bike: at(0) });
-    expect(dueStamps(visits({ bike: [at(6)] }), {}, NOW)).toEqual({});
+    expect(dueStamps(visits({ bike: [at(7)] }), {}, NOW)).toEqual({});
   });
 
   it("isn't given again each day because a device's clock ran ahead", () => {

@@ -14,7 +14,7 @@ import { deltaOf, type FdSession, figureOf, KEY, readingsOf, startOf, zoneOf } f
 
 const t = domain("health");
 
-const JUMP_NOISE = { share: 0.06 };
+const JUMP_NOISE = { share: 0.07 };
 
 const keyOf = (s: FdSession): string => `${s.device}|${s.test}|${startOf(s)}`;
 const testLabel = (test: string) => (test === "cmj" ? t("Countermovement jump (CMJ)") : test.toUpperCase());
