@@ -17,6 +17,7 @@ import type { GuestActions } from "./guest-actions.ts";
 import type { Deck } from "./lib/deck.ts";
 import type { Card, IntakeItem } from "./lib/intake.ts";
 import type { openingPages } from "./lib/opening-pages.ts";
+import type { readPublicArticle } from "./lib/public-article.ts";
 import type { WallView } from "./lib/wall.ts";
 
 export interface SpaceLook {
@@ -185,6 +186,7 @@ export interface ArchiveFace {
   back(): void;
   replace(address: string): void;
   articleLanguage?(): string | null;
+  readPublicArticle?: typeof readPublicArticle;
   setCredits?(id: string, credits: CreatorCredits, articleLanguage?: string): Promise<void>;
 }
 

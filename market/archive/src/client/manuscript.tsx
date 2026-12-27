@@ -8,6 +8,7 @@ import type { Deck } from "./lib/deck.ts";
 import { articleFileName, articleHtml, manuscriptGroups, textRuns } from "./lib/edited.ts";
 import { endonym } from "./lib/flip.ts";
 import { nearWatch } from "./lib/near.ts";
+import type { PublicArticle } from "./lib/public-article.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, publicBlockHrefOf } from "./lib/routes.ts";
 import { readerCreators } from "./lib/shelf.ts";
 import { Pic } from "./parts.tsx";
@@ -19,7 +20,7 @@ export type SlideView = (props: { readonly d: Deck | null; readonly i: number; r
 
 interface TextProps {
   readonly article: Manuscript;
-  readonly deck: Block;
+  readonly deck?: Block;
   readonly blocks: Archive["blocks"];
   readonly useFile: ArchiveProps["useFile"];
   readonly credits?: ReactNode;
@@ -187,7 +188,7 @@ function manuscriptKeys() {
 export function ManuscriptText(props: TextProps): ReactNode {
   const { article, deck, blocks, useFile, title, lang, now, d, Slide, pageName, sectionRef, nowRef, t } = props;
   const Photo = title === undefined ? InlinePhoto : EventPhoto;
-  const { inline, slideImages, cover } = useMemo(() => articlePhotos(article, deck, blocks), [article, deck, blocks]);
+  const photos = useMemo(() => deck && articlePhotos(article, deck, blocks), [article, deck, blocks]);
   const name = (i: number): string => article.sections[i]?.title ?? pageName(article.sections[i]?.slide ?? 0);
 
   const keyOf = manuscriptKeys();
@@ -211,6 +212,15 @@ export function ManuscriptText(props: TextProps): ReactNode {
         );
       case "figure": {
         const cleanText = p.text.trim();
+        if (!deck) {
+          return p.cid && DIRECT_RASL_CID.test(p.cid) ? (
+            <InlinePhoto
+              image={{ pic: p.cid, picType: "image/jpeg", title: cleanText, w: 0, h: 0 }}
+              caption={cleanText}
+              useFile={useFile}
+            />
+          ) : null;
+        }
         if (deck.publication) {
           const image = deck.publication.figures.find((f) => f.slide === p.slide);
           return (
@@ -230,11 +240,11 @@ export function ManuscriptText(props: TextProps): ReactNode {
           );
         }
         if (p.photo !== undefined || (p.cid !== undefined && p.slide === undefined)) {
-          const image = inline.get(p);
+          const image = photos?.inline.get(p);
           return image ? <Photo image={image} caption={p.text} alt={p.alt} photoId={p.photo ?? p.cid} useFile={useFile} /> : null;
         }
         if (!d && p.slide !== undefined) {
-          const helperSlide = slideImages.get(p.slide);
+          const helperSlide = photos?.slideImages.get(p.slide);
           if (helperSlide) return <Photo image={helperSlide} caption={p.text} useFile={useFile} />;
         }
         return (d || title === undefined) && p.slide !== undefined ? (
@@ -255,16 +265,16 @@ export function ManuscriptText(props: TextProps): ReactNode {
     <article className="ar-ms-text" lang={lang || undefined}>
       {props.heading ?? (title !== undefined ? <h2>{article.title ?? title}</h2> : null)}
       {props.credits}
-      {cover ? <EventPhoto image={cover} caption="" isCover useFile={useFile} /> : null}
+      {photos?.cover ? <EventPhoto image={photos.cover} caption="" isCover useFile={useFile} /> : null}
       {article.lead ? <p className="lead">{article.lead}</p> : null}
       {article.sections.map((sec, i) => (
         <section
           key={keyOf(`${sec.t}-${sec.slide}-${sec.title}`)}
           ref={sectionRef?.(i)}
           data-chapter={sectionRef ? i : undefined}
-          data-t={deck.publication ? undefined : sec.t}
+          data-t={deck?.publication ? undefined : sec.t}
         >
-          {deck.publication && !sec.title ? null : <h3 tabIndex={sectionRef ? -1 : undefined}>{name(i)}</h3>}
+          {deck?.publication && !sec.title ? null : <h3 tabIndex={sectionRef ? -1 : undefined}>{name(i)}</h3>}
           {manuscriptGroups(sec.paragraphs).map((group) => {
             const first = group.items[0];
             if (!first) return null;
@@ -280,6 +290,23 @@ export function ManuscriptText(props: TextProps): ReactNode {
         </section>
       ))}
     </article>
+  );
+}
+
+export function OpeningArticle({ value, blocks, useFile, t }: Pick<TextProps, "blocks" | "useFile" | "t"> & { value: PublicArticle }) {
+  return (
+    <ManuscriptSheet
+      article={value.article}
+      lang={value.lang}
+      title={value.article.title ?? ""}
+      blocks={blocks}
+      useFile={useFile}
+      d={null}
+      top={0}
+      Slide={() => null}
+      pageName={() => ""}
+      t={t}
+    />
   );
 }
 
@@ -314,6 +341,7 @@ export function editionNoticeKey(w: Archive, b: Block, key: string | undefined):
 }
 
 export function EditionNotice({
+  children,
   blockId,
   language,
   load,
@@ -321,6 +349,7 @@ export function EditionNotice({
   alternatives,
   t,
 }: {
+  readonly children?: ReactNode;
   readonly blockId: string;
   readonly language: string | undefined;
   readonly load: ArchiveFace["loadEdition"];
@@ -365,6 +394,7 @@ export function EditionNotice({
       retry();
     });
   }, [state, retry, onReconnect]);
+  if (!state && children) return children;
   const message = !state
     ? t("Loading…")
     : state === "unavailable"
@@ -388,6 +418,7 @@ export function EditionNotice({
 }
 
 export function ArticleRead({
+  opening,
   linkedLanguage,
   showEdition,
   onEditionChange,
@@ -408,6 +439,7 @@ export function ArticleRead({
   readonly inChan?: string;
   readonly title?: string;
   readonly linkedLanguage?: string | null;
+  readonly opening?: PublicArticle | undefined;
   readonly showEdition?: ((edition: { id: string; key: string }) => void) | undefined;
   readonly onEditionChange?: (edition: { readonly draftId: string; readonly articleLang: string } | undefined) => void;
   readonly names?: Names;
@@ -790,7 +822,9 @@ export function ArticleRead({
           onReconnect={face.onReconnect}
           alternatives={edited.editions.size > (edited.editions.has(articleLang) ? 1 : 0)}
           t={t}
-        />
+        >
+          {opening && opening.lang === articleLang ? <OpeningArticle value={opening} blocks={w.blocks} useFile={useFile} t={t} /> : null}
+        </EditionNotice>
       )}
     </section>
   );

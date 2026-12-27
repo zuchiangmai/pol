@@ -25,6 +25,7 @@ import { ATTACH_MAX, audioType, type Card, type IntakeItem, videoType } from "./
 import { linkParts } from "./lib/link.ts";
 import { openingPages } from "./lib/opening-pages.ts";
 import { photoCredits } from "./lib/photo-credits.ts";
+import { readPublicArticle } from "./lib/public-article.ts";
 import { type AudioUploadPart, audioPartFileName, cleanDownloadStem, encodeWav16, prepareDeckAudioParts } from "./lib/tape.ts";
 import { documentExcerpt } from "./lib/tidy.ts";
 import { readVideo } from "./lib/video.ts";
@@ -867,6 +868,7 @@ export function apply(ctx: Context): void {
     back: () => history.back(),
     replace: (address) => ctx.get("layout", false)?.go(address, { replace: true }),
     articleLanguage: () => new URLSearchParams(location.search).get("article"),
+    readPublicArticle,
     async setCredits(id, credits, articleLanguage) {
       await cmds.setCredits({
         id,

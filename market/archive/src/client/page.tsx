@@ -260,7 +260,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
         </div>
       ) : (
         <BlockPage
-          key={`b/${id}`}
+          key={JSON.stringify([w.here?.id, w.me, rawInChan, rawTarget])}
+          slug={rawInChan ? "" : rawTarget}
           w={w}
           id={id}
           inChan={inChan}

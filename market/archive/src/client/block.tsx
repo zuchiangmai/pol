@@ -4,6 +4,7 @@ import { fmt } from "@pol/ui/helpers";
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
 import { Menu, type MenuItem } from "@pol/ui-kit/menu";
+import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Check, Ellipsis, FileText, Layers, Maximize2, Minimize2, Pencil, Play, Sparkles } from "lucide-react";
@@ -11,6 +12,7 @@ import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { type Catalog, catalogEntry } from "../catalog.ts";
 import { isSlidesFileBlock } from "../event-materials.ts";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
+import { EDITION_WAIT_MS } from "../model.ts";
 import { visibleSources } from "../sources.ts";
 import { AttachSlidesSheet } from "./attach-slides.tsx";
 import { ArticleRead, DeckRead } from "./deck.tsx";
@@ -22,6 +24,7 @@ import { endonym, formatDeckTranscriptText, manuscriptLang, trLines } from "./li
 import { hostOf, linkParts } from "./lib/link.ts";
 import { nearWatch } from "./lib/near.ts";
 import type { OpeningPage } from "./lib/opening-pages.ts";
+import type { PublicArticle } from "./lib/public-article.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHref, personHrefOf, useEventMaterials } from "./lib/routes.ts";
 import {
   audioFormatLabel,
@@ -38,7 +41,7 @@ import {
 import { wallOf } from "./lib/wall.ts";
 import { openInZuPost, useZuPostExtension } from "./lib/zupost.ts";
 import { LiveReportView } from "./live-report.tsx";
-import { ManuscriptText } from "./manuscript.tsx";
+import { ManuscriptText, OpeningArticle } from "./manuscript.tsx";
 import { ago, Editable, Kv, Mine, PersonMark, Pic, Say } from "./parts.tsx";
 import { TranslateBar, useReading } from "./reading.tsx";
 import { docLabel, videoLabel } from "./sections.tsx";
@@ -218,6 +221,7 @@ function ItemSummary({
 }
 
 interface BlockProps {
+  readonly slug?: string;
   readonly preview?: ReturnType<typeof articlePreview>;
   readonly showEdition?: (edition: { id: string; key: string }) => void;
   readonly w: Archive;
@@ -237,6 +241,7 @@ interface BlockProps {
     | "fillCard"
     | "loadTapes"
     | "loadEdition"
+    | "readPublicArticle"
     | "onReconnect"
     | "loadReports"
     | "loadLinkCaches"
@@ -368,7 +373,58 @@ function reportMinuteSourcesOf(w: Archive, chanId: string, current: Block): stri
   return out;
 }
 
+function usePublicArticle(slug: string | undefined, language: string | null, b: Block | undefined, face: BlockProps["face"]) {
+  const { readPublicArticle: read, online, onReconnect } = face;
+  const target = b ? undefined : slug;
+  const [result, setResult] = useState<{ language: string | null; value: PublicArticle | "missing" | "failed" }>();
+  const retry = useCallback(() => setResult(undefined), []);
+  const value = result?.language === language ? result.value : undefined;
+  useEffect(() => {
+    if (!target || !read || value) return;
+    if (!online()) {
+      setResult({ language, value: "failed" });
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+      setResult({ language, value: "failed" });
+    }, EDITION_WAIT_MS);
+    void read(target, language, controller.signal).then(
+      (article) => {
+        clearTimeout(timer);
+        if (!controller.signal.aborted) setResult({ language, value: article ?? "missing" });
+      },
+      () => {
+        clearTimeout(timer);
+        if (!controller.signal.aborted) setResult({ language, value: "failed" });
+      },
+    );
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [target, read, language, value, online]);
+  useEffect(() => {
+    if (target && value === "failed") return onReconnect?.(retry);
+  }, [target, value, onReconnect, retry]);
+  const handoff =
+    b &&
+    (b.kind === "article" || b.kind === "recap") &&
+    b.may.see &&
+    b.state === "open" &&
+    !b.private &&
+    !b.archived &&
+    typeof value === "object" &&
+    !b.articles?.has(value.lang);
+  useEffect(() => {
+    if (b && result && !handoff) setResult(undefined);
+  }, [b, result, handoff]);
+  return { value: b && !handoff ? undefined : value, loading: Boolean(target && read && !value), retry };
+}
+
 export function BlockPage({
+  slug,
   w,
   id,
   inChan,
@@ -392,6 +448,8 @@ export function BlockPage({
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const materials = useEventMaterials(w, face, chanCodes);
   const articleLanguage = face.usePanelInfo(({ search }) => new URLSearchParams(search).get("article"));
+  const opening = usePublicArticle(w.read ? slug : undefined, articleLanguage, b, face);
+  const publicArticle = typeof opening.value === "object" ? opening.value : undefined;
   const momentMs = face.usePanelInfo(({ search }) => {
     const at = new URLSearchParams(search).get("t")?.trim();
     const ms = Math.round(Number(at) * 1000);
@@ -428,7 +486,21 @@ export function BlockPage({
     if (reportId) void face.loadReports?.([reportId]).catch(() => undefined);
     if (cacheCid) void face.loadLinkCaches?.([cacheCid]);
   }, [fillId, reportId, cacheCid, face]);
-  if (!b) return <p className="ar-none">{t("Item not found")}</p>;
+  if (!b) {
+    if (publicArticle) return <OpeningArticle value={publicArticle} blocks={w.blocks} useFile={useFile} t={t} />;
+    if (opening.value === "failed") {
+      return (
+        <div className="ar-ms-wait" role="status">
+          <b>{t("Couldn’t load this edition.")}</b>
+          <button type="button" className="ar-dk-pill" onClick={opening.retry}>
+            {t("Try Again")}
+          </button>
+        </div>
+      );
+    }
+    if (!w.read || w.syncing || opening.loading) return <SectionSkeleton variant="reader" label={t("Loading…")} />;
+    return <p className="ar-none">{t("Item not found")}</p>;
+  }
   if (b.state === "drop") return <p className="ar-none">{t("This item was deleted.")}</p>;
   if (!b.may.see) return <p className="ar-none">{t("Item not found")}</p>;
   const author = b.by === w.me;
@@ -515,6 +587,7 @@ export function BlockPage({
     ) : b.kind === "recap" || b.kind === "article" ? (
       <ArticleRead
         key={JSON.stringify([w.here?.id, w.me, b.id])}
+        opening={publicArticle}
         linkedLanguage={articleLanguage}
         showEdition={showEdition}
         onEditionChange={setEdition}
