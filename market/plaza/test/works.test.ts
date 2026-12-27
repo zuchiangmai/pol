@@ -185,6 +185,22 @@ test.each([false, true])("slide illustrations stay inside the recap with Archive
   expect(recap?.photos?.map((p) => p.cid).sort()).toEqual(["audience", figure]);
 });
 
+test.each([false, true])("generated figures do not inflate Plaza before the manuscript arrives, Archive mounted = %s", async (shared) => {
+  const { device, commands } = open(shared);
+  const cid = "bafkreiexampleqgm33jecak6i";
+  const file = { cid, type: "image/png", size: 80 };
+  device.seed(owner, photo("recap-session-fig-03", now - 17, { file }));
+  device.seed(owner, photo("article-session-qgm33jecak6i-img-1", now - 18, { file }));
+  device.seed(owner, photo("gallery-img-1", now - 19, { file }));
+  await device.settle();
+
+  const snap = device.model<PlazaModel>("plaza").sources.plaza.getSnapshot();
+  expect(snap.city?.worksTotal).toBe(1);
+  expect(snap.events[0]?.photos.map((p) => p.id)).toEqual([`${owner}~gallery-img-1`]);
+  const results = await unwrapOutcome(commands.works.run({ kind: "photo", q: "session" }));
+  expect(results.items).toHaveLength(0);
+});
+
 test("cursor advances by stable identity across insertions with no event photo cap", async () => {
   const { device, commands } = open(false);
   for (let i = 0; i < 90; i++) device.seed(owner, photo(`photo-${String(i).padStart(2, "0")}`, now - 5));

@@ -3,11 +3,14 @@ import {
   archiveCreditsOf,
   type CityCreditScope,
   type CreatorCredits,
+  type FileMaterial,
   type GardenSiteRouteInfo,
+  type Item,
   normalizeArticleLang,
   type ResolvedPublicArticle,
   recapBlockId,
   recordCodeMap,
+  ref,
   resolveCanonicalArticleDid,
   resolvePublicOriginalArticle,
   resolvePublicOriginalArticles,
@@ -89,6 +92,28 @@ export function filterWorks(
     return words.every((word) => text.includes(word));
   });
   return oldest ? hits.reverse() : hits;
+}
+
+export function withoutInlineFigures(works: readonly PlazaWork[], files: readonly Item<FileMaterial>[]) {
+  const companions = new Set<string>();
+  for (const work of works) {
+    for (const photo of work.photos ?? []) companions.add(photo.id);
+  }
+
+  const figures = new Set<string>();
+  const standaloneFiles = files.filter(({ by, key, body }) => {
+    if (body.kind !== "image" || !/-(?:fig|img)-\d+$/.test(key)) return true;
+    const id = ref(by, key);
+    const cidTag = body.file.cid.replace(/[^A-Za-z0-9]/g, "").slice(-12);
+    const generated =
+      /^demos-[0-9a-f]{32}-(?:fig|img)-\d+$/.test(key) ||
+      /^recap-.+-fig-\d+$/.test(key) ||
+      (cidTag.length === 12 && key.endsWith(`-${cidTag}-img-1`));
+    if (!generated && (body.event || !companions.has(recapBlockId(id)))) return true;
+    figures.add(id);
+    return false;
+  });
+  return { files: standaloneFiles, works: works.filter((w) => w.kind !== "photo" || !figures.has(w.id)) };
 }
 
 export function visibleWorks(works: readonly PlazaWork[], events: readonly ShowcaseEvent[], manual: boolean): readonly PlazaWork[] {
@@ -332,6 +357,9 @@ export function materialWorks(
     };
     for (const raw of item.from ?? articleMeta.from ?? []) {
       pushPhoto(photoByRef.get(raw));
+    }
+    for (const photo of articleMeta.photos ?? []) {
+      pushPhoto({ id: photo.key, cid: photo.cid, mime: photo.type });
     }
     if (eventRef) {
       for (const photo of photosByEvent.get(eventRef) ?? []) pushPhoto(photo);

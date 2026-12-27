@@ -65,7 +65,7 @@ import {
   toResidentAvatar,
 } from "./units.ts";
 
-import { visibleWorks } from "./works.ts";
+import { visibleWorks, withoutInlineFigures } from "./works.ts";
 
 type Ctx = AppContext<(typeof PAGE_SERVICES)[number], "files" | "domain.events" | "domain.archive">;
 
@@ -1050,7 +1050,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       const domainArc = sharedArchive && arc ? projectDomainArchive(arc, city, data.links, siteRouting) : undefined;
       const calHint = sharedCalendar ? cal : { ready: true, happenings: calendar };
       const archive = domainArc ? domainArc.archive : data.archive(city, calHint);
-      const files = domainArc ? domainArc.files : data.files(city, calHint);
+      const allFiles = domainArc ? domainArc.files : data.files(city, calHint);
       const decks = domainArc ? domainArc.decks : data.decks(city, calHint);
       const takes = domainArc ? domainArc.takes : data.takes(city, calHint);
       offices = new Set([...city.holders.curator, ...city.holders.coordinator]);
@@ -1074,7 +1074,7 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
       const takeKeySet = new Set(takes.map((t) => t.key));
       const nonDupArchiveCount = archive.filter((it) => !(it.key.startsWith("tape-") && takeKeySet.has(it.key.slice(5)))).length;
 
-      const works = domainArc?.works ?? data.works(city, calHint, files, decks);
+      const { files, works } = withoutInlineFigures(domainArc?.works ?? data.works(city, calHint, allFiles, decks), allFiles);
       const deckRefSet = new Set(decks.map((d) => ref(d.by, d.key)));
       const standaloneRecaps = works.filter((w) => (w.kind === "recap" || w.kind === "article") && !deckRefSet.has(w.id));
       const publicHeldOrNear = visibleCalendar.filter((e) => isPublicEvent(e) && e.body.start <= now + 21 * 86_400_000);
