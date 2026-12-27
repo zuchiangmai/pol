@@ -3,11 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Composable city roles, custom badges, delegated issuance, and reusable resident cohorts embedded in Embassy.",
+  "description": "City roles with members, permissions, nested roles, and reusable rules in Embassy.",
   "pol": {
     "name": "role",
     "title": "身份组",
-    "summary": "发放城邦专项身份并自由组合可复用人群",
+    "summary": "管理角色的成员、权限和包含关系",
     "default": true,
     "desk": false,
     "category": "工具",

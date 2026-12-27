@@ -5,11 +5,17 @@ import {
   type CohortTermId,
   canIssueBadge,
   compileCohortBuilderSpec,
+  DEFAULT_BADGE_ISSUER,
   evalPersonCohort,
   type FoldedBadge,
   type FoldedCohort,
   type FoldedCohorts,
   inspectCohortBuilderSpec,
+  isRolePermission,
+  MAX_ROLE_PERMISSION_LENGTH,
+  normalizeRolePermission,
+  roleIncludesCycle,
+  shortName,
 } from "@pol/app-kit";
 import type { EntryProps, MainProps, Source } from "@pol/ui";
 import { fmt } from "@pol/ui/helpers";
@@ -17,7 +23,7 @@ import { PageBar, Picture } from "@pol/ui-kit/page-bar";
 import { EmptyState, SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Sheet } from "@pol/ui-kit/sheet";
 import { Unsent } from "@pol/ui-kit/unsent";
-import { type ReactNode, useMemo, useState } from "react";
+import { type Dispatch, type ReactNode, type SetStateAction, useMemo, useState } from "react";
 import type {
   GrantBadgeOutput,
   RemoveBadgeOutput,
@@ -74,6 +80,7 @@ function termLabel(term: CohortTermId, cohorts: FoldedCohorts | null, t: T): str
     const slug = term.slice(6);
     return cohorts?.badges.find((b) => b.slug === slug)?.title ?? slug;
   }
+  if (term.startsWith("permission:")) return `${t("Permission")} · ${term.slice(11)}`;
   if (term.startsWith("fact:poap:")) {
     const id = term.slice(10);
     const hit = cohorts?.poaps.find((p) => p.id === id);
@@ -86,13 +93,58 @@ function termLabel(term: CohortTermId, cohorts: FoldedCohorts | null, t: T): str
   return term;
 }
 
+function defaultIssuer(issuer: CohortExpr): boolean {
+  return (
+    issuer.op === "any" &&
+    issuer.of.length === 2 &&
+    issuer.of.some((term) => term.op === "atom" && term.id === "city:coordinator") &&
+    issuer.of.some((term) => term.op === "atom" && term.id === "city:curator")
+  );
+}
+
 function issuerSummary(issuer: CohortExpr, cohorts: FoldedCohorts | null, t: T): string {
   if (issuer.op === "atom") return termLabel(issuer.id, cohorts, t);
   if (issuer.op === "ref") return cohorts?.cohortTitles.get(issuer.cohort) ?? issuer.cohort;
-  if (issuer.op === "any" && issuer.of.every((c) => c.op === "atom" && (c.id === "city:coordinator" || c.id === "city:curator"))) {
+  if (defaultIssuer(issuer)) {
     return t("Coordinators & Curators");
   }
-  return t("Designated role group");
+  return t("Custom rule");
+}
+
+function sameChoices(values: readonly string[], original: readonly string[] = []): boolean {
+  return values.length === original.length && values.every((value) => original.includes(value));
+}
+
+function permissionNames(badges: readonly FoldedBadge[]): string[] {
+  return [...new Set(badges.flatMap((badge) => badge.permissions ?? []))].sort();
+}
+
+function Choices<Id extends string>({
+  options,
+  selected,
+  change,
+  exclude,
+}: {
+  readonly options: readonly { readonly id: Id; readonly label: string }[];
+  readonly selected: readonly Id[];
+  readonly change: Dispatch<SetStateAction<readonly Id[]>>;
+  readonly exclude?: boolean;
+}): ReactNode {
+  return (
+    <div className="rl-pick-grid">
+      {options.map(({ id, label }) => (
+        <button
+          key={id}
+          type="button"
+          className={exclude ? "rl-pick-btn exc" : "rl-pick-btn"}
+          aria-pressed={selected.includes(id)}
+          onClick={() => change((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]))}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function matchingResidents(expr: CohortExpr | null, cohorts: FoldedCohorts | null, residents: readonly string[]): readonly string[] {
@@ -111,14 +163,14 @@ function NameChip({
   readonly useName: RolePageProps["useName"];
   readonly canRevoke?: boolean;
   readonly onRevoke?: () => void;
-  readonly removeLabel?: string;
+  readonly removeLabel?: (name: string) => string;
 }): ReactNode {
-  const name = useName(did);
+  const name = useName(did) || shortName(did);
   return (
     <span className="rl-chip">
       <span>{name}</span>
       {canRevoke && onRevoke ? (
-        <button type="button" className="rl-chip-del" aria-label={removeLabel} onClick={onRevoke}>
+        <button type="button" className="rl-chip-del" aria-label={removeLabel?.(name)} onClick={onRevoke}>
           ×
         </button>
       ) : null}
@@ -127,7 +179,7 @@ function NameChip({
 }
 
 function ResidentOption({ did, useName }: { readonly did: string; readonly useName: RolePageProps["useName"] }): ReactNode {
-  const name = useName(did);
+  const name = useName(did) || shortName(did);
   return <option value={did}>{name}</option>;
 }
 
@@ -154,11 +206,14 @@ function BadgeRow({
 }): ReactNode {
   const mayIssue = Boolean(!closed && board.cohorts && canIssueBadge(badge, board.cohorts, board.me));
   const heldSet = new Set(badge.holders.map((h) => h.subject));
+  const inherited = (badge.members ?? []).filter((did) => !heldSet.has(did));
+  const inheritedPermissions = (badge.effectivePermissions ?? []).filter((name) => !badge.permissions?.includes(name));
+  const roleTitle = (slug: string) => termLabel(`badge:${slug}`, board.cohorts, t);
   const candidates = board.residents.filter((did) => !heldSet.has(did));
   const [selectedDid, setSelectedDid] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const effectiveDid = selectedDid && candidates.includes(selectedDid) ? selectedDid : (candidates[0] ?? "");
+  const effectiveDid = candidates.includes(selectedDid) ? selectedDid : "";
 
   const doGrant = async (): Promise<void> => {
     if (!effectiveDid || busy) return;
@@ -166,7 +221,8 @@ function BadgeRow({
     const res = await grantBadge({ badge: badge.slug, subject: effectiveDid, ...(note.trim() ? { note: note.trim() } : {}) });
     if (res.ok) {
       setNote("");
-      toast(t("Granted"));
+      setSelectedDid("");
+      toast(t("Member added"));
     } else {
       toast(res.error.messageKey, true);
     }
@@ -190,8 +246,8 @@ function BadgeRow({
       <div className="rl-card-head">
         <div className="rl-card-title-row">
           <h3 dir="auto">{badge.title}</h3>
-          <span className="rl-pill ok">{t("{n, plural, one {# holder} other {# holders}}", { n: badge.holders.length })}</span>
-          <Unsent pending={badge.pending} />
+          <span className="rl-pill ok">{t("{n, plural, one {# member} other {# members}}", { n: heldSet.size + inherited.length })}</span>
+          <Unsent pending={badge.pending || badge.holders.some((h) => h.pending)} />
         </div>
         {!closed && board.canManage ? (
           <button type="button" className="btn ghost sm" onClick={onEdit}>
@@ -200,30 +256,71 @@ function BadgeRow({
         ) : null}
       </div>
 
-      <p className="rl-meta">
-        {[badge.about, `${t("Issuers")}：${issuerSummary(badge.issuer, board.cohorts, t)}`].filter(Boolean).join(" · ")}
-      </p>
-
-      {badge.holders.length > 0 ? (
-        <div className="rl-chips">
-          {badge.holders.map((h) => (
-            <NameChip
-              key={h.subject}
-              did={h.subject}
-              useName={useName}
-              canRevoke={mayIssue}
-              onRevoke={() => void doRevoke(h.subject)}
-              removeLabel={t("Remove")}
-            />
-          ))}
-        </div>
-      ) : (
-        <p className="rl-empty-line">{t("Not granted to anyone yet")}</p>
-      )}
+      {badge.about ? (
+        <p className="rl-meta" dir="auto">
+          {badge.about}
+        </p>
+      ) : null}
+      <dl className="rl-details">
+        {badge.includes?.length ? (
+          <>
+            <dt>{t("Includes")}</dt>
+            <dd>{badge.includes.map(roleTitle).join(" · ")}</dd>
+          </>
+        ) : null}
+        {badge.parents?.length ? (
+          <>
+            <dt>{t("Belongs to")}</dt>
+            <dd>{badge.parents.map(roleTitle).join(" · ")}</dd>
+          </>
+        ) : null}
+        {badge.permissions?.length ? (
+          <>
+            <dt>{t("Permissions")}</dt>
+            <dd>{badge.permissions.join(" · ")}</dd>
+          </>
+        ) : null}
+        {inheritedPermissions.length ? (
+          <>
+            <dt>{t("Inherited permissions")}</dt>
+            <dd>{inheritedPermissions.join(" · ")}</dd>
+          </>
+        ) : null}
+        <dt>{t("Assigned by")}</dt>
+        <dd>{issuerSummary(badge.issuer, board.cohorts, t)}</dd>
+        {badge.holders.length ? (
+          <>
+            <dt>{t("Direct members")}</dt>
+            <dd className="rl-chips">
+              {badge.holders.map((h) => (
+                <NameChip
+                  key={h.subject}
+                  did={h.subject}
+                  useName={useName}
+                  canRevoke={mayIssue}
+                  onRevoke={() => void doRevoke(h.subject)}
+                  removeLabel={(name) => t("Remove {name}", { name })}
+                />
+              ))}
+            </dd>
+          </>
+        ) : null}
+        {inherited.length ? (
+          <>
+            <dt>{t("From included roles")}</dt>
+            <dd className="rl-chips">
+              {inherited.map((did) => (
+                <NameChip key={did} did={did} useName={useName} />
+              ))}
+            </dd>
+          </>
+        ) : null}
+      </dl>
 
       {mayIssue && candidates.length > 0 ? (
         <div className="rl-grant-bar">
           <select aria-label={t("Select resident")} value={effectiveDid} onChange={(e) => setSelectedDid(e.target.value)}>
+            <option value="">{t("Select resident")}</option>
             {candidates.map((did) => (
               <ResidentOption key={did} did={did} useName={useName} />
             ))}
@@ -237,7 +334,7 @@ function BadgeRow({
             onChange={(e) => setNote(e.target.value)}
           />
           <button type="button" className="btn sm rl-cta" disabled={busy || !effectiveDid} onClick={() => void doGrant()}>
-            {t("Grant to resident")}
+            {t("Add Member")}
           </button>
         </div>
       ) : null}
@@ -302,7 +399,7 @@ function CohortRow({
         ))}
         {spec.requireAny.length > 0 ? (
           <span className="rl-rule-pill any">
-            {`${t("ANY")}：${spec.requireAny.map((term) => termLabel(term, board.cohorts, t)).join(" / ")}`}
+            {`${t("ANY")} ${spec.requireAny.map((term) => termLabel(term, board.cohorts, t)).join(" / ")}`}
           </span>
         ) : null}
         {spec.excludeAny.map((term) => (
@@ -347,33 +444,71 @@ function BadgeEditSheet({
   readonly toast: RolePageProps["toast"];
   readonly t: T;
 }): ReactNode {
-  const initialIssuer = edit?.issuer.op === "atom" && edit.issuer.id.startsWith("badge:") ? edit.issuer.id.slice(6) : "";
+  const badges = board.cohorts?.badges ?? [];
+  const otherBadges = badges.filter((b) => b.slug !== edit?.slug);
+  const issuer = edit?.issuer ?? DEFAULT_BADGE_ISSUER;
+  const initialIssuer =
+    issuer.op === "atom" && otherBadges.some((b) => issuer.id === `badge:${b.slug}`)
+      ? issuer.id.slice(6)
+      : defaultIssuer(issuer)
+        ? ""
+        : "current-rule:";
   const [title, setTitle] = useState(edit?.title ?? "");
   const [about, setAbout] = useState(edit?.about ?? "");
   const [issuerSlug, setIssuerSlug] = useState(initialIssuer);
+  const originalIncludes = edit?.declaredIncludes ?? edit?.includes;
+  const [includes, setIncludes] = useState<readonly string[]>(originalIncludes ?? []);
+  const [permissions, setPermissions] = useState<readonly string[]>(edit?.permissions ?? []);
+  const [draft, setDraft] = useState("");
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const otherBadges = (board.cohorts?.badges ?? []).filter((b) => b.slug !== edit?.slug);
+  const children = useMemo(
+    () => badges.filter((b) => !edit || (b.slug !== edit.slug && !roleIncludesCycle(badges, edit.slug, [b.slug]))),
+    [badges, edit],
+  );
+  const childChoices = children.map((b) => ({ id: b.slug, label: b.title }));
+  for (const id of new Set(originalIncludes)) {
+    if (!childChoices.some((c) => c.id === id)) {
+      childChoices.push({ id, label: `${t("Inactive")} · ${badges.find((b) => b.slug === id)?.title ?? id}` });
+    }
+  }
+  const choices = [...new Set([...permissionNames(badges), ...permissions])];
+  const permission = normalizeRolePermission(draft);
+  const nextPermissions = permission && !permissions.includes(permission) ? [...permissions, permission] : permissions;
+  const permissionError =
+    !permission || isRolePermission(permission)
+      ? ""
+      : permission.length > MAX_ROLE_PERMISSION_LENGTH
+        ? t("Use at most {n} characters.", { n: MAX_ROLE_PERMISSION_LENGTH })
+        : t("Start with a letter or number. Use letters, numbers, spaces, periods, underscores, slashes or hyphens.");
+  const addPermission = () => {
+    if (!permission || permissionError !== "") return;
+    setPermissions(nextPermissions);
+    setDraft("");
+  };
 
   const submit = async (): Promise<void> => {
     if (busy) return;
     if (!title.trim()) {
-      setError(t("Please enter a badge title"));
+      setError(t("Enter a role name."));
       return;
     }
+    if (permissionError !== "") return;
     setBusy(true);
     setError("");
     const res = await saveBadge({
       ...(edit ? { slug: edit.slug } : {}),
       title,
-      about,
-      ...(issuerSlug ? { issuer: { op: "atom", id: `badge:${issuerSlug}` } } : {}),
+      ...(about !== edit?.about ? { about } : {}),
+      ...(!sameChoices(includes, originalIncludes) ? { includes } : {}),
+      ...(!sameChoices(nextPermissions, edit?.permissions) ? { permissions: nextPermissions } : {}),
+      ...(issuerSlug === initialIssuer ? {} : { issuer: issuerSlug ? { op: "atom", id: `badge:${issuerSlug}` } : DEFAULT_BADGE_ISSUER }),
     });
     if (res.ok) {
       onClose();
-      toast(edit ? t("Updated") : t("Badge created"));
+      toast(edit ? t("Updated") : t("Role created"));
     } else {
       setError(res.error.messageKey);
     }
@@ -400,15 +535,15 @@ function BadgeEditSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={edit ? t("Edit badge") : t("New badge")}
+      title={edit ? t("Edit Role") : t("New Role")}
       closeLabel={t("Close")}
-      {...(error ? { error } : {})}
+      {...(permissionError || error ? { error: permissionError || error } : {})}
       actions={
         <>
           {edit ? (
             confirmRemove ? (
               <button type="button" className="btn rl-danger rl-left" disabled={busy} onClick={() => void doRemove()}>
-                {t("Confirm delete")}
+                {t("Confirm Delete")}
               </button>
             ) : (
               <button type="button" className="btn ghost rl-left" disabled={busy} onClick={() => setConfirmRemove(true)}>
@@ -419,7 +554,7 @@ function BadgeEditSheet({
           <button type="button" className="btn" onClick={onClose}>
             {t("Cancel")}
           </button>
-          <button type="button" className="btn rl-cta" disabled={busy} onClick={() => void submit()}>
+          <button type="button" className="btn rl-cta" disabled={busy || permissionError !== ""} onClick={() => void submit()}>
             {edit ? t("Save") : t("Create")}
           </button>
         </>
@@ -427,37 +562,72 @@ function BadgeEditSheet({
     >
       <div className="rl-form">
         <label className="rl-field">
-          <span>{t("Badge name")}</span>
+          <span>{t("Role name")}</span>
           <input
             type="text"
             value={title}
             maxLength={ROLE_BADGE_TITLE_MAX}
             dir="auto"
-            placeholder={t("e.g., Audio Pass, Podcast Steward, Artist")}
+            placeholder={t("Podcast Host")}
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
 
         <label className="rl-field">
-          <span>{t("Purpose (optional)")}</span>
+          <span>{t("Description (optional)")}</span>
           <input
             type="text"
             value={about}
             maxLength={ROLE_BADGE_ABOUT_MAX}
             dir="auto"
-            placeholder={t("e.g., Granted after studio equipment orientation")}
+            placeholder={t("Hosts studio sessions")}
             onChange={(e) => setAbout(e.target.value)}
           />
         </label>
 
-        {otherBadges.length > 0 ? (
+        {childChoices.length > 0 ? (
+          <div className="rl-field">
+            <span>{t("Included roles")}</span>
+            <Choices options={childChoices} selected={includes} change={setIncludes} />
+          </div>
+        ) : null}
+
+        <div className="rl-field">
+          <span>{t("Permissions")}</span>
+          {choices.length ? (
+            <Choices options={choices.map((name) => ({ id: name, label: name }))} selected={permissions} change={setPermissions} />
+          ) : null}
+          <div className="rl-permission">
+            <input
+              aria-label={t("Permission name")}
+              aria-invalid={Boolean(permissionError)}
+              placeholder={t("Permission name")}
+              type="text"
+              value={draft}
+              dir="auto"
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  addPermission();
+                }
+              }}
+            />
+            <button className="btn" type="button" disabled={!permission || permissionError !== ""} onClick={addPermission}>
+              {t("Add")}
+            </button>
+          </div>
+        </div>
+
+        {otherBadges.length > 0 || initialIssuer ? (
           <label className="rl-field">
-            <span>{t("Who can issue this badge")}</span>
+            <span>{t("Who can assign this role")}</span>
             <select value={issuerSlug} onChange={(e) => setIssuerSlug(e.target.value)}>
-              <option value="">{t("Default: Coordinators & Curators")}</option>
+              {initialIssuer === "current-rule:" ? <option value={initialIssuer}>{issuerSummary(issuer, board.cohorts, t)}</option> : null}
+              <option value="">{t("Coordinators & Curators")}</option>
               {otherBadges.map((b) => (
                 <option key={b.slug} value={b.slug}>
-                  {t('Delegate to "{title}" holders', { title: b.title })}
+                  {b.title}
                 </option>
               ))}
             </select>
@@ -508,24 +678,30 @@ function CohortEditSheet({
     for (const b of board.cohorts?.badges ?? []) {
       list.push({ id: `badge:${b.slug}`, label: b.title });
     }
+    for (const permission of permissionNames(board.cohorts?.badges ?? [])) {
+      const id: CohortTermId = `permission:${permission}`;
+      list.push({ id, label: termLabel(id, board.cohorts, t) });
+    }
+    for (const id of [...initialSpec.requireAll, ...initialSpec.requireAny, ...initialSpec.excludeAny]) {
+      if ((id.startsWith("permission:") || id.startsWith("badge:")) && !list.some((term) => term.id === id)) {
+        list.push({ id, label: termLabel(id, board.cohorts, t) });
+      }
+    }
     for (const p of board.cohorts?.poaps ?? []) {
       list.push({ id: `fact:poap:${p.id}`, label: `${t("POAP")} · ${p.title}` });
     }
     for (const c of board.cohorts?.cohortList ?? []) {
       if (c.slug !== edit?.slug) {
-        list.push({ id: `cohort:${c.slug}`, label: `${t("Cohort")} · ${c.title}` });
+        list.push({ id: `cohort:${c.slug}`, label: `${t("Rule")} · ${c.title}` });
       }
     }
     return list;
-  }, [board.cohorts, edit?.slug, t]);
+  }, [board.cohorts, edit?.slug, initialSpec, t]);
 
-  const excludeChoices = useMemo(
-    () => [...termChoices, { id: "fact:spaces:cooldown" as CohortTermId, label: t("Recent no-show cooldown") }],
+  const excludeChoices = useMemo<typeof termChoices>(
+    () => [...termChoices, { id: "fact:spaces:cooldown", label: t("Recent no-show cooldown") }],
     [termChoices, t],
   );
-
-  const toggle = (list: readonly CohortTermId[], id: CohortTermId): readonly CohortTermId[] =>
-    list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
 
   const liveExpr = useMemo(
     () => compileCohortBuilderSpec({ baseGroup, requireAll, requireAny, excludeAny }),
@@ -539,11 +715,11 @@ function CohortEditSheet({
   const submit = async (): Promise<void> => {
     if (busy) return;
     if (!title.trim()) {
-      setError(t("Please enter a cohort name"));
+      setError(t("Enter a rule name."));
       return;
     }
     if (!liveExpr) {
-      setError(t("Please select at least one condition"));
+      setError(t("Choose a condition."));
       return;
     }
     setBusy(true);
@@ -556,7 +732,7 @@ function CohortEditSheet({
     });
     if (res.ok) {
       onClose();
-      toast(edit ? t("Updated") : t("Cohort created"));
+      toast(edit ? t("Updated") : t("Rule created"));
     } else {
       setError(res.error.messageKey);
     }
@@ -583,7 +759,7 @@ function CohortEditSheet({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={edit ? t("Edit cohort") : t("New cohort")}
+      title={edit ? t("Edit Rule") : t("New Rule")}
       closeLabel={t("Close")}
       {...(error ? { error } : {})}
       actions={
@@ -591,7 +767,7 @@ function CohortEditSheet({
           {edit ? (
             confirmRemove ? (
               <button type="button" className="btn rl-danger rl-left" disabled={busy} onClick={() => void doRemove()}>
-                {t("Confirm delete")}
+                {t("Confirm Delete")}
               </button>
             ) : (
               <button type="button" className="btn ghost rl-left" disabled={busy} onClick={() => setConfirmRemove(true)}>
@@ -610,13 +786,13 @@ function CohortEditSheet({
     >
       <div className="rl-form">
         <label className="rl-field">
-          <span>{t("Cohort name")}</span>
+          <span>{t("Rule name")}</span>
           <input
             type="text"
             value={title}
             maxLength={ROLE_COHORT_TITLE_MAX}
             dir="auto"
-            placeholder={t("e.g., Verified Podcasters, Active Residents")}
+            placeholder={t("Active Residents")}
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
@@ -628,14 +804,20 @@ function CohortEditSheet({
             value={about}
             maxLength={ROLE_COHORT_ABOUT_MAX}
             dir="auto"
-            placeholder={t("Reusable across Spaces, Podcast, and Events")}
+            placeholder={t("Residents with studio access")}
             onChange={(e) => setAbout(e.target.value)}
           />
         </label>
 
         <label className="rl-field">
           <span>{t("Base audience")}</span>
-          <select value={baseGroup} onChange={(e) => setBaseGroup(e.target.value as CohortBuilderSpec["baseGroup"])}>
+          <select
+            value={baseGroup}
+            onChange={(e) => {
+              const next = e.target.value;
+              if (next === "resident" || next === "member" || next === "officer" || next === "any") setBaseGroup(next);
+            }}
+          >
             <option value="resident">{t("Residents")}</option>
             <option value="member">{t("All members")}</option>
             <option value="officer">{t("Coordinators & Curators")}</option>
@@ -645,59 +827,17 @@ function CohortEditSheet({
 
         <div className="rl-field">
           <span>{t("Must match all (AND)")}</span>
-          <div className="rl-pick-grid">
-            {termChoices.map((c) => {
-              const on = requireAll.includes(c.id);
-              return (
-                <button
-                  key={`all-${c.id}`}
-                  type="button"
-                  className={on ? "rl-pick-btn on" : "rl-pick-btn"}
-                  onClick={() => setRequireAll((prev) => toggle(prev, c.id))}
-                >
-                  {c.label}
-                </button>
-              );
-            })}
-          </div>
+          <Choices options={termChoices} selected={requireAll} change={setRequireAll} />
         </div>
 
         <div className="rl-field">
           <span>{t("Match any of (OR)")}</span>
-          <div className="rl-pick-grid">
-            {termChoices.map((c) => {
-              const on = requireAny.includes(c.id);
-              return (
-                <button
-                  key={`any-${c.id}`}
-                  type="button"
-                  className={on ? "rl-pick-btn on" : "rl-pick-btn"}
-                  onClick={() => setRequireAny((prev) => toggle(prev, c.id))}
-                >
-                  {c.label}
-                </button>
-              );
-            })}
-          </div>
+          <Choices options={termChoices} selected={requireAny} change={setRequireAny} />
         </div>
 
         <div className="rl-field">
           <span>{t("Exclude (NOT)")}</span>
-          <div className="rl-pick-grid">
-            {excludeChoices.map((c) => {
-              const on = excludeAny.includes(c.id);
-              return (
-                <button
-                  key={`exc-${c.id}`}
-                  type="button"
-                  className={on ? "rl-pick-btn exc on" : "rl-pick-btn"}
-                  onClick={() => setExcludeAny((prev) => toggle(prev, c.id))}
-                >
-                  {c.label}
-                </button>
-              );
-            })}
-          </div>
+          <Choices options={excludeChoices} selected={excludeAny} change={setExcludeAny} exclude />
         </div>
 
         <div className="rl-preview-box">
@@ -756,7 +896,7 @@ function RoleWorkbench({
   const cohortList = board.cohorts?.cohortList ?? [];
 
   if (loading) {
-    return <SectionSkeleton variant="rows" rows={4} label={t("Role Groups")} />;
+    return <SectionSkeleton variant="rows" rows={4} label={t("Roles")} />;
   }
 
   if (!board.city) {
@@ -766,26 +906,36 @@ function RoleWorkbench({
   return (
     <div className={embedded ? "rl-embed" : "rl-body"}>
       <div className="rl-top">
-        <nav className="rl-tabs" aria-label={t("Role Groups")}>
-          <button type="button" className={tab === "badges" ? "rl-tab on" : "rl-tab"} onClick={() => setTab("badges")}>
-            <span>{t("Badges")}</span>
+        <nav className="rl-tabs" aria-label={t("Roles")}>
+          <button
+            type="button"
+            aria-pressed={tab === "badges"}
+            className={tab === "badges" ? "rl-tab on" : "rl-tab"}
+            onClick={() => setTab("badges")}
+          >
+            <span>{t("Roles")}</span>
             {badges.length > 0 ? <i className="rl-count">{fmt.number(badges.length)}</i> : null}
           </button>
-          <button type="button" className={tab === "cohorts" ? "rl-tab on" : "rl-tab"} onClick={() => setTab("cohorts")}>
-            <span>{t("Cohorts")}</span>
+          <button
+            type="button"
+            aria-pressed={tab === "cohorts"}
+            className={tab === "cohorts" ? "rl-tab on" : "rl-tab"}
+            onClick={() => setTab("cohorts")}
+          >
+            <span>{t("Rules")}</span>
             {cohortList.length > 0 ? <i className="rl-count">{fmt.number(cohortList.length)}</i> : null}
           </button>
         </nav>
 
-        {!closed && board.canManage ? (
+        {!closed && board.canManage && (tab === "badges" ? badges.length : cohortList.length) > 0 ? (
           <div className="rl-top-acts">
             {tab === "badges" ? (
               <button type="button" className="btn rl-cta" onClick={() => setModal({ kind: "badge" })}>
-                {t("New badge", { $ctx: "badges tab button" })}
+                {t("New Role")}
               </button>
             ) : (
               <button type="button" className="btn rl-cta" onClick={() => setModal({ kind: "cohort" })}>
-                {t("New cohort", { $ctx: "cohorts tab button" })}
+                {t("New Rule")}
               </button>
             )}
           </div>
@@ -795,14 +945,11 @@ function RoleWorkbench({
       {tab === "badges" ? (
         badges.length === 0 ? (
           <EmptyState
-            title={t("No badges yet")}
-            description={
-              board.canManage && !closed ? t("Create badges like Audio Pass or Podcast Steward for Spaces, Podcast, and Events") : undefined
-            }
+            title={t("No roles yet.")}
             action={
               board.canManage && !closed ? (
                 <button type="button" className="btn rl-cta" onClick={() => setModal({ kind: "badge" })}>
-                  {t("New badge", { $ctx: "badges tab button" })}
+                  {t("New Role")}
                 </button>
               ) : undefined
             }
@@ -827,14 +974,11 @@ function RoleWorkbench({
         )
       ) : cohortList.length === 0 ? (
         <EmptyState
-          title={t("No cohorts yet")}
-          description={
-            board.canManage && !closed ? t("Compose resident roles, badges, and POAPs with AND / OR / EXCLUDE rules") : undefined
-          }
+          title={t("No rules yet.")}
           action={
             board.canManage && !closed ? (
               <button type="button" className="btn rl-cta" onClick={() => setModal({ kind: "cohort" })}>
-                {t("New cohort", { $ctx: "cohorts tab button" })}
+                {t("New Rule")}
               </button>
             ) : undefined
           }
@@ -924,7 +1068,7 @@ export function RolePage(props: RolePageProps): ReactNode {
   } = props;
   const board = useBoard((b) => b);
   const cityReady = useCity((c) => c.loaded);
-  const title = useApps((apps) => apps.find((a) => a.name === "role")?.title ?? t("Role Groups"));
+  const title = useApps((apps) => apps.find((a) => a.name === "role")?.title ?? t("Roles"));
   const plain = <PageBar title={title} picture={<Picture art="stele" />} back={{ label: t("Back to Home"), go: () => go("/") }} />;
   const bar = renderFactorySlot("city.bar", { title, picture: { art: "stele" } }, { fallback: plain });
   const line = renderFactorySlot("city.line", {});

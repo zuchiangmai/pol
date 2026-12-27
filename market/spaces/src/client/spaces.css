@@ -756,6 +756,21 @@
   gap: 6px;
 }
 
+.sp-credentials {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sp-credentials .sp-pill-btn {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--ui-control-h);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .sp-dur-pills {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

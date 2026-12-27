@@ -228,7 +228,11 @@ function decodeSpaceRecord(record: HeldRecord, city: string): SpacesEntry | unde
   }
 }
 
-export function spacesUnit(city: string, includeEvents = true): Unit<Paths<SpacesEntry>, SpaceSlice> {
+interface SpacesRecords extends SpaceSlice {
+  readonly grants: readonly Item<BadgeGrantBody>[];
+}
+
+export function spacesUnit(city: string, includeEvents = true): Unit<Paths<SpacesEntry>, SpacesRecords> {
   return {
     key: "spaces.records",
     reads: [
@@ -245,14 +249,14 @@ export function spacesUnit(city: string, includeEvents = true): Unit<Paths<Space
         : []),
       { to: city, by: city, type: LINK_TYPE },
     ],
-    version: 4,
+    version: 5,
     init: () => EMPTY_PATHS,
     apply(state, rec, draft) {
       if (rec.header.to !== city || !isRelevant(rec.header.type, includeEvents)) return state;
       return latest(state, rec, (r) => decodeSpaceRecord(r, city), draft);
     },
     retract: retractPath,
-    view(state): SpaceSlice {
+    view(state): SpacesRecords {
       const sorted = entriesOf(state)
         .slice()
         .sort((a, b) => b.at - a.at || a.rawCid.compare(b.rawCid));
@@ -381,6 +385,7 @@ export function spacesUnit(city: string, includeEvents = true): Unit<Paths<Space
         policies,
       };
       return {
+        grants: badgeGrants,
         fold: (view: CityView, evalNow?: number, sharedCalendar?: DomainCalendarSnap) => {
           const happenings = sharedCalendar ? sharedCalendar.happenings : calendarOf(view, events);
           const resolvedPlaces = sharedCalendar ? (sharedCalendar.places ?? placesList) : placesList;

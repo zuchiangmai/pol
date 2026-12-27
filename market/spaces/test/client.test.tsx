@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
-import { cell, refusal } from "@pol/app-kit";
+import { cell, refusal, unwrapOutcome } from "@pol/app-kit";
+import { start } from "@pol/app-kit/testing";
 import { guarded } from "@pol/boot/sandbox";
 import * as locale from "@pol/locale";
 import { applyLanguages } from "@pol/locale/words";
@@ -12,6 +13,7 @@ import { Context } from "cordis";
 import { afterEach, expect, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import { spacesCommands } from "../src/commands.ts";
+import * as spaces from "../src/index.ts";
 import type { SpacesBoard, SpacesModel } from "../src/model.ts";
 
 vi.hoisted(() => {
@@ -73,6 +75,58 @@ const BOARD: SpacesBoard = {
     },
   ],
 };
+
+test("edit a space offline, choose distinct permissions and reopen without losing either setting", async ({ onTestFinished }) => {
+  await applyLanguages(["en"]);
+  root = new Context();
+  await root.use(ViewService);
+  await root.use(renderer);
+  await root.use(locale);
+  const frame = await framed(root);
+  await root.use(client);
+  const city = "did:zu:city";
+  const me = BOARD.me;
+  const device = start(spaces, { city, me, roles: ["coordinator"], residents: [me], offline: true, hangHost: true, now: DAY });
+  onTestFinished(() => device.dispose());
+  for (const key of ["artists", "crew"]) {
+    device.seed(me, {
+      type: "id/badge",
+      key,
+      to: city,
+      at: DAY - 1000,
+      body: { title: key, permissions: ["Book Studio", "Manage Studio"] },
+    });
+  }
+  await device.settle();
+  const model = device.model<SpacesModel>("spaces");
+  const { id } = await unwrapOutcome(model.commands.saveSpace.run({ name: "Studio", kind: "room", rule: "direct" }));
+  device.tick(1000);
+  await root.use(guarded({ apply: (c: Context) => void c.provide("model.spaces", model) }, "spaces"));
+  await vi.waitFor(() => expect(hasMainEntry(root, "spaces")).toBe(true));
+  frame.open("spaces");
+  const booking = () => [...document.querySelectorAll("button")].filter((btn) => btn.textContent === "Permission · Book Studio");
+  const openEditor = async () => {
+    await vi.waitFor(() => expect(frame.box.querySelector(".sp-card-edit")).not.toBeNull());
+    frame.box.querySelector<HTMLButtonElement>(".sp-card-edit")?.click();
+    await vi.waitFor(() => expect(document.querySelector(".sp-seg-switch")).not.toBeNull());
+    document.querySelector<HTMLButtonElement>(".sp-seg-switch button:last-child")?.click();
+    await vi.waitFor(() => expect(booking()).toHaveLength(1));
+    const select = document.querySelector<HTMLSelectElement>('select[id$="-steward"]');
+    if (!select) throw new Error("Missing steward choices");
+    return select;
+  };
+  const select = await openEditor();
+  expect([...select.options].map((opt) => opt.value)).toContain("badge:crew");
+  booking()[0]?.click();
+  select.value = "permission:Manage Studio";
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  await vi.waitFor(() => expect(booking()[0]?.getAttribute("aria-pressed")).toBe("true"));
+  document.querySelector<HTMLFormElement>(".sp-form")?.requestSubmit();
+  await vi.waitFor(() => expect(document.querySelector(".sp-form")).toBeNull());
+  expect(model.sources.board.getSnapshot().policies?.get(id)?.stewards).toEqual({ op: "atom", id: "permission:Manage Studio" });
+  expect((await openEditor()).value).toBe("permission:Manage Studio");
+  expect(booking()[0]?.getAttribute("aria-pressed")).toBe("true");
+});
 
 test("registers in main, says a thrown refusal in the person's words, and tears down on app unload", async () => {
   await applyLanguages(["zh-Hans"]);
