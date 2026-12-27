@@ -90,6 +90,7 @@ import {
   type PublicIndex,
   type PublicIndexIncrementalCache,
   publicRoutePreview,
+  warmPublicRecaps,
 } from "./public-preview.ts";
 import {
   type ActiveGardenSummary,
@@ -1312,6 +1313,29 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     }
     return publicIndex;
   };
+
+  const releaseArchive = ctx.http.holdReady("archive");
+  let warming = true;
+  const finishWarmup = () => {
+    if (!warming) return;
+    warming = false;
+    clearTimeout(deadline);
+    releaseArchive();
+  };
+  const deadline = setTimeout(finishWarmup, 10_000).unref();
+  ctx.effect(() => finishWarmup, "archive warmup");
+  void (async () => {
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (!warming) return;
+      const index = readPublicIndex();
+      if (index) await warmPublicRecaps(index, delivery, () => warming && index === publicIndex);
+    } catch {
+      deliveryLog.warn("Archive warmup stopped. Remaining editions will be checked on request.");
+    } finally {
+      finishWarmup();
+    }
+  })();
 
   const parseCardLinks = (raw: unknown): readonly CardLink[] => {
     if (!Array.isArray(raw)) return [];

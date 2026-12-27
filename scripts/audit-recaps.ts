@@ -182,6 +182,9 @@ if (import.meta.main) {
       } catch (err) {
         if (attempt >= 2) throw err;
         retries++;
+        const kind = path.startsWith(rasl) ? "file" : path.split("?")[0]?.endsWith(".md") ? "markdown" : "page";
+        const reason = err instanceof Error && /^HTTP \d{3}$/.test(err.message) ? err.message : err instanceof Error ? err.name : "error";
+        console.error(`Retry ${attempt + 1} (${kind}, ${reason})`);
         await wait((attempt + 1) * 500);
       }
     }

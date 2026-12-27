@@ -204,6 +204,16 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   const text = (body: string, type: string, extra: Record<string, string> = {}, status = 200) =>
     new Response(body, { status, headers: { "content-type": type, "cache-control": "no-cache", ...CORS, ...extra } });
 
+  const pendingEdition = (markdown: boolean) =>
+    text(
+      markdown
+        ? "This edition is not ready yet.\n"
+        : '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Archive</title></head><body><main><h1>Archive</h1><p>This edition is not ready yet.</p><a href="">Try Again</a></main></body></html>',
+      markdown ? "text/markdown; charset=utf-8" : "text/html; charset=utf-8",
+      { "retry-after": "10", "cache-control": "no-store", "x-robots-tag": "noindex", "x-pol-article": "1", vary: "Accept, User-Agent" },
+      409,
+    );
+
   ctx.http.mount({
     path: PREFIX,
     methods: ["GET", "HEAD"],
@@ -297,6 +307,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
             const targetPath = isExplicitMd ? markdownTargetOf(reqPath) : reqPath;
             if (!indexed || !targetPath) return problem(404, "not found");
             const mdPreview = await ctx.bail("head/preview", targetPath, articleLang ? { lang: articleLang } : undefined);
+            if (mdPreview?.articlePending) return pendingEdition(true);
             if (mdPreview?.noindex === true) return problem(404, "not found");
             if (!mdPreview && targetPath !== "/") return problem(404, "not found");
             const markdown = mdPreview
@@ -315,14 +326,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
               : undefined;
           const preview = await pendingPreview;
           const full = new URLSearchParams(rawUri?.split("?")[1]).get("full") === "1";
-          if (preview?.articlePending && !full) {
-            return text(
-              '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Archive</title></head><body><main><h1>Archive</h1><p>This edition is not ready yet.</p><a href="">Try Again</a></main></body></html>',
-              "text/html; charset=utf-8",
-              { "retry-after": "10", "cache-control": "no-store", "x-robots-tag": "noindex", "x-pol-article": "1" },
-              503,
-            );
-          }
+          if (preview?.articlePending && !full) return pendingEdition(false);
           const canonicalRedirect = previewCanonicalRedirect(rawUri, reqPath, preview?.canonicalPath);
           if (canonicalRedirect !== undefined) {
             return new Response(null, {
