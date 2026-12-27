@@ -22,7 +22,7 @@ const row = (code: string, value: number | null, daysAgo = 0): LatestRow => ({
   sourceName: "",
 });
 const text = (rows: LatestRow[]) =>
-  renderToStaticMarkup(<Today tiles={tilesOf(rows, [], "2026-12-24")} now={NOW} />).replace(/<[^>]+>/g, "|");
+  renderToStaticMarkup(<Today tiles={tilesOf(rows, [], "2026-12-24")} go={() => {}} now={NOW} />).replace(/<[^>]+>/g, "|");
 
 test("only readings that exist get a tile, always in the same order", () => {
   expect(tilesOf([], [], "2026-12-24")).toEqual([]);
@@ -38,7 +38,7 @@ test("a reading from another day says its date, and one from today says nothing"
 
 test("the figure and its usual range come from the same days", () => {
   const days = Array.from({ length: 9 }, (_, i) => ({ code: "loinc:40443-4", day: `2026-12-${16 + i}`, value: 60 + i }));
-  const html = renderToStaticMarkup(<Today tiles={tilesOf([row("loinc:40443-4", 99)], days, "2026-12-24")} now={NOW} />);
+  const html = renderToStaticMarkup(<Today tiles={tilesOf([row("loinc:40443-4", 99)], days, "2026-12-24")} go={() => {}} now={NOW} />);
   expect(html.replace(/<[^>]+>/g, "|")).toMatch(/Usually 61–66.*68/);
   expect(html).not.toContain("99");
 });

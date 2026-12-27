@@ -336,10 +336,10 @@ test("the dashboard shows the stay right after the stations, with the room's lat
   expect(late.box.querySelector(".h-hero-r")?.textContent).toContain("22.5 °C");
 });
 
-test("the first card is the stay, else the person's own sleep, else the last stay, else an invitation", () => {
+test("the Sleep Room has the first card whether staying or not, and other sleep comes after it", () => {
   const props = { view: "ready", rows: [], fresh: 0, dropped: 0, go: () => {} };
   const board = [{ key: "sleep", node: <p>Sleep card</p>, row: <p>Sleep row</p>, full: true }];
-  const roomPast = { card: <p>Past card</p>, row: <p>Past row</p> };
+  const roomPast = <p>Past card</p>;
   const home = (o: object) => renderToStaticMarkup(<Home {...({ ...props, ...o } as unknown as ComponentProps<typeof Home>)} />);
   const top = (html: string) => /<div class="h-board-top">(.*?)<\/div>/.exec(html)?.[1];
   const staying = home({ board, roomLive: <p>Room</p> });
@@ -347,13 +347,14 @@ test("the first card is the stay, else the person's own sleep, else the last sta
   expect(staying).toContain("<li><p>Sleep row</p></li>");
   expect(staying).not.toContain("Sleep card");
   const away = home({ board, roomPast });
-  expect(top(away)).toBe("<p>Sleep card</p>");
-  expect(away).toContain("<li><p>Past row</p></li>");
-  expect(away).not.toContain("Past card");
+  expect(top(away)).toBe("<p>Past card</p>");
+  expect(away.indexOf("Past card")).toBeLessThan(away.indexOf("Sleep card"));
   expect(top(home({ roomPast }))).toBe("<p>Past card</p>");
+  expect(top(home({ board }))).toContain("Spend a night in a Sleep Room");
+  expect(home({ board })).toContain("Sleep card");
   const fresh = home({ counts: null });
   expect(fresh).toContain("Spend a night in a Sleep Room");
-  expect(fresh.indexOf("Start Recording")).toBeLessThan(fresh.indexOf("Spend a night"));
+  expect(fresh.indexOf("Spend a night")).toBeLessThan(fresh.indexOf("Start Recording"));
   const waiting = home({ settled: false });
   expect(waiting).toContain("Decrypting your data");
   expect(waiting).not.toContain("h-ci-l");

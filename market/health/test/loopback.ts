@@ -1,6 +1,7 @@
 import { dispatchOnce, prepareApplied } from "../src/client/db/applied.ts";
 import type { WorkerLike } from "../src/client/db/client.ts";
 import { createHandlers, openPrepared, type PlainFiles } from "../src/client/db/handlers.ts";
+import { dumps } from "../src/client/db/ops.ts";
 import { type HandlerMap, isWire, type WorkerEvent } from "../src/client/db/rpc.ts";
 import type { Db } from "../src/client/lib/health/db/engine.ts";
 import { nodeDb } from "./sqlite.ts";
@@ -85,6 +86,7 @@ export function loopback(
       if (isWire(m) && opts.slow?.op === m.op && handlers && main) {
         const h = handlers;
         const dbs = { main, lib: opts.lib };
+        if (dumps(m.op)) reply({ evt: "long" });
         return void setTimeout(() => void dispatchOnce(h, m, dbs, (opts.now ?? Date.now)()).then(reply), opts.slow.ms);
       }
       if (isWire(m) && handlers && main) {

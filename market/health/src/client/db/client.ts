@@ -72,6 +72,7 @@ const RESTART_TICKS = 12;
 const PREPARE_TICKS = 120;
 const READ_TICKS = 20;
 const WORK_TICKS = 60;
+const LONG_TICKS = 300;
 const SILENT_OPENS = 2;
 const NO_ANSWER = "the database worker did not answer";
 
@@ -181,6 +182,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   let takeTimer: ReturnType<typeof setInterval> | undefined;
   let offVisible: (() => void) | null = null;
   let quiet = 0;
+  let long = false;
   let begun: { limit: number; give(): void } | null = null;
   let stalls = 0;
   let checkLater = false;
@@ -384,6 +386,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     worker = w;
     const fresh = checkLater || Date.now() - last < CHECK_EVERY_MS;
     quiet = 0;
+    long = false;
     return new Promise<DbStatus>((resolve) => {
       const end = (s: DbStatus) => {
         if (begun === start) begun = null;
@@ -402,7 +405,10 @@ export function createDbClient(deps: DbDeps): DbClient {
       };
       begun = start;
       w.onmessage = async ({ data }) => {
-        if (worker === w) quiet = 0;
+        if (worker === w) {
+          quiet = 0;
+          long = isEvent(data) && data.evt === "long";
+        }
         if (isReply(data)) return fromWorker(data);
         if (!isEvent(data)) return;
         if (data.evt === "loaded") {
@@ -666,7 +672,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   const watch = () => {
     if (!worker || !tabs) return;
     if (begun) {
-      if (++quiet < begun.limit) return;
+      if (++quiet < (long ? LONG_TICKS : begun.limit)) return;
       if (tabs.visible()) begun.give();
       else if (role === "leader") park();
       return;
@@ -677,7 +683,8 @@ export function createDbClient(deps: DbDeps): DbClient {
       quiet = 0;
       return;
     }
-    if (++quiet >= (specs.every((x) => x?.kind === "read") ? READ_TICKS : WORK_TICKS)) stalled();
+    const limit = long ? LONG_TICKS : specs.every((x) => x?.kind === "read") ? READ_TICKS : WORK_TICKS;
+    if (++quiet >= limit) stalled();
   };
 
   const onTick = () => {

@@ -896,6 +896,19 @@ describe("a tab whose own database stops answering", () => {
     expect(Number(w.main.all<{ n: number }>("SELECT count(*) AS n FROM chat_message")[0]?.n)).toBe(1);
   });
 
+  it("lets an export that is still working take minutes", async () => {
+    const w = world();
+    const a = w.tab();
+    w.slow({ op: "syncExport", ms: 150_000 });
+    await ready(a.db.open());
+    const out = code(a.db.rpc.syncExport({ job: { kind: "subset", uids: [], corrections: false, blobs: [] }, batchRows: 1 }));
+    await tick(149_000);
+    expect(a.spawned()).toBe(1);
+    await tick(2_000);
+    expect(await out).not.toBe("closed");
+    expect(a.spawned()).toBe(1);
+  });
+
   it("stops an export that never comes back, and leaves a long import alone", async () => {
     const w = world();
     const a = w.tab();

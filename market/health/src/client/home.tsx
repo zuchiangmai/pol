@@ -56,7 +56,7 @@ interface HomeProps {
   keepStart?: boolean;
   room?: ReactNode;
   pastKnown?: boolean;
-  roomPast?: { card: ReactNode; row: ReactNode } | null;
+  roomPast?: ReactNode;
   board?: { key: string; node: ReactNode; row?: ReactNode; full?: boolean }[] | undefined;
   risk?: ReactNode;
   rider?: Rider | null | undefined;
@@ -150,7 +150,6 @@ export function Home(p: HomeProps) {
   const slept = !!sleep?.node && (!!sleep.full || groups.some((g) => g.category === "sleep"));
   const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
   const tiles = p.rows ? tilesOf(p.rows, p.days ?? [], localToday(now)) : [];
-  const slot = slept && (!!p.roomLive || !!p.roomPast);
   const listed = groups.length > 0 || !!p.risk;
   return (
     <div className="h-page h-dash">
@@ -244,19 +243,16 @@ export function Home(p: HomeProps) {
       ) : null}
 
       {shown ? <CheckIns go={p.go} visits={visitsOf(results)} heads={tracks} award={p.award} /> : null}
-      {shown && (p.roomLive || slept || p.roomPast || !start) ? (
-        <div className="h-board-top">{p.roomLive ?? (slept ? sleep?.node : (p.roomPast?.card ?? <RoomInvite go={p.go} />))}</div>
-      ) : null}
+      {shown ? <div className="h-board-top">{p.roomLive ?? p.roomPast ?? <RoomInvite go={p.go} />}</div> : null}
       {shown && start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
-      {shown && start && !p.roomLive && !slept && !p.roomPast ? <RoomInvite go={p.go} /> : null}
-      {shown && (listed || tiles.length || unread || slot) ? (
+      {shown && (listed || tiles.length || unread || slept) ? (
         <div className="h-board-two">
           {unread}
-          {tiles.length ? <Today tiles={tiles} now={now} /> : null}
-          {listed || slot ? (
+          {slept && !p.roomLive ? sleep?.node : null}
+          {tiles.length ? <Today tiles={tiles} now={now} go={p.go} /> : null}
+          {listed || (slept && p.roomLive) ? (
             <ul className="h-rows">
               {p.roomLive && slept ? <li>{sleep?.row}</li> : null}
-              {slept && p.roomPast ? <li>{p.roomPast.row}</li> : null}
               {p.risk ? <li>{p.risk}</li> : null}
               {listed ? (
                 <>

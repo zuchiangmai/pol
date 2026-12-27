@@ -117,3 +117,8 @@ export const writes = (op: string): boolean => {
   const spec = opSpec(op);
   return !!spec && spec.kind !== "read" && !(spec.kind === "heavy" && spec.reads);
 };
+
+export function dumps(op: string): boolean {
+  const spec = opSpec(op);
+  return spec?.kind === "heavy" && !!spec.reads;
+}

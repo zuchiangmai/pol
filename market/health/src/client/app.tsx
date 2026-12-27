@@ -13,6 +13,7 @@ import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepHero } from "./board/sleep-hero.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
 import { TODAY_CODES } from "./board/today.tsx";
+import { codeIn, UsualPage } from "./board/usual-page.tsx";
 import { Chat } from "./chat/chat.tsx";
 import { localToday } from "./day.ts";
 import type { Counts } from "./db/handlers.ts";
@@ -62,7 +63,7 @@ import { Review } from "./review.tsx";
 import { isLeaving } from "./room/door.tsx";
 import { liveStayOf, useRoom, useStayList } from "./room/room-data.ts";
 import { RoomNotices } from "./room/room-entry.tsx";
-import { PastStayPage, RoomHistory, RoomPastCard, RoomPastRow } from "./room/room-history.tsx";
+import { PastStayPage, RoomHistory, RoomPastCard, RoomUnread } from "./room/room-history.tsx";
 import { RoomIntro } from "./room/room-intro.tsx";
 import { StayPage } from "./room/stay-page.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
@@ -77,7 +78,7 @@ const t = domain("health");
 type Tab = "home" | "chat" | "more";
 const CLOUD_PULL_MS = 15 * 60_000;
 const NEEDS_DB =
-  /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lab|lab\/.*|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync)$/;
+  /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lab|lab\/.*|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync|usual\/.+)$/;
 const TAB_PATH: Record<Tab, string> = { home: "health", chat: "health/chat", more: "health/more" };
 
 export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; live: Live; take: () => void }) {
@@ -446,6 +447,20 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>
     );
+  else if (sub.startsWith("usual/"))
+    page = (
+      <UsualPage
+        key={sub}
+        deps={deps}
+        code={codeIn(sub)}
+        row={rows ? (rows.find((r) => r.code === codeIn(sub)) ?? null) : undefined}
+        stamp={version}
+        on={ready}
+        failed={readFailed}
+        retry={refresh}
+        back={up}
+      />
+    );
   else if (sub === "cvd") page = <CvdPage deps={deps} back={up} go={go} stamp={version} on={ready} changed={refresh} />;
   else if (sub === "cvd/survey")
     page = (
@@ -591,9 +606,11 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             roomLive={liveStay ? <SleepHero deps={deps} room={room} trend={sleep?.summary.trend ?? null} /> : null}
             settled={room.loaded && (!!liveStay || (sleep !== undefined && (pastStays !== null || stayList.failed)))}
             roomPast={
-              !liveStay && pastStays?.[0]
-                ? { card: <RoomPastCard deps={deps} stay={pastStays[0]} go={go} />, row: <RoomPastRow stay={pastStays[0]} go={go} /> }
-                : null
+              !liveStay && pastStays?.[0] ? (
+                <RoomPastCard deps={deps} stay={pastStays[0]} go={go} />
+              ) : stayList.failed ? (
+                <RoomUnread go={go} />
+              ) : null
             }
             board={board}
             risk={heart && hasBoardCard(heart) ? <RiskRow view={heart} go={go} /> : null}

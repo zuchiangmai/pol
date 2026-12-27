@@ -44,15 +44,16 @@ export function HeroFrame({ name, open, children }: { name: string; open: () => 
   return (
     <section className="h-sky h-hero h-sl-tap" aria-labelledby={id}>
       <header>
-        <h2 id={id}>
-          <button type="button" className="h-sl-open" onClick={open}>
-            {t("Sleep Room")}
-          </button>
-        </h2>
-        <span>
-          {name}
-          <ChevronRight aria-hidden="true" />
-        </span>
+        <div>
+          <h2 id={id}>
+            <button type="button" className="h-sl-open" onClick={open}>
+              {t("Sleep Room")}
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </h2>
+          <span>{name}</span>
+        </div>
+        <RoomArt />
       </header>
       {children}
     </section>

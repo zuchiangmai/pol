@@ -232,19 +232,21 @@ export function SleepLine({
   points,
   days,
   avg,
+  band,
   label,
   show,
 }: {
   points: Array<{ day: string; value: number }>;
   days: string[];
   avg: number | null;
+  band?: { low: number; high: number } | null | undefined;
   label: string;
   show: (v: number) => string;
 }) {
   const by = new Map(points.map((p) => [p.day, p.value]));
   const vals = points.map((p) => p.value);
-  const lo = Math.min(...vals, avg ?? Number.POSITIVE_INFINITY);
-  const hi = Math.max(...vals, avg ?? Number.NEGATIVE_INFINITY);
+  const lo = Math.min(...vals, avg ?? Number.POSITIVE_INFINITY, band?.low ?? Number.POSITIVE_INFINITY);
+  const hi = Math.max(...vals, avg ?? Number.NEGATIVE_INFINITY, band?.high ?? Number.NEGATIVE_INFINITY);
   const span = hi - lo || Math.max(1, Math.abs(hi) * 0.1);
   const x = (i: number) => (days.length < 2 ? LW / 2 : (i / (days.length - 1)) * LW);
   const y = (v: number) => PAD + (1 - (v - lo) / span) * (LH - PAD * 2);
@@ -267,6 +269,7 @@ export function SleepLine({
   return (
     <div className="h-sl-chart h-sl-line" ref={box} {...handlers}>
       <svg viewBox={`0 0 ${LW} ${LH}`} preserveAspectRatio="none" role="img" aria-label={label}>
+        {band ? <rect className="h-sl-goal" x={0} y={y(band.high)} width={LW} height={Math.max(2, y(band.low) - y(band.high))} /> : null}
         {avg !== null ? <line className="h-sl-avg" x1={0} x2={LW} y1={y(avg)} y2={y(avg)} /> : null}
         <path className="h-sl-path" d={d} />
         {lone.map((day) => (

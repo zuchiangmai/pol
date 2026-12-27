@@ -1,5 +1,5 @@
 import { domain, fmt } from "@pol/locale/words";
-import { CircleAlert } from "lucide-react";
+import { AirVent, ChevronRight, CircleAlert, MoonStar, Sunrise } from "lucide-react";
 import type { ReactNode } from "react";
 import { Bar } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
@@ -47,7 +47,7 @@ function Compared({ night, trend }: { night: RoomNight; trend: Summary["trend"] 
   );
 }
 
-function NightPart({ night, told, trend }: { night: RoomNight; told: Told & { morning: boolean }; trend: Summary["trend"] }) {
+export function NightPart({ night, told, trend }: { night: RoomNight; told: Told & { morning: boolean }; trend: Summary["trend"] }) {
   const zone = zoneOfNight(night.window);
   const lead = leadOf(night, told);
   const flags = night.findings.filter((f) => !isGood(f));
@@ -156,11 +156,26 @@ export function RoomInvite({ go }: { go: (path: string) => void }) {
         <h2>
           <button type="button" className="h-sl-open" onClick={() => go("health/sleep-room")}>
             {t("Spend a night in a Sleep Room")}
+            <ChevronRight aria-hidden="true" />
           </button>
         </h2>
         <p>{t("The air and your sleep are recorded all night. Your report is ready in the morning.")}</p>
       </div>
       <RoomArt />
+      <ul>
+        <li>
+          <MoonStar aria-hidden="true" />
+          {t("Time in each sleep stage")}
+        </li>
+        <li>
+          <AirVent aria-hidden="true" />
+          {t("CO₂, temperature, humidity and PM2.5")}
+        </li>
+        <li>
+          <Sunrise aria-hidden="true" />
+          {t("What the air did to your sleep")}
+        </li>
+      </ul>
     </section>
   );
 }

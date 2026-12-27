@@ -3,6 +3,7 @@ import { type Dbs, dispatchOnce, prepareApplied } from "./db/applied.ts";
 import { type CheckGate, checkGate } from "./db/check-gate.ts";
 import { createHandlers, openPrepared, PLAIN_NAMES, type PlainFiles, quickCheck } from "./db/handlers.ts";
 import { dirOf, opfsUsable } from "./db/key.ts";
+import { dumps } from "./db/ops.ts";
 import { type LockApi, trackReservedLock } from "./db/reserved-lock.ts";
 import { type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
 import { initLibrary, markCleared, rebuildStale } from "./lib/health/db/library.ts";
@@ -87,6 +88,11 @@ const CHECK_AFTER_MS = 5_000;
 
 let gate: CheckGate | null = null;
 
+function checkNow(db: Parameters<typeof quickCheck>[0]): string[] {
+  post({ evt: "long" });
+  return quickCheck(db);
+}
+
 function damaged(bad: string[]): boolean {
   if (!bad.length) return false;
   letGo();
@@ -129,8 +135,9 @@ async function start(uid: string, hexkey: string, check: boolean) {
     const version = Number(db.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version ?? 0);
     const crashed = version > 0 && db.all("SELECT 1 FROM import WHERE status = 'running' LIMIT 1").length > 0;
     const first = version < 3 || crashed;
-    if (first && damaged(quickCheck(db))) return;
-    gate = checkGate(() => quickCheck(db), check && !first);
+    if (first && damaged(checkNow(db))) return;
+    if (first) post({ evt: "loaded" });
+    gate = checkGate(() => checkNow(db), check && !first);
     openPrepared(db);
     prepareApplied(db, Date.now());
     lap("prepare");
@@ -217,6 +224,7 @@ self.onmessage = (ev: MessageEvent) => {
       if (!handlers || !dbs) return post({ id: m.id, ok: false, code: "not_ready" });
       const bad = gate?.before(m.op) ?? [];
       if (damaged(bad)) return post({ id: m.id, ok: false, code: "not_ready" });
+      if (dumps(m.op)) post({ evt: "long" });
       const r = await dispatchOnce(handlers, m, dbs, Date.now());
       try {
         post(r, r.ok ? transfersOf(r.value) : []);
