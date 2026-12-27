@@ -15,6 +15,7 @@ export * from "./os-record.ts";
 export * from "./outbox.ts";
 export * from "./outcome.ts";
 export * from "./projection.ts";
+export * from "./recap-delivery.ts";
 export * from "./record.ts";
 export * from "./refusal.ts";
 export * from "./schema.ts";

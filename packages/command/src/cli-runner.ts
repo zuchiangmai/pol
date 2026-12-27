@@ -1327,6 +1327,22 @@ export class CliRunnerService extends Service {
     const { signal, cleanup: cleanupSignal } = createCommandSignal(options?.signal);
     const emit = createProgressEmitter(flags.json, io);
     try {
+      if ((pending.city && !commands.matchesTarget(pending.city)) || (pending.local && !commands.local)) {
+        return emitOutcome(
+          {
+            ok: false,
+            error: {
+              code: "conflict",
+              field: "city",
+              retryable: false,
+              messageKey: "The active city changed.",
+              nextStep: "Check the active city and repeat the action.",
+            },
+          },
+          flags.json,
+          io,
+        );
+      }
       if (warm) await commands.catchUp();
       const cmds = await commands.commandsOf(pending.app);
       if (!cmds) return emitOutcome(missingAppOutcome(pending.app), flags.json, io);
@@ -1354,6 +1370,7 @@ export class CliRunnerService extends Service {
             emit,
           }),
         );
+        if (didWrite) outcome = await commands.settlePublication(outcome, signal);
         outcome = cliGuidance(outcome, pending.app, cmds);
         if (flags.out !== undefined && outcome.ok) {
           outcome = writeOutcomeOutputFile(outcome, flags.out);
@@ -1472,7 +1489,7 @@ export class CliRunnerService extends Service {
             app: appName,
             command: cmdName,
             args: normalizeForJson(parsedArgs) as Record<string, unknown>,
-            ...(effectiveCity !== undefined ? { city: effectiveCity } : commands.cityDid !== "" ? { city: commands.cityDid } : {}),
+            ...(commands.targetCity ? { city: commands.targetCity } : effectiveCity ? { city: effectiveCity } : {}),
             local: commands.local,
             ...(activePass ? { passDigest: activePass.rawDigest } : {}),
             ...(flags.idempotencyKey !== undefined ? { idempotencyKey: flags.idempotencyKey } : {}),
@@ -1537,7 +1554,7 @@ export class CliRunnerService extends Service {
                 app: appName,
                 command: cmdName,
                 args: normalizeForJson(parsedArgs) as Record<string, unknown>,
-                ...(effectiveCity !== undefined ? { city: effectiveCity } : commands.cityDid !== "" ? { city: commands.cityDid } : {}),
+                ...(commands.targetCity ? { city: commands.targetCity } : effectiveCity ? { city: effectiveCity } : {}),
                 local: commands.local,
                 ...(activePass ? { passDigest: activePass.rawDigest } : {}),
                 ...(flags.idempotencyKey !== undefined ? { idempotencyKey: flags.idempotencyKey } : {}),
@@ -1560,6 +1577,7 @@ export class CliRunnerService extends Service {
             ...(activePass ? { pass: activePass } : {}),
           }),
         );
+        if (didWrite) outcome = await commands.settlePublication(outcome, signal);
         outcome = cliGuidance(outcome, appName, cmds);
         if (!outcome.ok && capturedApproval) {
           didWrite = false;

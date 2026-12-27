@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createCanvas } from "@napi-rs/canvas";
 import {
   claimCode,
   GARDEN_REVOKE_TYPE,
@@ -995,15 +996,7 @@ test("a published homepage lists events added later, in the words and selection 
 });
 
 function webpVp8x(w: number, h: number): Uint8Array {
-  const b = Buffer.alloc(30);
-  b.write("RIFF", 0);
-  b.writeUInt32LE(22, 4);
-  b.write("WEBP", 8);
-  b.write("VP8X", 12);
-  b.writeUInt32LE(10, 16);
-  b.writeUIntLE(w - 1, 24, 3);
-  b.writeUIntLE(h - 1, 27, 3);
-  return Uint8Array.from(b);
+  return Uint8Array.from(createCanvas(w, h).toBuffer("image/webp"));
 }
 
 test("public archive galleries follow visible event placements, including empty events and removals", async () => {
@@ -1514,6 +1507,8 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   const zhCid = blobCid(zhManuscriptBytes);
   blobs.push(zhManuscriptBytes);
 
+  const rawPhotoBytes = webpVp8x(800, 600);
+  const chartCid = blobCid(rawPhotoBytes).toString();
   const enManuscriptBytes = utf8(
     JSON.stringify({
       lang: "en",
@@ -1532,7 +1527,7 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
             { t: 4000, kind: "step", text: "Prime chromatin accessibility" },
             { t: 5000, kind: "step", text: "Withdraw vector before commitment loss" },
             { t: 6000, kind: "quote", text: "Age reversal and identity retention are separable.", cite: "Dr. Mira Lin" },
-            { t: 7000, kind: "figure", slide: 1, text: "Figure 1: Methylation clock trajectory across pulse cycles." },
+            { t: 7000, kind: "figure", slide: 1, cid: chartCid, text: "Figure 1: Methylation clock trajectory across pulse cycles." },
           ],
         },
       ],
@@ -1541,7 +1536,6 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   const enCid = blobCid(enManuscriptBytes);
   blobs.push(enManuscriptBytes);
 
-  const rawPhotoBytes = webpVp8x(800, 600);
   const rawPhotoCid = blobCid(rawPhotoBytes);
   blobs.push(rawPhotoBytes);
 
@@ -1774,7 +1768,8 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   expect(recapEnHtml).toContain(
     "<blockquote><p>Age reversal and identity retention are separable.</p><cite>Dr. Mira Lin</cite></blockquote>",
   );
-  expect(recapEnHtml).toContain("<figure><figcaption>Figure 1: Methylation clock trajectory across pulse cycles.</figcaption></figure>");
+  expect(recapEnHtml).toContain(`<img src="/.well-known/rasl/${chartCid}" width="800" height="600"`);
+  expect(recapEnHtml).toContain("<figcaption>Figure 1: Methylation clock trajectory across pulse cycles.</figcaption></figure>");
   expect(recapEnHtml).toContain("/events/epigenetic-reprogramming-symposium-");
   expect(recapEnHtml).toContain(`/archive/c/epigenetics-aging-${topicShortCode}`);
 
@@ -2244,6 +2239,8 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
   const zhCid = blobCid(zhManuscriptBytes);
   blobs.push(zhManuscriptBytes);
 
+  const rawPhotoBytes = webpVp8x(800, 600);
+  const chartCid = blobCid(rawPhotoBytes).toString();
   const enManuscriptBytes = utf8(
     JSON.stringify({
       lang: "en",
@@ -2262,7 +2259,7 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
             { t: 16000, kind: "step", text: "Prime chromatin accessibility" },
             { t: 17000, kind: "step", text: "Withdraw vector before commitment loss" },
             { t: 18000, kind: "quote", text: "Age reversal and identity retention are separable.", cite: "Dr. Mira Lin" },
-            { t: 19000, kind: "figure", slide: 1, text: "Figure 1: Methylation clock trajectory." },
+            { t: 19000, kind: "figure", slide: 1, cid: chartCid, text: "Figure 1: Methylation clock trajectory." },
           ],
         },
       ],
@@ -2289,7 +2286,6 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
   const essayCid = blobCid(essayBytes);
   blobs.push(essayBytes);
 
-  const rawPhotoBytes = webpVp8x(800, 600);
   const rawPhotoCid = blobCid(rawPhotoBytes);
   blobs.push(rawPhotoBytes);
 
@@ -2523,7 +2519,7 @@ test("Markdown twins, Accept content negotiation, llms.txt, <512KB llms-full.txt
     expect(md).toContain("- Preserve somatic lineage memory\n\n- Avoid teratoma formation");
     expect(md).toContain("1. Prime chromatin accessibility\n\n2. Withdraw vector before commitment loss");
     expect(md).toContain("> Age reversal and identity retention are separable.\n> — Dr. Mira Lin");
-    expect(md).toContain("![Figure 1: Methylation clock trajectory.](slide:1)");
+    expect(md).toContain(`![Figure 1: Methylation clock trajectory.](${origin}/.well-known/rasl/${chartCid})`);
     expect(md).not.toContain("[0:12]");
   }
 

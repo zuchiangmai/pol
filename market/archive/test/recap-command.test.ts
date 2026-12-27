@@ -153,6 +153,21 @@ test("archive.saveRecap exposes withInteraction metadata, validates command sche
     }),
   };
 
+  const missing = blobRef(PNG_1X2.slice(1), "image/png").ref.toString();
+  const draft = {
+    ...deliverable,
+    blobs: deliverable.blobs.map((b) => ({ ...b, cid: missing })),
+    body: deliverable.body.replace(slideFigKept.cid, missing),
+  };
+  const unavailable = await model.commands.saveRecap.run({
+    lang: "en",
+    source: JSON.stringify({ recap: source }),
+    deliverableId: draft.id,
+    deliverables: [draft],
+  });
+  expect(unavailable.ok).toBe(false);
+  expect(device.records("arc/article")).toHaveLength(0);
+  expect(device.records("arc/file")).toHaveLength(1);
   const first = await model.commands.saveRecap.run({
     lang: "en",
     source: JSON.stringify({ recap: source }),
@@ -167,6 +182,14 @@ test("archive.saveRecap exposes withInteraction metadata, validates command sche
   const expectedCode = recapBlockId(`work:${expectedWork}`).slice(0, 10);
   expect(first.data).toMatchObject({
     code: expectedCode,
+    pending: true,
+    delivery: {
+      state: "uploading",
+      total: 3,
+      images: [coverKept.cid, slideFigKept.cid],
+      waiting: [expect.stringMatching(/^baf/), coverKept.cid, slideFigKept.cid],
+      failed: [],
+    },
     href: `/archive/b/${expectedCode}?article=en`,
     created: true,
     articleCreated: true,

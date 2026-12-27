@@ -163,6 +163,7 @@ test("ZuPost bridge deduplicates paired Replay + Recap materials, preserves wire
       kind: "recap",
       deckRef: `${author}~talk-deck`,
       pages: 2,
+      photos: [{ key: "helper", ref: `${author}~talk-img-1`, cid: "cid-embedded", type: "image/png", size: 35 }],
       articles: [{ lang: "en", cid: "cid-recap-en", size: 512, at: now + 10 }],
     },
   };
@@ -220,6 +221,7 @@ test("ZuPost bridge deduplicates paired Replay + Recap materials, preserves wire
             { t: 0, text: "Key insight from the session.", marks: [[4, 11]] },
             { t: 0, kind: "figure", slide: 2, text: "Slide two diagram" },
             { t: 0, kind: "figure", photo: photo("room"), text: "" },
+            { t: 0, kind: "figure", photo: "helper", cid: "cid-embedded", alt: "Screen", text: "Diagram" },
           ],
         },
       ],
@@ -366,6 +368,7 @@ test("ZuPost bridge deduplicates paired Replay + Recap materials, preserves wire
     { kind: "paragraph", text: "Key insight from the session.", marks: [[4, 11]] },
     { kind: "image", slide: 2, caption: "Slide two diagram", assetCids: ["cid-slide-2"] },
     { kind: "image", assetCids: ["cid-room-photo"] },
+    { kind: "image", assetCids: ["cid-embedded"], caption: "Diagram" },
   ]);
   expect(recapDrafts[0]?.deckManuscripts?.en?.blocks[3]).not.toHaveProperty("caption");
 

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
@@ -75,6 +76,7 @@ import {
 } from "@pol/zu";
 import type { Context } from "cordis";
 import { buildCityFeedDocument, buildCityLlmsFullTxt, buildCityLlmsTxt, buildPublicAgentPages } from "./aeo.ts";
+import { createArticleDelivery } from "./article-delivery.ts";
 import { buildFeedPostsDocument } from "./feed-seo.ts";
 import { renderGardenOgPng } from "./og-card.ts";
 import {
@@ -1241,6 +1243,38 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     };
   };
 
+  const rendered = ctx.records.madeBlobs("archive-page-marks");
+  const pages = new Map<string, string>();
+  const delivery = createArticleDelivery(
+    readBlobBytes,
+    async (source, page) => {
+      const cid = Cid.parse(source);
+      if (cid.toString() !== source || !Number.isSafeInteger(page) || page < 1 || page > 2000) return;
+      const key = `${source}/${page}.jpg`;
+      const hit = pages.get(key);
+      if (hit && rendered.has(Cid.parse(hit))) return hit;
+      const deck = await ctx.records.openBlob(cid);
+      if (!deck) return;
+      await deck.file.close();
+      const bytes = await readFile(join(root, "recap-pages", key));
+      if (bytes.length > 8 * 1024 * 1024 || !pictureSize("image/jpeg", bytes)) return;
+      const id = rendered.put(bytes, storage.now()).toString();
+      boundedSet(pages, key, id, 4096);
+      return id;
+    },
+    async (body, photo) => {
+      if (Cid.parse(body).toString() !== body || !/^[a-f0-9]{64}$/.test(photo)) return;
+      const file = await readFile(join(root, "recap-pages", "photos", body), "utf8").catch(() => undefined);
+      if (!file) return;
+      const mapping: unknown = JSON.parse(file);
+      if (mapping && typeof mapping === "object" && Object.hasOwn(mapping, photo)) {
+        const cid: unknown = Reflect.get(mapping, photo);
+        if (typeof cid === "string") return cid;
+      }
+      return;
+    },
+    (cid) => rendered.has(cid),
+  );
   const manuscriptCache: ManuscriptCache = new Map();
   let publicIndex: PublicIndex | undefined;
   let publicIndexChainHead: string | undefined;
@@ -1906,14 +1940,18 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
 
   const publicPreview = async (path: string, lang?: string): Promise<Preview | undefined> => {
     try {
-      const idx = readPublicIndex();
-      return idx
-        ? await publicRoutePreview(path, idx, readBlobBytes, {
-            ...(lang ? { lang } : {}),
-            city: seoCityContext(idx),
-            cache: manuscriptCache,
-          })
-        : undefined;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const idx = readPublicIndex();
+        if (!idx) return;
+        const preview = await publicRoutePreview(path, idx, readBlobBytes, {
+          ...(lang ? { lang } : {}),
+          city: seoCityContext(idx),
+          cache: manuscriptCache,
+          delivery,
+        });
+        if (idx === readPublicIndex()) return preview;
+      }
+      return undefined;
     } catch {
       return undefined;
     }

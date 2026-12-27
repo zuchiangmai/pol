@@ -39,10 +39,11 @@ export function readSavedCity(dataDir: string): ResolvedCityInfo | undefined {
 }
 
 export function localCity(candidate: string, dataDir: string): ResolvedCityInfo {
-  if (!candidate) return readSavedCity(dataDir) ?? { did: "", label: "Polis" };
+  const saved = readSavedCity(dataDir);
+  if (!candidate) return saved ?? { did: "", label: "Polis" };
+  if (candidate === saved?.did) return saved;
   if (!candidate.startsWith("http://") && !candidate.startsWith("https://")) return { did: candidate, label: candidate };
   const origin = new URL(candidate).origin;
-  const saved = readSavedCity(dataDir);
   if (saved?.origin === origin) return saved;
   return cacheCityResolution(dataDir, { did: "", label: origin, origin });
 }

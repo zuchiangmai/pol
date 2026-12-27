@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
 import { join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { constants, gzip } from "node:zlib";
@@ -109,6 +110,14 @@ function precacheList(): Plugin {
         ),
       );
       await writeFile(join(out, "event-upload.html"), upload(await readFile(htmlPath, "utf8")));
+      const readerStyle = await readFile(join(import.meta.dirname, "../../packages/garden/src/client/article-reader.css"), "utf8");
+      const readerScript = stripTypeScriptTypes(
+        await readFile(join(import.meta.dirname, "../../packages/garden/src/client/article-reader.ts"), "utf8"),
+      );
+      await writeFile(
+        join(out, "article.html"),
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Archive</title><style>${readerStyle}</style></head><body><main id="reader"></main><script type="module">${readerScript}</script></body></html>`,
+      );
       if (existsSync(swPath)) {
         const rawSw = await readFile(swPath, "utf8");
         const fields = { RELEASE: stamp, BOOT_ASSETS: assets, MODULE_ASSETS: moduleDigests, MODULES: modules, LAZY: lazy };

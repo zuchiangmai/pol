@@ -10,7 +10,9 @@ import { type AddApi, AddSheet } from "../src/client/add.tsx";
 import { AttachSlidesSheet } from "../src/client/attach-slides.tsx";
 import { ArticleRead, DeckRead } from "../src/client/deck.tsx";
 import { nameOf } from "../src/client/home.tsx";
+import { articleHtml } from "../src/client/lib/edited.ts";
 import { openInZuPost } from "../src/client/lib/zupost.ts";
+import { OpeningArticle } from "../src/client/manuscript.tsx";
 import { PlazaArticle } from "../src/client/plaza-article.tsx";
 import { TranslateBar } from "../src/client/reading.tsx";
 import { SpacePage } from "../src/client/space.tsx";
@@ -341,6 +343,7 @@ const articleWith = (
     readonly article?: string;
     readonly ai?: string;
     readonly saveText?: () => void;
+    readonly readBytes?: (cid: string) => Promise<Uint8Array | undefined>;
     readonly sources?: readonly Block[];
     readonly useFile?: (cid: string, type: string) => string | undefined;
   } = {},
@@ -353,6 +356,7 @@ const articleWith = (
         openDeck: async () => STAND_IN_DECK,
         setCredits: vi.fn(async () => undefined),
         ...(extra.saveText ? { saveText: extra.saveText } : {}),
+        ...(extra.readBytes ? { readBytes: extra.readBytes } : {}),
         articleLanguage: () => extra.article ?? null,
         ...prefOf({ tr: extra.tr ?? "" }),
       }}
@@ -393,7 +397,27 @@ function illustrated(photos: readonly Block[], cover?: Block): Block {
   };
 }
 
-test("the reader uses each event photo once, keeps the original slide and omits figcaption on uncaptioned room photos", async () => {
+test("the reader uses each event photo once, keeps the original slide and omits figcaption on uncaptioned room photos", async ({
+  onTestFinished,
+}) => {
+  let reveal: (() => void) | undefined;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      readonly callback: (rows: { target: Element; isIntersecting: boolean }[]) => void;
+      constructor(callback: (rows: { target: Element; isIntersecting: boolean }[]) => void) {
+        this.callback = callback;
+      }
+      observe(el: Element) {
+        if (el.classList.contains("ar-ms-image")) reveal = () => this.callback([{ target: el, isIntersecting: true }]);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const cover = { ...photo, id: "a2".repeat(32), pic: "bafy-room", title: "The room" };
   const room = { ...photo, id: "a4".repeat(32), pic: "bafy-crowd", title: "Wide room" };
   const copy = { ...photo, id: "a3".repeat(32) };
@@ -425,6 +449,9 @@ test("the reader uses each event photo once, keeps the original slide and omits 
     useFile: (cid) => `blob:${cid}`,
   });
   await act(async () => {});
+  expect(box.querySelectorAll(".ar-ms-text figure img")).toHaveLength(2);
+  expect(box.querySelectorAll(".ar-ms-text figure[data-photo-id]")).toHaveLength(2);
+  await act(async () => reveal?.());
   const images = [...box.querySelectorAll<HTMLImageElement>(".ar-ms-text figure img")];
   expect(images.map((img) => [img.src, img.alt])).toEqual([
     ["blob:bafy-room", cover.title],
@@ -437,7 +464,7 @@ test("the reader uses each event photo once, keeps the original slide and omits 
   expect(box.querySelectorAll(".ar-ms-text .mock-slide")).toHaveLength(1);
   await act(async () => images[1]?.dispatchEvent(new Event("error")));
   expect(box.querySelectorAll(".ar-ms-text section figure img")).toHaveLength(1);
-  expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Photo 0");
+  expect(box.querySelector(".ar-ms-text")?.textContent).toContain("Photo 0");
 });
 
 test("a photo already placed in the article stays inline even if it was also selected as cover", async () => {
@@ -497,21 +524,178 @@ test.each(unavailable)("a coordinator never loads a photo that is %s, even as a 
   expect(useFile.mock.calls.some(([cid]) => cid === photo.pic)).toBe(false);
 });
 
-test.each(["missing", "unlinked", "ambiguous", "missing bytes"])(
-  "cover does not turn into a slide or broken image when %s",
-  async (reason) => {
-    const copy = { ...photo, id: "b1".repeat(32) };
-    const recap = illustrated(reason === "missing" || reason === "missing bytes" ? [photo] : [], photo);
-    const from = reason === "unlinked" ? [] : reason === "ambiguous" ? [photo.id, copy.id] : [photo.id];
-    const useFile = vi.fn((cid: string) => (cid === photo.pic && reason === "missing bytes" ? undefined : `blob:${cid}`));
-    const box = articleWith({ ...recap, from }, { sources: reason === "missing" ? [] : [photo, copy], article: "en", useFile });
+test.each(["missing", "unlinked", "ambiguous"])("cover does not turn into a slide or broken image when %s", async (reason) => {
+  const copy = { ...photo, id: "b1".repeat(32) };
+  const recap = illustrated(reason === "missing" ? [photo] : [], photo);
+  const from = reason === "unlinked" ? [] : reason === "ambiguous" ? [photo.id, copy.id] : [photo.id];
+  const useFile = vi.fn((cid: string) => `blob:${cid}`);
+  const box = articleWith({ ...recap, from }, { sources: reason === "missing" ? [] : [photo, copy], article: "en", useFile });
+  await act(async () => {});
+  expect(box.querySelectorAll(".ar-ms-text figure")).toHaveLength(1);
+  expect(box.querySelector(".ar-ms-text img")).toBeNull();
+  expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Photo 0");
+  expect(useFile.mock.calls.some(([cid]) => cid === photo.pic)).toBe(false);
+});
+
+test("an unresolved file reserves the signed dimensions and reopens the file hook after a timeout", async () => {
+  vi.useFakeTimers();
+  try {
+    const source = { ...photo, w: 1200, h: 800 };
+    let available = false;
+    const box = articleWith(illustrated([source]), {
+      sources: [source],
+      article: "en",
+      useFile: (cid) => (available && cid === source.pic ? "blob:arrived" : undefined),
+    });
     await act(async () => {});
-    expect(box.querySelectorAll(".ar-ms-text figure")).toHaveLength(1);
-    expect(box.querySelector(".ar-ms-text img")).toBeNull();
-    expect(box.querySelector(".ar-ms-text")?.textContent).not.toContain("Photo 0");
-    if (reason !== "missing bytes") expect(useFile.mock.calls.some(([cid]) => cid === photo.pic)).toBe(false);
-  },
-);
+    const frame = box.querySelector<HTMLElement>(".ar-ms-text figure[data-photo-id]");
+    expect(frame?.textContent).toContain("Photo 0");
+    expect(frame?.querySelector("img")).toBeNull();
+    expect(frame?.querySelector<HTMLElement>("[style]")?.style.aspectRatio).toBe("1200 / 800");
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    available = true;
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(frame?.querySelector("img")?.src).toBe("blob:arrived");
+    expect(frame?.dataset.lastError).toBe("source");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("linked article images load independently of their event placement, and a private or changed source removes them", async () => {
+  const { event: _, ...withoutEvent } = photo;
+  const generated = {
+    ...withoutEvent,
+    by: RECAP_BLOCK.by,
+    ref: `${RECAP_BLOCK.by}~fieldnotes-abcdef123456-img-1`,
+    inCity: false,
+    in: [],
+    pic: "bafkreiexported",
+  };
+  const figure = { t: 0, kind: "figure" as const, text: "Published chart", cid: generated.pic, photo: generated.id, w: 1600, h: 900 };
+  const article = { title: "Filed notes", sections: [{ t: 0, slide: 0, title: "Opening", paragraphs: [figure] }] };
+  const b = { ...RECAP_BLOCK, from: [generated.id], articles: new Map([["en", article]]) };
+  const useFile = vi.fn((cid: string) => (cid ? `blob:${cid}` : undefined));
+  const show = (source: Block) => (
+    <ArticleRead
+      b={b}
+      w={{ ...WORLD, blocks: new Map([b, source].map((x) => [x.id, x])) }}
+      face={{ openDeck: async () => STAND_IN_DECK, articleLanguage: () => "en", ...prefOf() }}
+      toast={vi.fn()}
+      useFile={useFile}
+      Slide={() => null}
+      t={t}
+    />
+  );
+  const box = mount(show(generated));
+  expect(box.querySelector(".ar-ms-text img")?.getAttribute("src")).toBe("blob:bafkreiexported");
+  expect(box.querySelector(".ar-ms-text img")?.getAttribute("width")).toBe("1600");
+  for (const change of [{ private: true }, { pic: "bafkreireplaced" }, { by: "did:zu:someone" }, { waiting: true }]) {
+    useFile.mockClear();
+    await act(async () => root?.render(show({ ...generated, ...change })));
+    expect(box.querySelector("figure")).toBeNull();
+    expect(useFile.mock.calls.some(([cid]) => cid === generated.pic)).toBe(false);
+  }
+});
+
+test("a signed slide image takes priority over the PDF and reconnect retries only a failed image", async () => {
+  const figure = { t: 0, kind: "figure" as const, text: "Slide", slide: 1, cid: "bafkreisignedslide", mime: "image/png", w: 1600, h: 900 };
+  const article = { title: "Field notes", sections: [{ t: 0, slide: 1, title: "Opening", paragraphs: [figure] }] };
+  const b = { ...RECAP_BLOCK, articles: new Map([["en", article]]) };
+  const openDeck = vi.fn(async () => STAND_IN_DECK);
+  let resume: (() => void) | undefined;
+  const useFile = vi.fn((cid: string) => (cid ? `blob:${cid}` : undefined));
+  const box = mount(
+    <ArticleRead
+      b={b}
+      w={WORLD}
+      face={{
+        openDeck,
+        articleLanguage: () => "en",
+        ...prefOf(),
+        onReconnect(retry) {
+          resume = retry;
+          return () => {
+            resume = undefined;
+          };
+        },
+      }}
+      toast={vi.fn()}
+      useFile={useFile}
+      Slide={() => null}
+      t={t}
+    />,
+  );
+  expect(openDeck).not.toHaveBeenCalled();
+  expect(useFile.mock.calls.map(([cid]) => cid).filter(Boolean)).toEqual([figure.cid]);
+  const img = box.querySelector("figure img");
+  if (!img) throw new Error("Missing slide");
+  expect(img?.getAttribute("src")).toBe("blob:bafkreisignedslide");
+  Object.defineProperty(img, "decode", {
+    value: async () => {
+      throw new Error("Bad image");
+    },
+  });
+  await act(async () => img?.dispatchEvent(new Event("load")));
+  expect(box.querySelector("figure")?.dataset.lastError).toBe("decode");
+  await act(async () => resume?.());
+  expect(box.querySelector("figure img")?.getAttribute("src")).toBe("blob:bafkreisignedslide");
+  expect(box.querySelector("figure")?.dataset.attempts).toBe("2");
+});
+
+test("repeated failures preserve the caption and let the reader retry only the affected picture", async () => {
+  vi.useFakeTimers();
+  try {
+    const cover = { ...photo, id: "b2".repeat(32), pic: "bafy-cover" };
+    const box = articleWith(illustrated([photo], cover), { sources: [photo, cover], article: "en", useFile: (cid) => `blob:${cid}` });
+    await act(async () => {});
+    const hero = box.querySelector("figure[data-cover] img");
+    const frame = box.querySelector<HTMLElement>("figure[data-photo-id]");
+    for (const ms of [500, 1500, 3000]) {
+      const img = frame?.querySelector("img");
+      expect(img).toBeTruthy();
+      await act(async () => img?.dispatchEvent(new Event("error")));
+      await act(async () => vi.advanceTimersByTimeAsync(ms));
+    }
+    expect(frame?.querySelector("figcaption")?.textContent).toBe("Photo 0");
+    expect(frame?.querySelector("button")?.textContent).toBe(t("Try Again"));
+    expect(frame?.dataset.attempts).toBe("3");
+    await act(async () => frame?.querySelector("button")?.click());
+    const image = frame?.querySelector("img");
+    if (!image) throw new Error("Missing retried photo");
+    expect(image?.src).toBe("blob:bafy-event-photo");
+    Object.defineProperties(image, { naturalWidth: { value: 1200 }, naturalHeight: { value: 800 }, decode: { value: async () => {} } });
+    await act(async () => image?.dispatchEvent(new Event("load")));
+    expect(frame?.dataset.state).toBe("ready");
+    expect(frame?.dataset.attempts).toBe("4");
+    expect(frame?.querySelector("button")).toBeNull();
+    expect(box.querySelector("figure[data-cover] img")).toBe(hero);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a public opening preserves the cover, source links and emphasis in the reader and export", async () => {
+  const p = {
+    t: 0,
+    text: "See the source.",
+    marks: [[8, 14] as const],
+    links: [{ start: 4, end: 14, href: "https://example.org/?a=1&b=2" }],
+  };
+  const article = { title: "Field notes", sections: [{ title: "Findings", t: 0, slide: 0, paragraphs: [p] }] };
+  const value = { lang: "en", article, cover: { cid: "bafkreiheroimage", w: 1600, h: 900 } };
+  const box = mount(<OpeningArticle value={value} blocks={new Map()} useFile={(cid) => `blob:${cid}`} t={t} />);
+  const hero = box.querySelector("figure[data-cover] img");
+  expect(hero?.getAttribute("width")).toBe("1600");
+  expect(hero?.getAttribute("height")).toBe("900");
+  expect(hero?.getAttribute("fetchpriority")).toBe("high");
+  const exported = new DOMParser().parseFromString(articleHtml("Field notes", "en", article, new Map()), "text/html");
+  for (const host of [box, exported]) {
+    expect(host.querySelector("p a")?.getAttribute("href")).toBe("https://example.org/?a=1&b=2");
+    expect(host.querySelector("p a")?.textContent).toBe("the source");
+    expect(host.querySelector("p a strong")?.textContent).toBe("source");
+  }
+});
 
 test.each([
   ["", "Original writer"],
@@ -621,6 +805,30 @@ test("ArticleRead lays the recap out as an article and downloads it as one HTML 
   expect(html).toContain("<strong>Every price</strong> says something.");
   expect(name).toBe("Markets that know things.html");
   expect(type).toBe("text/html;charset=utf-8");
+});
+
+test("downloading before scrolling embeds the cover and every eligible image without temporary URLs", async () => {
+  const cover = { ...photo, id: "b2".repeat(32), pic: "bafy-cover" };
+  const second = { ...photo, id: "c3".repeat(32), pic: "bafy-second" };
+  const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="), (c) =>
+    c.charCodeAt(0),
+  );
+  const readBytes = vi.fn(async (cid: string) => {
+    return Uint8Array.of(...bytes, cid.length);
+  });
+  const saveText = vi.fn();
+  const box = articleWith(illustrated([photo, second], cover), { sources: [cover, photo, second], article: "en", saveText, readBytes });
+  await act(async () => {});
+  expect(box.querySelectorAll("figure img")).toHaveLength(2);
+  expect(readBytes).not.toHaveBeenCalled();
+  await act(async () => box.querySelector<HTMLButtonElement>('button[aria-label="下载"]')?.click());
+  const item = [...document.body.querySelectorAll<HTMLButtonElement>(".ar-dl-item")].find((x) => x.textContent?.includes("下载回顾稿"));
+  await act(async () => item?.click());
+  await vi.waitFor(() => expect(saveText).toHaveBeenCalledOnce());
+  expect(readBytes.mock.calls.map(([cid]) => cid)).toEqual([cover.pic, photo.pic, second.pic]);
+  const [html] = saveText.mock.calls[0] ?? [];
+  expect(html).not.toContain("blob:");
+  expect(html.match(/data:image\/png;base64/g)).toHaveLength(3);
 });
 
 test("ArticleRead keeps the untitled opening and links only named or numbered chapters", async () => {

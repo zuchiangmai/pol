@@ -78,6 +78,8 @@ import {
   toHex,
   type ValueMap,
 } from "@pol/zu";
+import type { ArticleDelivery, ArticleRevision, DeliveredArticle } from "./article-delivery.ts";
+import { renderReader } from "./article-reader.ts";
 import { feedRoutePreview, feedSitemapEntries, type IndexedFeedPost } from "./feed-seo.ts";
 import {
   BCP47_LANG,
@@ -238,6 +240,7 @@ export interface PublicIndex {
   readonly resolveGardenSite?: (did: string) => GardenSiteRouteInfo | undefined;
   readonly hasBlob?: (cid: Cid) => boolean;
   readonly publicArticles?: PublicOriginalArticleCache;
+  readonly articleHistory?: ReadonlyMap<string, readonly ArticleRevision[]>;
   readonly workOrigins?: ReadonlyMap<
     string,
     {
@@ -560,7 +563,7 @@ export function applyPublicIndexRecord(cache: PublicIndexIncrementalCache, stora
   if (header.type === FEED_POST_TYPE && header.to === cache.city) {
     cache.feedPaths = latest(cache.feedPaths, rec, (r) => r);
   }
-  if ((header.type === "arc/article" || header.type === "arc/item") && body !== undefined) {
+  if (header.type === "arc/article" || (header.type === "arc/item" && body !== undefined)) {
     cache.rawWorkRevisions.push(rec);
   }
 }
@@ -616,7 +619,7 @@ export function buildPublicIndex(
         if (header.type === FEED_POST_TYPE && header.to === city) {
           feedPaths = latest(feedPaths, rec, (r) => r);
         }
-        if ((header.type === "arc/article" || header.type === "arc/item") && header.body !== null && body !== undefined) {
+        if (header.type === "arc/article" || (header.type === "arc/item" && header.body !== null && body !== undefined)) {
           rawWorkRevisions.push(rec);
         }
       }
@@ -763,7 +766,14 @@ export function buildPublicIndex(
       readonly revisionCount: number;
     }
   >();
+  const articleHistory = new Map<string, ArticleRevision[]>();
   if (rawWorkRevisions.length > 0 && allowedSignersByBlockId.size > 0) {
+    const withdrawn = new Map<string, number>();
+    for (const record of rawWorkRevisions) {
+      if (record.header.type !== DeckArticles.type || (record.body && record.body.private !== true)) continue;
+      const key = ref(record.header.by, record.header.key);
+      withdrawn.set(key, Math.max(Number(record.header.at), withdrawn.get(key) ?? 0));
+    }
     const allArticleRevs = v02.with(DeckArticles, parseHeld(rawWorkRevisions, DeckArticles, city));
     const articleRevsByBlock = new Map<string, (typeof allArticleRevs)[number][]>();
     for (const rev of allArticleRevs) {
@@ -781,6 +791,39 @@ export function buildPublicIndex(
           (normalizeArticleLang(a.body.lang) === "en" ? 0 : 1) - (normalizeArticleLang(b.body.lang) === "en" ? 0 : 1) ||
           compareCid(a.cid, b.cid),
       );
+      const block = blocks.find((b) => b.id === blockId);
+      for (const edition of block?.item.article?.articles ?? []) {
+        const at = edition.at;
+        if (!edition.by || !edition.key || !at) continue;
+        const path = ref(edition.by, edition.key);
+        const previous = revs.filter(
+          (r) =>
+            r.by === edition.by &&
+            r.key === edition.key &&
+            r.at < at &&
+            r.at > (withdrawn.get(path) ?? 0) &&
+            r.body.private !== true &&
+            r.body.lang === edition.lang,
+        );
+        if (previous.length)
+          articleHistory.set(
+            path,
+            previous.reverse().map((r) => ({
+              ref: { ...edition, cid: r.body.file, size: r.body.size, at: r.at },
+              cover: r.body.cover?.cid,
+              deck: r.body.slides?.cid,
+              pages: r.body.pages,
+              helpers: new Set(
+                (r.body.from ?? [])
+                  .filter((f) => block?.item.from?.includes(f))
+                  .flatMap((f) => {
+                    const match = /-fig-(\d+)$/.exec(f);
+                    return match ? [Number(match[1])] : [];
+                  }),
+              ),
+            })),
+          );
+      }
       const first = revs[0];
       if (!first) continue;
       const initialTitle = first.body.title?.trim() || undefined;
@@ -903,6 +946,7 @@ export function buildPublicIndex(
     resolveGardenSite,
     hasBlob,
     publicArticles,
+    articleHistory,
     workOrigins,
   };
 }
@@ -1728,6 +1772,7 @@ export async function publicRoutePreview(
     readonly lang?: string;
     readonly city?: SeoCityContext;
     readonly cache?: ManuscriptCache;
+    readonly delivery?: ArticleDelivery;
   },
 ): Promise<Preview | undefined> {
   if (path.length > 2048 || /%(?:2e|2f|5c)|\\|\/\.\.?(?:\/|$)/i.test(path)) return undefined;
@@ -1736,6 +1781,18 @@ export async function publicRoutePreview(
   if (parts.some((p) => p === undefined)) return undefined;
   const segments = parts as string[];
   const city = options?.city;
+  const delivery = options?.delivery;
+  function verified(item: ArchiveMaterialItem, current: DeckArticleRef) {
+    return delivery?.resolve({
+      current,
+      prior: current.by && current.key ? index.articleHistory?.get(ref(current.by, current.key)) : undefined,
+      pages: item.article?.pages,
+      deck: item.article?.slides?.cid,
+      cover: item.article?.cover?.cid,
+      photos: workPhotoCids(item, index),
+      slides: workSlideCids(item),
+    });
+  }
   const site = city?.site;
   const base = site ?? "";
   const cityName = city?.cityName ?? "";
@@ -2228,7 +2285,28 @@ export async function publicRoutePreview(
     );
     if (!match) return undefined;
     const ev = match.ev;
-    const mats = match.blocks.map((b) => b.item);
+    const available: BlockEntry[] = [];
+    for (const block of match.blocks) {
+      const item = block.item;
+      const edition = defaultPublicEdition(item);
+      if (!delivery || !edition || (item.workKind !== "article" && item.workKind !== "recap")) {
+        available.push(block);
+        continue;
+      }
+      const ready = await verified(item, edition);
+      if (!ready) continue;
+      available.push({
+        ...block,
+        item: {
+          ...item,
+          title: ready.manuscript.title || item.title,
+          excerpt: ready.manuscript.lead ?? "",
+          ...(item.article ? { article: { ...item.article, articles: [ready.ref] } } : {}),
+          ...(ready.cover ? { posterCid: ready.cover } : {}),
+        },
+      });
+    }
+    const mats = available.map((b) => b.item);
     let lead: string | undefined;
     for (const m of mats) {
       const firstEd = defaultPublicEdition(m) ?? m.deck?.articles[0];
@@ -2245,7 +2323,7 @@ export async function publicRoutePreview(
     const canonicalPath = `/archive/e/${recordSlug(match.id, ev.body.title, index.eventChannelCodes)}`;
     const result = await renderEventDetail(
       ev,
-      match.blocks,
+      available,
       canonicalPath,
       { name: "Archive", path: "/archive" },
       cids,
@@ -2257,7 +2335,7 @@ export async function publicRoutePreview(
       event: ev.ref,
       uploadHref: `/events/${eventSlug(ev, index.eventCodes)}/upload`,
       title: result.page.title,
-      items: match.blocks.map((b) => galleryItem(b, index.blockCodes)),
+      items: available.map((b) => galleryItem(b, index.blockCodes)),
     };
     return { ...result, page: { ...result.page, gallery } };
   }
@@ -2426,8 +2504,19 @@ export async function publicRoutePreview(
       }
     }
 
+    let release: DeliveredArticle | undefined;
     let manuscript: Manuscript | undefined;
-    if (selectedEdition) {
+    if (
+      delivery &&
+      selectedEdition &&
+      segments[0] === "archive" &&
+      (item.workKind === "recap" || (item.workKind === "article" && meta.indexed))
+    ) {
+      release = await verified(item, selectedEdition);
+      if (!release) return { page: { title: "Archive", description: "", article: false, noindex: true, articlePending: true } };
+      selectedEdition = release.ref;
+      manuscript = release.manuscript;
+    } else if (selectedEdition) {
       manuscript = await loadCachedManuscript(selectedEdition.cid, pages, readBlob, cache);
     } else if (meta.indexed && item.publication && item.fullText?.trim()) {
       manuscript = compileManuscript(item.fullText);
@@ -2435,7 +2524,7 @@ export async function publicRoutePreview(
       manuscript = await loadCachedManuscript(item.deck.articles[0].cid, pages, readBlob, cache);
     }
 
-    const isWrittenIndexed = (item.workKind === "recap" || item.workKind === "article") && meta.indexed;
+    const isWrittenIndexed = (item.workKind === "recap" || item.workKind === "article") && (meta.indexed || release !== undefined);
     const noindex = !isWrittenIndexed;
     const selector = selectedEdition?.lang === "" ? "orig" : selectedLang;
     const canonicalPath =
@@ -2465,7 +2554,11 @@ export async function publicRoutePreview(
       const linked = index.materials.find((m) => m.ref === rawRef && m.kind === "image");
       return linked ? itemImageCid(linked) : undefined;
     });
-    const cids = [itemImageCid(item), ...fromImageCids, parentEvent?.body.coverFile ? fileCid(parentEvent.body.coverFile) : undefined];
+    const cids = [
+      release?.cover ?? itemImageCid(item),
+      ...fromImageCids,
+      parentEvent?.body.coverFile ? fileCid(parentEvent.body.coverFile) : undefined,
+    ];
     let image: Picture | undefined;
     for (const cid of cids) {
       image = await loadPictureByCid(cid, readBlob);
@@ -2493,17 +2586,18 @@ export async function publicRoutePreview(
     const resolvedCredits = resolveWorkCredits({ ...active, ...(city ? { city } : {}) });
 
     const htmlParts: string[] = [renderBreadcrumbsHtml(breadcrumbs), `<h1>${escapeHtml(displayTitle)}</h1>`];
-    const leadText = (manuscript?.lead || item.excerpt || "").trim();
+    const leadText = (manuscript?.lead || (release ? "" : item.excerpt) || "").trim();
     if (leadText && leadText !== displayTitle) htmlParts.push(`<p>${escapeHtml(leadText)}</p>`);
     const bylineHtml = renderBylineHtml(resolvedCredits, active.creditText);
     if (bylineHtml) htmlParts.push(bylineHtml);
     if (parentEvent && parentEventSlug) {
       htmlParts.push(`<p>Event: <a href="/events/${escapeHtml(parentEventSlug)}">${escapeHtml(parentEvent.body.title)}</a></p>`);
     }
-    for (const tp of topics) {
+    const topicLinks = topics.map((tp) => {
       const tpSlug = recordSlug(tp.id, tp.title, index.topicChannelCodes);
-      htmlParts.push(`<p>Topic: <a href="/archive/c/${escapeHtml(tpSlug)}">${escapeHtml(tp.title)}</a></p>`);
-    }
+      return `<p>Topic: <a href="/archive/c/${escapeHtml(tpSlug)}">${escapeHtml(tp.title)}</a></p>`;
+    });
+    htmlParts.push(...topicLinks);
 
     if (noindex) {
       const pairedId = item.deck?.pairedRecapId;
@@ -2520,8 +2614,13 @@ export async function publicRoutePreview(
       }
     }
 
-    const workPhotos = workPhotoCids(item, index);
-    const workSlides = workSlideCids(item);
+    const workPhotos = release?.photos ?? workPhotoCids(item, index);
+    const workSlides = release?.slides ?? workSlideCids(item);
+    const coverSize = release?.cover ? release.images.get(release.cover) : undefined;
+    if (release?.cover && coverSize)
+      htmlParts.push(
+        `<figure><img src="/.well-known/rasl/${release.cover}" width="${coverSize.w}" height="${coverSize.h}" alt="${escapeHtml(displayTitle)}"></figure>`,
+      );
     if (manuscript && isWrittenIndexed) {
       htmlParts.push(renderManuscriptBlocksHtml(manuscript, { photoCids: workPhotos, slideCids: workSlides }));
     } else if (isWrittenIndexed && item.fullText?.trim()) {
@@ -2602,6 +2701,7 @@ export async function publicRoutePreview(
         title: displayTitle,
         url: `${base}${canonicalPath}`,
         language: selectedLang ?? "en",
+        ...(release?.cover && coverSize ? { cover: { url: `${base}/.well-known/rasl/${release.cover}`, ...coverSize } } : {}),
         ...(authorNames.length > 0 ? { author: authorNames.join(", ") } : {}),
         ...(speakerNames.length > 0 ? { speakers: speakerNames } : {}),
         ...(publishedIso ? { published: publishedIso } : {}),
@@ -2618,6 +2718,28 @@ export async function publicRoutePreview(
         title: displayTitle,
         description,
         article: isArticleOg,
+        ...(release && !meta.primaryHandle
+          ? {
+              readerHtml: renderReader({
+                release,
+                title: displayTitle,
+                byline: bylineHtml,
+                related: renderBreadcrumbsHtml(breadcrumbs) + topicLinks.slice(parentEventSlug ? 0 : 1).join(""),
+                lang: selectedLang ?? "en",
+                path: canonicalPath,
+                event:
+                  parentEvent && parentEventSlug
+                    ? {
+                        title: parentEvent.body.title,
+                        path: `/archive/e/${recordSlug(sha256Hex(parentEvent.ref), parentEvent.body.title, index.eventChannelCodes)}`,
+                      }
+                    : undefined,
+                languages: meta.editions.map((e) => ({ lang: e.lang, path: e.archivePath })),
+                photos: workPhotos,
+                slides: workSlides,
+              }),
+            }
+          : {}),
         ...(isWrittenIndexed && publishedIso ? { publishedTime: publishedIso } : {}),
         ...(isWrittenIndexed && modifiedIso ? { modifiedTime: modifiedIso } : {}),
         ...(selectedLang ? { lang: selectedLang } : {}),

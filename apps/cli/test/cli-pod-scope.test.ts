@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeHeld } from "@pol/contract/identity";
@@ -192,6 +192,47 @@ test("an offline visitor reuses only the matching origin's public city cache wit
     vi.unstubAllEnvs();
   }
 });
+
+test("the CLI reuses only an exact saved city and never gives a local write the development file target", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pol-target-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const origin = "https://a.example.org";
+  writeFileSync(join(dir, "cli-city.json"), JSON.stringify({ did: cityA, origin }));
+  const requests = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("No remote access"));
+  onTestFinished(() => {
+    requests.mockRestore();
+  });
+  for (const [city, local] of [
+    [cityA, true],
+    [cityB, false],
+  ] as const) {
+    const runtime = await startCommandRuntime({ dir, city, local, profile: "cli" });
+    try {
+      const { ctx } = runtime.app;
+      const file = await ctx.intercept("files", { write: ["image/*"] }).files.put(new Uint8Array([1]), "image/jpeg");
+      await ctx.files.flush({ timeoutMs: 100 });
+      expect(ctx.files.pending().find((entry) => entry.cid === file.cid)?.targetOrigins).toBeUndefined();
+      expect(
+        requests.mock.calls.filter(([input]) => String(input instanceof Request ? input.url : input).includes("/zu-blob/")),
+      ).toHaveLength(0);
+      expect(await runtime.flushOutbox()).toMatchObject({ flushed: false, pending: 1 });
+    } finally {
+      await runtime.dispose({ flush: false });
+    }
+  }
+  const runtime = await startCommandRuntime({ dir, city: cityA, local: false, profile: "cli" });
+  try {
+    const { ctx } = runtime.app;
+    expect(ctx.link.origin).toBe(origin);
+    expect(ctx.sync.link.origin).toBe(origin);
+    await ctx.files.flush({ timeoutMs: 100 });
+    expect(
+      requests.mock.calls.filter(([input]) => String(input instanceof Request ? input.url : input).includes("/zu-blob/")),
+    ).toHaveLength(0);
+  } finally {
+    await runtime.dispose({ flush: false });
+  }
+}, 30_000);
 
 test("a second city cannot put acknowledged records and files back on the legacy outbox", async () => {
   const { dir } = await legacyDevice();

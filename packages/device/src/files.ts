@@ -36,6 +36,7 @@ export interface FilesConfig {
   readonly uploadMs: Volatile<number>;
   readonly cacheBytes?: Volatile<number>;
   readonly publicCacheDays?: Volatile<number>;
+  readonly deliveryOrigin?: string;
 }
 
 const CACHE_BYTES = 256 * 1024 * 1024;
@@ -181,6 +182,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     uploadMs: v(i(1, 3_600_000, 300_000)),
     cacheBytes: v(i(0, 64 * 1024 * 1024 * 1024, CACHE_BYTES)),
     publicCacheDays: v(i(0, 3_650, PUBLIC_CACHE_DAYS)),
+    deliveryOrigin: s("auto"),
   });
 
   readonly [appSurface] = ["put", "read", "state", "watch"];
@@ -336,7 +338,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     await this.ensureOpen();
     await this.m.writingTasks.get(cid);
     const existing = this.m.files.get(cid);
-    const activeOrigin = this.activeLink().origin;
+    const activeOrigin = this.writeOrigin();
     if (!existing) {
       const file: StoredFile = {
         cid,
@@ -371,7 +373,13 @@ export class FileService extends Service implements AppFacing, AppFiles {
   /** How a file stands; see FileState. */
   async state(cid: string): Promise<FileState> {
     await this.ensureOpen();
-    return stateOf(this.m.files.get(rawCid(cid)?.toString() ?? cid));
+    const file = this.m.files.get(rawCid(cid)?.toString() ?? cid);
+    const origin = this.pinnedOrigin;
+    if (file && origin) {
+      if (file.sentOrigins?.includes(origin)) return "sent";
+      if (file.delivery === undefined && file.sentOrigins?.length) return "pending";
+    }
+    return stateOf(file);
   }
 
   /**
@@ -522,9 +530,10 @@ export class FileService extends Service implements AppFacing, AppFiles {
     await this.ensureOpen();
     await this.m.writingTasks.get(id);
     const existing = this.m.files.get(id);
+    const origin = queue ? this.writeOrigin() : "";
     if (existing) {
       if (queue && existing.delivery !== "pending") {
-        await this.settle(existing, "pending");
+        await this.settle(existing, "pending", undefined, origin ? [origin] : []);
         this.drain();
       }
       return "held";
@@ -536,6 +545,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       type: mime,
       usedAt: deviceClockNow(this.home),
       ...(queue ? { delivery: "pending", queued: this.stamp() } : {}),
+      ...(origin ? { targetOrigins: [origin] } : {}),
     };
     await this.db.put(file, copy);
     this.m.files.set(id, file);
@@ -549,7 +559,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   async queueAll(cids: readonly string[], targetOrigin?: string): Promise<number> {
     assertKernelFileCaller(this.ctx, "queueAll");
     await this.ensureOpen();
-    const origin = targetOrigin && targetOrigin !== "" ? targetOrigin : undefined;
+    const origin = targetOrigin || this.pinnedOrigin || undefined;
     let count = 0;
     for (const raw of cids) {
       const id = rawCid(raw)?.toString() ?? raw;
@@ -630,7 +640,18 @@ export class FileService extends Service implements AppFacing, AppFiles {
     return shownLink ?? this.rememberLink(this.home.get("link")) ?? this.home.link;
   }
 
+  private get pinnedOrigin(): string | undefined {
+    const origin = this.config.deliveryOrigin;
+    return origin === "auto" ? undefined : origin;
+  }
+
+  private writeOrigin(): string {
+    const active = this.activeLink().origin;
+    return this.pinnedOrigin === undefined || this.pinnedOrigin === active ? active : "";
+  }
+
   private linkForWrite(to: string | undefined): Context["link"] | undefined {
+    if (this.pinnedOrigin !== undefined && (!this.writeOrigin() || (to && this.home.get("places")?.shown !== to))) return undefined;
     const places = this.home.get("places");
     if (places && places.shown !== "") {
       const carrier = places.carrier(to, true);
@@ -642,6 +663,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   }
 
   private resolveOriginLink(origin: string): Context["link"] | undefined {
+    if (this.pinnedOrigin !== undefined && (!origin || origin !== this.writeOrigin())) return undefined;
     if (origin === "") return this.activeLink();
     const active = this.activeLink();
     if (active.origin === origin) return active;
@@ -656,6 +678,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   }
 
   private candidateReadLinks(): Context["link"][] {
+    if (this.pinnedOrigin !== undefined) return this.writeOrigin() ? [this.activeLink()] : [];
     const seen = new Set<string>();
     const out: Context["link"][] = [];
     const add = (link: Context["link"] | undefined): void => {
@@ -702,7 +725,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       if (!file) continue;
       if (file.delivery === "pending") {
         this.m.movedSeq += 1;
-        await this.wake(file, origin);
+        await this.wake(file, origin, origin && !file.targetOrigins?.length ? [origin] : undefined);
         woke = true;
         continue;
       }
@@ -731,7 +754,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
     if (origin === "") return false;
     if (file.sentOrigins?.includes(origin)) return false;
     if (file.delivery === "pending" && file.targetOrigins?.includes(origin)) return false;
-    return file.delivery === undefined || file.delivery === "pending";
+    return true;
   }
 
   private async recordWritten(header: Header): Promise<void> {
@@ -843,6 +866,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
       this.m.later.delete(initial.cid);
       const file = this.m.files.get(initial.cid);
       if (file?.delivery !== "pending") continue;
+      if (this.pinnedOrigin !== undefined && !file.targetOrigins?.length) continue;
       const rawTargets = file.targetOrigins && file.targetOrigins.length > 0 ? file.targetOrigins : [this.activeLink().origin];
       const sent = file.sentOrigins;
       const unsent = rawTargets.filter((origin) => origin === "" || !sent?.includes(origin));
@@ -903,6 +927,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
 
   private async sendPending(file: StoredFile, link: Context["link"]): Promise<number> {
     const origin = link.origin;
+    if (this.pinnedOrigin !== undefined && (!file.targetOrigins?.length || this.writeOrigin() !== origin)) return Number.POSITIVE_INFINITY;
     const targets = file.targetOrigins?.length ? file.targetOrigins : [this.activeLink().origin];
     if (!targets.includes(origin) || file.sentOrigins?.includes(origin)) return Number.POSITIVE_INFINITY;
     const seqBefore = this.m.movedSeq;
@@ -1284,7 +1309,7 @@ export class FileService extends Service implements AppFacing, AppFiles {
   private maybeHealStranded(file: StoredFile, bytes: Uint8Array): void {
     if (isCopy(file) || file.delivery !== undefined) return;
     const link = this.activeLink();
-    const origin = link.origin;
+    const origin = this.writeOrigin();
     if (origin === "" || link.state === "down" || !file.sentOrigins?.includes(origin)) return;
     const key = `${origin}\u0000${file.cid}`;
     if (this.m.verifiedRead.has(key)) return;

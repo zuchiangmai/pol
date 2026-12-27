@@ -68,6 +68,63 @@ afterEach(async () => {
 });
 
 describe("CLI online sync barrier, streaming progress, cross-process catch-up, and idempotency", () => {
+  test("a publication waits for the requested city, version, language and full image sequence before reporting success", async () => {
+    const dir = makeTempDir("pol-article-");
+    const page = "/archive/b/recap?article=en";
+    const target = "/archive/b/title-recap";
+    const image = (cid: string) => `<img src="/.well-known/rasl/${cid}">`;
+    const receipt = {
+      ok: true as const,
+      data: {
+        href: page,
+        lang: "en",
+        pending: true,
+        delivery: { state: "verifying", body: "approved", total: 3, images: ["cover", "slide"], waiting: [], failed: [] },
+      },
+    };
+    const requests: string[] = [];
+    let version = "older";
+    let language = "en";
+    let images = image("cover") + image("slide");
+    let redirect = target;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const req = new Request(input, init);
+      const url = new URL(req.url);
+      if (url.pathname.startsWith("/archive/")) requests.push(url.origin);
+      if (url.pathname === "/.well-known/pol-city") return Response.json({ did: CITY_DID, name: "Test City" });
+      if (url.pathname + url.search === page) return new Response(null, { status: 301, headers: { location: redirect } });
+      if (url.pathname === target && req.credentials === "omit" && req.cache === "no-store")
+        return new Response(`<article data-archive-body="${version}" lang="${language}">${images}</article>`, {
+          headers: { "content-type": "text/html" },
+        });
+      return new Response(null, { status: 404 });
+    });
+    const runtime = await startCommandRuntime({ profile: "cli", dir, city: TEST_ORIGIN, patches: [linkLayer(TEST_ORIGIN, CITY_DID)] });
+    try {
+      const commands = runtime.app.ctx.commands;
+      expect(commands.matchesTarget(`${TEST_ORIGIN}/`)).toBe(true);
+      expect(commands.matchesTarget(CITY_DID)).toBe(true);
+      expect(commands.matchesTarget("https://other.example.org/")).toBe(false);
+      const read = () => commands.settlePublication(receipt);
+      expect(await read()).toMatchObject({ data: { pending: true } });
+      version = "approved";
+      language = "zh-Hans";
+      expect(await read()).toMatchObject({ data: { pending: true } });
+      language = "en";
+      images = image("slide") + image("cover");
+      expect(await read()).toMatchObject({ data: { pending: true } });
+      images = image("cover") + image("slide");
+      redirect = `https://another.example.org${target}`;
+      expect(await read()).toMatchObject({ data: { pending: true } });
+      redirect = target;
+      expect(await read()).toMatchObject({ data: { pending: false, delivery: { state: "verified", waiting: [], failed: [] } } });
+      expect(new Set(requests)).toEqual(new Set([TEST_ORIGIN]));
+      expect(receipt.data.pending).toBe(true);
+    } finally {
+      await runtime.dispose({ flush: false });
+    }
+  }, 30_000);
+
   test("online write flushes outbox on dispose, online read settles remote records, and dead host degrades gracefully", async () => {
     const hostDir = makeTempDir("pol-cli-sync-host-");
     const writerDir = makeTempDir("pol-cli-sync-writer-");

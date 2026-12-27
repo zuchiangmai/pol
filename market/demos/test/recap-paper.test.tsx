@@ -175,6 +175,7 @@ const archived = {
   created: true,
   articleCreated: true,
   pending: false,
+  delivery: { state: "verified" as const, body: "garden", total: 1, images: [], waiting: [], failed: [] },
   sections: 2,
   lang: "zh-Hans",
 };
@@ -315,6 +316,47 @@ test("only the story offers public addition, confirms its language, submits once
     expect(paper.go).toHaveBeenLastCalledWith("/post/recap/garden");
   } finally {
     paper.close();
+  }
+});
+
+test("a saved Recap opens publicly only after the current body and every image appear on the guest page", async () => {
+  const result = {
+    ...archived,
+    pending: true,
+    lang: "en",
+    href: "/archive/b/garden?article=en",
+    delivery: { state: "uploading" as const, body: "new", images: ["cover", "photo"], total: 3, waiting: ["photo"], failed: [] },
+  };
+  const archiveRecap = vi.fn<ArchiveRecap>().mockResolvedValue({ ok: true, data: result });
+  const read = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(
+      new Response('<article data-archive-body="old" lang="en"></article>', { headers: { "content-type": "text/html" } }),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        '<article data-archive-body="new" lang="en"><img src="/.well-known/rasl/cover"><img src="/.well-known/rasl/photo"></article>',
+        { headers: { "content-type": "text/html" } },
+      ),
+    );
+  const paper = open([story, manuscript], true, { archiveRecap, source: recorded });
+  try {
+    paper.select(story.id);
+    paper.button("Add to Archive")?.click();
+    await vi.waitFor(() => expect(action("Publish")).not.toBeNull());
+    action("Publish")?.click();
+    await vi.waitFor(() => expect(paper.button("View on this device")).toBeDefined());
+    expect(paper.button("Open Archive")).toBeUndefined();
+    expect(paper.box.textContent).toContain("Syncing… · 2/3");
+    expect(read).toHaveBeenCalledWith(
+      result.href,
+      expect.objectContaining({ mode: "same-origin", cache: "no-store", credentials: "omit" }),
+    );
+    await vi.waitFor(() => expect(paper.button("Open Archive")).toBeDefined(), { timeout: 3000 });
+    expect(archiveRecap).toHaveBeenCalledTimes(1);
+  } finally {
+    paper.close();
+    read.mockRestore();
   }
 });
 

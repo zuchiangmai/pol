@@ -1,4 +1,12 @@
-import { CreatorCredits, type DeckArticleContent, type DeckArticleRef, type DeckSlideFile, recapBlockId, ref } from "@pol/app-kit";
+import {
+  CreatorCredits,
+  type DeckArticleContent,
+  type DeckArticleRef,
+  type DeckSlideFile,
+  publishedImageCid,
+  recapBlockId,
+  ref,
+} from "@pol/app-kit";
 import { lang } from "@pol/locale/words";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readPostDeckArticle } from "../article.ts";
@@ -1343,10 +1351,18 @@ function mapManuscript(
 ): CityManuscript {
   const assets = new Map<string, CityAssetSummary>();
   const blocks: CityArticleBlock[] = [];
+  const approved = new Map(photos);
+  for (const photo of item.article?.photos ?? []) {
+    if (!photo.type.startsWith("image/")) continue;
+    const asset = buildArchiveAssetSummary(photo.cid, photo.type, photo.name || item.title, photo.size, photo.ref ?? item.ref);
+    for (const key of [photo.key, photo.cid, photo.ref]) if (key) approved.set(key, asset);
+  }
+  const photoCids = new Map([...approved].map(([key, photo]) => [key, photo.cid]));
+  const slideCids = new Map([...(slideImages ?? [])].map(([key, slide]) => [key, slide.cid]));
   const articleCover = item.article?.cover?.cid && item.article.cover.type.startsWith("image/") ? item.article.cover : undefined;
   const coverCid = articleCover?.cid ?? item.posterCid;
   const itemFrom = item.from ?? item.article?.from;
-  const photoHit = coverCid ? photos?.get(coverCid) : undefined;
+  const photoHit = coverCid ? approved.get(coverCid) : undefined;
   const authorizedPhoto =
     photoHit && (articleCover !== undefined || !itemFrom || (photoHit.fromRef !== undefined && itemFrom.includes(photoHit.fromRef)))
       ? photoHit
@@ -1368,8 +1384,12 @@ function mapManuscript(
       if (p.kind === "figure") {
         const cleanCaption = p.text.trim();
         const alt = p.alt?.trim() || cleanCaption;
+        const cid = publishedImageCid(p, photoCids, slideCids);
+        const named = p.photo ? approved.get(p.photo) : undefined;
+        const matched = cid ? (approved.get(cid) ?? (named?.cid === cid ? named : undefined)) : undefined;
         if (p.slide) {
-          const slideAsset = slideImages?.get(p.slide);
+          const stored = slideImages?.get(p.slide);
+          const slideAsset = matched ?? (stored?.cid === cid ? stored : undefined);
           if (slideAsset && !assets.has(slideAsset.cid)) assets.set(slideAsset.cid, alt ? { ...slideAsset, alt } : slideAsset);
           blocks.push({
             kind: "image",
@@ -1378,7 +1398,7 @@ function mapManuscript(
             ...(cleanCaption ? { caption: cleanCaption } : {}),
           });
         } else {
-          const photo = p.photo && photos?.get(p.photo);
+          const photo = matched;
           if (photo && !assets.has(photo.cid)) assets.set(photo.cid, alt ? { ...photo, alt } : photo);
           blocks.push({
             kind: "image",

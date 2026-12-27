@@ -83,3 +83,33 @@ test("a missing Markdown file does not disprove a public page advertised by the 
   document.head.append(Object.assign(document.createElement("link"), { rel: "alternate", type: "text/markdown", href: `${page.href}.md` }));
   await expect(readPublicArticle(slug, null, signal)).rejects.toThrow();
 });
+
+test("keeps images before the first named section out of the lead", async () => {
+  history.replaceState(null, "", path);
+  const original = await markdown(page.href, "en").text();
+  const text = original.replace("## Arrival", "![Opening](/.well-known/rasl/bafkreipublishedimage)\n\n## Arrival");
+  vi.stubGlobal("fetch", async () => new Response(text, { headers: { "content-type": "text/markdown" } }));
+  const result = await readPublicArticle(slug, null, signal);
+  expect(result?.article.lead).toBe("Lead.");
+  expect(result?.article.sections[0]?.paragraphs[0]).toMatchObject({ kind: "figure", cid: "bafkreipublishedimage" });
+  expect(result?.article.sections[1]?.title).toBe("Arrival");
+});
+
+test("the published cover must belong to the same origin and must not duplicate an inline image", async () => {
+  history.replaceState(null, "", path);
+  const file = "bafkreipublishedcover";
+  const original = await markdown(page.href, "en").text();
+  const read = async (cover: string, paragraph = "") => {
+    const text = original.replace('language: "en"', `language: "en"\ncover: "${cover}"\ncoverWidth: 1600\ncoverHeight: 900`);
+    vi.stubGlobal("fetch", async () => new Response(text + paragraph, { headers: { "content-type": "text/markdown" } }));
+    return (await readPublicArticle(slug, null, signal))?.cover;
+  };
+  const src = `/.well-known/rasl/${file}`;
+  for (const href of [src, location.origin + src]) {
+    expect(await read(href)).toEqual({ cid: file, w: 1600, h: 900 });
+  }
+  for (const href of [`https://elsewhere.invalid${src}`, "/private/cover", `${src}?q=1`, "/.well-known/rasl/not-a-cid"]) {
+    expect(await read(href)).toBeUndefined();
+  }
+  expect(await read(src, `\n\n![Picture](${src})`)).toBeUndefined();
+});

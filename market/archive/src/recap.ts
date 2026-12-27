@@ -10,6 +10,8 @@ import {
   archiveCreatorKey,
   archiveCreditsOf,
   archiveCreditUpdates,
+  articleDelivery,
+  articleImages,
   type CityView,
   CREATOR_ROLE_LABELS,
   type Creator,
@@ -22,6 +24,7 @@ import {
   DeckArticles,
   type DeckMaterial,
   DeckMaterials,
+  deliveryProgress,
   detectArticleLang,
   domainCalendarOf,
   eventCredits,
@@ -54,6 +57,7 @@ import {
   recapArticles,
   recapBlockId,
   recapBoldHtml,
+  recapLinks,
   recapSource,
   recapSpeakerCredits,
   resolveRecapCredits,
@@ -151,6 +155,7 @@ export const savedRecapResult = s.object({
   href: s.text(512),
   created: s.boolean(),
   pending: s.boolean(),
+  delivery: articleDelivery,
   articleCreated: s.boolean(),
   lang: s.text(35),
   sections: s.int(),
@@ -187,6 +192,10 @@ export const adoptArchiveDeliverableArgs = s.object({
 export const adoptedArchiveDeliverable = s.object({
   keys: s.array(s.text(200), 40),
   standalone: s.boolean(),
+  delivery: s.optional(articleDelivery),
+  lang: s.optional(s.text(35)),
+  href: s.optional(s.text(512)),
+  pending: s.optional(s.boolean()),
 });
 
 export type AdoptArchiveDeliverableInput = Infer<typeof adoptArchiveDeliverableArgs>;
@@ -274,7 +283,6 @@ interface CompiledRecap {
   readonly slides?: string;
   readonly cover?: string;
   readonly manuscript: Manuscript;
-  readonly photos: readonly { readonly id: string; readonly cid: string }[];
   readonly promotedSlides: readonly PromotedSlideFigure[];
 }
 
@@ -293,7 +301,6 @@ function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang:
   )
     return;
   const sections: Section[] = [];
-  const photos = new Map<string, string>();
   const promotedBySlide = new Map<number, PromotedSlideFigure>();
   let cover: string | undefined;
   let lead = story.lead?.trim().replace(/\s+/gu, " ");
@@ -303,7 +310,7 @@ function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang:
   const isSourceUrl = (value: string | undefined) => /^https?:\/\/\S+$/iu.test(value?.trim() ?? "");
   for (const [index, block] of story.blocks.entries()) {
     if (block.kind === "divider") continue;
-    const inline = normalizeManuscriptInline(block.text ?? "", block.marks);
+    const inline = normalizeManuscriptInline(block.text ?? "", block.marks, block.links);
     const text = inline.text;
     if (text && text.length > 4000) return;
     const stamp = block.timeLabel !== undefined ? timestamp(block.timeLabel) : undefined;
@@ -319,16 +326,14 @@ function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang:
     if (block.slide !== undefined && (block.slide < 1 || block.slide > Math.max(2000, source.slideCount ?? 2000))) return;
     if (block.kind === "image" && !picture && promotedSlide === undefined) return;
     if (picture?.slide && (!slides || picture.ref !== slides)) return;
-    if (picture && !picture.slide) {
-      photos.set(recapBlockId(picture.ref), picture.cid);
-      if (block.cover) {
-        cover = picture.ref;
-        continue;
-      }
+    if (block.cover && picture && !picture.slide) {
+      cover = picture.ref;
+      continue;
     }
     if (
       !lead &&
       !inline.marks &&
+      !inline.links &&
       block.kind === "paragraph" &&
       text &&
       !isSourceUrl(text) &&
@@ -373,24 +378,25 @@ function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang:
       if (!section.slide && slideNum) section.slide = slideNum;
       const caption = slideNum ? (block.caption?.trim().replace(/\s+/gu, " ") ?? "") : "";
       if (slideNum) {
-        if (promotedSlide !== undefined && block.cid && !promotedBySlide.has(slideNum)) {
-          const matchedBlob = blobByCid.get(block.cid);
-          if (matchedBlob) {
-            promotedBySlide.set(slideNum, {
-              slide: slideNum,
-              cid: block.cid,
-              mime: matchedBlob.mime,
-              size: Number(matchedBlob.size ?? block.size ?? 0),
-              caption,
-            });
-          }
-        }
+        const image = picture ?? (block.cid ? blobByCid.get(block.cid) : undefined);
+        const previous = promotedBySlide.get(slideNum);
+        if (!image || (previous && previous.cid !== image.cid)) return;
+        if (!previous)
+          promotedBySlide.set(slideNum, {
+            slide: slideNum,
+            cid: image.cid,
+            mime: image.mime,
+            size: Number(image.size ?? block.size ?? 0),
+            caption,
+          });
         section.paragraphs.push({
           kind: "figure",
           text: caption,
           ...(block.alt ? { alt: block.alt } : {}),
           t: time,
           slide: slideNum,
+          cid: image.cid,
+          mime: image.mime,
         });
       } else if (picture) {
         section.paragraphs.push({
@@ -399,6 +405,8 @@ function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang:
           ...(block.alt ? { alt: block.alt } : {}),
           t: time,
           photo: recapBlockId(picture.ref),
+          cid: picture.cid,
+          mime: picture.mime,
         });
       }
     } else if (text) {
@@ -430,12 +438,10 @@ function compileRecapArticle(source: RecapSource, story: RecapArticleItem, lang:
         ...sec,
         paragraphs: sec.paragraphs.map((para, j) => {
           const original = sections[i]?.paragraphs[j];
-          if (original?.marks) return original;
-          return para.kind === "figure" && original?.kind === "figure" && original.alt ? { ...para, alt: original.alt } : para;
+          return original?.marks || original?.links || original?.kind === "figure" ? original : para;
         }),
       })),
     },
-    photos: [...photos].map(([id, cid]) => ({ id, cid })),
     promotedSlides: [...promotedBySlide.values()].sort((a, b) => a.slide - b.slide),
   };
 }
@@ -481,6 +487,61 @@ export function buildRecapCreators(opts: {
   return CreatorList.is(resolved.creator) ? resolved.creator : [];
 }
 
+async function keepRecapImage(files: AppServices["files"] | undefined, cid: string, size: number) {
+  if (!files) return;
+  const bytes = await files.read(cid).catch(() => undefined);
+  const dims = bytes && probeImageMeta(bytes);
+  if (!bytes || !dims || (size > 0 && size !== bytes.length) || blobRef(bytes, dims.type).ref.toString() !== cid) return;
+  const kept = await files.put(bytes, dims.type).catch(() => undefined);
+  if (!kept || kept.cid !== cid || kept.ref.ref.toString() !== cid || kept.size !== bytes.length) return;
+  return { cid, type: dims.type, size: kept.size, blob: kept.ref, w: dims.w, h: dims.h };
+}
+
+async function prepareRecapImages(
+  compiled: CompiledRecap,
+  files: AppServices["files"] | undefined,
+  work: string,
+  source: RecapSource,
+  existingFiles: readonly Item<FileMaterial>[],
+) {
+  const coverInput = source.pictures.find((p) => p.ref === compiled.cover);
+  if (compiled.cover && !coverInput) return;
+  const images = new Map<string, NonNullable<DeckArticle["cover"]>>();
+  for (const cid of new Set(articleImages(compiled.manuscript, coverInput?.cid))) {
+    const picture = source.pictures.find((p) => p.cid === cid);
+    const input = picture ?? compiled.promotedSlides.find((s) => s.cid === cid);
+    if (!files || !input) return;
+    const original = picture && !picture.slide && existingFiles.find((f) => `${f.by}~${f.key}` === picture.ref);
+    if (original && (original.body.private || original.body.file.cid !== cid)) return;
+    const image = await keepRecapImage(files, cid, input.size);
+    if (!image) return;
+    images.set(cid, image);
+  }
+  const figures = [];
+  for (const fig of compiled.promotedSlides) {
+    const image = images.get(fig.cid);
+    if (!image) return;
+    const { w, h, ...file } = image;
+    const keyBase = `${work}-fig-${fig.slide}`;
+    const occupied = existingFiles.some((f) => f.key === keyBase && (f.body.private || f.body.file.cid !== image.cid));
+    const key = occupied ? `${work}-${recapBlockId(image.cid).slice(0, 16)}-fig-${fig.slide}` : keyBase;
+    const body: FileMaterial = { kind: "image", title: (fig.caption || compiled.manuscript.title || "Figure").slice(0, 120), w, h, file };
+    if (!FileMaterials.fits(body)) return;
+    figures.push({ key, body });
+  }
+  const manuscript: Manuscript = {
+    ...compiled.manuscript,
+    sections: compiled.manuscript.sections.map((s) => ({
+      ...s,
+      paragraphs: s.paragraphs.map((p) => {
+        const image = p.cid && images.get(p.cid);
+        return image ? { ...p, w: image.w, h: image.h, mime: image.type } : p;
+      }),
+    })),
+  };
+  return { manuscript, figures, cover: coverInput && images.get(coverInput.cid) };
+}
+
 async function resolveCompiledRecapMetadata(opts: {
   readonly source: RecapSource;
   readonly compiled: CompiledRecap;
@@ -494,6 +555,8 @@ async function resolveCompiledRecapMetadata(opts: {
   readonly city: CityView;
 }) {
   const { source, compiled, matchedSlideCount, decks, existingFiles, happening, files, city } = opts;
+  if (compiled.slides && [...decks, ...existingFiles].some((item) => `${item.by}~${item.key}` === compiled.slides && item.body.private))
+    return;
   const publicDecks = decks.filter((d) => d.body.private !== true);
   const matchedDeck =
     (compiled.slides ? publicDecks.find((d) => `${d.by}~${d.key}` === compiled.slides) : undefined) ??
@@ -535,40 +598,6 @@ async function resolveCompiledRecapMetadata(opts: {
   const rawPages = Math.max(matchedSlideCount ?? 0, source.slideCount ?? 0, matchedDeck?.body.pages ?? 0, maxReferencedSlide);
   const resolvedPages = hasSlides && rawPages > 0 ? Math.min(rawPages, 2000) : undefined;
 
-  let resolvedCover: DeckArticle["cover"];
-  if (compiled.cover) {
-    const coverFile = publicFiles.find((f) => `${f.by}~${f.key}` === compiled.cover);
-    const coverPic = source.pictures.find((p) => p.ref === compiled.cover);
-    if (coverFile && (coverFile.body.w ?? 0) > 0 && (coverFile.body.h ?? 0) > 0) {
-      resolvedCover = {
-        cid: coverFile.body.file.cid,
-        type: coverFile.body.file.type,
-        size: coverFile.body.file.size,
-        w: coverFile.body.w ?? 0,
-        h: coverFile.body.h ?? 0,
-        ...(coverFile.body.file.blob ? { blob: coverFile.body.file.blob } : {}),
-      };
-    } else {
-      const cid = coverFile?.body.file.cid ?? coverPic?.cid;
-      const mime = coverFile?.body.file.type ?? coverPic?.mime;
-      const size = coverFile?.body.file.size ?? coverPic?.size;
-      if (cid && mime?.startsWith("image/") && size && size > 0 && files) {
-        const bytes = await files.read(cid).catch(() => undefined);
-        const dims = bytes && probeImageMeta(bytes);
-        if (bytes && dims) {
-          resolvedCover = {
-            cid,
-            type: mime,
-            size,
-            w: dims.w,
-            h: dims.h,
-            blob: blobRef(bytes, mime),
-          };
-        }
-      }
-    }
-  }
-
   const creator = buildRecapCreators({
     view: city,
     event: happening,
@@ -577,7 +606,17 @@ async function resolveCompiledRecapMetadata(opts: {
   });
 
   const work = `recap-${recapBlockId(`${source.event}\0${compiled.recording}`).slice(0, 32)}`;
-  return { work, resolvedSlides, resolvedPages, resolvedCover, creator };
+  const prepared = await prepareRecapImages(compiled, files, work, source, existingFiles);
+  if (!prepared) return;
+  return {
+    work,
+    resolvedSlides,
+    resolvedPages,
+    resolvedCover: prepared.cover,
+    creator,
+    manuscript: prepared.manuscript,
+    figures: prepared.figures,
+  };
 }
 
 export async function saveArchiveRecap(ctx: ArchiveDeliverableCtx, input: SaveRecapInput): Promise<ActionOutcome<SaveRecapResult>> {
@@ -637,7 +676,7 @@ export async function saveArchiveRecap(ctx: ArchiveDeliverableCtx, input: SaveRe
   ]);
 
   const explicitSpeakers = input.speakers ?? extractDeliverableSpeakers(parsedSelected);
-  const { work, resolvedSlides, resolvedPages, resolvedCover, creator } = await resolveCompiledRecapMetadata({
+  const prepared = await resolveCompiledRecapMetadata({
     source,
     compiled,
     matchedSlideCount: matched.slideCount,
@@ -650,43 +689,24 @@ export async function saveArchiveRecap(ctx: ArchiveDeliverableCtx, input: SaveRe
     city: cityView,
   });
 
+  if (!prepared)
+    return { ok: false, error: { code: "invalid", retryable: true, messageKey: "Refresh the event materials before adding this Recap." } };
+  const { work, resolvedSlides, resolvedPages, resolvedCover, creator, manuscript, figures } = prepared;
   const key = `${work}:${lang}`;
   const existing = existingArticles.find((a) => a.key === key);
-  const payload = utf8(
-    JSON.stringify({
-      lang,
-      ...compiled.manuscript,
-    }),
-  );
-  const kept = await ctx.files.put(payload, "application/json").catch(() => undefined);
+  const fromList = [...new Set([...source.from, ...figures.map((fig) => `${me}~${fig.key}`)])];
+  if (fromList.length > 60) return invalidPublicationOutcome();
+  const kept = await storeArticleJson(ctx.files, lang, manuscript);
   if (!kept) return reviewWriteOutcome();
 
-  const promotedFigureWrites: { readonly key: string; readonly body: Parameters<typeof FileMaterials.put>[1]["body"] }[] = [];
-  const promotedFromRefs: string[] = [];
-  for (const fig of compiled.promotedSlides) {
-    const bytes = await ctx.files.read(fig.cid).catch(() => undefined);
-    if (!bytes || bytes.byteLength === 0) continue;
-    const dims = probeImageMeta(bytes);
-    const figKey = `${work}-fig-${fig.slide}`;
-    const figBody: Parameters<typeof FileMaterials.put>[1]["body"] = {
-      kind: "image",
-      title: (fig.caption || effectiveTitle).slice(0, 120),
-      ...(dims ? { w: dims.w, h: dims.h } : {}),
-      file: {
-        cid: fig.cid,
-        type: fig.mime,
-        size: bytes.byteLength,
-        blob: blobRef(bytes, fig.mime),
-      },
-    };
-    if (!FileMaterials.fits(figBody)) continue;
-    promotedFigureWrites.push({ key: figKey, body: figBody });
-    promotedFromRefs.push(`${me}~${figKey}`);
-  }
-
-  const fromList = [...new Set([...source.from, ...promotedFromRefs])].slice(0, 60);
   const contribution: AgentContribution = input.agent?.[0] ?? { name: "Demos", roleName: "Drafting" };
-  const repeated = existing?.body.file === kept.cid ? existing : undefined;
+  const repeated =
+    existing?.body.file === kept.cid &&
+    existing.body.cover?.cid === resolvedCover?.cid &&
+    existing.body.from?.length === fromList.length &&
+    existing.body.from.every((ref, i) => ref === fromList[i])
+      ? existing
+      : undefined;
   let prior = repeated && archiveCreditsOf(repeated.body);
   if (existing && (!repeated || edit)) {
     const ref = `${existing.by}~${existing.key}`;
@@ -729,13 +749,14 @@ export async function saveArchiveRecap(ctx: ArchiveDeliverableCtx, input: SaveRe
     lang,
     file: kept.cid,
     size: kept.size,
-    blob: kept.ref,
+    blob: kept.blob,
   };
   if (!DeckArticles.fits(articleBody)) return reviewWriteOutcome();
   if (!stillCoordinator()) return writeConflictOutcome();
 
   try {
-    for (const fig of promotedFigureWrites) {
+    for (const fig of figures) {
+      if (existingFiles.some((item) => item.by === me && item.key === fig.key && item.body.file.cid === fig.body.file.cid)) continue;
       await FileMaterials.put(ctx.store, { key: fig.key, to: city, body: fig.body });
     }
     if (!repeated || edit) await DeckArticles.put(ctx.store, { key, to: city, body: articleBody });
@@ -744,7 +765,12 @@ export async function saveArchiveRecap(ctx: ArchiveDeliverableCtx, input: SaveRe
   }
 
   const written = (await ctx.store.query({ type: DeckArticles.type, by: me, key, to: city, limit: 1 }))[0];
-  const pending = written?.pending === true;
+  const delivery = await deliveryProgress(
+    ctx.files,
+    kept.cid,
+    articleImages(manuscript, resolvedCover?.cid),
+    !written || written.pending === true,
+  );
   const created = !repeated;
   const id = recapBlockId(`work:${work}`);
   const code = id.slice(0, 10);
@@ -754,7 +780,8 @@ export async function saveArchiveRecap(ctx: ArchiveDeliverableCtx, input: SaveRe
     channelId: recapBlockId(source.event),
     href: `/archive/b/${code}?article=${lang}`,
     created,
-    pending,
+    pending: true,
+    delivery,
     articleCreated: created,
     lang,
     sections: compiled.manuscript.sections.length,
@@ -949,6 +976,7 @@ interface ArchivePostArticleBlock {
   readonly kind: "heading" | "paragraph" | "quote" | "image" | "divider";
   readonly text?: string;
   readonly marks?: ManuscriptPara["marks"];
+  readonly links?: ManuscriptPara["links"];
   readonly level?: 2 | 3;
   readonly cite?: string;
   readonly caption?: string;
@@ -1030,7 +1058,8 @@ function previewPostArticleForArchive(d: ArchiveDeliverableInput) {
       if (kind === "heading" || kind === "paragraph" || kind === "quote") {
         const rawText = typeof item.text === "string" ? item.text : "";
         const marks = kind === "paragraph" && isRecapBold(rawText, item.marks) ? item.marks : undefined;
-        const explicitText = marks ? rawText : rawText.trim();
+        const links = kind !== "heading" && recapLinks.is(item.links) ? item.links : undefined;
+        const explicitText = marks || links ? rawText : rawText.trim();
         const rawHtml = recapBoldHtml(rawText, marks) ?? (typeof item.html === "string" ? item.html.trim() : undefined);
         const text = explicitText || (rawHtml ? htmlToPlainText(rawHtml) : "");
         if (!text) continue;
@@ -1040,6 +1069,7 @@ function previewPostArticleForArchive(d: ArchiveDeliverableInput) {
           kind,
           text,
           ...(marks ? { marks } : {}),
+          ...(links ? { links } : {}),
           ...(kind === "heading" ? { level } : {}),
           ...(kind === "quote" && cite ? { cite } : {}),
           ...(typeof item.slide === "number" && Number.isSafeInteger(item.slide) && item.slide > 0 ? { slide: item.slide } : {}),
@@ -1083,7 +1113,7 @@ function previewPostArticleForArchive(d: ArchiveDeliverableInput) {
     firstBlock.text.trim().replace(/\s+/gu, " ") === finalLead.trim().replace(/\s+/gu, " ")
   ) {
     if (blocks.length === 1 || !explicitLead) finalLead = "";
-    else if (!firstBlock.marks && !firstBlock.timeLabel) blocks.shift();
+    else if (!firstBlock.marks && !firstBlock.links && !firstBlock.timeLabel) blocks.shift();
   }
 
   return {
@@ -1154,7 +1184,13 @@ interface StandalonePostArticleSpec {
   readonly sections: readonly {
     readonly title: string;
     readonly paragraphs: readonly (
-      | { readonly kind?: "sub" | "quote"; readonly text: string; readonly marks?: ManuscriptPara["marks"]; readonly cite?: string }
+      | {
+          readonly kind?: "sub" | "quote";
+          readonly text: string;
+          readonly marks?: ManuscriptPara["marks"];
+          readonly links?: ManuscriptPara["links"];
+          readonly cite?: string;
+        }
       | { readonly kind: "figure"; readonly text: string; readonly imageIndex: number; readonly alt?: string }
     )[];
   }[];
@@ -1202,13 +1238,13 @@ function standalonePostArticleOf(deliverable: ArchiveDeliverableInput): Standalo
     return idx;
   };
   type DraftPara =
-    | { kind?: "sub" | "quote"; text: string; marks?: ManuscriptPara["marks"]; cite?: string }
+    | { kind?: "sub" | "quote"; text: string; marks?: ManuscriptPara["marks"]; links?: ManuscriptPara["links"]; cite?: string }
     | { kind: "figure"; text: string; imageIndex: number; alt?: string };
   const sections: { title: string; paragraphs: DraftPara[] }[] = [];
   const isSourceUrl = (value: string | undefined) => /^https?:\/\/\S+$/iu.test(value?.trim() ?? "");
   for (const [idx, block] of preview.blocks.entries()) {
     if (block.kind === "divider") continue;
-    const inline = normalizeManuscriptInline(block.text ?? "", block.marks);
+    const inline = normalizeManuscriptInline(block.text ?? "", block.marks, block.links);
     const text = inline.text;
     if (text && text.length > 4000) return undefined;
     if (block.kind === "image") {
@@ -1237,6 +1273,7 @@ function standalonePostArticleOf(deliverable: ArchiveDeliverableInput): Standalo
     if (
       !lead &&
       !inline.marks &&
+      !inline.links &&
       block.kind === "paragraph" &&
       text &&
       !isSourceUrl(text) &&
@@ -1269,7 +1306,7 @@ function standalonePostArticleOf(deliverable: ArchiveDeliverableInput): Standalo
     }
     if (block.kind === "quote") {
       const cite = block.cite?.trim().replace(/\s+/gu, " ").slice(0, 200);
-      section.paragraphs.push({ kind: "quote", text, ...(cite ? { cite } : {}) });
+      section.paragraphs.push({ kind: "quote", ...inline, ...(cite ? { cite } : {}) });
     } else {
       section.paragraphs.push(inline);
     }
@@ -1303,6 +1340,7 @@ function prepareTarget<T>(destination: RecordType<T>, body: T, key?: string) {
 
 type PreparedTarget = {
   readonly key?: string;
+  readonly recap?: { readonly body: DeckArticle; readonly manuscript: Manuscript };
   readonly type: string;
   readonly valid: boolean;
   readonly digest: string;
@@ -1317,7 +1355,13 @@ async function storeArticleJson(
   const bytes = utf8(JSON.stringify({ lang, ...manuscript }));
   if (files) {
     const kept = await files.put(bytes, "application/json").catch(() => undefined);
-    if (!kept) return undefined;
+    if (
+      !kept ||
+      kept.size !== bytes.length ||
+      kept.cid !== blobRef(bytes, "application/json").ref.toString() ||
+      kept.ref.ref.toString() !== kept.cid
+    )
+      return undefined;
     return { cid: kept.cid, size: kept.size, blob: kept.ref };
   }
   const ref = blobRef(bytes, "application/json");
@@ -1372,12 +1416,14 @@ async function buildPublicationArticleTargets(opts: {
     paragraphs: sec.paragraphs.map((p): ManuscriptPara => {
       if (p.kind === "figure" && p.slide) {
         const figKey = figKeyBySlide.get(p.slide);
+        const rendered = figures.find((fig) => fig.slide === p.slide);
         return {
           t: 0,
           kind: "figure",
           text: p.text,
           ...(p.alt ? { alt: p.alt } : {}),
           ...(figKey ? { photo: recapBlockId(`${me}~${figKey}`) } : { slide: p.slide }),
+          ...(rendered ? { cid: rendered.cid, mime: rendered.type, w: rendered.w, h: rendered.h } : {}),
         };
       }
       return {
@@ -1385,6 +1431,7 @@ async function buildPublicationArticleTargets(opts: {
         text: p.text,
         ...(p.kind ? { kind: p.kind } : {}),
         ...(p.marks?.length ? { marks: p.marks } : {}),
+        ...(p.links?.length ? { links: p.links } : {}),
         ...(p.cite ? { cite: p.cite } : {}),
       };
     }),
@@ -1449,7 +1496,7 @@ async function buildStandalonePostArticleTargets(opts: {
         FileMaterials.list(store, { to: city.did }),
         resolveEventHappeningFromStore(store, city, city.did, source.event, sharedEvents),
       ]);
-      const { work, resolvedSlides, resolvedPages, resolvedCover, creator } = await resolveCompiledRecapMetadata({
+      const prepared = await resolveCompiledRecapMetadata({
         source,
         compiled,
         matchedSlideCount: matched.slideCount,
@@ -1461,35 +1508,13 @@ async function buildStandalonePostArticleTargets(opts: {
         files,
         city,
       });
-      const figureTargets: PreparedTarget[] = [];
-      const promotedFromRefs: string[] = [];
-      for (const fig of compiled.promotedSlides) {
-        const bytes = files ? await files.read(fig.cid).catch(() => undefined) : undefined;
-        const dims = bytes ? probeImageMeta(bytes) : undefined;
-        const ref = bytes ? blobRef(bytes, fig.mime) : undefined;
-        const figKey = `${work}-fig-${fig.slide}`;
-        promotedFromRefs.push(`${me}~${figKey}`);
-        figureTargets.push(
-          prepareTarget(
-            FileMaterials,
-            {
-              kind: "image",
-              title: (fig.caption || spec.title).slice(0, 120),
-              ...(dims ? { w: dims.w, h: dims.h } : {}),
-              file: {
-                cid: fig.cid,
-                type: fig.mime,
-                size: bytes ? bytes.byteLength : Math.max(1, fig.size),
-                ...(ref ? { blob: ref } : {}),
-              },
-            },
-            figKey,
-          ),
-        );
-      }
-      const stored = await storeArticleJson(files, spec.lang, compiled.manuscript);
-      if (!stored) return undefined;
-      const fromList = [...new Set([...source.from, ...promotedFromRefs])].slice(0, 60);
+      if (!prepared) return;
+      const { work, resolvedSlides, resolvedPages, resolvedCover, creator, manuscript, figures } = prepared;
+      const figureTargets = figures.map((fig) => prepareTarget(FileMaterials, fig.body, fig.key));
+      const stored = await storeArticleJson(files, spec.lang, manuscript);
+      if (!stored) return;
+      const fromList = [...new Set([...source.from, ...figures.map((fig) => `${me}~${fig.key}`)])];
+      if (fromList.length > 60) return;
       const articleKey = `${work}:${spec.lang}`;
       const body: DeckArticle = {
         kind: "recap",
@@ -1508,16 +1533,28 @@ async function buildStandalonePostArticleTargets(opts: {
         size: stored.size,
         blob: stored.blob,
       };
-      return [prepareTarget(DeckArticles, body, articleKey), ...figureTargets];
+      return [{ ...prepareTarget(DeckArticles, body, articleKey), recap: { body, manuscript } }, ...figureTargets];
     }
   }
   const imageTargets: PreparedTarget[] = [];
+  const images = new Map<number, NonNullable<DeckArticle["cover"]>>();
   const fromRefs: string[] = [];
   let resolvedCover: DeckArticle["cover"];
   const chosenCoverIdx = spec.coverIndex ?? spec.images[0]?.index;
   for (const img of spec.images) {
     const imgKey = `${prefix}-img-${img.index}`;
     fromRefs.push(`${me}~${imgKey}`);
+    if (spec.workKind === "recap") {
+      const image = await keepRecapImage(files, img.cid, img.size);
+      if (!image) return;
+      images.set(img.index, image);
+      if (img.index === chosenCoverIdx) resolvedCover = image;
+      const { w, h, ...file } = image;
+      imageTargets.push(
+        prepareTarget(FileMaterials, { kind: "image", title: img.caption || spec.title.slice(0, 120), w, h, file }, imgKey),
+      );
+      continue;
+    }
     const bytes = files ? await files.read(img.cid).catch(() => undefined) : undefined;
     const dims = bytes ? probeImageMeta(bytes) : undefined;
     const ref = bytes ? blobRef(bytes, img.mime) : undefined;
@@ -1555,8 +1592,10 @@ async function buildStandalonePostArticleTargets(opts: {
     title: sec.title,
     paragraphs: sec.paragraphs.map((p): ManuscriptPara => {
       if (p.kind === "figure") {
+        const image = images.get(p.imageIndex);
         return {
           t: 0,
+          ...(image ? { cid: image.cid, mime: image.type, w: image.w, h: image.h } : {}),
           kind: "figure",
           text: p.text,
           ...(p.alt ? { alt: p.alt } : {}),
@@ -1568,6 +1607,7 @@ async function buildStandalonePostArticleTargets(opts: {
         text: p.text,
         ...(p.kind ? { kind: p.kind } : {}),
         ...(p.marks ? { marks: p.marks } : {}),
+        ...(p.links ? { links: p.links } : {}),
         ...(p.cite ? { cite: p.cite } : {}),
       };
     }),
@@ -1604,7 +1644,8 @@ async function buildStandalonePostArticleTargets(opts: {
     size: stored.size,
     blob: stored.blob,
   };
-  return [prepareTarget(DeckArticles, body, prefix), ...imageTargets];
+  const article = prepareTarget(DeckArticles, body, prefix);
+  return [isRecap ? { ...article, recap: { body, manuscript: cleaned } } : article, ...imageTargets];
 }
 
 function parsePluginActionsText(deliverable: ArchiveDeliverableInput, parsed: Record<string, unknown>): string {
@@ -1817,9 +1858,13 @@ export async function adoptArchiveDeliverable(
           },
         };
       }
-      figures.push({ slide: fig.slide, cid: fig.cid, type: fig.type, size: fig.size, w: fig.w, h: fig.h, blob: ref });
+      const kept = await ctx.files.put(bytes, fig.type).catch(() => undefined);
+      if (!kept || kept.cid !== fig.cid || kept.size !== fig.size || figures.some((other) => other.slide === fig.slide)) {
+        return invalidPublicationOutcome();
+      }
+      figures.push({ slide: fig.slide, cid: fig.cid, type: fig.type, size: fig.size, w: fig.w, h: fig.h, blob: kept.ref });
     }
-    if (figures.length !== publication.pages.length) {
+    if (figures.length !== publication.pages.length || publication.pages.some((slide) => !figures.some((fig) => fig.slide === slide))) {
       return {
         ok: false,
         error: {
@@ -1875,5 +1920,13 @@ export async function adoptArchiveDeliverable(
     keys.push(recordKey);
   }
 
+  const recap = targets[0]?.recap;
+  if (recap) {
+    const { body, manuscript } = recap;
+    const { lang } = body;
+    const code = recapBlockId(`work:${body.work}`).slice(0, 10);
+    const delivery = await deliveryProgress(ctx.files, body.file, articleImages(manuscript, body.cover?.cid), true);
+    return { ok: true, data: { keys, standalone: true, href: `/archive/b/${code}?article=${lang}`, lang, pending: true, delivery } };
+  }
   return { ok: true, data: { keys, standalone: Boolean(publication || standaloneSpec) } };
 }

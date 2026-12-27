@@ -338,7 +338,9 @@ export function recapBoldHtml(text: string, marks?: readonly (readonly [number, 
   return html + escapeText(text.slice(at));
 }
 
+export const recapLinks = s.array(s.object({ start: s.int(), end: s.int(), href: s.text(2048) }), 256);
 const RecapBlock = s.object({
+  links: s.optional(recapLinks),
   marks: s.optional(boldRanges),
   kind: s.oneOf("heading", "paragraph", "quote", "image", "divider"),
   text: s.optional(s.string(8000)),
