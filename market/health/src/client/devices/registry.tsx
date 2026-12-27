@@ -83,7 +83,7 @@ export const DEVICES = {
   },
   bike: {
     model: "KICKR BIKE SHIFT",
-    title: () => t("VO2 Max"),
+    title: () => t("VO2 max"),
     checkpoint: 4,
     everyDays: 7,
     results: "rides",

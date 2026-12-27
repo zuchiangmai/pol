@@ -134,7 +134,7 @@ test("a station's own name is a heading once, and every report has the same hist
     ["Body Fat & Muscle", <SecaReport key="s" scans={[scan(7), scan(0)]} back={back} />],
     ["Grip Strength", <DynamoReport key="d" tests={[pull(7), pull(0)]} series={async () => []} back={back} />],
     ["Jump & Power", <FdReport key="f" sessions={sessionsOf([jump(0), jump(7)])} back={back} />],
-    ["VO2 Max", <BikeReport key="b" rides={[ride(7), ride(0)]} series={none} rider={rider} go={back} back={back} />],
+    ["VO2 max", <BikeReport key="b" rides={[ride(7), ride(0)]} series={none} rider={rider} go={back} back={back} />],
   ] as const) {
     const box = await mount(page);
     const heads = [...box.querySelectorAll("h1, h2, h3")].map((x) => x.textContent?.toLowerCase());

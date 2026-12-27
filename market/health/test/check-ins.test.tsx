@@ -83,7 +83,7 @@ it("shows a station's latest result with its unit, also once its stamp has run o
     "Body Fat & Muscle30.0 kgSkeletal muscle massChecked in Dec 18Next in 22 days",
     "Grip Strength429 NRight, best90 days since your last visit",
     "Jump & PowerHow high you can jumpNot tested yet",
-    "VO2 MaxHow well your body uses oxygenNot tested yet",
+    "VO2 maxHow well your body uses oxygenNot tested yet",
   ]);
 });
 
@@ -101,7 +101,7 @@ it("titles each station by what it tests and opens it", async () => {
     "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days",
     "Grip StrengthHow strong your grip isNot tested yet",
     "Jump & PowerVALD ForceDecksChecked in Dec 12Next in 2 days",
-    "VO2 MaxKICKR BIKE SHIFT30 days since your last visit",
+    "VO2 maxKICKR BIKE SHIFT30 days since your last visit",
   ]);
   expect(host.querySelector("a")).toBeNull();
   const dates = [...host.querySelectorAll("svg .h-st-d")].map((d) => d.textContent);
@@ -116,7 +116,7 @@ it("says a test can be done again on the day it is due", async () => {
   const go = vi.fn();
   const host = await draw(<CheckIns go={go} visits={visits} />);
   const card = host.querySelectorAll("button")[3];
-  expect(spoken(card)).toBe("VO2 MaxKICKR BIKE SHIFTYou can test again today");
+  expect(spoken(card)).toBe("VO2 maxKICKR BIKE SHIFTYou can test again today");
   card?.click();
   expect(go.mock.calls).toEqual([["health/check-in/bike"]]);
 });
@@ -263,7 +263,7 @@ describe("the stamp given after a test", () => {
     const dialog = host.querySelector("dialog");
     expect(dialog?.open).toBe(true);
     expect(dialog?.querySelector("h2")?.textContent).toBe("Well done.");
-    expect(spoken(dialog?.querySelector("li") ?? undefined)).toBe("Checked in Dec 24VO2 MaxKICKR BIKE SHIFTStamp 2");
+    expect(spoken(dialog?.querySelector("li") ?? undefined)).toBe("Checked in Dec 24VO2 maxKICKR BIKE SHIFTStamp 2");
     expect(a.opened).toHaveBeenCalledWith({ bike: at(0) });
     expect(a.showing.mock.calls).toEqual([[true]]);
     expect(a.landed).not.toHaveBeenCalled();

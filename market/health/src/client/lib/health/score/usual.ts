@@ -4,7 +4,7 @@ export const USUAL_DAYS = 30;
 const ENOUGH = 7;
 export const FRESH_DAYS = 7;
 
-export interface DayFigure {
+interface DayFigure {
   day: string;
   value: number;
 }
