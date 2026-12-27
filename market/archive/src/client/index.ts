@@ -600,7 +600,9 @@ export function apply(ctx: Context): void {
     else if (key === "tr" && typeof value === "string") await cmds.setPref({ tr: value });
   };
 
+  const guest = guestActions(cmds);
   const face: ArchiveFace = {
+    submitGuestItem: guest.submit,
     hooks: { archive, pref: model.sources.pref, names, translateProgress: model.sources.translateProgress ?? cell(new Map()) },
     setPref,
     newChannel: async (title, set, owner) =>
@@ -900,7 +902,7 @@ export function apply(ctx: Context): void {
   );
 
   const block: MaterialsFace = {
-    guest: guestActions(cmds),
+    guest,
     hooks: { archive, pref: model.sources.pref, names },
     setPref: face.setPref,
     add: face.add,

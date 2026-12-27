@@ -21,6 +21,7 @@ import {
   cityLlmsTxt,
   crawlerPage,
   emptyCityFeed,
+  escapeHtml,
   fallbackHomeMarkdown,
   fallbackPreviewMarkdown,
   feedScopeOf,
@@ -33,6 +34,7 @@ import {
   isPublicMarkdownRoute,
   isScriptlessCrawlerUa,
   jsonFeedText,
+  jsonLd,
   type Logo,
   logoOf,
   markdownTargetOf,
@@ -131,7 +133,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   const file = resolve(config.page);
   const page = readFileSync(file, "utf8");
   const uploadFile = join(dirname(file), "event-upload.html");
-  const upload = existsSync(uploadFile) ? readFileSync(uploadFile, "utf8") : page;
+  const guestPage = existsSync(uploadFile) ? readFileSync(uploadFile, "utf8") : undefined;
   if (!hasHead(page)) throw new HeadError(`${file} has no </head>`);
 
   let seen:
@@ -348,9 +350,30 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
             },
             preview,
           );
+          const gallery =
+            guestPage &&
+            preview?.gallery &&
+            reqPath &&
+            /^\/archive\/e\/[a-z0-9_-]+\/?$/.test(reqPath) &&
+            ctx.cities.closedAt() === undefined &&
+            new URLSearchParams(rawUri?.split("?")[1]).get("full") !== "1"
+              ? preview.gallery
+              : undefined;
           const html = isScriptlessCrawlerUa(req.headers.get("user-agent"))
             ? crawlerPage(card, head, preview)
-            : fillPage(forUpload ? upload : page, head);
+            : gallery && guestPage
+              ? fillPage(guestPage, {
+                  ...head,
+                  tags: [
+                    ...head.tags,
+                    ...gallery.items.slice(0, 3).flatMap((item) => {
+                      const url = item.preview ?? item.photo;
+                      return url ? [`<link rel="preload" as="image" href="${escapeHtml(url)}">`] : [];
+                    }),
+                    `<script type="application/json" id="event-gallery">${jsonLd(gallery)}</script>`,
+                  ],
+                })
+              : fillPage(forUpload && guestPage ? guestPage : page, head);
           return text(
             html,
             "text/html; charset=utf-8",

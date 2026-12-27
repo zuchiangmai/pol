@@ -1,7 +1,7 @@
 import { applyPageWords, appWords } from "@pol/locale/words";
 import { readKeyringHint } from "@pol/ui-identity/start";
 import { callService, SvcError, type ValueMap } from "@pol/zu";
-import { GuestUploadPage } from "@pol-market/archive/guest";
+import { GuestGallery, type GuestGalleryData, GuestUploadPage } from "@pol-market/archive/guest";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -22,7 +22,7 @@ function startCity() {
   document.head.append(document.importNode(entry.content, true));
 }
 
-function startUpload(slug: string, root: HTMLElement) {
+function startGuest(slug: string, root: HTMLElement, gallery?: GuestGalleryData) {
   const config = JSON.parse(document.getElementById("pol-config")?.textContent ?? "{}");
   const city = typeof config?.did === "string" ? config.did : import.meta.env.VITE_CITY;
   const service = async (name: string, input: ValueMap) => {
@@ -42,7 +42,7 @@ function startUpload(slug: string, root: HTMLElement) {
     try {
       const { event, title } = await service("resolve", { slug });
       if (typeof event !== "string" || !event || typeof title !== "string") throw new Error("Invalid upload destination");
-      if (title) document.title = title;
+      if (!gallery && title) document.title = title;
       return { event, title };
     } catch (error) {
       if (error instanceof SvcError && error.err === "deny" && error.status === 403) return null;
@@ -51,14 +51,32 @@ function startUpload(slug: string, root: HTMLElement) {
   };
   applyPageWords(__UPLOAD_WORDS__);
   const t = appWords("archive");
-  const close = () => location.replace(`/events/${slug}`);
-  createRoot(root).render(createElement(GuestUploadPage, { lookup, inbox: { call: service }, onClose: close, t }));
+  const props = { lookup, inbox: { call: service }, t };
+  createRoot(root).render(
+    gallery
+      ? createElement(GuestGallery, { ...props, gallery })
+      : createElement(GuestUploadPage, { ...props, onClose: () => location.replace(`/events/${slug}`) }),
+  );
   document.documentElement.dataset.polReady = "1";
   document.getElementById("boot-bar")?.remove();
 }
 
 document.documentElement.dataset.polBoot = "0.1";
-const slug = /^\/events\/([a-z0-9_-]+)\/upload\/?$/.exec(location.pathname)?.[1];
+function readGallery(): GuestGalleryData | undefined {
+  if (!/^\/archive\/e\/[a-z0-9_-]+\/?$/.test(location.pathname) || new URLSearchParams(location.search).get("full") === "1") return;
+  const data = document.getElementById("event-gallery")?.textContent;
+  if (!data) return;
+  try {
+    const gallery: GuestGalleryData = JSON.parse(data);
+    if (typeof gallery.event === "string" && gallery.event && typeof gallery.title === "string" && Array.isArray(gallery.items))
+      return gallery;
+  } catch {
+    return undefined;
+  }
+}
+
+const gallery = readGallery();
+const slug = gallery?.event ?? /^\/events\/([a-z0-9_-]+)\/upload\/?$/.exec(location.pathname)?.[1];
 const root = document.getElementById("app");
-if (root && slug && isGuest()) startUpload(slug, root);
+if (root && slug && isGuest()) startGuest(slug, root, gallery);
 else startCity();

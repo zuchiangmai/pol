@@ -18,6 +18,7 @@ const eventArb = fc.record({
   host: fc.constantFrom("resident", "visitor", "city"),
   review: fc.constantFrom("none", "ok", "no"),
   cancelled: fc.boolean(),
+  scope: fc.constantFrom(undefined, "public", "polis", "link"),
 });
 type Spec = typeof eventArb extends fc.Arbitrary<infer S> ? S : never;
 
@@ -36,6 +37,7 @@ async function open(specs: readonly Spec[], me: string) {
       at: NOW - 100_000_000,
       body: {
         ...BODY,
+        ...(spec.scope ? { scope: spec.scope } : {}),
         ...(spec.host === "city" ? { src: { from: "sola", id: String(i), gid: "4seas" } } : {}),
         ...(spec.cancelled ? { state: "cancelled", cancelled: true } : {}),
       },
@@ -62,6 +64,7 @@ describe("an event's channel in the archive", () => {
           expect(chan?.kind).toBe("event");
           const listed = spec.review === "ok" || (spec.review === "none" && spec.host !== "visitor");
           expect([i, chan?.city]).toEqual([i, spec.host !== "visitor" || listed ? CITY : ""]);
+          expect(chan?.ev?.guestUpload === true).toBe(listed && !spec.cancelled && (!spec.scope || spec.scope === "public"));
         });
       }),
       { numRuns: 40 },

@@ -26,9 +26,14 @@ async function words() {
   const archive = resolve(import.meta.dirname, "../../market/archive/src");
   const ids = wordIdsIn([
     entry,
-    ...["client/add.tsx", "client/guest-page.tsx", "client/guest-actions.ts", "client/lib/image.ts", "guest-inbox.ts"].map((file) =>
-      join(archive, file),
-    ),
+    ...[
+      "client/add.tsx",
+      "client/guest-page.tsx",
+      "client/guest-gallery.tsx",
+      "client/guest-actions.ts",
+      "client/lib/image.ts",
+      "guest-inbox.ts",
+    ].map((file) => join(archive, file)),
   ]);
   const subset = (domain: Pack[string] | undefined) => Object.fromEntries(Object.entries(domain ?? {}).filter(([id]) => ids.has(id)));
   return JSON.stringify(

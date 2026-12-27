@@ -1,12 +1,16 @@
 import type { ServiceBridge } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { EmptyState } from "@pol/ui-kit/page-state";
+import { Upload } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { guestInboxCommands } from "../guest-inbox.ts";
 import { submitGuestItem } from "./guest-actions.ts";
+import { EventGallery, type GuestGalleryData } from "./guest-gallery.tsx";
 import { GuestSheet } from "./guest-sheet.tsx";
 import type { T } from "./store.ts";
 import "./archive.css";
+
+export type { GuestGalleryData };
 
 interface Destination {
   readonly event: string;
@@ -20,7 +24,7 @@ interface UploadPageProps {
   readonly t: T;
 }
 
-export function GuestUploadPage({ lookup, inbox, onClose, t }: UploadPageProps): ReactNode {
+function useDestination(lookup: UploadPageProps["lookup"]) {
   const [target, setTarget] = useState<Destination | "loading" | "retry" | null>("loading");
   const loading = target === "loading";
   useEffect(() => {
@@ -39,7 +43,12 @@ export function GuestUploadPage({ lookup, inbox, onClose, t }: UploadPageProps):
     };
   }, [lookup, loading]);
 
-  if (loading)
+  return { target, retry: () => setTarget("loading") };
+}
+
+export function GuestUploadPage({ lookup, inbox, onClose, t }: UploadPageProps): ReactNode {
+  const { target, retry } = useDestination(lookup);
+  if (target === "loading")
     return (
       <div role="status">
         <EmptyState title={t("Loading…")} />
@@ -57,12 +66,7 @@ export function GuestUploadPage({ lookup, inbox, onClose, t }: UploadPageProps):
           action={
             <>
               {target === "retry" && (
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    setTarget("loading");
-                  }}
-                >
+                <Button variant="primary" onClick={retry}>
                   {t("Try Again")}
                 </Button>
               )}
@@ -73,6 +77,38 @@ export function GuestUploadPage({ lookup, inbox, onClose, t }: UploadPageProps):
       </div>
     );
   }
+  return <GuestForm target={target} inbox={inbox} onClose={onClose} t={t} />;
+}
+
+export function GuestGallery({
+  gallery,
+  lookup,
+  inbox,
+  t,
+}: Omit<UploadPageProps, "onClose"> & { readonly gallery: GuestGalleryData }): ReactNode {
+  const { target, retry } = useDestination(lookup);
+  const [adding, setAdding] = useState(false);
+  const ready = target && typeof target === "object" && target.event === gallery.event;
+  const action =
+    target === "retry" ? (
+      <Button onClick={retry}>{t("Try Again")}</Button>
+    ) : ready || target === "loading" ? (
+      <Button data-upload="" variant="primary" disabled={!ready} onClick={() => setAdding(true)}>
+        <Upload aria-hidden="true" />
+        {t("Upload Materials")}
+      </Button>
+    ) : null;
+  return (
+    <>
+      <EventGallery gallery={gallery} action={action} t={t}>
+        {target === "retry" && <p role="alert">{t("Couldn’t reach the event inbox. Check your connection and try again.")}</p>}
+      </EventGallery>
+      {adding && ready && <GuestForm target={target} inbox={inbox} onClose={() => setAdding(false)} t={t} />}
+    </>
+  );
+}
+
+function GuestForm({ target, inbox, onClose, t }: Omit<UploadPageProps, "lookup"> & { readonly target: Destination }): ReactNode {
   const { submitGuestItem: command } = guestInboxCommands(() => inbox);
   return (
     <GuestSheet
