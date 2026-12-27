@@ -30,6 +30,7 @@ import { render } from "../lib/ai/render.ts";
 import { msg } from "../lib/ai/wait.ts";
 import { keptOnly } from "../lib/health/db/chat.ts";
 import { uuidv7 } from "../lib/health/uuidv7.ts";
+import { untilStopped } from "../lib/limits.ts";
 import { ChatLibraryAsk } from "../library/library-page.tsx";
 import { withdrawnLookup } from "../library/pack-flow.ts";
 import { DotMark } from "../loading/dots.tsx";
@@ -46,6 +47,8 @@ import { gateOf, usePaced, useStreamed } from "./chat-stream.ts";
 import { useScrollPin } from "./use-scroll-pin.ts";
 
 const t = domain("health");
+
+const STOP_MS = 3_000;
 
 const toolName = (n: string) =>
   n === "query_health_indicators"
@@ -484,7 +487,15 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       { type: "error", code: "crash", detail: msg(e).slice(0, 2000) },
       { type: "end", reason: "failed" },
     ];
-    await reply(session, await turn().catch(crashed), ctl);
+    const blocks = await untilStopped<Block[]>(turn().catch(crashed), ctl.signal, STOP_MS, () => {
+      const at = deps.chat.shown(ctl);
+      return [
+        ...(at?.blocks ?? []),
+        ...(at?.streaming ? [{ type: "text" as const, text: at.streaming }] : []),
+        { type: "end", reason: "cancelled" },
+      ];
+    });
+    await reply(session, blocks, ctl);
   };
   const ask = async (session: string, before: Msg[], q: string) => {
     const ctl = deps.chat.start(session);

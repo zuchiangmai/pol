@@ -1,4 +1,5 @@
 import type { HealthModel } from "../model.ts";
+import { lockInTime } from "./lib/limits.ts";
 
 export interface Kv {
   get(key: string): Promise<unknown>;
@@ -114,16 +115,32 @@ export function mapKv(m = new Map<string, unknown>()): Kv {
   };
 }
 
+const IDB_WAIT_MS = 6_000;
+const REOPENS = new Set(["InvalidStateError", "UnknownError", "TimeoutError"]);
+
 export function idbKv(idb: IDBFactory = indexedDB, name = "zu-health"): Kv {
+  const late = (reject: (e: unknown) => void, stop?: () => void) =>
+    setTimeout(() => {
+      reject(new DOMException("The browser's storage did not answer.", "TimeoutError"));
+      try {
+        stop?.();
+      } catch {}
+    }, IDB_WAIT_MS);
   let dbP: Promise<IDBDatabase> | null = null;
   const db = (): Promise<IDBDatabase> => {
     dbP ??= new Promise<IDBDatabase>((resolve, reject) => {
       const r = idb.open(name, 1);
+      let gone = false;
+      const timer = late(reject, () => {
+        gone = true;
+      });
       r.onupgradeneeded = () => {
         if (!r.result.objectStoreNames.contains("kv")) r.result.createObjectStore("kv");
       };
       r.onsuccess = () => {
+        clearTimeout(timer);
         const d = r.result;
+        if (gone) return d.close();
         d.onclose = () => {
           dbP = null;
         };
@@ -133,7 +150,10 @@ export function idbKv(idb: IDBFactory = indexedDB, name = "zu-health"): Kv {
         };
         resolve(d);
       };
-      r.onerror = () => reject(r.error);
+      r.onerror = () => {
+        clearTimeout(timer);
+        reject(r.error);
+      };
     }).catch((e) => {
       dbP = null;
       throw e;
@@ -144,18 +164,28 @@ export function idbKv(idb: IDBFactory = indexedDB, name = "zu-health"): Kv {
     new Promise<T>((resolve, reject) => {
       const t = d.transaction("kv", mode);
       const r = fn(t.objectStore("kv"));
-      t.oncomplete = () => resolve(r.result);
-      t.onerror = () => reject(t.error);
-      t.onabort = () => reject(t.error);
+      const timer = late(reject, () => t.abort());
+      const over = (end: () => void) => () => {
+        clearTimeout(timer);
+        end();
+      };
+      t.oncomplete = over(() => resolve(r.result));
+      t.onerror = over(() => reject(t.error));
+      t.onabort = over(() => reject(t.error));
     });
   const run = async <T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
     const mine = db();
-    const d = await mine;
     try {
-      return await once(d, mode, fn);
+      return await once(await mine, mode, fn);
     } catch (e) {
-      if (!(e instanceof DOMException) || e.name !== "InvalidStateError") throw e;
-      if (dbP === mine) dbP = null;
+      if (!(e instanceof DOMException) || !REOPENS.has(e.name)) throw e;
+      if (dbP === mine) {
+        dbP = null;
+        mine.then(
+          (d) => d.close(),
+          () => {},
+        );
+      }
       return once(await db(), mode, fn);
     }
   };
@@ -169,5 +199,5 @@ export function idbKv(idb: IDBFactory = indexedDB, name = "zu-health"): Kv {
 
 export const pageLocks = (): Locks | undefined => {
   const l = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  return l ? { request: (name, fn) => l.request(name, () => fn()) } : undefined;
+  return l ? { request: (name, fn) => lockInTime(l, name, fn) } : undefined;
 };

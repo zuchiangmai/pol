@@ -4,12 +4,14 @@ import { guestsOwn, showsInBed } from "../lib/health/metrics/bed.ts";
 import { type Failure, type Net, readReply } from "../lib/health/proto/request.ts";
 import type { KeyStore } from "../lib/health/store/keys.ts";
 import { offsetIn } from "../lib/health/time.ts";
+import { lockInTime } from "../lib/limits.ts";
 
 const ROOM_KEEP_MS = 30 * 86_400_000;
 const SETTLE_MS = 86_400_000;
 const PAGES = 20;
 const ROUNDS = 5;
 const WAIT_MS = 60_000;
+const LOCK_WAIT_MS = 20_000;
 const K = "room";
 const ROOM = /^[a-z0-9-]{1,64}$/;
 const STAY = /^[A-Za-z0-9_-]{22}$/;
@@ -66,12 +68,16 @@ type Ended = { stay: string; room: string; name: string; reason: Reason; to: num
 type RoomPull = { ok: true; written: number; finished: boolean; more: boolean; skipped?: true } | Failure | { ok: false; code: "none" };
 
 interface RoomLocks {
-  request<T>(name: string, options: { ifAvailable?: boolean }, fn: (got: boolean) => Promise<T>): Promise<T>;
+  request<T>(name: string, options: { ifAvailable?: boolean; waitMs?: number }, fn: (got: boolean) => Promise<T>): Promise<T>;
 }
 
 export const roomLocks = (): RoomLocks | undefined => {
   const l = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  return l ? { request: (name, options, fn) => l.request(name, options, (held) => fn(held !== null)) } : undefined;
+  if (!l) return undefined;
+  return {
+    request: (name, { waitMs, ...options }, fn) =>
+      waitMs ? lockInTime(l, name, () => fn(true), waitMs) : l.request(name, options, (held) => fn(held !== null)),
+  };
 };
 
 export interface RoomDeps {
@@ -209,7 +215,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       return out;
     };
     const run = chain.then(async () => {
-      const out = await (d.locks ? d.locks.request("physimind:room", {}, change) : change());
+      const out = await (d.locks ? d.locks.request("physimind:room", { waitMs: LOCK_WAIT_MS }, change) : change());
       notify();
       return out;
     });
@@ -249,7 +255,9 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       });
       return erased;
     };
-    return d.locks ? await d.locks.request("physimind:room-pull", {}, run) : await run();
+    return d.locks
+      ? await d.locks.request("physimind:room-pull", { ifAvailable: true }, (got) => (got ? run() : Promise.resolve(0)))
+      : await run();
   };
   const timed = async <T>(p: Promise<T>, late: T): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -318,9 +326,12 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
       if (!ROOM.test(room)) return { ok: false, code: "gone" };
       let r: Awaited<ReturnType<typeof readReply<Record<string, unknown>>>>;
       try {
-        const res = await timed(d.net.fetch(`${d.net.base}/h/1/dev/${room}`), null);
+        const res = await timed(
+          d.net.fetch(`${d.net.base}/h/1/dev/${room}`).then((got) => readReply<Record<string, unknown>>(got)),
+          null,
+        );
         if (!res) return { ok: false, code: "network" };
-        r = await readReply<Record<string, unknown>>(res);
+        r = res;
       } catch {
         return { ok: false, code: "network" };
       }
@@ -572,7 +583,7 @@ export function createRoomSelf(d: RoomDeps): RoomSelf {
     },
 
     async sync() {
-      const now = await self.refresh();
+      const now = await self.refresh().catch((): Failure => ({ ok: false, code: "network" }));
       if (!now.ok) for (const s of Object.values((await read()).stays)) if (s.pulled === null && !flights.has(s.stay)) mark(s.stay, true);
       if (!now.ok && now.code !== "network") {
         await settleVoids();

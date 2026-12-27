@@ -6,7 +6,8 @@ import { Bones } from "../loading/dots.tsx";
 import { Duration } from "../value.tsx";
 import { cvdTile, type TileModel } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
-import { NEED, type SleepBoard, useSleepBoard } from "./sleep-card.tsx";
+import { type SleepBoard, useSleepBoard } from "./sleep-card.tsx";
+import { NEED } from "./sleep-latest.tsx";
 import { scoreBand, useFittedWord } from "./sleep-score.tsx";
 
 const t = domain("health");
@@ -156,8 +157,8 @@ export function Tiles({ tiles, go }: { tiles: TileModel[]; go: (path: string) =>
   );
 }
 
-export function Assessments({ deps, stamp, on }: { deps: Deps; stamp: number; on: boolean }) {
+export function Assessments({ deps, stamp, on, off = false }: { deps: Deps; stamp: number; on: boolean; off?: boolean }) {
   const sleep = useSleepBoard(deps, stamp, on);
   const cvd = useCvd(deps, stamp, on);
-  return <Tiles tiles={[sleepTile(sleep.board, sleep.failed), heartTile(cvd.view, cvd.failed)]} go={deps.shell.go} />;
+  return <Tiles tiles={[sleepTile(sleep.board, sleep.failed || off), heartTile(cvd.view, cvd.failed || off)]} go={deps.shell.go} />;
 }

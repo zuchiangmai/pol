@@ -1,3 +1,4 @@
+import type { TimedInit } from "../../limits.ts";
 import type { HealthOs } from "../os.ts";
 
 type Rec = { jws: string };
@@ -21,7 +22,7 @@ export type Failure = { ok: false; code: Code; status?: number; signed?: Rec };
 export type Result<T = Record<string, unknown>> = { ok: true; body: T } | Failure;
 
 export interface Net {
-  fetch: typeof fetch;
+  fetch(input: RequestInfo | URL, init?: TimedInit): Promise<Response>;
   base: string;
   aud: string;
 }

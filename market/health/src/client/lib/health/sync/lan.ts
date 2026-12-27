@@ -7,6 +7,7 @@ const HELLO_BACK_MS = 30_000;
 const CONNECT_WITHIN_MS = 15_000;
 const BACKOFF_MS = 300_000;
 const RETRY_AFTER_MS = 300_000;
+const WORKING_MS = 20 * 60_000;
 const STALL_MS = 60_000;
 const PEER_ANSWER_MS = 600_000;
 const FAILED_SHOWN_MS = 600_000;
@@ -437,7 +438,15 @@ export function createLan(d: LanDeps): Lan {
       if (buffered < c.buffered) c.lastProgress = now;
       c.buffered = buffered;
       const limit =
-        !s || s.isFinished || c.working ? null : s.transferring ? STALL_MS : s.awaitingPeer || s.awaitingHello ? PEER_ANSWER_MS : null;
+        !s || s.isFinished
+          ? null
+          : c.working
+            ? WORKING_MS
+            : s.transferring
+              ? STALL_MS
+              : s.awaitingPeer || s.awaitingHello
+                ? PEER_ANSWER_MS
+                : null;
       if (limit !== null && now - c.lastProgress > limit) {
         conns.delete(dev);
         close(c);
@@ -485,7 +494,12 @@ export function createLan(d: LanDeps): Lan {
       running = true;
       skews = 0;
       const g = ++gen;
-      void begin(g).catch(() => {});
+      void begin(g).catch(() => {
+        if (g !== gen) return;
+        running = false;
+        idle = "failed";
+        void publish();
+      });
     },
     stop(why) {
       wanted = false;

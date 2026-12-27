@@ -133,43 +133,128 @@ interface TimedNight {
 const DAY_MIN = 1440;
 const ROW_MAX = 10;
 
+const minuteOf = (ms: number, tz: number, day: string): number => {
+  const from = Date.parse(`${day}T18:00:00Z`) - DAY_MIN * 60_000;
+  return Math.min(DAY_MIN, Math.max(0, (ms + tz * 60_000 - from) / 60_000));
+};
+
+const clockAt = (ms: number, tz: number): string => {
+  const m = Math.floor((ms + tz * 60_000) / 60_000) % DAY_MIN;
+  const r = (m + DAY_MIN) % DAY_MIN;
+  return `${String(Math.floor(r / 60)).padStart(2, "0")}:${String(r % 60).padStart(2, "0")}`;
+};
+
+const hourLabel = (m: number): string => `${String((18 + m / 60) % 24).padStart(2, "0")}:00`;
+
+type Slot = readonly [from: number, to: number, start: number, nap: boolean];
+
+const slotsOf = (n: TimedNight): Slot[] =>
+  [n, ...n.naps]
+    .map((x, i): Slot => [minuteOf(x.start, x.tz, n.day), minuteOf(x.end, x.tz, n.day), x.start, i > 0])
+    .filter(([a, b]) => b > a);
+
+function frameOf(slots: readonly Slot[]): { lo: number; hi: number; ticks: number[] } {
+  if (!slots.length) return { lo: 0, hi: DAY_MIN, ticks: [0, 360, 720, 1080, 1440] };
+  const lo = Math.max(0, Math.floor((Math.min(...slots.map(([a]) => a)) - 20) / 60) * 60);
+  const hi = Math.min(DAY_MIN, Math.ceil((Math.max(...slots.map(([, b]) => b)) + 20) / 60) * 60);
+  const step = Math.ceil((hi - lo) / 60 / 3) * 60;
+  const ticks: number[] = [];
+  for (let m = lo; m <= hi; m += step) ticks.push(m);
+  return { lo, hi, ticks };
+}
+
+function Hours({ ticks, x }: { ticks: readonly number[]; x: (m: number) => string }) {
+  return (
+    <span className="h-sl-hours" aria-hidden="true">
+      {ticks.map((m) => (
+        <small key={m} data-end={x(m) === "100%" ? "" : undefined} style={{ insetInlineStart: x(m) }}>
+          {hourLabel(m)}
+        </small>
+      ))}
+    </span>
+  );
+}
+
+export const FEW = 7;
+
+export function daysFrom<T extends { day: string }>(items: readonly T[], days: string[], least = FEW): string[] {
+  const first = items.reduce<string | null>((a, x) => (a === null || x.day < a ? x.day : a), null);
+  const at = first === null ? 0 : days.indexOf(first);
+  return days.slice(Math.max(0, Math.min(at, days.length - least)));
+}
+
+export function NightRows({ nights }: { nights: ReadonlyArray<TimedNight & { asleep: number | null; bed: number }> }) {
+  const list = [...nights].sort((a, b) => (a.day < b.day ? 1 : -1));
+  const spans = list.map(slotsOf);
+  const { lo, hi, ticks } = frameOf(spans.flat());
+  const x = (m: number): string => `${((m - lo) / (hi - lo)) * 100}%`;
+  return (
+    <div className="h-nights">
+      <ul>
+        {list.map((n, i) => {
+          const noon = new Date(`${n.day}T12:00:00`);
+          return (
+            <li key={n.day}>
+              <span className="h-nights-d">
+                {fmt.dateTime(noon, { month: "numeric", day: "numeric" })}
+                <small>{fmt.dateTime(noon, { weekday: "short" })}</small>
+              </span>
+              <span className="h-nights-t" aria-hidden="true">
+                {ticks.map((m) => (
+                  <u key={m} style={{ insetInlineStart: x(m) }} />
+                ))}
+                {spans[i]?.map(([a, b, start, nap]) => (
+                  <i
+                    key={start}
+                    data-nap={nap ? "" : undefined}
+                    style={{ insetInlineStart: x(a), inlineSize: `${((b - a) / (hi - lo)) * 100}%` }}
+                  />
+                ))}
+              </span>
+              <span className="h-nights-v">
+                <b>
+                  <Duration ms={(n.asleep ?? n.bed) * 60_000} />
+                </b>
+                <small>{`${clockAt(n.start, n.tz)} – ${clockAt(n.end, n.tz)}`}</small>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="h-nights-x" aria-hidden="true">
+        <Hours ticks={ticks} x={x} />
+      </div>
+    </div>
+  );
+}
+
 export function SleepTiming({ nights, days, shifted }: { nights: TimedNight[]; days: string[]; shifted: ReadonlySet<string> }) {
   const by = new Map(nights.map((n) => [n.day, n]));
   const row = Math.max(2, Math.min(ROW_MAX, 240 / days.length));
   const h = row * days.length;
-  const x = (ms: number, tz: number, day: string): number => {
-    const from = Date.parse(`${day}T18:00:00Z`) - DAY_MIN * 60_000;
-    return Math.min(DAY_MIN, Math.max(0, (ms + tz * 60_000 - from) / 60_000));
-  };
-  const ticks = [0, 360, 720, 1080, 1440];
-  const tickLabel = (m: number) => `${String((18 + m / 60) % 24).padStart(2, "0")}:00`;
+  const { lo, hi, ticks } = frameOf(nights.flatMap(slotsOf));
   const { box, at, handlers } = useHover(undefined);
   const i = at ? Math.min(days.length - 1, Math.max(0, Math.floor((at.y / at.h) * days.length))) : null;
   const day = i === null ? null : (days[i] ?? null);
   const hit = day ? by.get(day) : undefined;
-  const clock = (ms: number, tz: number) => {
-    const m = Math.floor((ms + tz * 60_000) / 60_000) % DAY_MIN;
-    const r = (m + DAY_MIN) % DAY_MIN;
-    return `${String(Math.floor(r / 60)).padStart(2, "0")}:${String(r % 60).padStart(2, "0")}`;
-  };
   return (
     <div className="h-sl-timing">
       <div className="h-sl-chart" ref={box} {...handlers}>
         <svg
-          viewBox={`0 0 ${DAY_MIN} ${h}`}
+          viewBox={`${lo} 0 ${hi - lo} ${h}`}
           preserveAspectRatio="none"
           role="img"
           aria-label={t("Bedtime and wake time for each night")}
           style={{ blockSize: `${Math.min(260, Math.max(120, days.length * 8))}px` }}
         >
-          {ticks.slice(1, -1).map((m) => (
+          {ticks.map((m) => (
             <line key={m} className="h-sl-tick" x1={m} x2={m} y1={0} y2={h} />
           ))}
           {days.map((d, i) => {
             const n = by.get(d);
             if (!n) return null;
-            const a = x(n.start, n.tz, d);
-            const b = x(n.end, n.tz, d);
+            const a = minuteOf(n.start, n.tz, d);
+            const b = minuteOf(n.end, n.tz, d);
             return (
               <g key={d}>
                 <rect
@@ -181,8 +266,8 @@ export function SleepTiming({ nights, days, shifted }: { nights: TimedNight[]; d
                   rx={Math.min(row * 0.35, 3)}
                 />
                 {n.naps.map((p) => {
-                  const pa = x(p.start, p.tz, d);
-                  const pb = x(p.end, p.tz, d);
+                  const pa = minuteOf(p.start, p.tz, d);
+                  const pb = minuteOf(p.end, p.tz, d);
                   return pb > pa ? (
                     <rect
                       key={p.start}
@@ -204,7 +289,7 @@ export function SleepTiming({ nights, days, shifted }: { nights: TimedNight[]; d
             <b>{dayLabel(day)}</b>
             {hit ? (
               <>
-                <span>{`${clock(hit.start, hit.tz)} – ${clock(hit.end, hit.tz)}`}</span>
+                <span>{`${clockAt(hit.start, hit.tz)} – ${clockAt(hit.end, hit.tz)}`}</span>
                 <span>
                   <Duration ms={hit.end - hit.start} />
                 </span>
@@ -215,11 +300,7 @@ export function SleepTiming({ nights, days, shifted }: { nights: TimedNight[]; d
           </Tip>
         ) : null}
       </div>
-      <div className="h-sl-ticks" aria-hidden="true">
-        {ticks.map((m) => (
-          <span key={m}>{tickLabel(m)}</span>
-        ))}
-      </div>
+      <Hours ticks={ticks} x={(m) => `${((m - lo) / (hi - lo)) * 100}%`} />
     </div>
   );
 }
@@ -232,19 +313,21 @@ export function SleepLine({
   points,
   days,
   avg,
+  band,
   label,
   show,
 }: {
   points: Array<{ day: string; value: number }>;
   days: string[];
   avg: number | null;
+  band?: { low: number; high: number } | null | undefined;
   label: string;
   show: (v: number) => string;
 }) {
   const by = new Map(points.map((p) => [p.day, p.value]));
   const vals = points.map((p) => p.value);
-  const lo = Math.min(...vals, avg ?? Number.POSITIVE_INFINITY);
-  const hi = Math.max(...vals, avg ?? Number.NEGATIVE_INFINITY);
+  const lo = Math.min(...vals, avg ?? Number.POSITIVE_INFINITY, band?.low ?? Number.POSITIVE_INFINITY);
+  const hi = Math.max(...vals, avg ?? Number.NEGATIVE_INFINITY, band?.high ?? Number.NEGATIVE_INFINITY);
   const span = hi - lo || Math.max(1, Math.abs(hi) * 0.1);
   const x = (i: number) => (days.length < 2 ? LW / 2 : (i / (days.length - 1)) * LW);
   const y = (v: number) => PAD + (1 - (v - lo) / span) * (LH - PAD * 2);
@@ -267,6 +350,7 @@ export function SleepLine({
   return (
     <div className="h-sl-chart h-sl-line" ref={box} {...handlers}>
       <svg viewBox={`0 0 ${LW} ${LH}`} preserveAspectRatio="none" role="img" aria-label={label}>
+        {band ? <rect className="h-sl-goal" x={0} y={y(band.high)} width={LW} height={Math.max(2, y(band.low) - y(band.high))} /> : null}
         {avg !== null ? <line className="h-sl-avg" x1={0} x2={LW} y1={y(avg)} y2={y(avg)} /> : null}
         <path className="h-sl-path" d={d} />
         {lone.map((day) => (

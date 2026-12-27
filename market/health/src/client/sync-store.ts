@@ -41,7 +41,7 @@ export function createSyncStore(d: {
   now(): number;
   changed(): void;
   random?: (n: number) => Uint8Array;
-  lock?<T>(name: string, fn: () => Promise<T>): Promise<T>;
+  lock?<T>(name: string, fn: () => Promise<T>, waitMs?: number): Promise<T>;
 }): SyncStore {
   const random = d.random ?? ((n: number) => crypto.getRandomValues(new Uint8Array(n)));
   const open = async (s: Scratch, k: string): Promise<unknown> => {

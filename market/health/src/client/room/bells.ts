@@ -1,3 +1,4 @@
+import { timedFetch } from "../lib/limits.ts";
 import long from "./sounds/bell-long.mp3";
 import short from "./sounds/bell-short.mp3";
 
@@ -29,7 +30,7 @@ export function keepBells(on: boolean): void {
 
 async function load(to: AudioContext, url: string): Promise<AudioBuffer | null> {
   try {
-    return await to.decodeAudioData(await (await fetch(url)).arrayBuffer());
+    return await to.decodeAudioData(await (await timedFetch(url)).arrayBuffer());
   } catch {
     return null;
   }

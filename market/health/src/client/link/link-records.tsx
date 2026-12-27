@@ -3,22 +3,22 @@ import { ListChecks } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Bar, Placeholder, ValueWait } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
-import { RowButton, TopBar } from "../parts.tsx";
+import { Failed, RowButton, TopBar } from "../parts.tsx";
 import type { LinkEntry, Listed } from "./link-log.ts";
 
 const t = domain("health");
 
-function useRecords(deps: Deps): Listed | null {
+function useRecords(deps: Deps): [Listed | null, () => void] {
   const [l, setL] = useState<Listed | null>(null);
   const load = useCallback(async () => setL(await deps.linkRecords.list().catch((): Listed => ({ ok: false }))), [deps]);
   useEffect(() => {
     void load();
   }, [load]);
-  return l;
+  return [l, () => void load()];
 }
 
 export function LinkRecordsRow({ deps }: { deps: Deps }) {
-  const l = useRecords(deps);
+  const [l] = useRecords(deps);
   return (
     <RowButton
       icon={<ListChecks />}
@@ -44,7 +44,7 @@ function Entry({ e }: { e: LinkEntry }) {
 }
 
 export function LinkRecords({ deps, back }: { deps: Deps; back: () => void }) {
-  const l = useRecords(deps);
+  const [l, retry] = useRecords(deps);
   return (
     <div className="h-page h-links">
       <TopBar title={t("Connection Records")} back="page" onBack={back} />
@@ -70,7 +70,7 @@ export function LinkRecords({ deps, back }: { deps: Deps; back: () => void }) {
         </Placeholder>
       )}
       {l && l.ok && l.entries.length === 0 ? <p className="h-note">{t("No connection records on this device")}</p> : null}
-      {l && !l.ok ? <p className="h-note">{t("Couldn’t read the connection records.")}</p> : null}
+      {l && !l.ok ? <Failed title={t("Couldn’t read the connection records.")} retry={retry} /> : null}
     </div>
   );
 }

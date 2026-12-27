@@ -108,6 +108,7 @@ export interface Tab {
   db: DbClient;
   env: TabEnv;
   show(shown: boolean): void;
+  freeze(): void;
   spawned(): number;
 }
 
@@ -142,6 +143,7 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string;
   const tab = (t: { version?: string } = {}): Tab => {
     const id = `tab-${++n}`;
     let shown = true;
+    let frozen: number | null = null;
     const watchers = new Set<(v: boolean) => void>();
     let spawned = 0;
     const env: TabEnv = {
@@ -154,7 +156,7 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string;
         return () => void watchers.delete(fn);
       },
       freezes: o.freezes ?? true,
-      now: () => Date.now(),
+      now: () => frozen ?? Date.now(),
     };
     const db = createDbClient({
       os,
@@ -165,23 +167,32 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string;
       hold: () => () => {},
       spawn: () => {
         spawned++;
-        live++;
-        most = Math.max(most, live);
+        let open = false;
+        const opens = (yes: boolean) => {
+          if (open === yes) return;
+          open = yes;
+          live += yes ? 1 : -1;
+          most = Math.max(most, live);
+        };
         const w = loopback({
           db: main,
           ...(o.fail ? { fail: { evt: "fail", code: o.fail } } : openFails-- > 0 ? { fail: { evt: "fail", code: "open" } } : {}),
           ...(o.poison ? { poison: o.poison } : {}),
           ...(o.crash ? { crash: true } : {}),
           ...(hang ? { hang } : {}),
-          ...(stall ? { stall } : {}),
+          stall: () => stall,
+          closed: () => opens(false),
           ...(slow ? { slow } : {}),
           ...(openMs ? { openMs } : {}),
         }).w;
         const end = w.terminate.bind(w);
-        let over = false;
+        const send = w.postMessage.bind(w);
+        w.postMessage = (m) => {
+          if (m && typeof m === "object" && "init" in m) opens(true);
+          send(m);
+        };
         w.terminate = () => {
-          if (!over) live--;
-          over = true;
+          opens(false);
           end();
         };
         return w;
@@ -195,6 +206,11 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string;
         shown = v;
         for (const fn of [...watchers]) fn(v);
       },
+      freeze() {
+        frozen = Date.now();
+        shown = false;
+        for (const fn of [...watchers]) fn(false);
+      },
       spawned: () => spawned,
     };
   };
@@ -203,6 +219,7 @@ export function world(o: { freezes?: boolean; fail?: "damaged"; poison?: string;
     locks,
     main,
     most: () => most,
+    live: () => live,
     slow(op: { op: string; ms: number } | undefined) {
       slow = op;
     },

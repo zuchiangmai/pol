@@ -2,7 +2,7 @@ import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { useEffect, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
-import { Banner, QrBox, TopBar, Waiting } from "../parts.tsx";
+import { Banner, Failed, QrBox, TopBar, Waiting } from "../parts.tsx";
 import type { Fail, Received } from "./link-flow.ts";
 
 const t = domain("health");
@@ -29,17 +29,19 @@ const failText = (code: FailCode): string => {
 };
 
 export function LinkHub({ deps, back }: { deps: Deps; back: () => void }) {
-  const [has, setHas] = useState<boolean | null>(null);
+  const [has, setHas] = useState<boolean | "failed" | null>(null);
+  const [again, setAgain] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `again` is how Try Again asks once more
   useEffect(() => {
     let live = true;
     void deps.account
       .get(false)
       .then((a) => live && setHas(!!a))
-      .catch(() => live && setHas(false));
+      .catch(() => live && setHas("failed"));
     return () => {
       live = false;
     };
-  }, [deps]);
+  }, [deps, again]);
   return (
     <div className="h-page h-id">
       <TopBar title={t("Connect Another Device")} back="page" onBack={back} />
@@ -61,7 +63,8 @@ export function LinkHub({ deps, back }: { deps: Deps; back: () => void }) {
             )}
           </p>
         ) : null}
-        <Button disabled={!has} onClick={() => deps.shell.go("health/link/give")}>
+        {has === "failed" ? <Failed title={t("Can’t read the data.")} retry={() => setAgain((n) => n + 1)} /> : null}
+        <Button disabled={has !== true} onClick={() => deps.shell.go("health/link/give")}>
           {t("Scan Connection Code")}
         </Button>
       </section>

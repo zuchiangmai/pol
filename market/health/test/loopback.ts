@@ -1,6 +1,7 @@
 import { dispatchOnce, prepareApplied } from "../src/client/db/applied.ts";
 import type { WorkerLike } from "../src/client/db/client.ts";
 import { createHandlers, openPrepared, type PlainFiles } from "../src/client/db/handlers.ts";
+import { dumps } from "../src/client/db/ops.ts";
 import { type HandlerMap, isWire, type WorkerEvent } from "../src/client/db/rpc.ts";
 import type { Db } from "../src/client/lib/health/db/engine.ts";
 import { nodeDb } from "./sqlite.ts";
@@ -16,7 +17,8 @@ export function loopback(
     crash?: boolean;
     poison?: string;
     hang?: string;
-    stall?: boolean;
+    stall?: () => boolean;
+    closed?: () => void;
     slow?: { op: string; ms: number };
     openMs?: number;
     files?: PlainFiles;
@@ -45,15 +47,23 @@ export function loopback(
       log.push(m);
       const reply = (x: unknown) => queueMicrotask(() => w.onmessage?.({ data: x }));
       if (m && typeof m === "object" && "close" in m) {
-        queue = queue.then(() => reply({ evt: "closed" })).catch(() => {});
+        queue = queue
+          .then(() => {
+            const kept = handlers !== null;
+            handlers = null;
+            opts.closed?.();
+            reply({ evt: "closed", kept });
+          })
+          .catch(() => {});
         return;
       }
       if (m && typeof m === "object" && "init" in m) {
         w.inits.push((m as { init: { uid: string; hexkey: string } }).init);
-        if (opts.stall) return;
+        if (opts.stall?.()) return;
         if (opts.openMs && !waited) {
           waited = true;
           w.inits.pop();
+          reply({ evt: "loaded" });
           return void setTimeout(() => w.postMessage(m), opts.openMs);
         }
         if (opts.crash) return queueMicrotask(() => w.onerror?.(new Error("x")));
@@ -76,6 +86,7 @@ export function loopback(
       if (isWire(m) && opts.slow?.op === m.op && handlers && main) {
         const h = handlers;
         const dbs = { main, lib: opts.lib };
+        if (dumps(m.op)) reply({ evt: "long" });
         return void setTimeout(() => void dispatchOnce(h, m, dbs, (opts.now ?? Date.now)()).then(reply), opts.slow.ms);
       }
       if (isWire(m) && handlers && main) {

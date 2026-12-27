@@ -13,7 +13,6 @@ import { offsetIn } from "../lib/health/time.ts";
 import { BoneNight } from "../loading/dots.tsx";
 import { metricName } from "../names.ts";
 import { Banner, Confirm, Failed, TopBar } from "../parts.tsx";
-import { Duration } from "../value.tsx";
 import { wakeBells } from "./bells.ts";
 import { markLeft } from "./door.tsx";
 import { Arrive, Greeting } from "./greeting.tsx";
@@ -426,7 +425,7 @@ export function StayBody({
       <div role="status" className="h-stay-msg">
         {msg && (msg.bad || !stale) ? <p className={msg.bad ? "h-warn" : "h-ok"}>{msg.text}</p> : null}
       </div>
-      {view.failed ? <Failed title={t("Can’t read the data.")} /> : null}
+      {view.failed ? <Failed title={t("Can’t read the data.")} retry={view.retry} /> : null}
       <Arrive stay={stay} />
       {breathing ? <SlowBreath close={() => setBreathing(false)} /> : null}
       {plan.map((b) => (
@@ -511,30 +510,5 @@ export function StayPage({
         <Button onClick={() => deps.shell.go(afterStay(last.stay, kept))}>{kept ? t("See this stay") : t("Back to the Dashboard")}</Button>
       </div>
     </Page>
-  );
-}
-
-export function LastNight({ view }: { view: ReportView }) {
-  const n = lastNight(view);
-  if (!n) return null;
-  const noted = n.findings.filter((f) => f.id !== "calm" && f.id !== "steady").length;
-  const note = noted
-    ? t("{n, plural, one {# thing to note} other {# things to note}}", { n: noted })
-    : n.sleep || n.air.some((a) => a.enough)
-      ? t("Nothing to flag")
-      : t("Not enough data to judge");
-  return (
-    <p className="h-sroom-last">
-      <span>{t("Latest night")}</span>
-      <b>
-        {n.sleep ? (
-          <>
-            <Duration ms={n.sleep.asleepMs ?? n.sleep.bedMs} /> {n.sleep.asleepMs === null ? t("in bed") : t("asleep")}
-            {" · "}
-          </>
-        ) : null}
-        {note}
-      </b>
-    </p>
   );
 }

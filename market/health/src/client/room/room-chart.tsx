@@ -36,14 +36,6 @@ const WORDS: Record<string, { low?: () => string; high: () => string; ok: () => 
   "x:room_pm25": { high: () => t("Fair"), ok: () => t("Good") },
 };
 
-export function gaugeOf(code: string, v: number): { ok: [number, number]; at: number } | null {
-  const b = AIR_BANDS[code];
-  if (!b) return null;
-  const [lo, hi] = b.scale;
-  const pos = (x: number) => Math.min(100, Math.max(0, ((x - lo) / (hi - lo)) * 100));
-  return { ok: [pos(b.ok[0]), pos(b.ok[1])], at: pos(v) };
-}
-
 export function comfortOf(code: string, v: number, kept?: AirLevel | undefined): { tone: Tone; text: string } | null {
   const level = kept ?? airLevel(code, v);
   const w = WORDS[code];

@@ -14,7 +14,7 @@ vi.mock("@pol/qr", () => ({
   },
 }));
 
-const { CheckIns, checkIn, dueStamps } = await import("../src/client/board/check-ins.tsx");
+const { CheckIns, checkIn, dueStamps, newsOf } = await import("../src/client/board/check-ins.tsx");
 const { CheckInGuide, guideOf } = await import("../src/client/board/check-in-guide.tsx");
 const { Board } = await import("../src/client/board/board.tsx");
 
@@ -67,7 +67,7 @@ function spoken(card?: Element) {
 it("shows a station's latest result with its unit, also once its stamp has run out", async () => {
   vi.useFakeTimers({ now: new Date(2026, 11, 24, 12), toFake: ["Date"] });
   const at = (n: number) => new Date(2026, 11, 24 - n, 9).getTime();
-  const fig = (label: string, value: string, unit: string) => ({ label, value, unit });
+  const fig = (label: string, value: string, unit: string) => ({ label, value, unit, days: [] });
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () =>
@@ -82,8 +82,8 @@ it("shows a station's latest result with its unit, also once its stamp has run o
   expect([...host.querySelectorAll("button")].map(spoken)).toEqual([
     "Body Fat & Muscle30.0 kgSkeletal muscle massChecked in Dec 18Next in 22 days",
     "Grip Strength429 NRight, best90 days since your last visit",
-    "Jump & PowerVALD ForceDecksNo check-ins yet",
-    "VO2 MaxKICKR BIKE SHIFTNo check-ins yet",
+    "Jump & PowerHow high you can jumpNot tested yet",
+    "VO2 maxHow well your body uses oxygenNot tested yet",
   ]);
 });
 
@@ -99,9 +99,9 @@ it("titles each station by what it tests and opens it", async () => {
   const cards = [...host.querySelectorAll("button")];
   expect(cards.map(spoken)).toEqual([
     "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days",
-    "Grip StrengthVALD DynaMo PlusNo check-ins yet",
+    "Grip StrengthHow strong your grip isNot tested yet",
     "Jump & PowerVALD ForceDecksChecked in Dec 12Next in 2 days",
-    "VO2 MaxKICKR BIKE SHIFT30 days since your last visit",
+    "VO2 maxKICKR BIKE SHIFT30 days since your last visit",
   ]);
   expect(host.querySelector("a")).toBeNull();
   const dates = [...host.querySelectorAll("svg .h-st-d")].map((d) => d.textContent);
@@ -116,7 +116,7 @@ it("says a test can be done again on the day it is due", async () => {
   const go = vi.fn();
   const host = await draw(<CheckIns go={go} visits={visits} />);
   const card = host.querySelectorAll("button")[3];
-  expect(spoken(card)).toBe("VO2 MaxKICKR BIKE SHIFTYou can test again today");
+  expect(spoken(card)).toBe("VO2 maxKICKR BIKE SHIFTYou can test again today");
   card?.click();
   expect(go.mock.calls).toEqual([["health/check-in/bike"]]);
 });
@@ -235,15 +235,19 @@ describe("the stamp given after a test", () => {
   });
 
   const award = (o: object = {}) => ({ due: { bike: at(0) }, hold: false, opened: vi.fn(), landed: vi.fn(), showing: vi.fn(), ...o });
+  const watched: Element[] = [];
   const eyes = () => {
     const see: (() => void)[] = [];
+    watched.length = 0;
     vi.stubGlobal(
       "IntersectionObserver",
       class {
         constructor(run: (e: { intersectionRatio: number }[]) => void) {
           see.push(() => run([{ intersectionRatio: 0.6 }]));
         }
-        observe() {}
+        observe(el: Element) {
+          watched.push(el);
+        }
         disconnect() {}
       },
     );
@@ -259,11 +263,12 @@ describe("the stamp given after a test", () => {
     const card = () => host.querySelectorAll(".h-ci-c")[3];
     expect(card()?.querySelector(".h-ci-s svg")).toBeNull();
     expect(host.querySelector("dialog")).toBeNull();
+    expect(watched).toEqual([card()]);
     await act(async () => see[0]?.());
     const dialog = host.querySelector("dialog");
     expect(dialog?.open).toBe(true);
     expect(dialog?.querySelector("h2")?.textContent).toBe("Well done.");
-    expect(spoken(dialog?.querySelector("li") ?? undefined)).toBe("Checked in Dec 24VO2 MaxKICKR BIKE SHIFTStamp 2");
+    expect(spoken(dialog?.querySelector("li") ?? undefined)).toBe("Checked in Dec 24VO2 maxKICKR BIKE SHIFTStamp 2");
     expect(a.opened).toHaveBeenCalledWith({ bike: at(0) });
     expect(a.showing.mock.calls).toEqual([[true]]);
     expect(a.landed).not.toHaveBeenCalled();
@@ -287,5 +292,30 @@ describe("the stamp given after a test", () => {
     expect(a.landed).toHaveBeenCalledWith({ bike: at(0) });
     expect(host.querySelectorAll(".h-ci-c")[3]?.querySelector(".h-ci-s svg")).toBeTruthy();
     expect(host.querySelector("dialog")).toBeNull();
+  });
+});
+
+describe("what a card says about the last test", () => {
+  const track = (...points: [daysAgo: number, v: number][]) => ({
+    label: "",
+    value: "",
+    unit: "N",
+    days: points.map(([n, v]) => ({ at: Date.parse(`${ago(n)}T09:00:00Z`), tz: 0, v })),
+  });
+
+  it("always compares on the day of a test, also when nothing really changed", () => {
+    expect(newsOf("dynamo", track([30, 400], [0, 404]), TODAY)).toBe("About the same as last time.");
+    expect(newsOf("dynamo", track([30, 400], [1, 404]), TODAY)).toBeNull();
+  });
+
+  it("keeps a real change for a week, then leaves the line to the next test", () => {
+    expect(newsOf("dynamo", track([30, 300], [6, 400]), TODAY)).toBe("About 100 N higher than last time.");
+    expect(newsOf("dynamo", track([30, 300], [7, 400]), TODAY)).toBeNull();
+  });
+
+  it("has nothing to compare after one test, or for a test without a line", () => {
+    expect(newsOf("dynamo", track([0, 300]), TODAY)).toBeNull();
+    expect(newsOf("dynamo", track(), TODAY)).toBeNull();
+    expect(newsOf("dynamo", null, TODAY)).toBeNull();
   });
 });

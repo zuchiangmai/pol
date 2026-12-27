@@ -82,6 +82,7 @@ import {
   userMetrics,
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
+import { type DayValue, recentDays } from "../lib/health/db/recent-days.ts";
 import { confirmReview, lookupAlias, type PrintedName } from "../lib/health/db/review.ts";
 import { fitBase, fitRides } from "../lib/health/db/ride-fitness.ts";
 import {
@@ -198,6 +199,10 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     history(a: { codes: string[] }): LatestRow[] {
       return historyRows(db, a);
+    },
+
+    recentDays(a: { codes: string[]; from: string; to: string }): DayValue[] {
+      return recentDays(db, a);
     },
 
     bodyScans(): BodyScan[] {

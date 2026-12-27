@@ -131,6 +131,7 @@ function idleText(why: string | undefined): string | undefined {
   if (why === "no_account")
     return t("This device doesn’t have a PhysiMind identity yet. To sync, connect your earlier device in More → Connect Another Device.");
   if (why === "other_tab") return t("Another tab is syncing");
+  if (why === "failed") return t("Couldn’t start syncing.");
   if (why === "locked") return t("Available once the database on this device is open.");
   return undefined;
 }
@@ -180,7 +181,11 @@ export function SyncPage({ deps, back }: { deps: Deps; back: () => void }) {
           </Button>
         </div>
       ) : null}
-      {idle ? <p className="h-note">{idle}</p> : null}
+      {live.idle === "failed" ? (
+        <Failed title={idle ?? ""} retry={() => deps.lan.refresh()} />
+      ) : idle ? (
+        <p className="h-note">{idle}</p>
+      ) : null}
       {live.clock_off ? (
         <p className="h-note" data-tone="warn">
           {t("This device’s clock is more than 2 minutes off from your other devices, so sync can’t connect. Set the correct time.")}

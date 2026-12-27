@@ -3,6 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { Check, History } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { TopBar } from "../parts.tsx";
+import { DeviceIcon } from "./device-icon.tsx";
 import { DEVICES, deviceTitle, type Kind } from "./registry.tsx";
 import { ReportWait } from "./report-wait.tsx";
 import { tested } from "./station-time.ts";
@@ -33,6 +34,7 @@ export function ReportPage({
   empty,
   className = "",
   back,
+  start,
   children,
 }: {
   kind: Kind;
@@ -45,6 +47,7 @@ export function ReportPage({
   empty: { title: string; body: string };
   className?: string;
   back: () => void;
+  start?: (() => void) | undefined;
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -72,9 +75,15 @@ export function ReportPage({
       />
       {past === null ? <ReportWait kind={kind} /> : null}
       {past && !past.length ? (
-        <div className="h-notice">
+        <div className="h-notice h-rp-none">
+          <DeviceIcon kind={kind} />
           <p className="h-notice-t">{empty.title}</p>
           <p className="h-note">{empty.body}</p>
+          {start ? (
+            <Button variant="primary" onClick={start}>
+              {t("How to get tested")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {open && past?.length ? (

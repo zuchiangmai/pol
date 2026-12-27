@@ -163,6 +163,7 @@ const READ_ARGS: Partial<Record<Op, unknown>> = {
   exportCounts: { from: 0 },
   exportRows: { from: 0 },
   history: { codes: ["loinc:29463-7"] },
+  recentDays: { codes: ["loinc:29463-7"], from: "2026-12-01", to: "2026-12-31" },
   roomLatest: { room: "room-1" },
   roomSeries: { room: "room-1", from: T - 6 * HOUR, to: T, size: HOUR },
   roomNights: { room: "room-1", from: T - 6 * HOUR, to: T },

@@ -147,6 +147,7 @@ export function Share({ deps, ready: dbReady, back }: { deps: Deps; ready: boole
           ),
         );
       const name = csvName(deps.now());
+      setWriting(false);
       const r = await deps.shareFile(new File(parts, name, { type: "text/csv" }));
       if (r === "unsupported" || r === "failed") {
         deps.save(name, new Blob(parts, { type: "text/csv;charset=utf-8" }));

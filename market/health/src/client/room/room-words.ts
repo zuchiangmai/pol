@@ -3,6 +3,7 @@ import type { RoomReading } from "../lib/health/db/room.ts";
 import { holdOf, isNightly } from "../lib/health/metrics/bed.ts";
 import { type AirLevel, airLevel } from "../lib/health/score/room/bands.ts";
 import type { Finding, NightWindow, RoomStage, VitalKey } from "../lib/health/score/room/report.ts";
+import { metricName } from "../names.ts";
 import { withUnit, zoneOf } from "./room-chart.tsx";
 
 const t = domain("health");
@@ -129,6 +130,9 @@ function airTip(code: string, way: "over" | "under"): string {
       return t("This is about comfort: one study found no link between humidity and sleep efficiency.");
   }
 }
+
+export const airName = (code: string): string =>
+  code === "x:room_co2" ? "CO₂" : code === "x:room_pm25" ? "PM2.5" : metricName(code, code);
 
 export const together = (first: string, next: string): string => t("{first} {next}", { first, next });
 

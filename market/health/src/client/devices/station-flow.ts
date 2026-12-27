@@ -17,7 +17,7 @@ export interface StationDeps {
   ingest(doc: Record<string, unknown>): Promise<"saved" | "seen">;
   me(): string | Promise<string>;
   now(): number;
-  lock?: <T>(name: string, fn: () => Promise<T>) => Promise<T>;
+  lock?: <T>(name: string, fn: () => Promise<T>, waitMs?: number) => Promise<T>;
 }
 
 export interface CaughtUp {
@@ -144,10 +144,13 @@ export function keepAsking<R>(ask: () => Promise<R>, then: (r: R) => "again" | "
   const tick = async () => {
     if (stopped || running || !o.visible()) return;
     running = true;
-    const r = await ask();
-    running = false;
+    const r = await ask()
+      .catch(() => null)
+      .finally(() => {
+        running = false;
+      });
     if (stopped) return;
-    const next = then(r);
+    const next = r === null ? "later" : then(r);
     if (stopped || next === "stop") return;
     const ms = next === "again" ? POLL_MS : (BACKOFF_MS[Math.min(errors, BACKOFF_MS.length - 1)] as number);
     errors = next === "again" ? 0 : errors + 1;

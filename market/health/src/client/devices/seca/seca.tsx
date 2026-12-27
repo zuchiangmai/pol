@@ -8,6 +8,7 @@ import { Delta } from "../delta.tsx";
 import { deviceTitle } from "../registry.tsx";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
+import { TRACKED } from "../tracked.ts";
 import { entryOf, useStampBook } from "../visit/book.ts";
 import { Stamp } from "../visit/stamp.tsx";
 import { dayWord } from "../visit/ticket.tsx";
@@ -43,8 +44,6 @@ const t = domain("health");
 const keyOf = (x: BodyScan): string => `${x.device}|${x.start_ms}`;
 
 const n = (v: number, digits: number) => fmt.number(v, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-
-const MUSCLE_NOISE = { share: 0.02 };
 
 const U = { kg: "kg", kgm2: "kg/m²", pct: "%", l: "L", ohm: "Ω", deg: "°", cm: "cm", kcal: "kcal/d", pts: "" } as const;
 
@@ -108,7 +107,7 @@ function Change({
 }) {
   const raw = deltaOf(ctx.scans, ctx.i, code);
   const d = raw === null ? null : Number((raw * scale).toFixed(digits));
-  if (d === null || d === 0) return null;
+  if (code === C.smm || d === null || d === 0) return null;
   const signed = fmt.number(d, { signDisplay: "exceptZero", minimumFractionDigits: digits, maximumFractionDigits: digits });
   return <Delta up={d > 0} text={n(Math.abs(d), digits)} signed={unit ? `${signed} ${unit}` : signed} label={label} />;
 }
@@ -154,6 +153,8 @@ function Card({
   const v = main ? numOf(s, main.code) : null;
   const id = useId();
   const [open, setOpen] = useState(false);
+  const given = subs.filter((x) => numOf(s, x.code) !== null);
+  if (main ? v === null && !missing && !given.length : subs.length > 0 && !given.length) return null;
   return (
     <section className="h-sec" aria-label={title}>
       <header className="h-sec-h">
@@ -190,14 +191,14 @@ function Card({
             </p>
             <Change ctx={ctx} code={main.code} digits={main.digits} scale={main.scale ?? 1} unit={main.unit} />
           </div>
-        ) : (
-          <p className="h-note">{missing ?? t("No data")}</p>
-        )
+        ) : missing ? (
+          <p className="h-note">{missing}</p>
+        ) : null
       ) : null}
       {children}
-      {subs.length ? (
+      {given.length ? (
         <dl className="h-sec-sub">
-          {subs.map((x) => {
+          {given.map((x) => {
             const sv = numOf(s, x.code);
             const pv = x.pct ? numOf(s, x.pct) : null;
             return (
@@ -319,12 +320,16 @@ function Biva({ zr, zxc }: { zr: number | null; zxc: number | null }) {
   );
 }
 
+const hasSegments = (s: BodyScan | undefined, codes: Record<Segment, string>): boolean =>
+  Object.values(codes).some((c) => numOf(s, c) !== null);
+
+const hasBcc = (s: BodyScan | undefined): boolean => [C.bcc, C.bccWeight, C.bccMuscle].some((c) => textOf(s, c));
+
 function Bcc({ ctx }: { ctx: Ctx }) {
   const s = ctx.scans[ctx.i];
   const cls = textOf(s, C.bcc);
   const w = textOf(s, C.bccWeight);
   const m = textOf(s, C.bccMuscle);
-  if (!cls && !w && !m) return <p className="h-note">{t("No data")}</p>;
   const row = (label: string, levels: readonly string[], v: string | null) => {
     const k = levelOf(levels, v);
     return (
@@ -571,31 +576,35 @@ function Report({ ctx, history }: { ctx: Ctx; history: ReactNode }) {
           <VatCard ctx={ctx} />
         </div>
         {history}
-        <Card
-          ctx={ctx}
-          title={t("Segmental skeletal muscle mass")}
-          abbr="SSMM"
-          about={[
-            t(
-              "This splits your skeletal muscle into five parts: the torso and each arm and leg. Comparing the left and right sides can show an imbalance worth taking into account when you plan training.",
-            ),
-          ]}
-          subs={[{ label: t("Total skeletal muscle mass"), code: C.smm, unit: U.kg, digits: 2 }]}
-        >
-          <Segments ctx={ctx} codes={SSMM} />
-        </Card>
-        <Card
-          ctx={ctx}
-          title={t("Body composition chart")}
-          abbr="BCC"
-          about={[
-            t(
-              "The same weight can belong to very different bodies. This chart looks at weight and muscle together: seca rates each and sums them up as a body type.",
-            ),
-          ]}
-        >
-          <Bcc ctx={ctx} />
-        </Card>
+        {hasSegments(s, SSMM) ? (
+          <Card
+            ctx={ctx}
+            title={t("Segmental skeletal muscle mass")}
+            abbr="SSMM"
+            about={[
+              t(
+                "This splits your skeletal muscle into five parts: the torso and each arm and leg. Comparing the left and right sides can show an imbalance worth taking into account when you plan training.",
+              ),
+            ]}
+            subs={[{ label: t("Total skeletal muscle mass"), code: C.smm, unit: U.kg, digits: 2 }]}
+          >
+            <Segments ctx={ctx} codes={SSMM} />
+          </Card>
+        ) : null}
+        {hasBcc(s) ? (
+          <Card
+            ctx={ctx}
+            title={t("Body composition chart")}
+            abbr="BCC"
+            about={[
+              t(
+                "The same weight can belong to very different bodies. This chart looks at weight and muscle together: seca rates each and sums them up as a body type.",
+              ),
+            ]}
+          >
+            <Bcc ctx={ctx} />
+          </Card>
+        ) : null}
         <BmiCard ctx={ctx} />
       </div>
       <Fold title={t("More measurements")}>
@@ -661,9 +670,11 @@ function Report({ ctx, history }: { ctx: Ctx; history: ReactNode }) {
             abbr="SMM"
             main={{ code: C.smoaBi, unit: U.kg, digits: 2 }}
           />
-          <Card ctx={ctx} title={t("Segmental skeletal muscle mass (BMI-independent)")} abbr="SSMM">
-            <Segments ctx={ctx} codes={SSMM_BI} />
-          </Card>
+          {hasSegments(s, SSMM_BI) ? (
+            <Card ctx={ctx} title={t("Segmental skeletal muscle mass (BMI-independent)")} abbr="SSMM">
+              <Segments ctx={ctx} codes={SSMM_BI} />
+            </Card>
+          ) : null}
           <Card
             ctx={ctx}
             title={t("Bioelectrical impedance vector analysis")}
@@ -707,11 +718,13 @@ function Report({ ctx, history }: { ctx: Ctx; history: ReactNode }) {
 export function SecaReport({
   scans,
   back,
+  start,
   pdfFor,
   profile,
 }: {
   scans: readonly BodyScan[] | null;
   back: () => void;
+  start?: () => void;
   pdfFor?: (device: string, at: number) => Promise<string | null>;
   profile?: { get(): Promise<{ birth?: string }> };
 }) {
@@ -751,6 +764,7 @@ export function SecaReport({
         body: t("Results appear here after a SECA mBCA Pro measurement in the testing room."),
       }}
       back={back}
+      start={start}
     >
       {cur ? (
         <Report
@@ -761,10 +775,7 @@ export function SecaReport({
                 { key: "smm", label: t("Skeletal muscle mass"), readings: numOf(cur, C.smm) === null ? [] : readingsOf(list, at, C.smm) },
               ]}
               latest={at === 0}
-              pick="last"
-              noise={MUSCLE_NOISE}
-              unit={U.kg}
-              digits={1}
+              rule={TRACKED.seca}
             />
           }
         />

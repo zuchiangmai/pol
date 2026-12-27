@@ -14,6 +14,7 @@ export function BikePage({
   on,
   go,
   back,
+  start,
 }: {
   deps: Pick<Deps, "db" | "profile">;
   rides: BikeRide[] | null;
@@ -22,6 +23,7 @@ export function BikePage({
   on: boolean;
   go: (path: string) => void;
   back: () => void;
+  start?: (() => void) | undefined;
 }) {
   const { view, failed } = useCvd(deps, stamp, on, false);
   const [waited, setWaited] = useState(false);
@@ -31,5 +33,14 @@ export function BikePage({
     const timer = setTimeout(() => setWaited(true), RIDER_MS);
     return () => clearTimeout(timer);
   }, [missing]);
-  return <BikeReport rides={missing && !waited ? null : rides} series={series} rider={view ? riderOf(view) : null} go={go} back={back} />;
+  return (
+    <BikeReport
+      rides={missing && !waited ? null : rides}
+      series={series}
+      rider={view ? riderOf(view) : null}
+      go={go}
+      back={back}
+      start={start}
+    />
+  );
 }

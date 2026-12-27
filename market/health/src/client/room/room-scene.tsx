@@ -1,11 +1,14 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { BedDouble, ChevronRight, History } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronRight, History } from "lucide-react";
+import { type ReactNode, useId } from "react";
+import type { AirLevel } from "../lib/health/score/room/bands.ts";
+import { num, unitOf } from "./room-chart.tsx";
+import { airName } from "./room-words.ts";
 
 const t = domain("health");
 
-const Art = () => (
+export const RoomArt = () => (
   <svg className="h-scene-art" viewBox="0 0 132 104" aria-hidden="true" focusable="false">
     <rect x="44" y="10" width="62" height="50" rx="8" fill="#0f1935" stroke="#5a6a9c" strokeWidth="2.5" />
     <path d="M46 50c10-9 18-10 27-4 8-8 20-9 31-1v7a6 6 0 0 1-6 6H52a6 6 0 0 1-6-6z" fill="#2c3d6e" />
@@ -31,28 +34,57 @@ export function RoomScene({ label, name, sub }: { label: string; name: string; s
       <p className="h-scene-t">
         <small>{label}</small> <b>{name}</b> {sub ? <span>{sub}</span> : null}
       </p>
-      <Art />
+      <RoomArt />
     </div>
   );
 }
 
-export function RoomCardFrame({ date, open, children }: { date?: string | undefined; open: () => void; children: ReactNode }) {
+export function HeroFrame({ name, open, children }: { name: string; open: () => void; children: ReactNode }) {
+  const id = useId();
   return (
-    <section className="h-cat h-sroom h-sl-tap" data-cat="room" aria-label={t("Sleep Room")}>
-      <header className="h-cat-h">
-        <span className="h-ico" aria-hidden="true">
-          <BedDouble />
-        </span>
-        <h2>
-          <button type="button" className="h-sl-open" onClick={open}>
-            {t("Sleep Room")}
-          </button>
-        </h2>
-        {date ? <span className="h-cat-d">{date}</span> : null}
-        <ChevronRight className="h-sl-go" aria-hidden="true" />
+    <section className="h-sky h-hero h-sl-tap" aria-labelledby={id}>
+      <header>
+        <div>
+          <h2 id={id}>
+            <button type="button" className="h-sl-open" onClick={open}>
+              {t("Sleep Room")}
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </h2>
+          <span>{name}</span>
+        </div>
+        <RoomArt />
       </header>
       {children}
     </section>
+  );
+}
+
+const BY_SYMBOL = new Set(["x:room_co2", "x:room_pm25"]);
+
+export function AirValues({
+  values,
+  levels = {},
+}: {
+  values: readonly { code: string; value: number }[];
+  levels?: Readonly<Record<string, AirLevel>>;
+}) {
+  return (
+    <ul>
+      {values.map(({ code, value }) => (
+        <li key={code} data-code={code} data-off={levels[code] && levels[code] !== "ok" ? "" : undefined}>
+          <small>{airName(code)}</small>{" "}
+          <b>
+            {num(value)}
+            {unitOf(code) ? (
+              <small className={BY_SYMBOL.has(code) ? "visually-hidden" : undefined}>
+                {unitOf(code) === "%" ? "%" : ` ${unitOf(code)}`}
+              </small>
+            ) : null}
+          </b>
+        </li>
+      ))}
+    </ul>
   );
 }
 

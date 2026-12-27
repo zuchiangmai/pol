@@ -750,7 +750,7 @@ test("home's lab card opens the summary of every lab item, not one report", asyn
   const { box, went, draw } = await open("", seed);
   await draw("");
   await tick();
-  const row = [...box.querySelectorAll<HTMLButtonElement>(".h-cards .h-rowbtn")].find((b) => b.textContent?.includes("化验"));
+  const row = [...box.querySelectorAll<HTMLButtonElement>(".h-board-two .h-rowbtn")].find((b) => b.textContent?.includes("化验"));
   expect(row?.textContent).toContain("1 项");
   expect(row?.textContent).toContain("2026/3/20");
   await act(async () => row?.click());

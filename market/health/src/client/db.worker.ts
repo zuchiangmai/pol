@@ -3,6 +3,7 @@ import { type Dbs, dispatchOnce, prepareApplied } from "./db/applied.ts";
 import { type CheckGate, checkGate } from "./db/check-gate.ts";
 import { createHandlers, openPrepared, PLAIN_NAMES, type PlainFiles, quickCheck } from "./db/handlers.ts";
 import { dirOf, opfsUsable } from "./db/key.ts";
+import { dumps } from "./db/ops.ts";
 import { type LockApi, trackReservedLock } from "./db/reserved-lock.ts";
 import { type FailCode, type HandlerMap, type InitMsg, isWire, type Reply, transfersOf, type WorkerEvent } from "./db/rpc.ts";
 import { initLibrary, markCleared, rebuildStale } from "./lib/health/db/library.ts";
@@ -16,6 +17,8 @@ interface Pool {
   unlink(name: string): boolean;
   reserveMinimumCapacity(n: number): Promise<number>;
   pauseVfs(): unknown;
+  unpauseVfs(): Promise<unknown>;
+  isPaused(): boolean;
 }
 type WithPool = Sqlite3Like &
   LockApi & {
@@ -36,8 +39,10 @@ let dbs: Dbs | null = null;
 let openDb: { close(): void } | null = null;
 let openLib: { close(): void } | null = null;
 let openPool: Pool | null = null;
+let engine: { sqlite3: WithPool; pool: Pool } | null = null;
 
-function letGo() {
+function letGo(): boolean {
+  const opened = handlers !== null;
   handlers = null;
   dbs = null;
   try {
@@ -52,13 +57,50 @@ function letGo() {
     openPool?.pauseVfs();
   } catch {}
   openPool = null;
+  started = false;
+  return opened && engine?.pool.isPaused() === true;
+}
+
+async function loadEngine(uid: string, lap: (name: string) => void): Promise<{ sqlite3: WithPool; pool: Pool }> {
+  if (engine) {
+    await engine.pool.unpauseVfs();
+    return engine;
+  }
+  const sqlite3: WithPool = await init({
+    locateFile: (p: string) => (p.endsWith(".wasm") ? WASM : p),
+    print() {},
+    printErr() {},
+  });
+  lap("wasm");
+  const pool = await sqlite3.installOpfsSAHPoolVfs({
+    name: "health",
+    directory: `/${dirOf(uid)}`,
+    initialCapacity: 12,
+    clearOnInit: false,
+  });
+  engine = { sqlite3, pool };
+  return engine;
 }
 let started = false;
 let queue: Promise<unknown> = Promise.resolve();
 
 const CHECK_AFTER_MS = 5_000;
+const BEAT_MS = 2_000;
+
+let beat = 0;
+const working = () => {
+  const now = performance.now();
+  if (now - beat < BEAT_MS) return;
+  beat = now;
+  post({ evt: "long" });
+};
 
 let gate: CheckGate | null = null;
+
+function checkNow(db: Parameters<typeof quickCheck>[0]): string[] {
+  post({ evt: "long" });
+  return quickCheck(db);
+}
 
 function damaged(bad: string[]): boolean {
   if (!bad.length) return false;
@@ -87,18 +129,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
     mark = now;
   };
   try {
-    const sqlite3: WithPool = await init({
-      locateFile: (p: string) => (p.endsWith(".wasm") ? WASM : p),
-      print() {},
-      printErr() {},
-    });
-    lap("wasm");
-    const pool = await sqlite3.installOpfsSAHPoolVfs({
-      name: "health",
-      directory: `/${dirOf(uid)}`,
-      initialCapacity: 12,
-      clearOnInit: false,
-    });
+    const { sqlite3, pool } = await loadEngine(uid, lap);
     openPool = pool;
     for (const name of PLAIN_NAMES)
       try {
@@ -106,14 +137,16 @@ async function start(uid: string, hexkey: string, check: boolean) {
       } catch {}
     trackReservedLock(sqlite3, "health", (n) => pool.unlink(n));
     lap("storage");
-    const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health" });
+    post({ evt: "loaded" });
+    const db = openWasm(sqlite3, { filename: "file:/health.db", hexkey, baseVfs: "health", working });
     openDb = db;
     lap("decrypt");
     const version = Number(db.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version ?? 0);
     const crashed = version > 0 && db.all("SELECT 1 FROM import WHERE status = 'running' LIMIT 1").length > 0;
     const first = version < 3 || crashed;
-    if (first && damaged(quickCheck(db))) return;
-    gate = checkGate(() => quickCheck(db), check && !first);
+    if (first && damaged(checkNow(db))) return;
+    if (first) post({ evt: "loaded" });
+    gate = checkGate(() => checkNow(db), check && !first);
     openPrepared(db);
     prepareApplied(db, Date.now());
     lap("prepare");
@@ -133,7 +166,7 @@ async function start(uid: string, hexkey: string, check: boolean) {
       try {
         if (fresh) files.remove("/reference.db");
         await pool.reserveMinimumCapacity(14);
-        library = openWasm(sqlite3, { filename: "file:/reference.db", baseVfs: "health" });
+        library = openWasm(sqlite3, { filename: "file:/reference.db", baseVfs: "health", working });
         initLibrary(library);
         prepareApplied(library, Date.now());
         if (fresh) markCleared(library);
@@ -189,8 +222,7 @@ self.onmessage = (ev: MessageEvent) => {
   if (m && typeof m === "object" && "close" in m) {
     queue = queue
       .then(() => {
-        letGo();
-        post({ evt: "closed" });
+        post({ evt: "closed", kept: letGo() });
       })
       .catch(() => {});
     return;
@@ -201,6 +233,7 @@ self.onmessage = (ev: MessageEvent) => {
       if (!handlers || !dbs) return post({ id: m.id, ok: false, code: "not_ready" });
       const bad = gate?.before(m.op) ?? [];
       if (damaged(bad)) return post({ id: m.id, ok: false, code: "not_ready" });
+      if (dumps(m.op)) post({ evt: "long" });
       const r = await dispatchOnce(handlers, m, dbs, Date.now());
       try {
         post(r, r.ok ? transfersOf(r.value) : []);

@@ -1,23 +1,25 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { AppWindow, FlaskConical, Layers, PencilLine, QrCode, ScanLine, ScanText, SmartphoneNfc } from "lucide-react";
-import { createContext, Fragment, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { type Award, CheckIns } from "./board/check-ins.tsx";
-import { headlinesOf } from "./board/headline.ts";
+import { RoomInvite } from "./board/sleep-hero.tsx";
 import { Today, tilesOf } from "./board/today.tsx";
+import { tracksOf } from "./board/tracks.ts";
 import { BoneCard, BoneRows } from "./bones.tsx";
-import { useToday } from "./day.ts";
+import { localToday, useToday } from "./day.ts";
 import type { Counts } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
+import type { Rider } from "./devices/bike/bike-vo2.tsx";
 import type { FdSession } from "./devices/forcedecks/fd-model.ts";
 import { visitsOf } from "./devices/visit/book.ts";
 import { latestGroups } from "./latest-groups.ts";
 import type { BodyScan } from "./lib/health/db/lab-results.ts";
 import type { LatestRow } from "./lib/health/db/latest.ts";
+import type { DayValue } from "./lib/health/db/recent-days.ts";
 import type { BikeRide } from "./lib/health/lab/bike.ts";
 import type { DynamoTest } from "./lib/health/lab/dynamo.ts";
 import { Bones } from "./loading/dots.tsx";
-import { useMasonry } from "./masonry.ts";
 import { type DbShut, type DbView, newestDay, when } from "./model.ts";
 import { Banner, Failed, RowButton, TopBar } from "./parts.tsx";
 import { useUpload } from "./upload.tsx";
@@ -29,6 +31,7 @@ const day = (ms: number) => fmt.date(ms, "short");
 interface HomeProps {
   view: DbView;
   rows: LatestRow[] | null;
+  days?: readonly DayValue[] | undefined;
   scans?: BodyScan[] | null;
   fd?: FdSession[] | null;
   rides?: BikeRide[] | null;
@@ -54,10 +57,11 @@ interface HomeProps {
   room?: ReactNode;
   pastKnown?: boolean;
   roomPast?: ReactNode;
-  board?: { key: string; node: ReactNode; full?: boolean }[] | undefined;
+  board?: { key: string; node: ReactNode; row?: ReactNode; full?: boolean }[] | undefined;
   risk?: ReactNode;
-  vo2?: number | null | undefined;
+  rider?: Rider | null | undefined;
   roomLive?: ReactNode;
+  settled?: boolean;
   award?: Award | undefined;
 }
 
@@ -131,16 +135,21 @@ function LabRow({ rows, upload, go }: { rows: readonly LatestRow[]; upload: ((fi
 export function Home(p: HomeProps) {
   const { view } = p;
   const now = useToday();
-  const results = { scans: p.scans ?? null, fd: p.fd ?? null, rides: p.rides ?? null, dynamo: p.dynamo ?? null };
+  const { scans = null, fd = null, rides = null, dynamo = null } = p;
+  const results = { scans, fd, rides, dynamo };
+  const { rider } = p;
+  const tracks = useMemo(() => tracksOf({ scans, fd, rides, dynamo }, rider), [scans, fd, rides, dynamo, rider]);
   const groups = latestGroups(p);
   const labRows = groups.find((g) => g.category === "lab")?.rows ?? [];
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
   const empty = view === "ready" && p.pastKnown !== false && !!p.rows && !groups.length && !p.scans?.length && !p.roomPast;
-  const waiting = view === "opening" || (view === "ready" && !p.rows && !p.readFailed);
-  const cards = useMasonry();
-  const sleepFirst = !!p.board?.some((c) => c.key === "sleep" && c.node && (c.full || groups.some((g) => g.category === "sleep")));
+  const waiting = view === "opening" || (view === "ready" && !p.readFailed && (!p.rows || p.settled === false));
+  const shown = view === "ready" && !!p.rows && !waiting;
+  const sleep = p.board?.find((c) => c.key === "sleep");
+  const unread = p.board?.find((c) => c.key === "unread")?.node;
+  const slept = !!sleep?.node && (!!sleep.full || groups.some((g) => g.category === "sleep"));
   const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
-  const tiles = p.rows ? tilesOf(p.rows) : [];
+  const tiles = p.rows ? tilesOf(p.rows, p.days ?? [], localToday(now)) : [];
   const listed = groups.length > 0 || !!p.risk;
   return (
     <div className="h-page h-dash">
@@ -233,28 +242,28 @@ export function Home(p: HomeProps) {
         <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} onClear={p.onClear} />
       ) : null}
 
-      {view === "ready" && p.rows ? (
-        <CheckIns go={p.go} visits={visitsOf(results)} heads={headlinesOf(results, p.vo2)} award={p.award} />
-      ) : null}
-      {start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
-
-      {view === "ready" &&
-      p.rows &&
-      (listed || tiles.length || p.roomPast || p.roomLive || sleepFirst || p.board?.some((c) => c.key !== "sleep" && c.node)) ? (
-        <div className="h-cards" ref={cards}>
-          {p.roomLive}
-          {p.roomPast}
-          {p.board?.map((c) => (c.key === "sleep" && !sleepFirst ? null : <Fragment key={c.key}>{c.node}</Fragment>))}
-          {tiles.length ? <Today tiles={tiles} now={now} /> : null}
-          {listed ? (
+      {shown ? <CheckIns go={p.go} visits={visitsOf(results)} heads={tracks} award={p.award} /> : null}
+      {shown ? <div className="h-board-top">{p.roomLive ?? p.roomPast ?? <RoomInvite go={p.go} />}</div> : null}
+      {shown && start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
+      {shown && (listed || tiles.length || unread || slept) ? (
+        <div className="h-board-two">
+          {unread}
+          {slept && !p.roomLive ? sleep?.node : null}
+          {tiles.length ? <Today tiles={tiles} now={now} go={p.go} /> : null}
+          {listed || (slept && p.roomLive) ? (
             <ul className="h-rows">
+              {p.roomLive && slept ? <li>{sleep?.row}</li> : null}
               {p.risk ? <li>{p.risk}</li> : null}
-              <li>
-                <LabRow rows={labRows} upload={p.upload} go={p.go} />
-              </li>
-              <li>
-                <RowButton icon={<Layers />} label={t("All Data")} onClick={() => p.go("health/all")} />
-              </li>
+              {listed ? (
+                <>
+                  <li>
+                    <LabRow rows={labRows} upload={p.upload} go={p.go} />
+                  </li>
+                  <li>
+                    <RowButton icon={<Layers />} label={t("All Data")} onClick={() => p.go("health/all")} />
+                  </li>
+                </>
+              ) : null}
             </ul>
           ) : null}
         </div>

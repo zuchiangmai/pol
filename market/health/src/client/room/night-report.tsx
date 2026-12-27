@@ -32,6 +32,7 @@ export interface ReportView {
   asking: boolean;
   unheard: boolean;
   older: (() => void) | null;
+  retry: () => void;
 }
 
 export function useOnline(deps: Deps): boolean {
@@ -44,6 +45,7 @@ export function useRoomReport(deps: Deps, stay: RoomSpan | null, key: string, li
   const [got, setGot] = useState<{ id: string; asked: string; heard: number | null; report: RoomReport | null; failed: boolean } | null>(
     null,
   );
+  const [again, setAgain] = useState(0);
   const [before, setBefore] = useState<{ id: string; day: string } | null>(null);
   const span = useRef(stay);
   span.current = stay;
@@ -83,7 +85,7 @@ export function useRoomReport(deps: Deps, stay: RoomSpan | null, key: string, li
     return () => {
       live = false;
     };
-  }, [deps, id, asked, limit, back]);
+  }, [deps, id, asked, limit, back, again]);
   const here = got?.id === id ? got : null;
   const first = here?.report?.nights[0]?.day;
   return {
@@ -92,6 +94,7 @@ export function useRoomReport(deps: Deps, stay: RoomSpan | null, key: string, li
     asking: here?.asked !== asked,
     unheard: here?.heard === null && heard !== null,
     older: here?.report?.more && first ? () => setBefore({ id, day: first }) : null,
+    retry: () => setAgain((n) => n + 1),
   };
 }
 
@@ -538,7 +541,7 @@ export function StaySummary({ report, nights, ms }: { report: RoomReport; nights
   const best = slept.reduce<(typeof slept)[number] | null>((a, b) => (a && a.ms >= b.ms ? a : b), null);
   const noted = notedOf(report);
   return (
-    <Fold title={t("Your stay at a glance")}>
+    <Fold title={t("Your stay at a glance")} open>
       <div className="h-slp-key">
         {nights ? (
           <Stat label={t("Nights")}>{num(nights)}</Stat>

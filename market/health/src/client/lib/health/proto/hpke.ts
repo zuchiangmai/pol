@@ -1,4 +1,7 @@
-export const curve = async () => (await import("@noble/curves/ed25519.js")).x25519;
+import { inTime } from "../../limits.ts";
+
+const loadCurve = async () => (await import("@noble/curves/ed25519.js")).x25519;
+export const curve = () => inTime(loadCurve(), 60_000);
 
 const te = new TextEncoder();
 const cat = (...p: Uint8Array[]): Uint8Array => {

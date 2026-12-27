@@ -7,10 +7,15 @@ import { BikePage } from "./board/bike-page.tsx";
 import { Board, RiskRow, WithHeart } from "./board/board.tsx";
 import { CheckInGuide, guideOf } from "./board/check-in-guide.tsx";
 import { dueStamps } from "./board/check-ins.tsx";
+import { riderOf } from "./board/cvd-data.ts";
 import { CvdPage, hasBoardCard } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
+import { SleepHero } from "./board/sleep-hero.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
+import { TODAY_CODES } from "./board/today.tsx";
+import { codeIn, UsualPage } from "./board/usual-page.tsx";
 import { Chat } from "./chat/chat.tsx";
+import { localToday } from "./day.ts";
 import type { Counts } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import { DynamoReport } from "./devices/dynamo/dynamo-report.tsx";
@@ -34,8 +39,11 @@ import { LabPages } from "./lab/lab.tsx";
 import { latestGroups } from "./latest-groups.ts";
 import type { BodyScan } from "./lib/health/db/lab-results.ts";
 import type { LatestRow } from "./lib/health/db/latest.ts";
+import type { DayValue } from "./lib/health/db/recent-days.ts";
 import type { BikeRide } from "./lib/health/lab/bike.ts";
 import type { DynamoMode, DynamoTest } from "./lib/health/lab/dynamo.ts";
+import { addDays } from "./lib/health/score/sleep/clock.ts";
+import { FRESH_DAYS, USUAL_DAYS } from "./lib/health/score/usual.ts";
 import { LibraryPage } from "./library/library-page.tsx";
 import { packOfHash } from "./library/library-view.ts";
 import { Licenses } from "./licenses.tsx";
@@ -54,8 +62,8 @@ import { References } from "./references.tsx";
 import { Review } from "./review.tsx";
 import { isLeaving } from "./room/door.tsx";
 import { liveStayOf, useRoom, useStayList } from "./room/room-data.ts";
-import { RoomCard, RoomNotices } from "./room/room-entry.tsx";
-import { PastStayPage, RoomHistory, RoomPastCard } from "./room/room-history.tsx";
+import { RoomNotices } from "./room/room-entry.tsx";
+import { nightsOf, PastStayPage, RoomHistory, RoomPastCard, RoomUnread } from "./room/room-history.tsx";
 import { RoomIntro } from "./room/room-intro.tsx";
 import { StayPage } from "./room/stay-page.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
@@ -69,8 +77,9 @@ const t = domain("health");
 
 type Tab = "home" | "chat" | "more";
 const CLOUD_PULL_MS = 15 * 60_000;
+const STAGE_PART = /^x:sleep_(?:analysis_)?(?:asleep_(?:core|deep|rem)|awake)$/;
 const NEEDS_DB =
-  /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lab|lab\/.*|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync)$/;
+  /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lab|lab\/.*|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync|usual\/.+)$/;
 const TAB_PATH: Record<Tab, string> = { home: "health", chat: "health/chat", more: "health/more" };
 
 export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; live: Live; take: () => void }) {
@@ -92,6 +101,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [fd, setFd] = useState<FdSession[] | null>(null);
   const [rides, setRides] = useState<BikeRide[] | null>(null);
   const [dyn, setDyn] = useState<DynamoTest[] | null>(null);
+  const [days, setDays] = useState<readonly DayValue[]>([]);
   const [stamped, setStamped] = useState<Stamped | null>(null);
   const [played, setPlayed] = useState<Stamped>({});
   const [awarding, setAwarding] = useState(false);
@@ -165,13 +175,15 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const stayList = useStayList(deps, ready, `${version}|${room.stays.map((s) => `${s.stay}:${s.winTo ?? ""}:${s.to ?? ""}`).join(",")}`);
   const stayRetry = stayList.failed ? stayList.retry : undefined;
   const pastStays = stayList.stays?.filter((s) => s.stay !== liveStay?.stay) ?? null;
+  const past = pastStays?.find((s) => nightsOf(s) > 0) ?? pastStays?.[0];
   const navRoom = liveStay ? { room: liveStay.room, name: liveStay.name } : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: version is how a refresh asks for a new reading
   useEffect(() => {
     if (!ready) return;
     let live = true;
     setReadFailed(false);
-    Promise.all([
+    const today = localToday(Date.now());
+    void Promise.allSettled([
       deps.db.rpc.latest(),
       deps.db.rpc.counts(),
       deps.db.rpc.bodyScans(),
@@ -179,20 +191,20 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       deps.db.rpc.bikeRides(),
       deps.db.rpc.dynamoTests(),
       readStamped(deps),
-    ])
-      .then(([r, c, b, f, k, y, s]) => {
-        if (!live) return;
-        setRows(r);
-        setCounts(c);
-        setScans(b);
-        setFd(sessionsOf(f));
-        setRides(k);
-        setDyn(y);
-        setStamped((was) => s ?? was);
-      })
-      .catch(() => {
-        if (live) setReadFailed(true);
-      });
+      deps.db.rpc.recentDays({ codes: TODAY_CODES, from: addDays(today, -USUAL_DAYS - FRESH_DAYS), to: today }).catch(() => []),
+    ]).then((all) => {
+      if (!live) return;
+      const [r, c, b, f, k, y, s, n] = all;
+      if (r.status === "fulfilled") setRows(r.value);
+      if (c.status === "fulfilled") setCounts(c.value);
+      if (b.status === "fulfilled") setScans(b.value);
+      if (f.status === "fulfilled") setFd(sessionsOf(f.value));
+      if (k.status === "fulfilled") setRides(k.value);
+      if (y.status === "fulfilled") setDyn(y.value);
+      if (s.status === "fulfilled" && s.value) setStamped(s.value);
+      if (n.status === "fulfilled") setDays(n.value);
+      setReadFailed(all.some((x) => x.status === "rejected"));
+    });
     return () => {
       live = false;
     };
@@ -327,6 +339,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   if (guide) fromGuide.current = guide;
   else if (report !== fromGuide.current) fromGuide.current = null;
   const leaveReport = () => (fromGuide.current ? go(`health/check-in/${fromGuide.current}`) : up());
+  const start = () => go(`health/check-in/${report}`);
   let page: React.ReactNode;
   let at: Tab | null = null;
   const needsDb = NEEDS_DB.test(sub) || report !== null || onCloudPage || device !== null || secaDevice !== null;
@@ -361,7 +374,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   } else if ((device || secaDevice) && !ready) page = <Opening title={device ? t("Self-Service Test") : null} back={up} />;
   else if (cloud) page = <CloudReturn key={sub} deps={deps} cloud={cloud} ready={ready} done={cloudDone} back={toMore} />;
   else if (sub === "sleep") {
-    const sleepRows = latestGroups({ rows, scans, fd, dynamo: dyn }).find((g) => g.category === "sleep")?.rows ?? [];
+    const sleepRows = (latestGroups({ rows, scans, fd, dynamo: dyn }).find((g) => g.category === "sleep")?.rows ?? []).filter(
+      (r) => !STAGE_PART.test(r.code),
+    );
     page = (
       <>
         <SleepDetail
@@ -434,6 +449,20 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         />
         <EditRecord deps={deps} row={ready ? editing : null} close={() => setEditing(null)} changed={refresh} />
       </>
+    );
+  else if (sub.startsWith("usual/"))
+    page = (
+      <UsualPage
+        key={sub}
+        deps={deps}
+        code={codeIn(sub)}
+        row={rows ? (rows.find((r) => r.code === codeIn(sub)) ?? null) : undefined}
+        stamp={version}
+        on={ready}
+        failed={readFailed}
+        retry={refresh}
+        back={up}
+      />
     );
   else if (sub === "cvd") page = <CvdPage deps={deps} back={up} go={go} stamp={version} on={ready} changed={refresh} />;
   else if (sub === "cvd/survey")
@@ -536,11 +565,22 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       </div>
     );
   else if (report === "seca")
-    page = <SecaReport scans={held ? scans : null} back={leaveReport} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
-  else if (report === "fd") page = <FdReport sessions={held ? fd : null} back={leaveReport} />;
+    page = <SecaReport scans={held ? scans : null} back={leaveReport} start={start} pdfFor={deps.seca.pdfFor} profile={deps.profile} />;
+  else if (report === "fd") page = <FdReport sessions={held ? fd : null} back={leaveReport} start={start} />;
   else if (report === "bike")
-    page = <BikePage deps={deps} rides={held ? rides : null} series={bikeSeries} stamp={version} on={ready} go={go} back={leaveReport} />;
-  else if (report === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={leaveReport} />;
+    page = (
+      <BikePage
+        deps={deps}
+        rides={held ? rides : null}
+        series={bikeSeries}
+        stamp={version}
+        on={ready}
+        go={go}
+        back={leaveReport}
+        start={start}
+      />
+    );
+  else if (report === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={leaveReport} start={start} />;
   else if (sub === "more") {
     at = "more";
     page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} flash={flash} onFlashed={unflash} />;
@@ -548,10 +588,11 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     at = "home";
     page = (
       <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh}>
-        {(board, heart) => (
+        {(board, heart, sleep) => (
           <Home
             view={view}
             rows={rows}
+            days={days}
             scans={scans}
             fd={fd}
             rides={rides}
@@ -576,11 +617,14 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             keepStart={appleSheet}
             pastKnown={!ready || pastStays !== null || stayList.failed}
             room={<RoomNotices deps={deps} room={room} />}
-            roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
-            roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
+            roomLive={liveStay ? <SleepHero deps={deps} room={room} trend={sleep?.summary.trend ?? null} /> : null}
+            settled={room.loaded && (!!liveStay || (sleep !== undefined && (pastStays !== null || stayList.failed)))}
+            roomPast={
+              !liveStay && past ? <RoomPastCard deps={deps} stay={past} go={go} /> : stayList.failed ? <RoomUnread go={go} /> : null
+            }
             board={board}
             risk={heart && hasBoardCard(heart) ? <RiskRow view={heart} go={go} /> : null}
-            vo2={heart === undefined ? undefined : (heart?.bikeVo2?.value ?? null)}
+            rider={heart ? riderOf(heart) : heart}
             award={{
               due,
               hold: asking || !!scanAsk || !!shown || appleSheet || !!editing,

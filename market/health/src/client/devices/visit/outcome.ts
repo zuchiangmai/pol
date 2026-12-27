@@ -6,7 +6,7 @@ import type { DynamoMode, DynamoTest } from "../../lib/health/lab/dynamo.ts";
 import { type Rider, rideVo2, vo2Text, whyText } from "../bike/bike-vo2.tsx";
 import { clockOf } from "../clock.ts";
 import { asymmetry } from "../dynamo/dynamo-model.ts";
-import { bestOf, type FdSession, figureOf, KEY } from "../forcedecks/fd-model.ts";
+import { bestOf, type FdSession, figureOf, isSound, KEY } from "../forcedecks/fd-model.ts";
 import type { Kind } from "../registry.tsx";
 import { C, numOf, type Segment, SSMM } from "../seca/seca-model.ts";
 import { type Arc, evenly, handArcs, jumpArcs, PARTS, rideArcs } from "./ring.ts";
@@ -89,7 +89,9 @@ function jumped(sessions: readonly FdSession[], test: Test & { kind: "fd" }): Ou
       ? [{ label: t("Jumps"), value: fmt.number(count), unit: "" }]
       : trials.flatMap((x, i) => {
           const v = figureOf(x, code);
-          return i === best || v === null ? [] : [{ label: t("Jump {k, number}", { k: i + 1 }), value: fixed(v, 1), unit: "cm" }];
+          return i === best || v === null || !isSound(x, newest.test)
+            ? []
+            : [{ label: t("Jump {k, number}", { k: i + 1 }), value: fixed(v, 1), unit: "cm" }];
         });
   return { ...base, figures: [{ label: t("Best jump"), value: fixed(top, 1), unit: "cm" }, ...rest] };
 }

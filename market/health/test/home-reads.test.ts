@@ -40,11 +40,12 @@ it("reads the home page without walking every reading", () => {
   expect(h.bodyScans()).toHaveLength(1);
   expect(h.fdTrials().length).toBeGreaterThan(0);
   expect(h.bikeRides()).toHaveLength(1);
+  h.recentDays({ codes: ["loinc:40443-4", "loinc:55423-8"], from: "2026-11-01", to: "2026-12-01" });
 
   const walks = [...new Set(seen)].flatMap((sql) =>
     db
       .all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
-      .filter((p) => /^SCAN (o|o2|observation)\b/.test(p.detail))
+      .filter((p) => /^SCAN (o|o2|observation|d|daily)\b/.test(p.detail))
       .map((p) => `${p.detail} :: ${sql.replace(/\s+/g, " ").slice(0, 80)}`),
   );
   expect(walks).toEqual([]);

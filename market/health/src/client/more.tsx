@@ -24,6 +24,7 @@ import { scanDevice } from "./devices/self-device.tsx";
 import { privacyControl } from "./env.ts";
 import { tallyOf } from "./export/backup-reminder.ts";
 import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export/export-flow.ts";
+import { inTime } from "./lib/limits.ts";
 import { LinkRecordsRow } from "./link/link-records.tsx";
 import { RowButton, TopBar, useSheetHost, Waiting } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
@@ -97,6 +98,8 @@ function BackupRow({
   const [file, setFile] = useState<File | null>(null);
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState<{ name: string; blob: Blob } | null>(null);
+  const turn = useRef(0);
   const [since, setSince] = useState<number | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -139,10 +142,18 @@ function BackupRow({
     setBusy(true);
     setSince(deps.now());
     setMsg(null);
+    setMade(null);
+    const mine = ++turn.current;
     try {
-      const kept = await deps.db.rpc.sources().then(tallyOf, () => null);
-      const { blob, left, missed } = await makeBackup(deps.db, pw, deps.now(), { profile: await deps.profile.synced() });
-      deps.save(backupName(deps.now()), blob);
+      const kept = await deps.db.rpc
+        .sources()
+        .then(tallyOf)
+        .catch(() => null);
+      const { blob, left, missed } = await makeBackup(deps.db, pw, deps.now(), { profile: await inTime(deps.profile.synced(), 30_000) });
+      if (mine !== turn.current) return;
+      const name = backupName(deps.now());
+      setMade({ name, blob });
+      deps.save(name, blob);
       const at = deps.now();
       void (kept ? Promise.resolve(kept) : deps.db.rpc.sources().then(tallyOf))
         .then((tally) => deps.backups.backedUp(at, tally))
@@ -158,10 +169,22 @@ function BackupRow({
             : done,
       });
     } catch {
+      if (mine !== turn.current) return;
       setMsg({ bad: true, text: t("Couldn’t export the backup. Try again, and reload the page if it keeps failing.") });
     }
     setSince(null);
     setBusy(false);
+  };
+  const stopExport = () => {
+    turn.current++;
+    setSince(null);
+    setBusy(false);
+    close();
+  };
+  const saveAgain = async () => {
+    if (!made) return;
+    const r = await deps.shareFile(new File([made.blob], made.name, { type: made.blob.type }));
+    if (r === "unsupported" || r === "failed") deps.save(made.name, made.blob);
   };
   const doImport = async () => {
     setTried(true);
@@ -170,7 +193,10 @@ function BackupRow({
     setBusy(true);
     setSince(deps.now());
     setMsg(null);
-    const before = await deps.db.rpc.sources().then(tallyOf, () => null);
+    const before = await deps.db.rpc
+      .sources()
+      .then(tallyOf)
+      .catch(() => null);
     const r = await restoreBackup(deps.db, file, pw).catch(() => ({ ok: false as const, code: "merge" }));
     setSince(null);
     setBusy(false);
@@ -227,6 +253,7 @@ function BackupRow({
     setOpen(o);
     if (!o) {
       close();
+      setMade(null);
       setMsg(null);
     }
   };
@@ -252,7 +279,13 @@ function BackupRow({
         closeLabel={t("Close")}
         container={host}
         actions={
-          working ? null : form === "export" ? (
+          working ? (
+            form === "export" ? (
+              <Button variant="ghost" onClick={stopExport}>
+                {t("Cancel")}
+              </Button>
+            ) : null
+          ) : form === "export" ? (
             <>
               <Button variant="primary" disabled={busy || !dbReady} onClick={() => void doExport()}>
                 {t("Export")}
@@ -281,7 +314,12 @@ function BackupRow({
             </>
           ) : (
             <>
-              <Button variant="primary" disabled={!dbReady} onClick={() => setForm("export")}>
+              {made ? (
+                <Button variant="primary" onClick={() => void saveAgain()}>
+                  {t("Save the File Again")}
+                </Button>
+              ) : null}
+              <Button variant={made ? "secondary" : "primary"} disabled={!dbReady} onClick={() => setForm("export")}>
                 {t("Export Backup")}
               </Button>
               <Button disabled={!dbReady} onClick={() => pick.current?.click()}>
@@ -466,7 +504,7 @@ export function More({
           <RowButton icon={<HeartPulse />} label={t("Health Assessments")} open={assess} onClick={() => setAssess(!assess)} />
         </li>
       </ul>
-      {assess ? <Assessments deps={deps} stamp={stamp ?? 0} on={dbReady} /> : null}
+      {assess ? <Assessments deps={deps} stamp={stamp ?? 0} on={dbReady} off={!dbReady && !!notice} /> : null}
 
       <h2 className="h-sect" id="h-more-ai">
         {t("Health Assistant")}

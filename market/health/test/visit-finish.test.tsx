@@ -167,3 +167,11 @@ test("an unstamped ticket lets the database go after ten minutes", async () => {
   await pass(10 * 60_000);
   expect(pins).toBe(0);
 });
+
+test("a result that never shows up ends the wait and points to the report", async () => {
+  open([]);
+  expect(document.body.textContent).toContain("Putting your data together…");
+  await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+  expect(document.body.textContent).not.toContain("Putting your data together…");
+  expect(document.body.textContent).toContain("Open the report to check it.");
+});

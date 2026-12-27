@@ -1,3 +1,4 @@
+import { lockInTime } from "../lib/limits.ts";
 import type { FailCode, Wire } from "./rpc.ts";
 
 export interface TabChannel {
@@ -95,10 +96,12 @@ export function tabBus(env: TabEnv, on: (m: TabMsg) => void): Peer {
   };
 }
 
-export function browserLock(): <T>(name: string, fn: () => Promise<T>) => Promise<T> {
+type Lock = <T>(name: string, fn: () => Promise<T>, waitMs?: number) => Promise<T>;
+
+export function browserLock(): Lock {
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   if (!locks) return (_, fn) => fn();
-  return (name, fn) => locks.request(name, () => fn());
+  return (name, fn, waitMs) => lockInTime(locks, name, fn, waitMs);
 }
 
 export function browserTabs(): TabEnv | null {

@@ -11,6 +11,7 @@ import { envHere, isStandalone } from "./env.ts";
 import type { HealthProps } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
 import { writeClip } from "./lib/clip.ts";
+import { inTime, isLate } from "./lib/limits.ts";
 
 const t = domain("health");
 
@@ -103,16 +104,21 @@ interface BoundaryProps {
 
 interface BoundaryState {
   readonly failed: boolean;
+  readonly hung?: boolean;
 }
 
 class ChunkErrorBoundary extends Component<BoundaryProps, BoundaryState> {
   override state: BoundaryState = { failed: false };
 
-  static getDerivedStateFromError(): BoundaryState {
-    return { failed: true };
+  static getDerivedStateFromError(e: unknown): BoundaryState {
+    return { failed: true, hung: isLate(e) };
   }
 
   private readonly retry = (): void => {
+    if (this.state.hung) {
+      location.reload();
+      return;
+    }
     this.setState({ failed: false });
     this.props.onRetry();
   };
@@ -123,18 +129,20 @@ class ChunkErrorBoundary extends Component<BoundaryProps, BoundaryState> {
   }
 }
 
+const LOAD_MS = 60_000;
+
 function loadWithSingleRetry(
   loader: () => Promise<{ default: ComponentType<HealthProps> }>,
   retryDelayMs: number,
 ): Promise<{ default: ComponentType<HealthProps> }> {
-  return loader().catch(
-    () =>
-      new Promise<{ default: ComponentType<HealthProps> }>((resolve, reject) => {
-        setTimeout(() => {
-          loader().then(resolve, reject);
-        }, retryDelayMs);
-      }),
-  );
+  return inTime(loader(), LOAD_MS).catch((e: unknown) => {
+    if (isLate(e)) throw e;
+    return new Promise<{ default: ComponentType<HealthProps> }>((resolve, reject) => {
+      setTimeout(() => {
+        inTime(loader(), LOAD_MS).then(resolve, reject);
+      }, retryDelayMs);
+    });
+  });
 }
 
 const loadDefaultHealthPage = (): Promise<{ default: ComponentType<HealthProps> }> =>

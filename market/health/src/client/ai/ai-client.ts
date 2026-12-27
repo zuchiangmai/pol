@@ -3,6 +3,8 @@ import { type AiCall, type AiEvent, type AiFailCode, type ChannelInfo, isAiEvent
 import type { Check } from "../lib/ai/trust.ts";
 import type { Img } from "../lib/health/ocr/types.ts";
 
+const SILENT_MS = 180_000;
+
 interface AiWorkerLike {
   postMessage(m: unknown): void;
   terminate(): void;
@@ -71,32 +73,50 @@ export function createAiClient(spawn: () => AiWorkerLike = realWorker): AiClient
     return new Promise<T>((ok, no) => {
       if (signal?.aborted) return no(new AiError("cancelled"));
       const id = next++;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const over = () => {
+        waiting.delete(id);
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", stop);
+      };
+      const listen = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          worker?.postMessage({ op: "cancel", target: id, id: next++ });
+          over();
+          no(new AiError("network", "no answer in time"));
+        }, SILENT_MS);
+      };
       const stop = () => {
         worker?.postMessage({ op: "cancel", target: id, id: next++ });
-        if (!waiting.delete(id)) return;
+        if (!waiting.has(id)) return;
+        over();
         no(new AiError("cancelled"));
       };
       waiting.set(id, {
         on(e) {
+          listen();
           if (e.evt === "error") {
-            waiting.delete(id);
-            signal?.removeEventListener("abort", stop);
+            over();
             no(new AiError(e.code, e.detail, e.checks));
             return;
           }
           const v = pick(e);
           if (v === undefined) return;
-          waiting.delete(id);
-          signal?.removeEventListener("abort", stop);
+          over();
           ok(v);
         },
-        fail: no,
+        fail(e) {
+          over();
+          no(e);
+        },
       });
       signal?.addEventListener("abort", stop, { once: true });
+      listen();
       try {
         ensure().postMessage({ ...req, id });
       } catch {
-        waiting.delete(id);
+        over();
         no(new AiError("crash"));
       }
     });

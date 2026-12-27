@@ -15,9 +15,11 @@ export type Reply = { id: number; ok: true; value: unknown } | { id: number; ok:
 
 export type FailCode = "busy" | "nostore" | "open" | "damaged";
 export type WorkerEvent =
+  | { evt: "loaded" }
+  | { evt: "long" }
   | { evt: "ready"; ms?: Record<string, number> }
   | { evt: "checked"; ms: number }
-  | { evt: "closed" }
+  | { evt: "closed"; kept?: boolean }
   | { evt: "fail"; code: FailCode; detail?: string }
   | { evt: "progress"; op: string; done: number; total: number };
 

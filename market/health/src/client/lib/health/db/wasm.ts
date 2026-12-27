@@ -20,6 +20,7 @@ export interface Sqlite3Like {
   oo1: { DB: new (opts: { filename: string; flags?: string; vfs?: string }) => WasmRaw };
   capi: {
     sqlite3_bind_double(stmt: number, idx: number, v: number): number;
+    sqlite3_progress_handler(db: WasmRaw, steps: number, fn: (arg: number) => number, arg: number): void;
     sqlite3_js_db_export(db: number | WasmRaw, schema?: string): Uint8Array;
     sqlite3_js_vfs_create_file(vfs: string | null, filename: string, data: Uint8Array | ArrayBuffer | null, dataLen?: number): void;
     SQLITE_OK: number;
@@ -32,8 +33,10 @@ interface WasmOptions {
   hexkey?: string;
   cipher?: "chacha20" | "sqlcipher" | "aes256cbc";
   baseVfs?: string;
+  working?: () => void;
 }
 
+const STEPS = 100_000;
 const HEXKEY = /^[0-9a-f]{64}$/;
 const made = new WeakMap<object, Set<string>>();
 
@@ -70,6 +73,18 @@ export function openWasm(sqlite3: Sqlite3Like, o: WasmOptions = {}): WasmDb {
       throw e;
     }
   }
+
+  const { working } = o;
+  if (working)
+    sqlite3.capi.sqlite3_progress_handler(
+      raw,
+      STEPS,
+      () => {
+        working();
+        return 0;
+      },
+      0,
+    );
 
   raw.createFunction("utf8_ok", (_ctx, b) => utf8Ok(b), { arity: 1, deterministic: true });
 

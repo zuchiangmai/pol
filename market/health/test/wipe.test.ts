@@ -59,3 +59,16 @@ test("clearing finds nothing to delete where the browser refuses its storage, as
   vi.stubGlobal("navigator", { storage: { getDirectory: () => Promise.reject(new DOMException("transient", "UnknownError")) } });
   expect(await clearOpfsHealth()).toBe(true);
 });
+
+test("files that never answer end the clearing instead of leaving the page waiting", async () => {
+  vi.useFakeTimers();
+  try {
+    const { d, log } = rig(0);
+    const done = wipe({ ...d, closeDb: () => new Promise(() => {}), clearDbs: () => new Promise(() => {}) });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await done).toEqual({ ok: false, code: "busy" });
+    expect(log.at(-1)).toBe("tell wiped");
+  } finally {
+    vi.useRealTimers();
+  }
+});

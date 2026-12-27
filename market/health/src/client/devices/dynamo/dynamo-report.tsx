@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BoneCard, Placeholder } from "../../bones.tsx";
 import type { DynamoMode, DynamoSide, DynamoTest } from "../../lib/health/lab/dynamo.ts";
+import { dailyOf } from "../../lib/health/score/change.ts";
 import { localDay } from "../../lib/health/score/sleep/clock.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
@@ -10,7 +11,8 @@ import { deviceTitle } from "../registry.tsx";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { Choice } from "../station-parts.tsx";
 import { tested } from "../station-time.ts";
-import { compareOf, groupsOf } from "./dynamo-model.ts";
+import { TRACKED } from "../tracked.ts";
+import { compareOf, groupsOf, handReadings } from "./dynamo-model.ts";
 import { movementName } from "./dynamo-movements.ts";
 import { sideText, withUnit } from "./dynamo-self.tsx";
 
@@ -54,13 +56,11 @@ function sidesText(mode: DynamoMode, tests: readonly DynamoTest[]): string {
     .join(" · ");
 }
 
-const GRIP_NOISE = { share: 0.059 };
-
 const hands = (tests: readonly DynamoTest[]) =>
   (["left", "right"] as const).map((side) => ({
     key: side,
     label: sideText(side),
-    readings: tests.flatMap((x) => (x.side === side && x.best !== null ? [{ v: x.best, at: x.start_ms, tz: x.tz_min }] : [])),
+    readings: handReadings(tests, side),
   }));
 
 function verdictText(mode: DynamoMode, stronger: DynamoSide | "even" | null, asym: number | null): string {
@@ -75,7 +75,19 @@ function verdictText(mode: DynamoMode, stronger: DynamoSide | "even" | null, asy
     : t("Right moves {n, number}% further than left.", { n: asym });
 }
 
-function Compare({ mode, tests, day, title }: { mode: DynamoMode; tests: DynamoTest[]; day: string; title: string }) {
+function Compare({
+  mode,
+  tests,
+  day,
+  title,
+  tracked,
+}: {
+  mode: DynamoMode;
+  tests: DynamoTest[];
+  day: string;
+  title: string;
+  tracked: boolean;
+}) {
   const c = compareOf(tests);
   const top = Math.max(c.left?.test.best ?? 0, c.right?.test.best ?? 0) || 1;
   return (
@@ -89,7 +101,7 @@ function Compare({ mode, tests, day, title }: { mode: DynamoMode; tests: DynamoT
         {(["left", "right"] as const).map((side) => {
           const v = c[side];
           const best = v?.test.best ?? null;
-          const change = changeOf(mode, v?.delta ?? null);
+          const change = tracked ? null : changeOf(mode, v?.delta ?? null);
           const older = v && dayOf(v.test) !== day ? tested(v.test.start_ms, v.test.tz_min) : null;
           return (
             <div key={side} className="h-dyn-bar" data-side={side} data-top={c.stronger === side ? "" : undefined}>
@@ -240,7 +252,17 @@ export function DynamoHomeRow({ test, go }: { test: DynamoTest; go: (path: strin
   );
 }
 
-export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | null; series: Series; back: () => void }) {
+export function DynamoReport({
+  tests,
+  series,
+  back,
+  start,
+}: {
+  tests: DynamoTest[] | null;
+  series: Series;
+  back: () => void;
+  start?: () => void;
+}) {
   const groups = groupsOf(tests ?? []);
   const [key, setKey] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -254,6 +276,10 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
   const left = c.left?.test;
   const right = c.right?.test;
   const shown = useMemo(() => (one ? [one] : [left, right].filter((x): x is DynamoTest => !!x)), [one, left, right]);
+  const tracked = g?.movement === "grip" && g.mode === "force";
+  const lines = tracked ? hands(upTo) : [];
+  const lone = lines.every((l) => dailyOf(l.readings, TRACKED.dynamo.pick).length < 2);
+  const history = <ChangeCard lines={lines} latest={at === 0} rule={TRACKED.dynamo} />;
   const pick = (k: number) => {
     setN(k);
     setPicked(null);
@@ -282,6 +308,7 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
         body: t("Scan the code on the device in the testing room to start a test."),
       }}
       back={back}
+      start={start}
     >
       {g && cur ? (
         <>
@@ -297,15 +324,15 @@ export function DynamoReport({ tests, series, back }: { tests: DynamoTest[] | nu
               text={(k) => movementName(groups.find((x) => x.key === k)?.movement ?? null)}
             />
           ) : null}
-          {g.movement === "grip" && g.mode === "force" ? (
-            <ChangeCard lines={hands(upTo)} latest={at === 0} pick="best" noise={GRIP_NOISE} unit="N" digits={0} />
-          ) : null}
+          {lone ? null : history}
           <Compare
             mode={g.mode}
             tests={upTo}
             day={cur.day}
+            tracked={tracked}
             title={groups.length > 1 || g.movement === "grip" ? t("Left and right") : movementName(g.movement)}
           />
+          {lone ? history : null}
           <Curves mode={g.mode} shown={shown} series={series} />
           <DayTests mode={g.mode} tests={cur.tests} picked={picked} pick={setPicked} />
         </>

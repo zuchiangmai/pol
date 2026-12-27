@@ -27,7 +27,15 @@ function middle(vals: readonly number[]): number {
   return s.length % 2 ? (s[m] as number) : ((s[m - 1] as number) + (s[m] as number)) / 2;
 }
 
-export const errorOf = (noise: Noise, level: number): number => ("fixed" in noise ? noise.fixed : Math.abs(level) * noise.share);
+const errorOf = (noise: Noise, level: number): number => ("fixed" in noise ? noise.fixed : Math.abs(level) * noise.share);
+
+export function heightsOf(vals: readonly number[], noise: Noise): (v: number) => number {
+  const low = Math.min(...vals);
+  const high = Math.max(...vals);
+  const span = Math.max(high - low, 4 * errorOf(noise, (low + high) / 2)) * 1.2 || 1;
+  const floor = (low + high) / 2 - span / 2;
+  return (v) => 100 - ((v - floor) / span) * 100;
+}
 
 export function dailyOf(readings: readonly Reading[], pick: "last" | "best"): Reading[] {
   const sorted = [...readings].sort((a, b) => a.at - b.at);
@@ -61,4 +69,10 @@ export function changeOf(days: readonly Reading[], noise: Noise): Change | null 
   const start = middle(v.slice(0, FIRST));
   const now = middle(v.slice(-recent));
   return { ...judge(start, now, (SPREAD[FIRST] as number) + (SPREAD[recent] as number)), start, now, recent };
+}
+
+export function isHighest(days: readonly Reading[], digits: number): boolean {
+  const shown = days.map((d) => Number(d.v.toFixed(digits)));
+  const last = shown.at(-1);
+  return last !== undefined && shown.length >= FIRST && shown.slice(0, -1).every((v) => v < last);
 }

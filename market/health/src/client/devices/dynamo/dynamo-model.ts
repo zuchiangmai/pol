@@ -1,4 +1,5 @@
 import { type DynamoMode, type DynamoSide, type DynamoTake, type DynamoTest, REPS } from "../../lib/health/lab/dynamo.ts";
+import type { Reading } from "../../lib/health/score/change.ts";
 
 export interface Tally {
   reps: number;
@@ -133,3 +134,6 @@ export function dynamoPage(p: DynamoPageIn, lowBattery: number, remindMs: number
     reason: shown && shown.state === "closed" ? shown.reason : null,
   };
 }
+
+export const handReadings = (tests: readonly DynamoTest[], side: DynamoSide): Reading[] =>
+  tests.flatMap((x) => (x.side === side && x.best !== null ? [{ v: x.best, at: x.start_ms, tz: x.tz_min }] : []));

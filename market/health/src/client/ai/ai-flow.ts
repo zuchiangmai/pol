@@ -49,7 +49,7 @@ interface AiDeps {
     aiSetKey(a: { vendor: string; key: string | null; model: string }): Promise<void>;
   };
   now(): number;
-  lock?: <T>(name: string, fn: () => Promise<T>) => Promise<T>;
+  lock?: <T>(name: string, fn: () => Promise<T>, waitMs?: number) => Promise<T>;
   shared?: () => Promise<string | null>;
 }
 

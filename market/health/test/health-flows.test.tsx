@@ -348,9 +348,17 @@ test("while a backup exports, the sheet shows a wait panel with the time so far 
   expect(wait?.textContent).toContain("已用 0 秒");
   expect(sheet().querySelector('input[type="password"]')).toBeNull();
   expect(button(sheet(), "导出")).toBeUndefined();
-  expect(button(sheet(), "取消")).toBeUndefined();
   expect(leave()).toBe(true);
+  act(() => button(sheet(), "取消").click());
+  expect(leave()).toBe(false);
+  expect(button(sheet(), "导出备份")).toBeDefined();
   open();
+  await settle(10);
+  expect(sheet().textContent).not.toContain("已导出");
+  act(() => button(sheet(), "导出备份").click());
+  await settle(2);
+  for (const input of sheet().querySelectorAll('input[type="password"]')) type(input as HTMLInputElement, "a long password");
+  act(() => button(sheet(), "导出").click());
   await settle(10);
   expect(sheet().textContent).toContain("已导出");
   expect(sheet().querySelector('[role="status"] .h-dot-mark')).toBeNull();
@@ -408,7 +416,7 @@ test("a device with records and no backup for days asks to back up; Back Up Now 
   deps.now = () => later;
   const saved: string[] = [];
   deps.save = (name) => void saved.push(name);
-  deps.db.longOp = async <T,>() => new Blob(["backup"]) as T;
+  deps.db.longOp = async <T,>() => ({ blob: new Blob(["backup"]), left: 0, missed: false }) as T;
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
@@ -445,6 +453,9 @@ test("a device with records and no backup for days asks to back up; Back Up Now 
   await settle(10);
   expect(sheet().textContent).toContain("已导出");
   expect(saved).toHaveLength(1);
+  act(() => button(sheet(), "再次保存文件").click());
+  await settle(2);
+  expect(saved).toHaveLength(2);
   expect(await deps.backups.read()).toMatchObject({ at: later, records: 4, later: null });
 
   act(() => root.render(<App deps={deps} sub="more" />));

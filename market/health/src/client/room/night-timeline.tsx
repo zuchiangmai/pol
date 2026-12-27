@@ -92,7 +92,7 @@ export function NightTimeline({
   const plots = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<number | null>(null);
   const [all, setAll] = useState(false);
-  const { series, failed } = useSeries(deps, room, w.start, w.end, SIZE_MS, fresh, heard);
+  const { series, failed, retry } = useSeries(deps, room, w.start, w.end, SIZE_MS, fresh, heard);
   const lanes = useMemo<Lane[]>(
     () =>
       [HEART, BED, ...AIR_CODES]
@@ -102,7 +102,7 @@ export function NightTimeline({
   );
   if (!lanes.length && !stages.length)
     return failed ? (
-      <Failed title={t("Can’t read the data.")} />
+      <Failed title={t("Can’t read the data.")} retry={retry} />
     ) : series ? null : (
       <Placeholder>
         <Bar h={72} />

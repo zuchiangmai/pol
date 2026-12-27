@@ -7,10 +7,13 @@ import { envHere } from "./env.ts";
 import type { HealthFace, Wiring } from "./face.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
+import { inTime, isLate } from "./lib/limits.ts";
 import { HealthSlotPage } from "./opening.tsx";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import type { AppleState } from "./sources/apple-state.ts";
 import type { Wired } from "./wire.ts";
+
+const WIRE_MS = 60_000;
 
 export const inject = ["slots", "layout"];
 
@@ -73,6 +76,7 @@ export function apply(ctx: Context): void {
   const rooms = cell<number>(0);
   let wired: Wired | undefined;
   let round = 0;
+  let hung = false;
 
   const unwire = (): void => {
     round++;
@@ -83,23 +87,23 @@ export function apply(ctx: Context): void {
     if (wiring.getSnapshot().k !== "idle" && wiring.getSnapshot().k !== "failed") return;
     const mine = ++round;
     wiring.set({ k: "opening" });
-    import("./wire.ts")
-      .then((m) => m.wire({ shell, sinks: { db, inbox, scan, take, apple, lan, chat, rooms } }))
-      .then(
-        (w) => {
-          if (mine !== round) return w.stop();
-          wired = w;
-          wiring.set({ k: "ready", deps: w.deps });
-          if (canPrewarmHealth() && !isStaticHealthPath(location.pathname)) {
-            void w.deps.db.open().catch(() => undefined);
-          }
-        },
-        (err: unknown) => {
-          if (mine !== round) return;
-          ctx.logger("health").warn(err);
-          wiring.set({ k: "failed" });
-        },
-      );
+    const work = import("./wire.ts").then((m) => m.wire({ shell, sinks: { db, inbox, scan, take, apple, lan, chat, rooms } }));
+    const failed = (err: unknown) => {
+      if (mine !== round || wired) return;
+      hung = isLate(err);
+      ctx.logger("health").warn(err);
+      wiring.set({ k: "failed" });
+    };
+    void inTime(work, WIRE_MS).catch((err: unknown) => isLate(err) && failed(err));
+    void work.then((w) => {
+      if (mine !== round) return w.stop();
+      hung = false;
+      wired = w;
+      wiring.set({ k: "ready", deps: w.deps });
+      if (canPrewarmHealth() && !isStaticHealthPath(location.pathname)) {
+        void w.deps.db.open().catch(() => undefined);
+      }
+    }, failed);
   };
   ctx.effect(() => unwire, "health.wiring");
 
@@ -113,6 +117,10 @@ export function apply(ctx: Context): void {
   const face: HealthFace = {
     hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan, chat, rooms },
     rewire: () => {
+      if (hung) {
+        location.reload();
+        return;
+      }
       unwire();
       wiring.set({ k: "idle" });
       wire();

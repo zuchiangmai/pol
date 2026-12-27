@@ -5,6 +5,7 @@ import { DAY_MS } from "../time.ts";
 const EVERY_MS = 3_600_000;
 const SKEW_MS = 60_000;
 const TIMEOUT_MS = 30_000;
+const LOCK_WAIT_MS = 5 * 60_000;
 const timeout = (): { signal?: AbortSignal } =>
   typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? { signal: AbortSignal.timeout(TIMEOUT_MS) } : {};
 
@@ -62,7 +63,7 @@ interface LinkDeps {
   redirect: string;
   now(): number;
   tz(): number;
-  lock?<T>(name: string, fn: () => Promise<T>): Promise<T>;
+  lock?<T>(name: string, fn: () => Promise<T>, waitMs?: number): Promise<T>;
 }
 
 export interface Link {
@@ -323,7 +324,7 @@ export function createLink(p: Provider, d: LinkDeps): Link {
       if (!running) {
         runningForced = !!o.force;
         const f = !!o.force;
-        running = (d.lock ? d.lock(`health:oauth:${p.key}`, () => runSync(f)) : runSync(f)).finally(() => (running = null));
+        running = (d.lock ? d.lock(`health:oauth:${p.key}`, () => runSync(f), LOCK_WAIT_MS) : runSync(f)).finally(() => (running = null));
       }
       return running;
     },

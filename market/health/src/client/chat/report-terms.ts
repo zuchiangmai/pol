@@ -1,5 +1,6 @@
 import { type Index, indexOf, type Lexicon, matchRow, type Row } from "../lib/health/ocr/loinc.ts";
 import { REPORT_METRICS } from "../lib/health/ocr/metrics.ts";
+import { inTime } from "../lib/limits.ts";
 import { type MetricTerm, metricTerm, withoutAbbr } from "../names.ts";
 
 const plain = (s: string): string =>
@@ -24,7 +25,7 @@ export function termOfRow(index: Index, row: Row): MetricTerm | null {
 export type ReportTerms = (rows: readonly Row[]) => Promise<(MetricTerm | null)[]>;
 
 export function reportTerms(
-  load: () => Promise<Lexicon> = async () => (await import("../lib/health/ocr/loinc.json")).default,
+  load: () => Promise<Lexicon> = async () => (await inTime(import("../lib/health/ocr/loinc.json"), 60_000)).default,
 ): ReportTerms {
   let index: Promise<Index> | null = null;
   return async (rows) => {

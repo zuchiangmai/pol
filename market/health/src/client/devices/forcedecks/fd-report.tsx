@@ -3,6 +3,7 @@ import { Button } from "@pol/ui-kit/button";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { FD_BY_TEST } from "../../lib/health/metrics/fd.ts";
+import { dailyOf } from "../../lib/health/score/change.ts";
 import { digits, unitLabel } from "../../model.ts";
 import { metricName } from "../../names.ts";
 import { ChangeCard } from "../change-card.tsx";
@@ -10,11 +11,10 @@ import { Delta } from "../delta.tsx";
 import { deviceTitle } from "../registry.tsx";
 import { ReportPage, usePicked } from "../report-page.tsx";
 import { tested } from "../station-time.ts";
-import { deltaOf, type FdSession, figureOf, KEY, readingsOf, startOf, zoneOf } from "./fd-model.ts";
+import { TRACKED } from "../tracked.ts";
+import { deltaOf, type FdSession, figureOf, isSound, KEY, readingsOf, startOf, zoneOf } from "./fd-model.ts";
 
 const t = domain("health");
-
-const JUMP_NOISE = { share: 0.07 };
 
 const keyOf = (s: FdSession): string => `${s.device}|${s.test}|${startOf(s)}`;
 const testLabel = (test: string) => (test === "cmj" ? t("Countermovement jump (CMJ)") : test.toUpperCase());
@@ -29,13 +29,14 @@ function keyText(s: FdSession, k: number): string {
   return `${show(v)} ${unitLabel(row?.[2] ?? "")}`.trim();
 }
 
-function changeOf(d: number | null, unit: string) {
-  if (d === null || /^[0.,\s]*$/.test(show(Math.abs(d)))) return null;
-  const signed = `${fmt.number(d, { ...digits(d), signDisplay: "exceptZero" })} ${unit}`.trim();
-  return { up: d > 0, text: show(Math.abs(d)), signed };
+function changeOf(v: number | null, d: number | null, unit: string) {
+  if (v === null || d === null) return null;
+  const text = fmt.number(Math.abs(d), digits(v));
+  if (/^[0.,\s]*$/.test(text)) return null;
+  return { up: d > 0, text, signed: `${fmt.number(d, { ...digits(v), signDisplay: "exceptZero" })} ${unit}`.trim() };
 }
 
-export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | null; back: () => void }) {
+export function FdReport({ sessions, back, start }: { sessions: readonly FdSession[] | null; back: () => void; start?: () => void }) {
   const [jump, setJump] = useState<number | null>(null);
   const list = sessions ?? [];
   const [at, setI] = usePicked(list.map(keyOf));
@@ -43,13 +44,15 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
   const k = cur ? (jump !== null && jump < cur.trials.length ? jump : cur.best) : 0;
   const tr = cur?.trials[k];
   const onBest = !!cur && k === cur.best;
-  const rows = (cur ? (FD_BY_TEST[cur.test] ?? []) : []).map(([code, name, unit]) => ({
-    code,
-    name: metricName(code, name),
-    v: figureOf(tr, code),
-    unit: unitLabel(unit),
-    change: onBest ? changeOf(deltaOf(list, at, code), unitLabel(unit)) : null,
-  }));
+  const rows = (cur ? (FD_BY_TEST[cur.test] ?? []) : []).flatMap(([code, name, unit]) => {
+    const v = figureOf(tr, code);
+    if (v === null) return [];
+    const d = onBest && code !== KEY[cur?.test ?? ""] ? deltaOf(list, at, code) : null;
+    return [{ code, name: metricName(code, name), v, unit: unitLabel(unit), change: changeOf(v, d, unitLabel(unit)) }];
+  });
+  const past = cur?.test === "cmj" ? readingsOf(list, at, KEY.cmj as string) : [];
+  const lone = dailyOf(past, TRACKED.fd.pick).length < 2;
+  const history = <ChangeCard lines={[{ key: "cmj", label: t("Jump height"), readings: past }]} latest={at === 0} rule={TRACKED.fd} />;
   const pick = (n: number) => {
     setI(n);
     setJump(null);
@@ -78,19 +81,11 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
         body: t("After a VALD ForceDecks test in the testing room, the results appear here."),
       }}
       back={back}
+      start={start}
     >
       {cur && tr ? (
         <>
-          {cur.test === "cmj" ? (
-            <ChangeCard
-              lines={[{ key: "cmj", label: t("Jump height"), readings: readingsOf(list, at, KEY.cmj as string) }]}
-              latest={at === 0}
-              pick="best"
-              noise={JUMP_NOISE}
-              unit="cm"
-              digits={1}
-            />
-          ) : null}
+          {lone ? null : history}
           <section className="h-sec" aria-label={testLabel(cur.test)}>
             <header className="h-sec-h">
               <h2>{testLabel(cur.test)}</h2>
@@ -103,6 +98,11 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
                   : t("One jump in this test")
                 : t("Below is jump {k, number}, {time}", { k: k + 1, time: tested(tr.start_ms, tr.tz_min, "clock") })}
             </p>
+            {isSound(tr, cur.test) ? null : (
+              <p className="h-note">
+                {t("The two ways of working out this jump’s height disagree, so it isn’t compared with other tests.")}
+              </p>
+            )}
             {cur.trials.length > 1 ? (
               <ul className="h-fd-jumps" aria-label={t("Each Jump")}>
                 {cur.trials.map((x, n) => (
@@ -123,6 +123,7 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
               </ul>
             ) : null}
           </section>
+          {lone ? history : null}
           <section className="h-sec" aria-label={t("All Metrics")}>
             <header className="h-sec-h">
               <h2>{t("All Metrics")}</h2>
@@ -133,15 +134,15 @@ export function FdReport({ sessions, back }: { sessions: readonly FdSession[] | 
                 <div key={code} data-key={code === KEY[cur.test] ? "" : undefined}>
                   <dt>{name}</dt>
                   <dd>
-                    {v === null ? "–" : show(v)}
-                    {v !== null && unit ? <small> {unit}</small> : null}
+                    {show(v)}
+                    {unit ? <small> {unit}</small> : null}
                     {change ? <Delta {...change} label={false} /> : null}
                   </dd>
                 </div>
               ))}
             </dl>
           </section>
-          <p className="h-note">{t("Comparisons use the best jump from each test.")}</p>
+          {rows.some((r) => r.change) ? <p className="h-note">{t("Comparisons use the best jump from each test.")}</p> : null}
         </>
       ) : null}
     </ReportPage>

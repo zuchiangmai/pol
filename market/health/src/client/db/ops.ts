@@ -12,6 +12,7 @@ const dump: OpSpec = { kind: "heavy", reads: true };
 export const OPS: Record<keyof Handlers, OpSpec> = {
   latest: read,
   history: read,
+  recentDays: read,
   bodyScans: read,
   fdTrials: read,
   bikeRides: read,
@@ -116,3 +117,8 @@ export const writes = (op: string): boolean => {
   const spec = opSpec(op);
   return !!spec && spec.kind !== "read" && !(spec.kind === "heavy" && spec.reads);
 };
+
+export function dumps(op: string): boolean {
+  const spec = opSpec(op);
+  return spec?.kind === "heavy" && !!spec.reads;
+}

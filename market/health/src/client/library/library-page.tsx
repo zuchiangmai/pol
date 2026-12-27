@@ -199,6 +199,8 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
   const [linkBad, setLinkBad] = useState<"bad" | "offline" | null>(null);
   const [waiting, setWaiting] = useState<string | null>(null);
   const [offline, setOffline] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const [lost, setLost] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const toast = useCallback((text: string, bad?: boolean) => deps.shell.toast(text, bad), [deps]);
   const reload = useCallback(async () => setSt(await loadState(deps)), [deps]);
@@ -208,14 +210,25 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
     if (id) setWaiting(id);
   }, [deps]);
 
+  const check = useCallback(async () => {
+    const r = await deps.library.sync(true).catch(() => null);
+    setLost(!r);
+    setOffline(!r?.fetched);
+    await reload().catch(() => {});
+    setChecked(true);
+  }, [deps, reload]);
+
   useEffect(() => {
     if (!db) return;
     let live = true;
     void reload();
     void deps.library.sync(true).then((r) => {
       if (!live) return;
+      setLost(!r);
       setOffline(!r?.fetched);
-      void reload();
+      void reload()
+        .catch(() => {})
+        .then(() => live && setChecked(true));
     });
     return () => {
       live = false;
@@ -240,14 +253,17 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
       exp: allFams.filter((f) => f.main.kind === "expert" && holds(f)),
     };
   }, [allFams, st]);
-  const statusFor = (fam: PackFamily): FamilyStatus => (st ? statusIn(fam, st) : { s: "off" });
+  const statusFor = (fam: PackFamily): FamilyStatus => {
+    const got: FamilyStatus = st ? statusIn(fam, st) : { s: "off" };
+    return lost && got.s === "installing" ? { s: "failed" } : got;
+  };
 
   const change = async (fam: PackFamily, on: boolean) => {
     const was = statusFor(fam).s;
     setBusy(true);
     try {
       await subscribe(deps, fam, on);
-      await deps.library.sync(true);
+      setLost(!(await deps.library.sync(true)));
       const next = await loadState(deps);
       const now = statusIn(fam, next).s;
       if (!on && next.packs.some((p) => members(fam).some((m) => m.id === p.id))) toast(t("Couldn’t finish. Try again."), true);
@@ -263,8 +279,7 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
   };
   const retry = async () => {
     setBusy(true);
-    await deps.library.sync(true).catch(() => null);
-    await reload();
+    await check();
     setBusy(false);
   };
 
@@ -353,16 +368,21 @@ export function LibraryPage({ deps, db, first, back }: { deps: LibDeps; db: bool
           {t("Downloaded “{name}”", { name: done })}
         </Banner>
       ) : null}
-      {offline ? (
+      {offline || (checked && !cat) ? (
         <p className={cat ? "h-help" : "h-help h-lib-off"} role="status">
           {t("Can't reach the library service right now. It will try again automatically.")}
         </p>
-      ) : cat ? null : (
+      ) : cat ? null : checked ? null : (
         <Placeholder shape="book">
           <Bar w="22%" h={18} />
           <BoneRows n={3} h={92} />
         </Placeholder>
       )}
+      {checked && !cat ? (
+        <Button variant="secondary" disabled={busy} onClick={() => void retry()}>
+          {t("Try again")}
+        </Button>
+      ) : null}
       {stale !== null ? <p className="h-help">{t("Last checked {n, plural, one {# day} other {# days}} ago", { n: stale })}</p> : null}
       {groups.pub.length && st && cat ? (
         <section className="h-lib-sec" aria-labelledby="h-lib-pub">
