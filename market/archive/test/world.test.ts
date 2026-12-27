@@ -615,7 +615,7 @@ test("a secondary co-host or checked-in visitor may add materials and files whil
   expect(world().blocks.get(visitorLink)).toMatchObject({ kind: "link", pending: true });
 });
 
-test("events carry their tags onto ArcEvent so the archive material wall can filter by event tags and dates", async () => {
+test("Archive preserves tags on approved events", async () => {
   const { device, world, read } = open(ADA);
   device.seed(HOST, {
     type: "ev/event",
