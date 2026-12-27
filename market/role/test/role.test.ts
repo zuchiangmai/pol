@@ -12,7 +12,7 @@ import {
 import { checkUnit } from "@pol/app-kit/projection";
 import { start } from "@pol/app-kit/testing";
 import { bodyCid, type Header, INVITE_TYPE, recordCid, sha256, type ValueMap } from "@pol/zu";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import * as roleApp from "../src/index.ts";
 import type { RoleModel } from "../src/model.ts";
 import { roleRecordsUnit } from "../src/units.ts";
@@ -50,9 +50,215 @@ function mkHeld(by: string, type: string, key: string, at: number, body: ValueMa
 test("roleRecordsUnit satisfies projection invariants and round-trips snapshots", () => {
   checkUnit(roleRecordsUnit(CITY), [
     mkHeld(COORD, "id/badge", "audio-cert", NOW - 3_000, { title: "音频证" }),
+    mkHeld(COORD, "id/badge", "studio", NOW - 2_500, { title: "Studio", includes: ["audio-cert"], permissions: ["Book"] }),
     mkHeld(COORD, "id/grant", `audio-cert~${ALICE}`, NOW - 2_000, { badge: "audio-cert", subject: ALICE, active: true }),
     mkHeld(COORD, "id/cohort", "podcasters", NOW - 1_000, { title: "播客组", expr: { op: "atom", id: "badge:audio-cert" } }),
   ]);
+});
+
+test("an old badge grants its parent permission only until its grant expires, even with the page open", async ({ onTestFinished }) => {
+  const dev = start(roleApp, { me: COORD, city: CITY, roles: ["coordinator"], residents: [COORD, ALICE], now: NOW, offline: true });
+  onTestFinished(() => dev.dispose());
+  dev.seed(COORD, { type: "id/badge", key: "audio", to: CITY, at: NOW - 2_000, body: { title: "Audio" } });
+  dev.seed(COORD, {
+    type: "id/grant",
+    key: `audio~${ALICE}`,
+    to: CITY,
+    at: NOW - 1_000,
+    body: { badge: "audio", subject: ALICE, active: true, expiresAt: NOW + 1_000 },
+  });
+  const { commands, sources } = dev.model<RoleModel>("role");
+  let members: readonly string[] | undefined;
+  onTestFinished(
+    sources.board.subscribe(() => {
+      members = sources.board.getSnapshot().cohorts?.badges.find((badge) => badge.slug === "crew")?.members;
+    }),
+  );
+  await dev.settle();
+  await unwrapOutcome(commands.saveBadge.run({ title: "Crew", includes: ["audio"], permissions: ["Book"] }));
+  const check = () => unwrapOutcome(commands.check.run({ target: "permission:Book", person: ALICE }));
+  expect(await check()).toMatchObject({ matched: true, roles: ["audio", "crew"], permissions: ["Book"] });
+  expect(members).toEqual([ALICE]);
+  dev.tick(1_000);
+  await vi.waitFor(() => expect(members).toEqual([]));
+  expect(await check()).toMatchObject({ matched: false, roles: [], permissions: [] });
+  const { badges } = await unwrapOutcome(commands.list.run({ kind: "badges" }));
+  expect(badges.find((b) => b.slug === "audio")).toMatchObject({ holders: [], members: [], permissions: [] });
+  expect(badges.find((b) => b.slug === "crew")?.members).toEqual([]);
+});
+
+test("offline roles list direct and inherited members and check effective permissions after revocation", async () => {
+  const dev = start(roleApp, {
+    me: COORD,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [COORD, ALICE, BOB],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const { saveBadge, saveCohort, grantBadge, revokeBadge, list, check } = dev.model<RoleModel>("role").commands;
+  await unwrapOutcome(saveBadge.run({ title: "Editors", permissions: ["Edit"] }));
+  await unwrapOutcome(
+    saveBadge.run({ title: "Team", includes: ["editors", "editors"], permissions: ["  Review  drafts ", "Review drafts"] }),
+  );
+  await unwrapOutcome(saveBadge.run({ title: "Staff", includes: ["team"], permissions: ["入场"] }));
+  await unwrapOutcome(saveCohort.run({ title: "Reviewers", expr: { op: "atom", id: "permission:Review drafts" } }));
+  await unwrapOutcome(grantBadge.run({ badge: "team", subject: BOB }));
+  await unwrapOutcome(grantBadge.run({ badge: "editors", subject: ALICE }));
+  const { badges } = await unwrapOutcome(list.run({ kind: "badges" }));
+  const team = badges.find((item) => item.slug === "team");
+  expect(team).toMatchObject({
+    includes: ["editors"],
+    parents: ["staff"],
+    holders: [{ subject: BOB }],
+    permissions: ["Review drafts"],
+  });
+  expect(team?.members.slice().sort()).toEqual([ALICE, BOB]);
+  expect(team?.effectivePermissions.slice().sort()).toEqual(["Review drafts", "入场"]);
+  expect(dev.records("id/grant")).toHaveLength(2);
+  expect((await unwrapOutcome(list.run({ kind: "cohorts" }))).cohorts[0]?.matched).toEqual([ALICE, BOB]);
+
+  const before = await unwrapOutcome(check.run({ target: "permission:入场", person: ALICE }));
+  expect(before.matched).toBe(true);
+  const first = await unwrapOutcome(check.run({ target: "permission:入场", person: ALICE, limit: 2 }));
+  expect(first).toMatchObject({ matched: true, roles: ["editors", "staff"], permissions: ["Edit", "Review drafts"], nextCursor: "2" });
+  const last = await unwrapOutcome(check.run({ target: "permission:入场", person: ALICE, limit: 2, cursor: first.nextCursor ?? "" }));
+  expect(last).toMatchObject({ matched: true, roles: ["team"], permissions: ["入场"] });
+  expect(last.nextCursor).toBeUndefined();
+  expect(before.roles.slice().sort()).toEqual(["editors", "staff", "team"]);
+  expect(before.permissions.slice().sort()).toEqual(["Edit", "Review drafts", "入场"]);
+  expect(await unwrapOutcome(check.run({ target: "badge:staff", person: ALICE }))).toMatchObject({ matched: true });
+  expect(await unwrapOutcome(check.run({ target: "permission:Edit", person: BOB }))).toMatchObject({ matched: false });
+  expect(await unwrapOutcome(check.run({ target: "permission:Review   drafts", person: BOB }))).toMatchObject({ matched: true });
+  expect(await check.run({ target: "permission:" })).toMatchObject({ ok: false, error: { code: "invalid", field: "target" } });
+
+  dev.tick(1_000);
+  await unwrapOutcome(revokeBadge.run({ badge: "editors", subject: ALICE }));
+  expect(await unwrapOutcome(check.run({ target: "permission:入场", person: ALICE }))).toMatchObject({
+    matched: false,
+    roles: [],
+    permissions: [],
+  });
+  expect((await unwrapOutcome(list.run({ kind: "cohorts" }))).cohorts[0]?.matched).toEqual([BOB]);
+  dev.dispose();
+});
+
+test("cold role edits preserve omitted fields and custom issuer, and explicit empty lists clear composition", async () => {
+  const dev = start(roleApp, {
+    me: COORD,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [COORD, ALICE],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const issuer = { op: "ref", cohort: "reviewers" };
+  const key = "x".repeat(40);
+  const slug = `${key}-staff`;
+  dev.seed(COORD, { type: "id/badge", key, to: CITY, at: NOW - 2_000, body: { title: "Editors" } });
+  dev.seed(COORD, {
+    type: "id/badge",
+    key: slug,
+    to: CITY,
+    at: NOW - 1_000,
+    body: { title: "Staff", about: "Staff only", permissions: ["Review"], includes: [key, "offline"], issuer },
+  });
+  const { saveBadge, list } = dev.model<RoleModel>("role").commands;
+  expect(await unwrapOutcome(saveBadge.run({ slug, title: "Team" }))).toEqual({ slug, title: "Team" });
+  const { badges } = await unwrapOutcome(list.run({}));
+  expect(badges.find((b) => b.slug === key)?.title).toBe("Editors");
+  expect(badges.find((b) => b.slug === slug)).toMatchObject({
+    title: "Team",
+    about: "Staff only",
+    permissions: ["Review"],
+    includes: [key],
+    issuer,
+  });
+  expect(await saveBadge.run({ title: "Offline", includes: [slug] })).toMatchObject({
+    ok: false,
+    error: { code: "invalid", field: "includes" },
+  });
+  dev.seed(COORD, { type: "id/badge", key: "offline", to: CITY, at: NOW - 500, body: { title: "Offline" } });
+  await dev.settle();
+  expect((await unwrapOutcome(list.run({}))).badges.find((b) => b.slug === "offline")?.parents).toEqual([slug]);
+  dev.tick(1_000);
+  await unwrapOutcome(saveBadge.run({ slug, title: "Team", about: "", permissions: [], includes: [] }));
+  const after = await unwrapOutcome(list.run({}));
+  expect(after.badges.find((b) => b.slug === slug)).toMatchObject({ about: "", permissions: [], includes: [], issuer });
+  expect(after.badges.find((b) => b.slug === key)?.parents).toEqual([]);
+  dev.dispose();
+});
+
+test("cold role saves refuse cycles, missing roles, invalid permissions and title collisions without writing", async () => {
+  const dev = start(roleApp, {
+    me: COORD,
+    city: CITY,
+    roles: ["curator"],
+    residents: [COORD],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  dev.seed(COORD, { type: "id/badge", key: "editor", to: CITY, at: NOW - 3_000, body: { title: "Editor" } });
+  dev.seed(COORD, { type: "id/badge", key: "team", to: CITY, at: NOW - 2_000, body: { title: "Team", includes: ["editor"] } });
+  dev.seed(COORD, { type: "id/badge", key: "staff", to: CITY, at: NOW - 1_000, body: { title: "Staff", includes: ["team"] } });
+  const { saveBadge } = dev.model<RoleModel>("role").commands;
+  const original = dev.records("id/badge").map((r) => r.cid);
+  for (const child of ["staff", "team", "editor"]) {
+    expect(await saveBadge.run({ slug: "editor", title: "Editor", includes: [child] })).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "includes", retryable: false },
+    });
+  }
+  expect(await saveBadge.run({ title: "Another", includes: ["absent"] })).toMatchObject({
+    ok: false,
+    error: { code: "not_found", field: "includes" },
+  });
+  for (const name of [" ", "a".repeat(65), "city:coordinator"]) {
+    expect(await saveBadge.run({ title: "Another", permissions: [name] })).toMatchObject({
+      ok: false,
+      error: { code: "invalid", field: "permissions" },
+    });
+  }
+  expect(await saveBadge.run({ title: "Editor!" })).toMatchObject({ ok: false, error: { code: "conflict" } });
+  expect(await saveBadge.run({ slug: "Editor!", title: "Another" })).toMatchObject({
+    ok: false,
+    error: { code: "invalid", field: "slug" },
+  });
+  expect(dev.records("id/badge").map((r) => r.cid)).toEqual(original);
+  dev.dispose();
+});
+
+test("creating a new role with a retired name never revives its grants unless the exact slug is restored", async () => {
+  const dev = start(roleApp, {
+    me: COORD,
+    city: CITY,
+    roles: ["coordinator"],
+    residents: [COORD, ALICE],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  const { saveBadge, grantBadge, removeBadge, check } = dev.model<RoleModel>("role").commands;
+  await unwrapOutcome(saveBadge.run({ title: "Team" }));
+  await unwrapOutcome(grantBadge.run({ badge: "team", subject: ALICE }));
+  await unwrapOutcome(saveBadge.run({ title: "Team 2" }));
+  dev.tick(1_000);
+  await unwrapOutcome(removeBadge.run({ slug: "team" }));
+  dev.tick(1_000);
+  const created = await unwrapOutcome(saveBadge.run({ title: "Team!", permissions: ["Book"] }));
+  expect(created.slug).toBe("team-3");
+  expect(await unwrapOutcome(check.run({ target: "permission:Book", person: ALICE }))).toMatchObject({ matched: false, roles: [] });
+  dev.tick(1_000);
+  await unwrapOutcome(saveBadge.run({ slug: "team", title: "Old team", permissions: ["Edit"] }));
+  expect(await unwrapOutcome(check.run({ target: "permission:Edit", person: ALICE }))).toMatchObject({
+    matched: true,
+    roles: ["team"],
+    permissions: ["Edit"],
+  });
+  dev.dispose();
 });
 
 test("role model manages badges, delegated issuance, composable cohorts with POAPs, and works offline against a hung host", async () => {
@@ -426,11 +632,13 @@ test("granting a badge to an open did:seat makes it a holder and transfers to cl
 
   expect(model.sources.board.getSnapshot().residents).toContain(standIn);
   await unwrapOutcome(model.commands.saveBadge.run({ title: "Sound Crew", slug: "sound-crew" }));
+  await unwrapOutcome(model.commands.saveBadge.run({ title: "Venue", includes: ["sound-crew"], permissions: ["Book"] }));
   await unwrapOutcome(model.commands.saveCohort.run({ title: "Crew", slug: "crew", expr: { op: "atom", id: "badge:sound-crew" } }));
   await unwrapOutcome(model.commands.grantBadge.run({ badge: "sound-crew", subject: standIn, note: "reserved" }));
   await dev.settle();
 
   const beforeClaim = model.sources.board.getSnapshot();
+  expect(beforeClaim.cohorts?.badges.find((b) => b.slug === "venue")?.members).toEqual([standIn]);
   expect(beforeClaim.cohorts?.badges.find((b) => b.slug === "sound-crew")?.holders.map((h) => h.subject)).toEqual([standIn]);
   expect(beforeClaim.cohorts && evalPersonCohort({ op: "ref", cohort: "crew" }, beforeClaim.cohorts, standIn)).toBe(true);
 
@@ -444,6 +652,14 @@ test("granting a badge to an open did:seat makes it a holder and transfers to cl
   await dev.settle();
 
   const afterClaim = model.sources.board.getSnapshot();
+  expect(afterClaim.cohorts?.badges.find((b) => b.slug === "venue")?.members).toEqual([ALICE]);
+  for (const person of [ALICE, standIn]) {
+    expect(await unwrapOutcome(model.commands.check.run({ target: "permission:Book", person }))).toMatchObject({
+      matched: true,
+      roles: ["sound-crew", "venue"],
+      permissions: ["Book"],
+    });
+  }
   expect(afterClaim.cohorts?.badges.find((b) => b.slug === "sound-crew")?.holders.map((h) => h.subject)).toEqual([ALICE]);
   expect(afterClaim.cohorts && evalPersonCohort({ op: "ref", cohort: "crew" }, afterClaim.cohorts, ALICE)).toBe(true);
   expect(afterClaim.cohorts && evalPersonCohort({ op: "ref", cohort: "crew" }, afterClaim.cohorts, standIn)).toBe(true);
@@ -459,5 +675,6 @@ test("granting a badge to an open did:seat makes it a holder and transfers to cl
   await unwrapOutcome(model.commands.revokeBadge.run({ badge: "sound-crew", subject: ALICE }));
   await dev.settle();
   expect(model.sources.board.getSnapshot().cohorts?.badges.find((b) => b.slug === "sound-crew")?.holders).toEqual([]);
+  expect(await unwrapOutcome(model.commands.check.run({ target: "permission:Book", person: standIn }))).toMatchObject({ matched: false });
   dev.dispose();
 });

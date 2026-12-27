@@ -82,7 +82,7 @@ function decodeRoleEntry(rec: HeldRecord): RoleEntry | undefined {
 
 export const roleRecordsUnit = (city: string): Unit<Paths<RoleEntry>, RoleSlice> => ({
   key: `role.records:${city}`,
-  version: 1,
+  version: 2,
   reads: [
     { to: city, type: BadgeDefs.type },
     { to: city, type: BadgeGrants.type },

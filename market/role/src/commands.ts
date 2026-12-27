@@ -5,12 +5,20 @@ import {
   CohortExprSchema,
   type CommandData,
   type CommandDefinition,
+  cohortSlugOf,
   defineCommands,
   evalPersonCohort,
   type FoldedBadge,
   type FoldedCohort,
+  isCohortAtomId,
+  isRolePermission,
+  newRoleSlug,
+  normalizeRolePermission,
   refused,
+  resolveCityDid,
   resolvePersonSlug,
+  roleIncludesCycle,
+  rolePermissionsFor,
   runCommand,
   type Schema,
   s,
@@ -29,7 +37,7 @@ import {
 
 export interface RoleCommandOps {
   readBoard(): Promise<RoleBoard>;
-  saveBadge(input: SaveRoleBadgeInput): Promise<string>;
+  saveBadge(input: SaveRoleBadgeInput & { readonly slug: string }): Promise<void>;
   removeBadge(slug: string): Promise<void>;
   grantBadge(input: GrantRoleBadgeInput): Promise<void>;
   revokeBadge(badge: string, subject: string): Promise<void>;
@@ -55,6 +63,11 @@ const badgeSchema = s.object({
   at: s.int(),
   pending: s.boolean(),
   holders: s.array(holderSchema),
+  includes: s.doc(s.array(s.string()), "Directly included role slugs"),
+  parents: s.doc(s.array(s.string()), "Roles that directly include this role"),
+  members: s.doc(s.array(s.string()), "Direct and inherited member DIDs"),
+  permissions: s.doc(s.array(s.string()), "Direct permission names"),
+  effectivePermissions: s.doc(s.array(s.string()), "Direct and inherited permission names"),
 });
 
 const cohortSchema = s.object({
@@ -84,6 +97,11 @@ function serializeBadge(badge: FoldedBadge) {
     by: badge.by,
     at: badge.at,
     pending: badge.pending,
+    includes: badge.includes ?? [],
+    parents: badge.parents ?? [],
+    members: badge.members ?? badge.holders.map((h) => h.subject),
+    permissions: badge.permissions ?? [],
+    effectivePermissions: badge.effectivePermissions ?? badge.permissions ?? [],
     holders: badge.holders.map((h) => ({
       subject: h.subject,
       by: h.by,
@@ -96,9 +114,8 @@ function serializeBadge(badge: FoldedBadge) {
 }
 
 function serializeCohort(cohort: FoldedCohort, board: RoleBoard) {
-  const matched = board.cohorts
-    ? board.residents.filter((did) => evalPersonCohort(cohort.expr, board.cohorts as NonNullable<RoleBoard["cohorts"]>, did))
-    : [];
+  const { cohorts } = board;
+  const matched = cohorts ? board.residents.filter((did) => evalPersonCohort(cohort.expr, cohorts, did)) : [];
   return {
     slug: cohort.slug,
     title: cohort.title,
@@ -152,9 +169,9 @@ function multiPageWindow(
   lengths: readonly number[],
   limit: number | undefined,
   cursor: string | undefined,
-): { readonly active: boolean; readonly start: number; readonly end?: number; readonly nextCursor?: string } {
+): { readonly start: number; readonly end?: number; readonly nextCursor?: string } {
   const trimmed = cursor?.trim() ?? "";
-  if (limit === undefined && trimmed === "") return { active: false, start: 0 };
+  if (limit === undefined && trimmed === "") return { start: 0 };
   const maxLen = lengths.reduce((m, n) => Math.max(m, n), 0);
   const m = trimmed === "" ? undefined : /^(?:offset:)?(\d+)$/.exec(trimmed);
   const start = trimmed === "" ? 0 : m ? Math.min(maxLen, Number.parseInt(m[1] ?? "0", 10)) : maxLen;
@@ -162,7 +179,6 @@ function multiPageWindow(
   const end = cap !== undefined ? start + cap : undefined;
   const nextCursor = end !== undefined && end < maxLen ? String(end) : undefined;
   return {
-    active: true,
     start,
     ...(end !== undefined ? { end } : {}),
     ...(nextCursor !== undefined ? { nextCursor } : {}),
@@ -172,7 +188,7 @@ function multiPageWindow(
 export function roleCommands(ops: RoleCommandOps) {
   const defs = {
     list: cmd({
-      doc: "List city badge definitions, badge holders, and reusable cohorts.",
+      doc: "List city roles (badges), direct holders, effective members, permissions, and reusable cohort rules.",
       effect: "read",
       args: s.object({
         kind: s.optional(s.doc(s.oneOf("all", "badges", "cohorts"), "Filter output to badges, cohorts, or all")),
@@ -192,9 +208,8 @@ export function roleCommands(ops: RoleCommandOps) {
       async run(args) {
         const board = await ops.readBoard();
         const kind = args.kind ?? "all";
-        const allBadges = kind === "all" || kind === "badges" ? (board.cohorts?.badges ?? []).map(serializeBadge) : [];
-        const allCohorts =
-          kind === "all" || kind === "cohorts" ? (board.cohorts?.cohortList ?? []).map((c) => serializeCohort(c, board)) : [];
+        const allBadges = kind === "cohorts" ? [] : (board.cohorts?.badges ?? []);
+        const allCohorts = kind === "badges" ? [] : (board.cohorts?.cohortList ?? []);
         const win = multiPageWindow([allBadges.length, allCohorts.length], args.limit, args.cursor);
         return {
           ok: true,
@@ -203,31 +218,37 @@ export function roleCommands(ops: RoleCommandOps) {
             me: board.me,
             canManage: board.canManage,
             canIssueAny: board.canIssueAny,
-            badges: win.active ? allBadges.slice(win.start, win.end) : allBadges,
-            cohorts: win.active ? allCohorts.slice(win.start, win.end) : allCohorts,
+            badges: allBadges.slice(win.start, win.end).map(serializeBadge),
+            cohorts: allCohorts.slice(win.start, win.end).map((c) => serializeCohort(c, board)),
             ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
           },
         };
       },
     }),
     check: cmd({
-      doc: "Evaluate whether a person matches a named cohort or holds a badge.",
+      doc: "Check a role, permission, or cohort and list the person's effective roles and permissions.",
       effect: "read",
       args: s.object({
-        target: s.doc(s.text(80), "Cohort slug, badge slug, or prefixed cohort:<slug> / badge:<slug>"),
+        target: s.doc(s.text(80), "Role or cohort slug, badge:<slug>, cohort:<slug>, or permission:<name>"),
+        limit: LIMIT_ARG,
+        cursor: CURSOR_ARG,
         person: s.optional(s.doc(s.text(256), "Person DID or u-code (defaults to current signed-in user)")),
       }),
       ret: s.object({
         target: s.string(),
         person: s.string(),
         matched: s.boolean(),
+        roles: s.array(s.string()),
+        permissions: s.array(s.string()),
+        nextCursor: s.optional(s.string()),
       }),
       errs: {
+        invalid: "Invalid permission name.",
         not_found: "No matching cohort or badge was found.",
         forbidden: "Sign in first or pass --person <did>.",
       },
       nextStep: "Run role.list to inspect available slugs and retry role.check.",
-      async run({ target, person }) {
+      async run({ target, person, limit, cursor }) {
         const board = await ops.readBoard();
         const did = person !== undefined && person.trim() !== "" ? resolveSubject(person, board.residents) : board.me;
         if (did === "") {
@@ -239,7 +260,13 @@ export function roleCommands(ops: RoleCommandOps) {
         }
         const raw = target.trim();
         let expr: CohortExpr | undefined;
-        if (raw.startsWith("badge:")) {
+        if (raw.startsWith("permission:")) {
+          const name = normalizeRolePermission(raw.slice(11));
+          if (!isRolePermission(name)) {
+            return refused("invalid", "Invalid permission name.", "target", "Use permission:<name> with a name from role.list.");
+          }
+          expr = { op: "atom", id: `permission:${name}` };
+        } else if (raw.startsWith("badge:")) {
           const slug = raw.slice(6);
           if (cohorts.badges.some((b) => b.slug === slug)) expr = { op: "atom", id: `badge:${slug}` };
         } else if (raw.startsWith("cohort:")) {
@@ -253,38 +280,96 @@ export function roleCommands(ops: RoleCommandOps) {
         if (!expr) {
           return refused("not_found", "Badge or cohort not found.", "target", "Run role.list to inspect available badge and cohort slugs.");
         }
+        const atoms = cohorts.atomsByPerson.get(resolveCityDid(cohorts.city, did));
+        const roles = [...(atoms ?? [])]
+          .filter((id) => id.startsWith("badge:"))
+          .map((id) => id.slice(6))
+          .sort();
+        const permissions = rolePermissionsFor(cohorts, did);
+        const win = multiPageWindow([roles.length, permissions.length], limit, cursor);
         return {
           ok: true,
           data: {
             target: raw,
             person: did,
             matched: evalPersonCohort(expr, cohorts, did),
+            roles: roles.slice(win.start, win.end),
+            permissions: permissions.slice(win.start, win.end),
+            ...(win.nextCursor !== undefined ? { nextCursor: win.nextCursor } : {}),
           },
         };
       },
     }),
     saveBadge: cmd({
-      doc: "Create or update a badge definition (coordinators and curators only).",
+      doc: "Create or edit a role. Included roles inherit its permissions. Use grantBadge for direct members.",
       effect: "write",
       args: s.object({
-        slug: s.optional(s.doc(s.text(64), "Optional badge slug (derived from title if omitted)")),
-        title: s.doc(s.text(ROLE_BADGE_TITLE_MAX), "Badge title"),
-        about: s.optional(s.doc(s.string(ROLE_BADGE_ABOUT_MAX), "Optional badge description")),
-        issuer: s.optional(s.doc(CohortExprSchema, "Optional issuer cohort expression")),
+        slug: s.optional(s.doc(s.text(64), "Omit for a new role. An exact slug edits or restores a role with its grants")),
+        title: s.doc(s.text(ROLE_BADGE_TITLE_MAX), "Role title"),
+        about: s.optional(s.doc(s.string(ROLE_BADGE_ABOUT_MAX), "Role description. Omit to keep, or pass an empty string to clear")),
+        issuer: s.optional(s.doc(CohortExprSchema, "Who can grant this role. Omit to keep the current rule")),
+        includes: s.optional(s.doc(s.array(s.text(64)), "Child role slugs. Omit to keep, or pass [] to clear")),
+        permissions: s.optional(
+          s.doc(s.array(s.text(256)), "Direct permission names of up to 64 characters. Omit to keep, or pass [] to clear"),
+        ),
       }),
       ret: s.object({
         slug: s.string(),
         title: s.string(),
       }),
       errs: {
-        invalid: "Badge title is required.",
-        forbidden: "Only city coordinators or curators can manage badge definitions.",
+        invalid: "Check the role title, slug, permissions, and inclusion rules.",
+        not_found: "An included role was not found.",
+        conflict: "A role with that slug already exists.",
+        forbidden: "Only city coordinators or curators can manage roles.",
       },
-      run: (args) =>
-        runMapped(
-          async () => ({ slug: await ops.saveBadge(args), title: args.title.trim().slice(0, ROLE_BADGE_TITLE_MAX) }),
-          "Verify coordinator/curator role and valid badge title, then retry role.saveBadge.",
-        ),
+      async run(args) {
+        const board = await ops.readBoard();
+        const badges = board.cohorts?.badges ?? [];
+        const title = args.title.trim();
+        const slug = args.slug?.trim() ?? newRoleSlug(board.cohorts, cohortSlugOf(title));
+        if (!isCohortAtomId(`badge:${slug}`)) {
+          return refused("invalid", "Invalid role slug.", "slug", "Use lowercase letters, digits and hyphens.");
+        }
+        const bySlug = new Map(badges.map((b) => [b.slug, b]));
+        const existing = bySlug.get(slug);
+        if (existing && args.slug === undefined) {
+          return refused("conflict", "This role already exists.", "title", "Choose a different title or pass the existing slug to edit.");
+        }
+        const includes = args.includes
+          ? [...new Set(args.includes.map((id) => id.trim()))]
+          : (existing?.declaredIncludes ?? existing?.includes ?? []);
+        if (args.includes) {
+          if (roleIncludesCycle(badges, slug, includes)) {
+            return refused(
+              "invalid",
+              "A role can’t include itself.",
+              "includes",
+              "Remove any roles that directly or indirectly include this one.",
+            );
+          }
+          if (includes.some((id) => !bySlug.has(id) && !existing?.declaredIncludes?.includes(id))) {
+            return refused("not_found", "Included role not found.", "includes", "Choose existing role slugs from role.list.");
+          }
+        }
+        const permissions = [...new Set((args.permissions ?? existing?.permissions ?? []).map(normalizeRolePermission))];
+        if (!permissions.every(isRolePermission)) {
+          return refused("invalid", "Invalid permission name.", "permissions", "Use 1–64 characters beginning with a letter or number.");
+        }
+        const issuer = args.issuer ?? existing?.issuer;
+        const about = (args.about ?? existing?.about)?.trim();
+        return runMapped(async () => {
+          await ops.saveBadge({
+            title,
+            slug,
+            ...(about ? { about } : {}),
+            ...(issuer ? { issuer } : {}),
+            ...(includes.length ? { includes } : {}),
+            ...(permissions.length ? { permissions } : {}),
+          });
+          return { slug, title };
+        }, "Check coordinator or curator permissions, then retry role.saveBadge.");
+      },
     }),
     removeBadge: cmd({
       doc: "Deactivate a badge definition by slug (coordinators and curators only).",

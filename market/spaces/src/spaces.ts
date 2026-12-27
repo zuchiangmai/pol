@@ -2,6 +2,7 @@ import {
   type AppContext,
   BadgeDefs,
   BadgeGrants,
+  badgeGrantExpiry,
   badgeGrantKey,
   type CityHold,
   type CohortAtomId,
@@ -28,6 +29,7 @@ import {
   local,
   localReady,
   newKey,
+  newRoleSlug,
   type PAGE_SERVICES,
   parseVenueQrToken,
   type ResolvedFormDef,
@@ -204,9 +206,10 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     return fresh;
   };
 
+  const expiry = badgeGrantExpiry(slice, ctx.clock);
   let lastBoard: SpacesBoard = EMPTY_BOARD;
   const board = derive(
-    [slice, slice.status, formsSlice, formsSlice.status, ctx.city.source, day, calendarSource],
+    [slice, slice.status, formsSlice, formsSlice.status, ctx.city.source, day, calendarSource, expiry],
     (data, status, formsData, formsStatus, view, [from, to], cal): SpacesBoard => {
       if (!status.ready || (sharedCalendar !== undefined && !cal.ready)) return lastBoard;
       const now = ctx.clock.now();
@@ -308,6 +311,8 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     if (view.closed !== undefined) throw refusal(ERR_CITY_CLOSED);
     const snap = board.getSnapshot();
     const existing = input.id ? snap.spaces.find((s) => s.id === input.id) : undefined;
+    const changesStewards = input.stewardPermission !== undefined || input.stewardBadge !== undefined;
+    if (changesStewards && !canManageSpaces(view, view.me)) throw refusal(ERR_OFFICE_MANAGE);
     if (existing) {
       if (!canManageSpace(view, existing.id, snap.policies, snap.cohorts, view.me)) {
         throw refusal(ERR_OFFICE_MANAGE);
@@ -410,19 +415,21 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
       },
     });
 
-    if (input.access !== undefined || input.stewardBadge !== undefined) {
+    if (input.access !== undefined || changesStewards) {
       const prevPolicy = snap.policies?.get(key);
       const compiledInstant = input.access !== undefined ? compileSimpleAccessPolicy(input.access) : prevPolicy?.instant;
       let stewards: CohortExpr | undefined = prevPolicy?.stewards;
-      if (input.stewardBadge !== undefined && canManageSpaces(view, view.me)) {
-        const cleanSlug = input.stewardBadge.trim();
-        const atomId: CohortAtomId | undefined = cleanSlug ? `badge:${cleanSlug}` : undefined;
-        stewards = atomId ? { op: "atom", id: atomId } : undefined;
+      if (input.stewardPermission !== undefined) {
+        stewards = { op: "atom", id: `permission:${input.stewardPermission}` };
+      } else if (input.stewardBadge !== undefined) {
+        const slug = input.stewardBadge.trim();
+        stewards = slug ? { op: "atom", id: `badge:${slug}` } : undefined;
       }
       const policyBody: SpacePolicyBody = {
         space: key,
         ...(stewards ? { stewards } : {}),
         ...(compiledInstant ? { instant: compiledInstant } : {}),
+        ...(prevPolicy?.review ? { review: prevPolicy.review } : {}),
         ...(maxHours !== undefined ? { instantMaxHours: maxHours } : {}),
         ...(reviewMaxHours !== undefined ? { reviewMaxHours } : {}),
       };
@@ -675,8 +682,11 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
     if (!canManageSpaces(view, view.me)) throw refusal(ERR_OFFICE_MANAGE);
     const title = input.title.trim().slice(0, BADGE_TITLE_MAX);
     if (title === "") throw refusal(ERR_NO_BADGE_TITLE);
-    const slug = input.slug?.trim() ? cohortSlugOf(input.slug, "badge") : cohortSlugOf(title, "badge");
-    const about = (input.about ?? "").trim().slice(0, BADGE_ABOUT_MAX);
+    const { cohorts } = board.getSnapshot();
+    const slug = input.slug?.trim() ?? newRoleSlug(cohorts, cohortSlugOf(title, "badge"));
+    const existing = cohorts?.badges.find((badge) => badge.slug === slug);
+    const includes = existing?.declaredIncludes ?? existing?.includes;
+    const about = (input.about ?? existing?.about ?? "").trim().slice(0, BADGE_ABOUT_MAX);
     const issuerBadge = input.issuerBadge?.trim();
     const delegatedAtom: CohortAtomId | undefined = issuerBadge ? `badge:${issuerBadge}` : undefined;
     const issuer: CohortExpr | undefined = delegatedAtom
@@ -684,7 +694,9 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
           op: "any",
           of: [DEFAULT_BADGE_ISSUER, { op: "atom", id: delegatedAtom }],
         }
-      : undefined;
+      : input.issuerBadge === undefined
+        ? existing?.issuer
+        : undefined;
     await BadgeDefs.put(ctx.store, {
       key: slug,
       to: view.did,
@@ -692,6 +704,8 @@ export function spacesOf(ctx: SpacesCtx): SpacesModel {
         title,
         ...(about ? { about } : {}),
         ...(issuer ? { issuer } : {}),
+        ...(includes?.length ? { includes } : {}),
+        ...(existing?.permissions?.length ? { permissions: existing.permissions } : {}),
       },
     });
     return slug;
