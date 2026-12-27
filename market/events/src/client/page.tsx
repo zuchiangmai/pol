@@ -47,6 +47,7 @@ export function EventsPage(props: EventsProps): ReactNode {
   const nameOf = useNames((n) => n);
   const now = useClock((n) => n);
   const closed = useCity((c) => c.closed);
+  const routeCity = useCity((c) => c.did);
   const appName = useApps((apps) => apps.find((a) => a.name === "events")?.title ?? "events");
   const apps = useApps((list) => list);
   const { ui, uiActions } = useEventsUi(props.useStore, props.actions);
@@ -60,6 +61,7 @@ export function EventsPage(props: EventsProps): ReactNode {
     forms,
     gone,
     syncing,
+    routeCity,
     pref,
     ui,
     uiActions,

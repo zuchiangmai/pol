@@ -1,6 +1,7 @@
 import {
   calendarOf,
   Edits,
+  type EventBody,
   Events,
   eventRecordsOf,
   HostLists,
@@ -21,7 +22,7 @@ import type { MadeBlobs, Stat, Storage } from "@pol/host";
 import type {} from "@pol/host/cities";
 import type {} from "@pol/host/records";
 import { Allowance, type CallContext, provider, SvcFailure, ward } from "@pol/svc-kit";
-import { bodyCid, Cid, decode, decodeHeader, isValueMap, type Role, type ValueMap } from "@pol/zu";
+import { bodyCid, Cid, decode, decodeHeader, isValueMap, RAW, type Ret, type Role, type ValueMap } from "@pol/zu";
 import type { Context } from "cordis";
 import { description } from "./contract.ts";
 import { archiveRecord, bad, type Material, numberOf } from "./material.ts";
@@ -65,11 +66,30 @@ function uploadEvent(slug: string, codes: ReadonlyMap<string, string | null>) {
   }
 }
 
+function publicDetails(body: EventBody): NonNullable<Ret<typeof description, "resolve">["details"]> {
+  const { start, end, tz, place, state, allDay, tint, motif, coverFile, image } = body;
+  const picture = body.src && image && URL.canParse(image) ? new URL(image) : undefined;
+  return {
+    start,
+    ...(end > start ? { end } : {}),
+    tz: tz ?? "UTC",
+    place,
+    state: state ?? "",
+    ...(allDay !== undefined ? { allDay } : {}),
+    ...(tint ? { tint } : {}),
+    ...(motif ? { motif } : {}),
+    ...(coverFile && Cid.isCid(coverFile.ref) && coverFile.ref.codec === RAW && /^image\/(png|jpeg|gif|webp|avif)$/.test(coverFile.mime)
+      ? { cover: coverFile.ref.toString(), coverType: coverFile.mime }
+      : {}),
+    ...(picture?.protocol === "https:" && !picture.username && !picture.password ? { image: picture.href } : {}),
+  };
+}
+
 function calendarAccess({ storage, city, getView }: Options) {
   let stamp = "";
-  let open = new Map<string, { title: string; hosts: readonly string[] }>();
+  let open = new Map<string, { body: EventBody; hosts: readonly string[] }>();
   const codes = new Map<string, string | null>();
-  return (target: string, caller: CallContext, action: "resolve" | "submit" | "review") => {
+  return (target: string, caller: CallContext, action: "resolve" | "submit" | "review", details = false) => {
     const { asker } = caller;
     if (caller.to !== city || caller.holder !== undefined || caller.cap !== undefined || (action !== "review" && asker !== undefined))
       throw new SvcFailure("deny");
@@ -103,7 +123,7 @@ function calendarAccess({ storage, city, getView }: Options) {
       open = new Map(
         events
           .filter((e) => isPublicCalendarEvent(e) && e.standing === "on" && !e.archived)
-          .map((e) => [e.ref, { title: e.body.title, hosts: e.hosts ?? [e.host] }]),
+          .map((e) => [e.ref, { body: e.body, hosts: e.hosts ?? [e.host] }]),
       );
       codes.clear();
       for (const [ref, code] of recordCodeMap([...events.map((e) => e.ref), ...seasonRefsOf(view, records)])) {
@@ -119,7 +139,7 @@ function calendarAccess({ storage, city, getView }: Options) {
       (action === "review" && (!asker || asker === city || (!entry.hosts.includes(asker) && !view.holders.coordinator.includes(asker))))
     )
       throw new SvcFailure("deny");
-    return { event, title: entry.title };
+    return { event, title: entry.body.title, ...(details ? { details: publicDetails(entry.body) } : {}) };
   };
 }
 
@@ -156,9 +176,9 @@ export function eventInbox(options: Options) {
   const api = provider(
     description,
     {
-      async resolve({ slug }, ctx) {
+      async resolve({ slug, details }, ctx) {
         limits.take(["resolve", 600]);
-        return check(slug, ctx, "resolve");
+        return check(slug, ctx, "resolve", details);
       },
       async submit(input, ctx) {
         limits.take(["city", 600]);

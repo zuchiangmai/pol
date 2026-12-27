@@ -260,6 +260,7 @@ export function apply(ctx: Context): void {
   const cmds = unwrapCommands(rawCmds);
   const actions: EventsActions = {
     setPref: async (key, value) => void (await cmds.setPref({ key, value })),
+    previewEvent: (slug) => cmds.preview({ slug }),
     look: async (eventId) => void (await cmds.look({ event: eventId })),
     async create(fields, file, capabilities) {
       const cover = file ? (await cmds.uploadCover(await picture(file))).cid : "";

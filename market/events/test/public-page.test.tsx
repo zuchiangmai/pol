@@ -275,9 +275,10 @@ describe("the action card evolves with the phase", () => {
     expect(card?.getAttribute("data-phase")).toBe("day");
     expect(buttons(card as Element)).toContain("扫码签到");
     expect(buttons(card as Element)).not.toContain("添加到日历");
-    const strip = card?.querySelector(".ev-strip");
+    const strip = pub(box).querySelector(".ev-strip");
     expect(strip?.querySelector(`a[href^="/live/"]`)).toBeNull();
-    expect([...(strip?.children ?? [])].map((x) => x.getAttribute("data-place"))).toEqual(["events.strip"]);
+    expect(strip?.querySelectorAll('a[href="/events/k1/upload"]')).toHaveLength(1);
+    expect([...(strip?.querySelectorAll("[data-place]") ?? [])].map((x) => x.getAttribute("data-place"))).toEqual(["events.strip"]);
     const owner = slots.find(([name]) => name === "events.strip")?.[1];
     expect(owner).toEqual({
       event: { city: CITY, event: ID },
@@ -287,6 +288,7 @@ describe("the action card evolves with the phase", () => {
       role: "attendee",
       from: `/events/k1`,
       guestUpload: true,
+      uploadTitle: ev("day").title,
     } satisfies EventSlotOwner);
   });
 
@@ -328,7 +330,7 @@ describe("the action card evolves with the phase", () => {
     const card = pub(came.box).querySelector(".ev-act");
     expect(card?.getAttribute("data-phase")).toBe("after");
     expect(card?.textContent).toContain("已签到");
-    expect(placed(card as Element, "events.strip")).toBe(true);
+    expect(placed(pub(came.box), "events.strip")).toBe(true);
     const html = pub(came.box).innerHTML;
     expect(html.indexOf('data-place="events.recap"')).toBeGreaterThan(-1);
     expect(html.indexOf('data-place="events.recap"')).toBeLessThan(html.indexOf("带一本书。"));
@@ -440,7 +442,7 @@ describe("the role banner", () => {
       for (const who of [HOST, CREW, GUEST, STRANGER]) {
         const base = ev(at, { capabilities, crew: [CREW] });
         const e = at === "after" ? withMe(base, GUEST, person(GUEST, "checked")) : base;
-        const page = await open(e, who, { renderSlot: anchored(() => null) });
+        const page = await open(e, who, { apps: [], renderSlot: anchored(() => null) });
         const box = pub(page.box);
         expect(box.textContent).not.toMatch(/进入现场|传资料|实时字幕|开启现场/);
         expect(box.querySelector('a[href^="/live/"], a[href^="/archive/"], a[href^="/zutalk"]')).toBeNull();
@@ -479,6 +481,78 @@ describe("the role banner", () => {
 });
 
 describe("event material links", () => {
+  const sample = ev("day", { link: "https://example.org/meeting" });
+  const preview = {
+    event: ID,
+    title: sample.title,
+    details: { start: sample.start, tz: sample.tz, place: sample.place, state: "" as const },
+  };
+
+  test.each(["", GUEST, HOST])("one click opens intake for %s before the event history arrives and keeps it open", async (me) => {
+    const page = await open(sample, me, { events: [], actions: { previewEvent: async () => preview } }, "k1");
+    const entry = () => pub(page.box).querySelector<HTMLAnchorElement>('a[href="/events/k1/upload"]');
+    const owner = () => page.slots.findLast(([name]) => name === "events.strip")?.[1] as EventSlotOwner;
+    const first = entry();
+    expect(first).toBeTruthy();
+    expect(pub(page.box).textContent).toContain(sample.place);
+    expect(pub(page.box).querySelector(".ev-act")).toBeNull();
+    expect(owner()).toMatchObject({ guestUpload: true, uploadTitle: sample.title, sub: ID, role: "visitor" });
+    act(() => first?.click());
+    expect(owner().uploadRequest).toBe(1);
+    expect(page.went).toEqual([]);
+    page.put(sample);
+    await settle();
+    expect(entry()).toBe(first);
+    expect(owner().uploadRequest).toBe(1);
+    expect(pub(page.box).querySelectorAll(".ev-strip")).toHaveLength(1);
+    expect(pub(page.box).querySelectorAll('a[href="https://example.org/meeting"]')).toHaveLength(1);
+    act(() => first?.click());
+    expect(owner().uploadRequest).toBe(2);
+    expect(page.went).toEqual([]);
+    expect(page.asked).toEqual([["previewEvent", "k1"]]);
+  });
+
+  test("a stale lookup cannot reopen the previous event or show its title on the next route", async () => {
+    let complete!: (value: typeof preview) => void;
+    const old = new Promise<typeof preview>((resolve) => {
+      complete = resolve;
+    });
+    const page = await open(
+      sample,
+      "",
+      { events: [], actions: { previewEvent: (slug) => (slug === "k1" ? old : Promise.reject(new Error("offline"))) } },
+      "k1/upload",
+    );
+    await page.at("another");
+    complete(preview);
+    await settle();
+    expect(page.box.querySelector(".ev-pub")).toBeNull();
+    expect(page.slots.find(([name]) => name === "events.strip")).toBeUndefined();
+    page.put(sample);
+    await page.at("k1");
+    expect(pub(page.box).querySelectorAll(".ev-strip")).toHaveLength(1);
+  });
+
+  test("an unsupported lightweight lookup falls back to the local calendar on direct upload", async () => {
+    const page = await open(
+      sample,
+      "",
+      {
+        events: [],
+        actions: {
+          previewEvent: async () => {
+            throw new Error("unsupported");
+          },
+        },
+      },
+      "k1/upload",
+    );
+    expect(page.box.querySelector(".ev-pub")).toBeNull();
+    page.put(sample);
+    await settle();
+    expect(page.slots.findLast(([name]) => name === "events.strip")?.[1]).toMatchObject({ upload: true, sub: ID });
+  });
+
   test.each(["before", "day", "after"] as const)("a signed-out visitor lands on this event’s upload sheet %s", async (when) => {
     const { box, slots, asked, at } = await open(ev(when), "", {}, "k1/upload");
     expect(pub(box).querySelectorAll(".ev-strip")).toHaveLength(1);
@@ -491,6 +565,7 @@ describe("event material links", () => {
       phase: when,
       from: "/events/k1",
       guestUpload: true,
+      uploadTitle: ev(when).title,
       upload: true,
     } satisfies EventSlotOwner);
     expect(asked).toEqual([]);
@@ -613,7 +688,7 @@ describe("what never reaches the page", () => {
     const { slots } = await open(ev("day", { capabilities: on("live") }), HOST);
     for (const [name, owner] of slots.filter(([name]) => name === "events.strip" || name === "events.banner")) {
       const fields = ["event", "from", "phase", "role", "sub", "surface"];
-      if (name === "events.strip") fields.push("guestUpload");
+      if (name === "events.strip") fields.push("guestUpload", "uploadTitle");
       expect(Object.keys(owner as object).sort()).toEqual(fields.sort());
     }
   });

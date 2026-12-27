@@ -3,6 +3,7 @@ import { sentence } from "@pol/locale/said";
 import type { AppEntry, MainProps, RenderSlotOf, Source, SourceHook } from "@pol/ui";
 import { defineStore } from "@pol/ui/helpers";
 import { useMemo, useState } from "react";
+import type { PublicPreview } from "../commands.ts";
 import type {
   ActionError,
   ActionOutcome,
@@ -159,6 +160,7 @@ export interface CheckHowUi {
 export interface EventsActions {
   setPref(key: string, value: string): Promise<void>;
   look(eventId: string): Promise<void>;
+  previewEvent?(slug: string): Promise<PublicPreview>;
   create(fields: EvFields, file?: File | null, capabilities?: readonly CapabilityId[]): Promise<Created>;
   copy(eventId: string, fields: EvFields, file?: File | null, capabilities?: readonly CapabilityId[]): Promise<Created>;
   edit(eventId: string, patch: EvFields): Promise<void>;
@@ -214,6 +216,7 @@ export interface Kit {
   readonly forms: EventsFormsSnap;
   readonly gone: ReadonlySet<string>;
   readonly syncing?: boolean;
+  readonly routeCity?: string;
   readonly pref: Readonly<Record<string, string>>;
   readonly ui: EventsUiState;
   readonly uiActions: EventsUiActions;
@@ -249,8 +252,8 @@ export function materialOwner(owner: EventSlotOwner, materials?: "available" | "
   if (!materials) return owner;
   return { ...owner, guestUpload: true, ...(materials === "upload" ? { upload: true } : {}) };
 }
-export const coverOf = (e: Ev): PictureRef | null =>
-  e.cover !== "" && e.coverType !== "" ? { cid: e.cover, type: e.coverType } : e.src !== null && e.image !== "" ? { url: e.image } : null;
+export const coverOf = (e: Partial<Pick<Ev, "cover" | "coverType" | "src" | "image">>): PictureRef | null =>
+  e.cover && e.coverType ? { cid: e.cover, type: e.coverType } : e.src !== null && e.image ? { url: e.image } : null;
 export const handleOf = (k: Pick<Kit, "nameOf">, did: string): string | undefined => k.nameOf.handle?.(did);
 export function hostCandidates(k: Kit, extra: readonly string[] = []): string[] {
   const cityId = k.city?.id;

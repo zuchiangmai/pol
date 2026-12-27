@@ -51,6 +51,9 @@ export interface EventSlotOwner {
   readonly role: EventRole;
   readonly from: InternalRoute;
   readonly guestUpload?: true;
+  /** The public page owns the upload action and supplies the title before the archive is ready. */
+  readonly uploadTitle?: string;
+  readonly uploadRequest?: number;
   readonly upload?: true;
 }
 

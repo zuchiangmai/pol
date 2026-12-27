@@ -47,6 +47,8 @@ describe("L1 frozen contracts", () => {
       readonly role: EventRole;
       readonly from: InternalRoute;
       readonly guestUpload?: true;
+      readonly uploadTitle?: string;
+      readonly uploadRequest?: number;
       readonly upload?: true;
     }>();
     const owner: EventSlotOwner = { event: key, sub: key.event, phase: "day", surface: "live", role: "host", from: "/events" };

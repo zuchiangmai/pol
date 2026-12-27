@@ -3,8 +3,10 @@ import { Button } from "@pol/ui-kit/button";
 import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { toneClass } from "@pol/ui-kit/tone";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import type { PublicPreview } from "../commands.ts";
 import type { Ev, PublicEventView } from "../model.ts";
 import { publicEventOf, publicEvOf } from "../select.ts";
+import { hasApp } from "./jit.ts";
 import { acceptsGuestUploads, type Kit, resolveEv } from "./kit.ts";
 import { moment, partOf } from "./lib/ev.ts";
 import { Missing, type Run } from "./parts.tsx";
@@ -62,9 +64,46 @@ export interface PageProps {
   readonly materials?: "available" | "upload";
 }
 
+function usePublicPreview(k: Kit, slug: string, city: string) {
+  const { previewEvent } = k.a;
+  const [snapshot, setSnapshot] = useState<{ slug: string; city: string; data: PublicPreview }>();
+  useEffect(() => {
+    setSnapshot(undefined);
+    if (!slug || !city || !previewEvent) return;
+    let active = true;
+    void previewEvent(slug).then(
+      (data) => {
+        if (active) setSnapshot({ slug, city, data });
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [slug, city, previewEvent]);
+  return snapshot?.slug === slug && snapshot.city === city && !k.gone.has(snapshot.data.event) ? snapshot.data : undefined;
+}
+
 export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: string; readonly run: Run }): ReactNode {
   const [id = "", page = "", tab = "", part = ""] = sub.split("/");
   const e = id !== "new" && id !== "host-apply" ? resolveEv(k, id) : undefined;
+  const upload = page === "upload" && !tab && !part;
+  const detail = sub === id || upload;
+  const city = k.routeCity || k.city?.id || "";
+  const preview = usePublicPreview(
+    k,
+    !e &&
+      detail &&
+      id !== "new" &&
+      id !== "host-apply" &&
+      k.closed === undefined &&
+      !k.gone.has(id) &&
+      hasApp(k.apps, "archive") &&
+      /^[a-z0-9_-]+$/i.test(id)
+      ? id
+      : "",
+    city,
+  );
   const canonicalId = e?.id ?? id;
   const owner = useMemo(() => ({ sub: canonicalId }), [canonicalId]);
   const mine = e ? partOf(e, k.me, k.city) : "";
@@ -88,11 +127,19 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
       </div>
     );
   }
-  if (!e) return <Missing k={k} id={id} />;
+  if (!e) {
+    if (!preview) return <Missing k={k} id={id} />;
+    const { event, title, details } = preview;
+    const entry = { ...details, title, id: event, polis: city, end: details.end ?? null, stateAt: details.start };
+    return (
+      <div className={`ev-page ${toneClass("warm")}`}>
+        <PublicPage key={event} k={k} preview={entry} from={`/events/${id}`} upload={upload} />
+      </div>
+    );
+  }
   const now = k.now;
   const m = moment(e, now);
   const view = publicEventOf({ world: k.world, me: k.me, city: k.city }, { city: e.polis, event: e.id }, now);
-  const upload = page === "upload" && !tab && !part;
   const props: PageProps = {
     k,
     e,
@@ -125,7 +172,7 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
   else if (e.kind === "season")
     body =
       page === "edit" && host && k.closed === undefined ? <EventSection load={loadEditPage} input={props} /> : <SeasonPage {...props} />;
-  else if (k.closed !== undefined) body = <PublicPage {...seen} />;
+  else if (k.closed !== undefined) body = <PublicPage key={e.id} {...seen} />;
   else if (page === "manage" && host) body = <EventSection load={loadManage} input={{ ...props, tab, part }} />;
   else if (page === "edit" && host) body = <EventSection load={loadEditPage} input={props} />;
   else if (page === "checkin" && host) body = <EventSection load={loadCheckinPage} input={props} />;
@@ -137,7 +184,7 @@ export function EventPage({ k, sub, run }: { readonly k: Kit; readonly sub: stri
         <EventSection load={loadTicketSheet} input={seen} />
       </>
     );
-  else body = <PublicPage {...pub} />;
+  else body = <PublicPage key={e.id} {...pub} />;
   return (
     <div className={`${page === "edit" && host && k.closed === undefined ? "ev-page wide" : "ev-page"} ${toneClass("warm")}`} data-m={m}>
       {upload && !props.materials ? <p role="status">{k.t("Uploads aren’t available for this event.")}</p> : null}
