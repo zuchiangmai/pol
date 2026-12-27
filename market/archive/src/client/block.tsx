@@ -377,7 +377,6 @@ function reportMinuteSourcesOf(w: Archive, chanId: string, current: Block): stri
 function openingEditionKey(b: Block, city: string | undefined, request: string | null, lang: string): string | undefined {
   const editions = readingEditions(b, city);
   if (request !== "orig" && editions.has(lang)) return editions.get(lang);
-  // An unlabelled original has an empty storage key even when its public page has a language.
   if ((!request || request === "orig") && [...editions.values()].includes("")) return "";
   return undefined;
 }
@@ -502,7 +501,6 @@ export function BlockPage({
     if (reportId) void face.loadReports?.([reportId]).catch(() => undefined);
     if (cacheCid) void face.loadLinkCaches?.([cacheCid]);
   }, [fillId, reportId, cacheCid, face]);
-  // Other editions can arrive several pages before the one already on screen.
   if (publicArticle && opening.key === undefined) {
     return <OpeningArticle value={publicArticle} blocks={w.blocks} useFile={useFile} t={t} />;
   }
