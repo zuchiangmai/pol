@@ -250,6 +250,122 @@ test("an event link never falls back to the city wall while loading, when missin
   expect(box.querySelector(".ar-wall, [data-add]")).toBeNull();
 });
 
+test.each([false, true])("a missing item waits for its index and opens as soon as it arrives (dialog %s)", async (dialog) => {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(dialog ? 1280 : 390);
+  const a = archiveOf({});
+  const blocks = new Map(a.blocks);
+  blocks.delete(data.TEXT);
+  const source = cell<Archive>({ ...a, blocks, syncing: true });
+  const route = `${dialog ? `c/${short(data.EVENT)}/` : ""}b/notes-${short(data.TEXT)}`;
+  const box = await page(route, {}, undefined, [], { useArchive: hookOf(source) });
+  const reader = () => (dialog ? document.querySelector(".ar-layer") : box);
+  const missing = appWords("archive")("Item not found");
+  expect(reader()?.textContent).not.toContain(missing);
+  expect(reader()?.getAttribute("aria-label")).not.toBe(missing);
+  expect(reader()?.querySelector("[role=status]")).toBeTruthy();
+  await act(async () => source.set({ ...a, syncing: true }));
+  expect(reader()?.textContent).toContain("第一段讲身份");
+  await act(async () => source.set({ ...a, blocks }));
+  expect(reader()?.textContent).toContain(missing);
+});
+
+test("a public deep link reads before another tab delivers the index and yields to local access rules", async () => {
+  const a = archiveOf({});
+  const blocks = new Map(a.blocks);
+  blocks.delete(data.TEXT);
+  const source = cell<Archive>({ ...a, blocks });
+  const readPublicArticle = vi.fn(async () => ({
+    lang: "en",
+    article: {
+      title: "Field notes",
+      lead: "Public lead",
+      sections: [{ title: "Findings", t: 0, slide: 0, paragraphs: [{ text: "Early body", t: 0 }] }],
+    },
+  }));
+  const box = await page(`b/notes-${short(data.TEXT)}`, {}, undefined, [], { useArchive: hookOf(source), readPublicArticle });
+  expect(box.querySelector("article")?.textContent).toContain("Early body");
+  expect(box.querySelector("article")?.lang).toBe("en");
+  expect(box.textContent).not.toContain(appWords("archive")("Item not found"));
+  const item = a.blocks.get(data.TEXT);
+  if (!item) throw new Error("Missing fixture");
+  await act(async () => source.set({ ...a, blocks: new Map(a.blocks).set(item.id, { ...item, may: { ...item.may, see: false } }) }));
+  expect(box.textContent).not.toContain("Early body");
+  expect(box.textContent).toContain(appWords("archive")("Item not found"));
+  await act(async () => source.set(a));
+  expect(box.textContent).toContain("第一段讲身份");
+  expect(readPublicArticle).toHaveBeenCalledTimes(1);
+});
+
+test("a cold offline link can retry on reconnect, and a cached item never needs a public request", async () => {
+  const a = archiveOf({});
+  const blocks = new Map(a.blocks);
+  blocks.delete(data.TEXT);
+  const source = cell<Archive>({ ...a, blocks });
+  const readPublicArticle = vi.fn(async () => undefined);
+  let online = false;
+  let reconnect: (() => void) | undefined;
+  const box = await page(`b/${short(data.TEXT)}`, {}, undefined, [], {
+    useArchive: hookOf(source),
+    readPublicArticle,
+    online: () => online,
+    onReconnect: (retry) => {
+      reconnect = retry;
+      return () => {
+        reconnect = undefined;
+      };
+    },
+  });
+  expect(readPublicArticle).not.toHaveBeenCalled();
+  expect(box.textContent).toContain(appWords("archive")("Try Again"));
+  expect(box.textContent).not.toContain(appWords("archive")("Item not found"));
+  online = true;
+  await act(async () => reconnect?.());
+  expect(readPublicArticle).toHaveBeenCalledTimes(1);
+  expect(box.textContent).toContain(appWords("archive")("Item not found"));
+  online = false;
+  await act(async () => source.set(a));
+  expect(box.textContent).toContain("第一段讲身份");
+  expect(readPublicArticle).toHaveBeenCalledTimes(1);
+});
+
+test("a transient failure can be retried, and deleting an item clears the opening body", async () => {
+  const a = archiveOf({});
+  const item = a.blocks.get(data.TEXT);
+  if (!item) throw new Error("Missing fixture");
+  const blocks = new Map(a.blocks);
+  blocks.delete(item.id);
+  const source = cell<Archive>({ ...a, blocks });
+  const read = vi
+    .fn(async () => ({
+      article: { title: "Arrival", lead: "Open immediately", sections: [] },
+      lang: "en",
+    }))
+    .mockRejectedValueOnce(new Error("Unavailable"));
+  const box = await page(`b/${short(item.id)}`, {}, undefined, [], { useArchive: hookOf(source), readPublicArticle: read });
+  expect(box.textContent).not.toContain(appWords("archive")("Item not found"));
+  await act(async () => click(box, ".ar-ms-wait button"));
+  expect(box.textContent).toContain("Open immediately");
+  await act(async () => source.set({ ...a, blocks: new Map(a.blocks).set(item.id, { ...item, state: "drop" }) }));
+  expect(box.textContent).not.toContain("Open immediately");
+  expect(box.textContent).toContain(appWords("archive")("This item was deleted."));
+});
+
+test("moving to a different item aborts a pending public read and ignores late responses", async () => {
+  const a = archiveOf({});
+  let finish!: (value: undefined) => void;
+  const pending = new Promise<undefined>((resolve) => {
+    finish = resolve;
+  });
+  const read = vi.fn((_slug: string, _lang: string | null, _signal: AbortSignal) => pending);
+  const box = await page("b/notes-1234567890", {}, undefined, [], { useArchive: hookOf(cell(a)), readPublicArticle: read });
+  expect(box.textContent).not.toContain(appWords("archive")("Item not found"));
+  await moveTo(`b/${short(data.TEXT)}`);
+  expect(read.mock.calls[0]?.[2].aborted).toBe(true);
+  await act(async () => finish(undefined));
+  expect(box.textContent).toContain("第一段讲身份");
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 test("a contributor can add to an empty event offline and cannot change the destination", async () => {
   const asked: unknown[][] = [];
   const submitGuestItem = vi.fn();

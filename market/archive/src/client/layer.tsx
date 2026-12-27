@@ -44,7 +44,7 @@ export function BlockLayer({
     return () => clearTimeout(timer);
   }, [id]);
   const b = w.blocks.get(id);
-  const label = b?.may.see && b.state !== "drop" ? nameOf(b, chan, t) : t("Item not found");
+  const label = b?.may.see && b.state !== "drop" ? nameOf(b, chan, t) : !b && (!w.read || w.syncing) ? t("Loading…") : t("Item not found");
   return (
     <div className="ar-scrim">
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: a click on a link inside the layer, heard on its way up */}
