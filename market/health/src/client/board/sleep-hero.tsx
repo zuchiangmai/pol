@@ -32,7 +32,8 @@ const Note = ({ children }: { children: ReactNode }) => (
 );
 
 function Compared({ night, trend }: { night: RoomNight; trend: Summary["trend"] }) {
-  const a = againstUsual(night.sleep, trend);
+  const a = againstUsual(night, trend);
+  if (night.early) return <p className="h-hero-k">{t("Early result")}</p>;
   if (!a) return null;
   const n = a.min;
   return (
@@ -51,6 +52,7 @@ function NightPart({ night, told, trend }: { night: RoomNight; told: Told & { mo
   const lead = leadOf(night, told);
   const flags = night.findings.filter((f) => !isGood(f));
   const flag = flags[0];
+  const calm = night.findings.find((f) => f.id === "calm");
   return (
     <>
       <p className="h-hero-k">{lead.text}</p>
@@ -76,6 +78,8 @@ function NightPart({ night, told, trend }: { night: RoomNight; told: Told & { mo
             ? t("{n, plural, one {# thing to note} other {# things to note}}", { n: flags.length })
             : findingText(flag, zone).title}
         </Note>
+      ) : calm ? (
+        <p className="h-hero-t">{findingText(calm, zone).title}</p>
       ) : null}
     </>
   );
@@ -101,34 +105,39 @@ export function SleepHero({ deps, room, trend }: { deps: Deps; room: RoomView; t
   const uneasy = !!said && said.tone !== "ok";
   const lead = heroOf({ uneasy, night, greeting, now });
   const stale = staleText(stay, now);
+  const lastNight = (
+    <div key="night" className="h-hero-n">
+      {night ? (
+        <NightPart night={night} told={{ now, from: stay.from, past: false, morning: greeting === "morning" }} trend={trend} />
+      ) : night === null ? (
+        <Bones>
+          <Bar h={lead === "night" ? 150 : 72} />
+        </Bones>
+      ) : view.failed ? (
+        <p className="h-hero-k">{t("Can’t read last night’s report.")}</p>
+      ) : (
+        <p className="h-hero-k">{t("Your first sleep report comes in the morning")}</p>
+      )}
+    </div>
+  );
+  const roomNow = (
+    <div key="room" className="h-hero-r" data-old={old ? "" : undefined}>
+      {values.length ? (
+        <>
+          <p className="h-hero-k">{old && stay.winTo ? t("Room, {ago}", { ago: fmt.ago(stay.winTo) }) : t("Room now")}</p>
+          {said ? <p className="h-hero-v">{uneasy ? said.title : t("Comfortable")}</p> : null}
+          {uneasy ? <p className="h-hero-t">{said?.body}</p> : null}
+          <AirValues values={values} levels={old ? {} : levels} />
+        </>
+      ) : (
+        <RoomEmpty stay={stay} room={room} now={now} retry={() => void room.sync()} />
+      )}
+    </div>
+  );
   return (
     <HeroFrame name={stay.name} open={() => deps.shell.go("health/sleep-room/stay")}>
       <div className="h-hero-b" data-lead={lead}>
-        <div className="h-hero-n">
-          {night ? (
-            <NightPart night={night} told={{ now, from: stay.from, past: false, morning: greeting === "morning" }} trend={trend} />
-          ) : night === null ? (
-            <Bones>
-              <Bar h={lead === "night" ? 150 : 72} />
-            </Bones>
-          ) : view.failed ? (
-            <p className="h-hero-k">{t("Can’t read last night’s report.")}</p>
-          ) : (
-            <p className="h-hero-k">{t("Your first sleep report comes in the morning")}</p>
-          )}
-        </div>
-        <div className="h-hero-r" data-old={old ? "" : undefined}>
-          {values.length ? (
-            <>
-              <p className="h-hero-k">{old && stay.winTo ? t("Room, {ago}", { ago: fmt.ago(stay.winTo) }) : t("Room now")}</p>
-              {said ? <p className="h-hero-v">{uneasy ? said.title : t("Comfortable")}</p> : null}
-              {uneasy ? <p className="h-hero-t">{said?.body}</p> : null}
-              <AirValues values={values} levels={old ? {} : levels} />
-            </>
-          ) : (
-            <RoomEmpty stay={stay} room={room} now={now} retry={() => void room.sync()} />
-          )}
-        </div>
+        {lead === "night" ? [lastNight, roomNow] : [roomNow, lastNight]}
       </div>
       {idle > QUIET_MS ? (
         <Note>{t("Not updated for {n, number} days. Older readings will expire soon.", { n: Math.floor(idle / DAY_MS) })}</Note>

@@ -188,7 +188,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       deps.db.rpc.bikeRides(),
       deps.db.rpc.dynamoTests(),
       readStamped(deps),
-      deps.db.rpc.recentDays({ codes: TODAY_CODES, from: addDays(today, -USUAL_DAYS - FRESH_DAYS), to: today }),
+      deps.db.rpc.recentDays({ codes: TODAY_CODES, from: addDays(today, -USUAL_DAYS - FRESH_DAYS), to: today }).catch(() => []),
     ])
       .then(([r, c, b, f, k, y, s, n]) => {
         if (!live) return;

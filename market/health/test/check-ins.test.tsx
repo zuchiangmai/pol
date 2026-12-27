@@ -235,15 +235,19 @@ describe("the stamp given after a test", () => {
   });
 
   const award = (o: object = {}) => ({ due: { bike: at(0) }, hold: false, opened: vi.fn(), landed: vi.fn(), showing: vi.fn(), ...o });
+  const watched: Element[] = [];
   const eyes = () => {
     const see: (() => void)[] = [];
+    watched.length = 0;
     vi.stubGlobal(
       "IntersectionObserver",
       class {
         constructor(run: (e: { intersectionRatio: number }[]) => void) {
           see.push(() => run([{ intersectionRatio: 0.6 }]));
         }
-        observe() {}
+        observe(el: Element) {
+          watched.push(el);
+        }
         disconnect() {}
       },
     );
@@ -259,6 +263,7 @@ describe("the stamp given after a test", () => {
     const card = () => host.querySelectorAll(".h-ci-c")[3];
     expect(card()?.querySelector(".h-ci-s svg")).toBeNull();
     expect(host.querySelector("dialog")).toBeNull();
+    expect(watched).toEqual([card()]);
     await act(async () => see[0]?.());
     const dialog = host.querySelector("dialog");
     expect(dialog?.open).toBe(true);

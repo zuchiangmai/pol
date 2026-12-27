@@ -142,6 +142,11 @@ export function CheckIns({
           <h2 id="h-ci-go">{t("Get tested at {place}", { place: "Zuzalu Longevity Building" })}</h2>
           <p>{t("Measure your body fat and muscle, grip strength, jumps and VO2 max. Your results will show up here.")}</p>
         </div>
+        <div className="h-ci-go-i">
+          {KINDS.map((k) => (
+            <DeviceIcon key={k} kind={k} />
+          ))}
+        </div>
         <div className="h-ci-go-a">
           <Button
             variant="primary"

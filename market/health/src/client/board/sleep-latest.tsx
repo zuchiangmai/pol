@@ -18,6 +18,7 @@ const percent = (d: number): string => t("{n, number}%", { n: Math.round(Math.ab
 const isEmpty = (s: Summary): boolean => !s.duration && !s.trend && !s.regularity && !s.score;
 
 const mean = (xs: readonly number[]): number | null => (xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : null);
+export const hasLatest = (s: Summary): boolean => !!s.score || !!s.trend || isEmpty(s);
 const length = (n: { asleep: number | null; bed: number }): number => n.asleep ?? n.bed;
 
 export function LatestSleep({ summary: s }: { summary: Summary }) {

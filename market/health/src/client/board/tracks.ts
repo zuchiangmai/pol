@@ -18,7 +18,7 @@ export interface Track extends Figure {
 const newestFirst = <T extends { start_ms: number }>(list: readonly T[] | null): T[] =>
   [...(list ?? [])].sort((a, b) => b.start_ms - a.start_ms);
 
-function trackOf(kind: Kind, label: string, readings: readonly Reading[], unit = TRACKED[kind].unit): Track | null {
+function trackOf(kind: Kind, readings: readonly Reading[], label: string, unit = TRACKED[kind].unit): Track | null {
   const { pick, digits } = TRACKED[kind];
   const days = dailyOf(readings, pick);
   const last = days.at(-1);
@@ -28,14 +28,14 @@ function trackOf(kind: Kind, label: string, readings: readonly Reading[], unit =
 const untracked = (figure: Figure): Track => ({ ...figure, days: [] });
 
 function muscle({ scans }: Results): Track | null {
-  return trackOf("seca", t("Skeletal muscle mass"), scanReadings(newestFirst(scans), 0, C.smm));
+  return trackOf("seca", scanReadings(newestFirst(scans), 0, C.smm), t("Skeletal muscle mass"));
 }
 
 function jump({ fd }: Results): Track | null {
   const list = fd ?? [];
   const code = KEY.cmj as string;
   const i = list.findIndex((s) => s.test === "cmj" && figureOf(s.trials[s.best], code) !== null);
-  return trackOf("fd", t("Best jump"), jumpReadings(list, i, code));
+  return trackOf("fd", jumpReadings(list, i, code), t("Best jump"));
 }
 
 function grip({ dynamo }: Results): Track | null {
@@ -48,7 +48,7 @@ function grip({ dynamo }: Results): Track | null {
   if (!top || top.best === null) return null;
   const { side } = top;
   if (last.movement === "grip" && last.mode === "force" && (side === "left" || side === "right"))
-    return trackOf("dynamo", side === "right" ? t("Right, best") : t("Left, best"), handReadings(squeezes, side));
+    return trackOf("dynamo", handReadings(squeezes, side), side === "right" ? t("Right, best") : t("Left, best"));
   const label =
     last.movement !== "grip"
       ? movementName(last.movement)
@@ -65,7 +65,7 @@ function ride({ rides }: Results, rider: Rider | null | undefined): Track | null
   const list = newestFirst(rides);
   if (rider)
     for (const r of list) {
-      const track = trackOf("bike", TRACKED.bike.unit, vo2Readings(r, list, rider), "");
+      const track = trackOf("bike", vo2Readings(r, list, rider), TRACKED.bike.unit, "");
       if (track) return track;
     }
   const power = list.map((r) => r.values["x:bike/power_avg"]).find((v) => typeof v === "number");

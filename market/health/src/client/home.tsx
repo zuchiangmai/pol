@@ -1,7 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { AppWindow, FlaskConical, Layers, PencilLine, QrCode, ScanLine, ScanText, SmartphoneNfc } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { type Award, CheckIns } from "./board/check-ins.tsx";
 import { RoomInvite } from "./board/sleep-hero.tsx";
 import { Today, tilesOf } from "./board/today.tsx";
@@ -135,7 +135,10 @@ function LabRow({ rows, upload, go }: { rows: readonly LatestRow[]; upload: ((fi
 export function Home(p: HomeProps) {
   const { view } = p;
   const now = useToday();
-  const results = { scans: p.scans ?? null, fd: p.fd ?? null, rides: p.rides ?? null, dynamo: p.dynamo ?? null };
+  const { scans = null, fd = null, rides = null, dynamo = null } = p;
+  const results = { scans, fd, rides, dynamo };
+  const { rider } = p;
+  const tracks = useMemo(() => tracksOf({ scans, fd, rides, dynamo }, rider), [scans, fd, rides, dynamo, rider]);
   const groups = latestGroups(p);
   const labRows = groups.find((g) => g.category === "lab")?.rows ?? [];
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
@@ -243,7 +246,7 @@ export function Home(p: HomeProps) {
       {shown && (p.roomLive || slept || p.roomPast || !start) ? (
         <div className="h-board-top">{p.roomLive ?? (slept ? sleep?.node : (p.roomPast?.card ?? <RoomInvite go={p.go} />))}</div>
       ) : null}
-      {shown ? <CheckIns go={p.go} visits={visitsOf(results)} heads={tracksOf(results, p.rider)} award={p.award} /> : null}
+      {shown ? <CheckIns go={p.go} visits={visitsOf(results)} heads={tracks} award={p.award} /> : null}
       {shown && start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
       {shown && start && !p.roomLive && !slept && !p.roomPast ? <RoomInvite go={p.go} /> : null}
       {shown && (listed || tiles.length || unread || slot) ? (

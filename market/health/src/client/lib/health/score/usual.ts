@@ -1,7 +1,7 @@
 import { addDays } from "./sleep/clock.ts";
 
 export const USUAL_DAYS = 30;
-const ENOUGH = 7;
+export const USUAL_MIN = 7;
 export const FRESH_DAYS = 7;
 
 interface DayFigure {
@@ -28,7 +28,7 @@ export function usualOf(days: readonly DayFigure[], today: string, whole: boolea
   if (shown.day < addDays(today, -FRESH_DAYS) || (whole && shown.day === today)) return { shown, range: null, missing: 0 };
   const from = addDays(shown.day, -USUAL_DAYS);
   const before = past.filter((d) => d.day >= from && d.day < shown.day).map((d) => d.value);
-  if (before.length < ENOUGH) return { shown, range: null, missing: ENOUGH - before.length };
+  if (before.length < USUAL_MIN) return { shown, range: null, missing: USUAL_MIN - before.length };
   before.sort((a, b) => a - b);
   return { shown, range: { low: at(before, 0.1), high: at(before, 0.9) }, missing: 0 };
 }

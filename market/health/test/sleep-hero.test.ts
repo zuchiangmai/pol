@@ -39,15 +39,21 @@ const trend = (n: number, asleep: number | null, bed = 480) =>
 
 test("a night is set against the other nights, never against itself", () => {
   const nights = trend(11, 400).map((n, i) => (i ? n : { ...n, asleep: 900 }));
-  expect(againstUsual(slept, nights)).toEqual({ way: "more", min: 20 });
-  expect(againstUsual({ ...slept, asleepMs: 6 * H }, nights)).toEqual({ way: "less", min: 40 });
-  expect(againstUsual({ ...slept, asleepMs: 405 * 60_000 }, nights)?.way).toBe("same");
+  expect(againstUsual(night(), nights)).toEqual({ way: "more", min: 20 });
+  expect(againstUsual(night({ sleep: { ...slept, asleepMs: 6 * H } }), nights)).toEqual({ way: "less", min: 40 });
+  expect(againstUsual(night({ sleep: { ...slept, asleepMs: 405 * 60_000 } }), nights)?.way).toBe("same");
 });
 
 test("time asleep and time in bed are never compared with each other", () => {
-  expect(againstUsual(slept, trend(20, null))).toBeNull();
-  expect(againstUsual({ ...slept, asleepMs: null }, trend(20, null))).toEqual({ way: "same", min: 0 });
-  expect(againstUsual(slept, trend(7, 400))).toBeNull();
-  expect(againstUsual(slept, null)).toBeNull();
-  expect(againstUsual(null, trend(20, 400))).toBeNull();
+  expect(againstUsual(night(), trend(20, null))).toBeNull();
+  expect(againstUsual(night({ sleep: { ...slept, asleepMs: null } }), trend(20, null))).toEqual({ way: "same", min: 0 });
+  expect(againstUsual(night(), trend(7, 400))).toBeNull();
+  expect(againstUsual(night(), null)).toBeNull();
+  expect(againstUsual(night({ sleep: null }), trend(20, 400))).toBeNull();
+});
+
+test("a night that isn't complete yet, or was cut short, is not compared", () => {
+  const nights = trend(11, 500);
+  expect(againstUsual(night(), nights)?.way).toBe("less");
+  for (const part of [{ early: true }, { brief: true }, { cut: true }]) expect(againstUsual(night(part), nights)).toBeNull();
 });
