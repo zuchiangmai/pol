@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import { type ReactNode, useId } from "react";
+import { useId } from "react";
 import type { BikeRide } from "../../lib/health/lab/bike.ts";
 import type { Reading } from "../../lib/health/score/change.ts";
 import { type Vo2Result, type Vo2Why, vo2Of, vo2Upto } from "../../lib/health/score/fitness/vo2max.ts";
@@ -84,19 +84,7 @@ export function HeartNotes({ bpMed, pregnant }: { bpMed: boolean; pregnant: bool
   );
 }
 
-export function RideVo2({
-  result,
-  rider,
-  recent,
-  go,
-  circle,
-}: {
-  result: Vo2Result;
-  rider: Rider;
-  recent: boolean;
-  go: (path: string) => void;
-  circle: ReactNode;
-}) {
+export function RideVo2({ result, rider, recent, go }: { result: Vo2Result; rider: Rider; recent: boolean; go: (path: string) => void }) {
   const id = useId();
   const r = result;
   const tip = r.ok || rider.careful ? null : tipText(r.why);
@@ -109,10 +97,11 @@ export function RideVo2({
       {r.ok ? (
         <>
           <div className="h-vo2-top">
-            {circle}
+            <p className="h-vo2-l">{t("VO2 max", { $ctx: "result name" })}</p>
             <p className="h-vo2-v">
               <b>{vo2Text(r.value)}</b> mL/kg/min {r.rough ? <span className="h-tag">{t("Lower precision")}</span> : null}
             </p>
+            <p className="h-note">{t("The most oxygen your body can use: milliliters per minute for each kilogram of body weight.")}</p>
           </div>
           <HeartNotes bpMed={rider.bpMed} pregnant={rider.pregnant} />
           <dl className="h-bike-figs">

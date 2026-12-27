@@ -144,7 +144,7 @@ function rode(rides: readonly BikeRide[], test: Test & { kind: "bike" }): Outcom
     return {
       ...base,
       figures: [
-        { label: t("VO2 max, estimated"), value: vo2Text(r.value), unit: "mL/kg/min" },
+        { label: t("VO2 max", { $ctx: "result name" }), value: vo2Text(r.value), unit: "mL/kg/min" },
         ...figure(t("Average heart rate"), ride.values["x:bike/hr_avg"], t("/min")),
       ],
     };

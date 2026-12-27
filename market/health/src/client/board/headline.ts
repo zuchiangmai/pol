@@ -49,7 +49,7 @@ function grip({ dynamo }: Results): Figure | null {
 
 function ride({ rides }: Results, vo2: number | null | undefined): Figure | null {
   if (vo2 === undefined) return null;
-  if (vo2 !== null) return { label: t("Recent VO2 max, estimated"), value: fixed(vo2, 0), unit: "mL/kg/min" };
+  if (vo2 !== null) return { label: t("Recent VO2 max"), value: fixed(vo2, 0), unit: "mL/kg/min" };
   const power = newest(rides, (r) => typeof r.values["x:bike/power_avg"] === "number")?.values["x:bike/power_avg"];
   return typeof power === "number" ? { label: t("Average power"), value: fixed(power, 0), unit: "W" } : null;
 }

@@ -173,7 +173,7 @@ it("guides to the right checkpoint, rejects a stray code and opens the device's 
   const deps = { devicePrefix: "https://city.test/health/d/", shell: { go }, libLink: { put: vi.fn() } } as unknown as Deps;
   for (const [i, kind] of (["seca", "dynamo", "fd", "bike"] as const).entries()) {
     expect(guideOf(`check-in/${kind}`)).toBe(kind);
-    const host = await draw(<CheckInGuide deps={deps} kind={kind} back={() => {}} />);
+    const host = await draw(<CheckInGuide deps={deps} kind={kind} back={() => {}} report={() => {}} />);
     expect(host.textContent).toContain(`Go to #${i + 1} checkpoint `);
     expect(atob(host.querySelector("img")?.src.split(",")[1] ?? "")).toContain(`<title>Checkpoint ${i + 1}</title>`);
   }
@@ -225,6 +225,7 @@ describe("the stamp given after a test", () => {
     expect(dueStamps(visits({ bike: [at(0)] }), { bike: at(0) }, NOW)).toEqual({});
     expect(dueStamps(visits({ bike: [at(0), at(0, 11)] }), { bike: at(0) }, NOW)).toEqual({});
     expect(dueStamps(visits({ bike: [at(0), at(4)] }), { bike: at(4) }, NOW)).toEqual({ bike: at(0) });
+    expect(dueStamps(visits({ bike: [at(6)] }), {}, NOW)).toEqual({ bike: at(6) });
     expect(dueStamps(visits({ bike: [at(7)] }), {}, NOW)).toEqual({});
   });
 
