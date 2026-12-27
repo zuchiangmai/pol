@@ -15,6 +15,7 @@ import { Failed, TopBar } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
 import { Duration } from "../value.tsx";
 import { SleepLine, SleepSpark, SleepTiming } from "./sleep-chart.tsx";
+import { BedOnly, Deviation, LatestSleep, napText } from "./sleep-latest.tsx";
 import { bandLabel, SleepSources } from "./sleep-words.tsx";
 
 const t = domain("health");
@@ -409,6 +410,7 @@ export function SleepPageView({
     .map((id) => data?.sources.find((x) => x.id === id))
     .filter((x): x is SleepSource => !!x);
   const usual = usualTimes(nights);
+  const nap = napText(s?.duration ?? null);
   const before = data?.before ?? [];
   const beforeAsleep = before.map((n) => n.asleepMs).filter((v): v is number => v !== null);
   const avgBefore = asleep.length ? mean(beforeAsleep) : mean(before.map((n) => n.bedMs));
@@ -480,6 +482,14 @@ export function SleepPageView({
             </div>
             <SleepSources sources={used} />
           </Section>
+          {s ? (
+            <Section title={t("Latest night")}>
+              <LatestSleep summary={s} />
+              <BedOnly duration={s.duration} />
+              {nap ? <p className="h-cat-none">{nap}</p> : null}
+              <Deviation deviation={s.deviation} />
+            </Section>
+          ) : null}
           <div className="h-slp-pair">
             <Section
               title={t("Duration")}

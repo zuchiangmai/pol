@@ -7,11 +7,12 @@ import type { Deps } from "../deps.ts";
 import type { SleepPage, SleepSource } from "../lib/health/db/sleep-night.ts";
 import { addDays } from "../lib/health/score/sleep/clock.ts";
 import type { Summary } from "../lib/health/score/sleep/summary.ts";
+import { RowButton } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
 import { Duration } from "../value.tsx";
 import { type Pointer, SleepSpark } from "./sleep-chart.tsx";
+import { BedOnly, Deviation, LatestSleep, napText } from "./sleep-latest.tsx";
 import { NIGHT_TRENDS } from "./sleep-page.tsx";
-import { SleepScore } from "./sleep-score.tsx";
 import { bandLabel, SleepSources } from "./sleep-words.tsx";
 
 const t = domain("health");
@@ -22,12 +23,6 @@ export interface SleepBoard {
   vitals?: SleepPage["daily"];
 }
 
-export const NEED = 5;
-
-function versus(d: number, show: (d: number) => string): string {
-  if (show(d) === show(0)) return t("Same as average");
-  return d > 0 ? t("{change} above average", { change: show(d) }) : t("{change} below average", { change: show(d) });
-}
 const hours = (min: number): string => fmt.number(Math.round((min / 60) * 10) / 10);
 
 export function SleepCardView({ board, today, go }: { board: SleepBoard | null; today: string; go: (path: string) => void }) {
@@ -37,18 +32,8 @@ export function SleepCardView({ board, today, go }: { board: SleepBoard | null; 
     .filter((x): x is SleepSource => !!x);
   const last = s?.trend?.at(-1)?.day ?? null;
   const days = Array.from({ length: 30 }, (_, i) => addDays(today, i - 29));
-  const trend = s?.trend ?? [];
   const weekly = s?.duration ?? null;
-  const empty = s !== null && !s.duration && !s.trend && !s.regularity && !s.score;
   const [pointer, setPointer] = useState<Pointer | null>(null);
-  const latest = trend.at(-1) ?? null;
-  const rest = trend.slice(0, -1);
-  const value = (n: { asleep: number | null; bed: number }) => n.asleep ?? n.bed;
-  const effOf = (n: { efficiency: number | null }) => n.efficiency;
-  const avgOf = (xs: number[]) => (xs.length ? xs.reduce((x, y) => x + y, 0) / xs.length : null);
-  const restAvg = latest ? avgOf(rest.filter((n) => (n.asleep === null) === (latest.asleep === null)).map(value)) : null;
-  const latestEff = latest ? effOf(latest) : null;
-  const restEff = avgOf(rest.map(effOf).filter((v): v is number => v !== null));
   const vitals = NIGHT_TRENDS.filter((m) => m.key !== "sdnn").flatMap((m) => {
     const hit = board?.vitals?.find((v) => m.codes.includes(v.code));
     return hit ? [{ key: m.key, label: m.label(), text: m.show(hit.value) }] : [];
@@ -78,54 +63,7 @@ export function SleepCardView({ board, today, go }: { board: SleepBoard | null; 
           <Bar h={150} />
         </Placeholder>
       ) : null}
-      {empty ? (
-        <p className="h-cat-none">
-          {t("{n, plural, one {Needs # more night of data} other {Needs # more nights of data}}", {
-            n: Math.max(1, NEED - (s?.recent ?? 0)),
-          })}
-        </p>
-      ) : null}
-      {s?.score ? (
-        <SleepScore
-          score={s.score}
-          durationNote={
-            restAvg !== null && latest?.asleep != null
-              ? versus(latest.asleep - restAvg, (d) => t("{n, number} min", { n: Math.round(Math.abs(d)) }))
-              : null
-          }
-          efficiencyNote={
-            restEff !== null && latestEff !== null
-              ? versus(latestEff - restEff, (d) => t("{n, number}%", { n: Math.round(Math.abs(d)) }))
-              : null
-          }
-        />
-      ) : latest ? (
-        <ul className="h-vals">
-          <li className="h-val">
-            <b>
-              <Duration ms={value(latest) * 60_000} />
-            </b>
-            <span className="h-val-n">{latest.asleep === null ? t("In bed, latest night") : t("Asleep, latest night")}</span>
-            {restAvg !== null ? (
-              <small className="h-sl-cmp">
-                {versus(value(latest) - restAvg, (d) => t("{n, number} min", { n: Math.round(Math.abs(d)) }))}
-              </small>
-            ) : null}
-          </li>
-          {latestEff !== null ? (
-            <li className="h-val">
-              <b>
-                {fmt.number(Math.round(latestEff))}
-                <small>%</small>
-              </b>
-              <span className="h-val-n">{t("Efficiency, latest night")}</span>
-              {restEff !== null ? (
-                <small className="h-sl-cmp">{versus(latestEff - restEff, (d) => t("{n, number}%", { n: Math.round(Math.abs(d)) }))}</small>
-              ) : null}
-            </li>
-          ) : null}
-        </ul>
-      ) : null}
+      {s ? <LatestSleep summary={s} /> : null}
       {vitals.length ? (
         <ul className="h-rest">
           {vitals.map((v) => (
@@ -136,7 +74,7 @@ export function SleepCardView({ board, today, go }: { board: SleepBoard | null; 
           ))}
         </ul>
       ) : null}
-      {weekly?.bedOnly ? <p className="h-cat-none">{t("This source records time in bed, not time asleep.")}</p> : null}
+      <BedOnly duration={weekly} />
       {weekly && (s?.goal || weekly.nap) ? (
         <p className="h-sl-reg">
           {s?.goal ? (
@@ -146,16 +84,10 @@ export function SleepCardView({ board, today, go }: { board: SleepBoard | null; 
                 : t("Recommended {min}–{max} h", { min: hours(s.goal.min), max: hours(s.goal.max) })}
             </span>
           ) : null}
-          {weekly.nap ? <span className="h-val-n">{t("Naps: {n, number} min a day", { n: Math.round(weekly.nap) })}</span> : null}
+          {weekly.nap ? <span className="h-val-n">{napText(weekly)}</span> : null}
         </p>
       ) : null}
-      {s?.deviation?.flag ? (
-        <p className="h-sl-dev">
-          {s.deviation.delta < 0
-            ? t("Last 7 nights averaged {n, number} min less than usual", { n: Math.round(-s.deviation.delta) })
-            : t("Last 7 nights averaged {n, number} min more than usual", { n: Math.round(s.deviation.delta) })}
-        </p>
-      ) : null}
+      <Deviation deviation={s?.deviation ?? null} />
       {s?.trend ? <SleepSpark nights={s.trend} days={days} goal={s.goal} pointer={pointer} /> : null}
       {s?.regularity ? (
         <p className="h-sl-reg">
@@ -212,4 +144,18 @@ export function useSleepBoard(
     };
   }, [deps, now, on, birth]);
   return { board, failed, now };
+}
+
+export function SleepRow({ board, go }: { board: SleepBoard | null; go: (path: string) => void }) {
+  const s = board?.summary;
+  const avg = s?.duration ? (s.duration.asleep ?? s.duration.bed) : null;
+  return (
+    <RowButton
+      icon={<Moon />}
+      label={t("Sleep")}
+      note={avg === null ? undefined : s?.duration?.bedOnly ? t("7-night average, in bed") : t("7-night average")}
+      value={avg === null ? undefined : <Duration ms={avg * 60_000} />}
+      onClick={() => go("health/sleep")}
+    />
+  );
 }

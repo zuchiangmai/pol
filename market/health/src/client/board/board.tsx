@@ -7,11 +7,11 @@ import { Failed, RowButton } from "../parts.tsx";
 import { riskText } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
 import { CvdBoardCard } from "./cvd-page.tsx";
-import { SleepCardView, useSleepBoard } from "./sleep-card.tsx";
+import { type SleepBoard, SleepCardView, SleepRow, useSleepBoard } from "./sleep-card.tsx";
 
 const t = domain("health");
 
-type BoardCard = { key: "sleep" | "unread"; node: ReactNode; full?: boolean };
+type BoardCard = { key: "sleep" | "unread"; node: ReactNode; row?: ReactNode; full?: boolean };
 
 export function Board({
   deps,
@@ -26,7 +26,7 @@ export function Board({
   stamp: number;
   on: boolean;
   reload: () => void;
-  children: (cards?: BoardCard[], heart?: CvdView | null) => ReactNode;
+  children: (cards?: BoardCard[], heart?: CvdView | null, sleep?: SleepBoard | null) => ReactNode;
 }) {
   const sleep = useSleepBoard(deps, stamp, on);
   const cvd = useCvd(deps, stamp, on);
@@ -37,6 +37,7 @@ export function Board({
       {
         key: "sleep",
         node: noSleep ? null : <SleepCardView board={sleep.board ?? null} today={localToday(sleep.now)} go={go} />,
+        row: noSleep ? null : <SleepRow board={sleep.board ?? null} go={go} />,
         full: !!sleep.board?.sources.length,
       },
       {
@@ -45,6 +46,7 @@ export function Board({
       },
     ],
     cvd.view ?? (cvd.failed ? null : undefined),
+    sleep.failed && !sleep.board ? null : sleep.board,
   );
 }
 

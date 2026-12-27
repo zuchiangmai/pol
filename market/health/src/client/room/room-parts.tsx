@@ -9,7 +9,7 @@ import type { AirLevel } from "../lib/health/score/room/bands.ts";
 import { DAY_MS, HOUR_MS } from "../lib/health/time.ts";
 import { metricName } from "../names.ts";
 import { Failed } from "../parts.tsx";
-import { AIR_CODES, comfortOf, gaugeOf, num, RoomChart, showsNights, stampIn, summaryOf, unitOf, withUnit } from "./room-chart.tsx";
+import { AIR_CODES, comfortOf, num, RoomChart, showsNights, stampIn, summaryOf, unitOf, withUnit } from "./room-chart.tsx";
 import { bucketsOf, quantize, ROOM_PULL_MS, type RoomSpan, type RoomView, type Side, sizeFor, useSeries, zoneFor } from "./room-data.ts";
 import type { RoomStay } from "./room-flow.ts";
 
@@ -49,18 +49,6 @@ function Tag({ code, value, level }: { code: string; value: number; level?: AirL
       {c.text}
     </span>
   ) : null;
-}
-
-function Gauge({ code, value }: { code: string; value: number }) {
-  const g = gaugeOf(code, value);
-  const c = comfortOf(code, value);
-  if (!g || !c) return null;
-  return (
-    <span className="h-gauge" data-tone={c.tone} aria-hidden="true">
-      <span className="h-gauge-ok" style={{ insetInlineStart: `${g.ok[0]}%`, inlineSize: `${g.ok[1] - g.ok[0]}%` }} />
-      <span className="h-gauge-v" style={{ insetInlineStart: `${g.at}%` }} />
-    </span>
-  );
 }
 
 export function Now({
@@ -321,26 +309,3 @@ export const gapText = (s: RoomStay): string | null =>
         to: stampIn(s.gap[1], s.tz),
       })
     : null;
-
-export function AirRows({ rows }: { rows: readonly { code: string; value: number }[] }) {
-  return (
-    <ul className="h-arow">
-      {rows.map((r) => (
-        <li key={r.code}>
-          <span className="h-air-i" aria-hidden="true">
-            {ICONS[r.code]}
-          </span>
-          <span className="h-arow-n">{metricName(r.code, r.code)}</span>
-          <span className="h-arow-v">
-            <b>
-              {num(r.value)}
-              {unitOf(r.code) ? <small>{unitOf(r.code) === "%" ? "%" : ` ${unitOf(r.code)}`}</small> : null}
-            </b>{" "}
-            <Tag code={r.code} value={r.value} />
-          </span>
-          <Gauge code={r.code} value={r.value} />
-        </li>
-      ))}
-    </ul>
-  );
-}

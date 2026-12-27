@@ -10,6 +10,7 @@ import { dueStamps } from "./board/check-ins.tsx";
 import { riderOf } from "./board/cvd-data.ts";
 import { CvdPage, hasBoardCard } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
+import { SleepHero } from "./board/sleep-hero.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
 import { TODAY_CODES } from "./board/today.tsx";
 import { Chat } from "./chat/chat.tsx";
@@ -60,8 +61,8 @@ import { References } from "./references.tsx";
 import { Review } from "./review.tsx";
 import { isLeaving } from "./room/door.tsx";
 import { liveStayOf, useRoom, useStayList } from "./room/room-data.ts";
-import { RoomCard, RoomNotices } from "./room/room-entry.tsx";
-import { PastStayPage, RoomHistory, RoomPastCard } from "./room/room-history.tsx";
+import { RoomNotices } from "./room/room-entry.tsx";
+import { PastStayPage, RoomHistory, RoomPastCard, RoomPastRow } from "./room/room-history.tsx";
 import { RoomIntro } from "./room/room-intro.tsx";
 import { StayPage } from "./room/stay-page.tsx";
 import { ScanSheet } from "./scan-sheet.tsx";
@@ -558,7 +559,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     at = "home";
     page = (
       <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh}>
-        {(board, heart) => (
+        {(board, heart, sleep) => (
           <Home
             view={view}
             rows={rows}
@@ -587,8 +588,13 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             keepStart={appleSheet}
             pastKnown={!ready || pastStays !== null || stayList.failed}
             room={<RoomNotices deps={deps} room={room} />}
-            roomLive={liveStay ? <RoomCard deps={deps} room={room} /> : null}
-            roomPast={!liveStay && pastStays?.length ? <RoomPastCard deps={deps} stays={pastStays} go={go} /> : null}
+            roomLive={liveStay ? <SleepHero deps={deps} room={room} trend={sleep?.summary.trend ?? null} /> : null}
+            settled={room.loaded && (!!liveStay || (sleep !== undefined && (pastStays !== null || stayList.failed)))}
+            roomPast={
+              !liveStay && pastStays?.[0]
+                ? { card: <RoomPastCard deps={deps} stay={pastStays[0]} go={go} />, row: <RoomPastRow stay={pastStays[0]} go={go} /> }
+                : null
+            }
             board={board}
             risk={heart && hasBoardCard(heart) ? <RiskRow view={heart} go={go} /> : null}
             rider={heart ? riderOf(heart) : heart}

@@ -1,132 +1,20 @@
-import { domain, fmt } from "@pol/locale/words";
+import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
-import {
-  BedDouble,
-  CalendarClock,
-  CircleAlert,
-  CircleCheck,
-  Clock,
-  DoorOpen,
-  LayoutDashboard,
-  LockKeyhole,
-  Moon,
-  UserRound,
-} from "lucide-react";
+import { BedDouble, CalendarClock, Clock, DoorOpen, LayoutDashboard, LockKeyhole, Moon, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Bar } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import { Need } from "../devices/visit/ticket.tsx";
 import { Fold } from "../fold.tsx";
-import { localDay } from "../lib/health/score/sleep/clock.ts";
-import { DAY_MS, HOUR_MS, offsetIn } from "../lib/health/time.ts";
-import { Bones } from "../loading/dots.tsx";
-import { metricName } from "../names.ts";
 import { Banner, RowButton, TopBar } from "../parts.tsx";
 import { markArrived } from "./bloom.tsx";
-import { useRoomReport } from "./night-report.tsx";
-import { AIR_CODES, RoomChart, summaryOf, withUnit } from "./room-chart.tsx";
-import { bucketsOf, open, quantize, type RoomView, sizeFor, usePastStays, useRoom, useSeries, zoneFor } from "./room-data.ts";
+import { open, type RoomView, usePastStays, useRoom } from "./room-data.ts";
 import type { RoomPlace, RoomStay } from "./room-flow.ts";
 import { senses } from "./room-intro.tsx";
-import { AirRows, failText, gapText, QUIET_MS, RoomEmpty, STALE_MS, staleText } from "./room-parts.tsx";
-import { RoomCardFrame, RoomScene } from "./room-scene.tsx";
-import { levelsOf, nowText, standing } from "./room-words.ts";
-import { afterStay, LastNight, StayBody } from "./stay-page.tsx";
+import { failText, gapText } from "./room-parts.tsx";
+import { RoomScene } from "./room-scene.tsx";
+import { afterStay, StayBody } from "./stay-page.tsx";
 
 const t = domain("health");
-
-const TREND_MS = 2 * HOUR_MS;
-
-const CARD_CODES = [...AIR_CODES, "x:bed_temperature"];
-
-const CARD_NIGHTS = 3;
-
-export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
-  const now = Date.now();
-  const stay = room.shown && open(room.shown, now) ? room.shown : null;
-  const end = quantize(stay?.to ?? now);
-  const from = stay ? Math.max(stay.from, end - DAY_MS) : end;
-  const size = sizeFor(end - from);
-  const { series, failed: seriesLost } = useSeries(deps, stay?.room ?? null, from, end, size, room.readings, stay?.winTo);
-  const current = standing(room.readings, stay?.winTo ?? null);
-  const values = current
-    .filter((r) => r.side === null && r.value !== null)
-    .map((r) => ({ code: r.code, value: Number(r.value) }))
-    .filter((r) => CARD_CODES.includes(r.code))
-    .sort((a, b) => CARD_CODES.indexOf(a.code) - CARD_CODES.indexOf(b.code));
-  const view = useRoomReport(deps, stay, room.first.join(), CARD_NIGHTS);
-  if (!stay) return null;
-  const said = now - (stay.winTo ?? stay.from) <= STALE_MS ? nowText(levelsOf(current, {})) : null;
-  const idle = now - (stay.pulled ?? stay.from);
-  const zoneMin = offsetIn(stay.tz, now) ?? -new Date(now).getTimezoneOffset();
-  const stale = staleText(stay, now);
-  const temp = bucketsOf(series, "x:room_temperature");
-  const tempSum = summaryOf(temp);
-  const first = temp[0];
-  const last = temp.at(-1);
-  const trendy = !!first && !!last && last.at + last.ms - first.at >= TREND_MS;
-  const lo = tempSum ? withUnit("x:room_temperature", tempSum.min) : "";
-  const hi = tempSum ? withUnit("x:room_temperature", tempSum.max) : "";
-  const range = lo === hi ? lo : `${lo}–${hi}`;
-  return (
-    <RoomCardFrame date={stay.winTo ? fmt.ago(stay.winTo) : undefined} open={() => deps.shell.go("health/sleep-room/stay")}>
-      <RoomScene label={t("Checked in")} name={stay.name} />
-      {said ? (
-        <p className="h-sroom-now" data-tone={said.tone}>
-          {said.tone === "ok" ? <CircleCheck aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
-          <span>
-            <b>{said.title}</b> {said.tone === "ok" ? null : said.body}
-          </span>
-        </p>
-      ) : null}
-      {view.report || view.failed || localDay(stay.from, zoneMin) === localDay(now, zoneMin) ? (
-        <LastNight view={view} />
-      ) : (
-        <Bones>
-          <Bar h={41} />
-        </Bones>
-      )}
-      <div className="h-sroom-b">
-        {values.length ? <AirRows rows={values} /> : <RoomEmpty stay={stay} room={room} now={now} retry={() => void room.sync()} />}
-        {tempSum && trendy ? (
-          <div className="h-sroom-trend">
-            <p>
-              <span>
-                {from === stay.from
-                  ? t("{name}, since check-in", { name: metricName("x:room_temperature", "") })
-                  : t("{name}, last 24 hours", { name: metricName("x:room_temperature", "") })}
-              </span>
-              <span>{range}</span>
-            </p>
-            <RoomChart
-              name={metricName("x:room_temperature", "")}
-              code="x:room_temperature"
-              buckets={temp}
-              from={from}
-              to={end}
-              size={size}
-              zone={zoneFor(stay, series)}
-              compact
-            />
-          </div>
-        ) : series || seriesLost || !values.length || end - from < TREND_MS ? null : (
-          <Bones>
-            <Bar h={94} />
-          </Bones>
-        )}
-      </div>
-      {idle > QUIET_MS ? (
-        <p className="h-warn">
-          {t("Not updated for {n, number} days. Older readings will expire soon.", {
-            n: Math.floor(idle / DAY_MS),
-          })}
-        </p>
-      ) : stale ? (
-        <p className="h-warn">{stale}</p>
-      ) : null}
-    </RoomCardFrame>
-  );
-}
 
 const endText = (s: RoomStay, here: boolean, next?: string): string => {
   if (s.voided)

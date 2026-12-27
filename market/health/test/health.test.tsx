@@ -162,7 +162,7 @@ test("with a stand-in database, home shows an entry made by hand, and 身份码 
 
   const home = mount(<App deps={deps} sub="" />);
   await settle(5);
-  expect(home.querySelector(".h-cards")?.textContent).toContain("全部数据");
+  expect(home.querySelector(".h-board-two")?.textContent).toContain("全部数据");
   const all = mount(<App deps={deps} sub="all" />);
   await settle(5);
   expect(all.textContent).toContain("111 kg体重数据来源：手动");
@@ -351,7 +351,7 @@ test("an Apple import finished from the getting-started card shows its result: t
   await vi.waitFor(
     async () => {
       await settle(1);
-      expect(home.querySelector(".h-cards")?.textContent).toContain("全部数据");
+      expect(home.querySelector(".h-board-two")?.textContent).toContain("全部数据");
       expect(sheet()?.textContent).toContain("导入完成：新增 1 条数据");
     },
     { timeout: 10_000 },

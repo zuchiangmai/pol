@@ -1,7 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { BedDouble, ChevronRight, Info } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Bar, BoneAir, BoneCard, BoneFolds, BoneRows, Placeholder } from "../bones.tsx";
+import { Bar, BoneCard, BoneFolds, BoneRows, Placeholder } from "../bones.tsx";
 import { roomNightData } from "../chat/chat-room.ts";
 import type { Deps } from "../deps.ts";
 import { Fold } from "../fold.tsx";
@@ -16,8 +16,8 @@ import { Mattress } from "./mattress.tsx";
 import { AskAssistant, StaySummary, useRoomReport } from "./night-report.tsx";
 import { AIR_CODES, summaryOf, withUnit, zoneOf } from "./room-chart.tsx";
 import { type RoomSpan, sizeFor } from "./room-data.ts";
-import { AirRows, Beds, Now, Trend } from "./room-parts.tsx";
-import { HistoryButton, RoomCardFrame, RoomScene } from "./room-scene.tsx";
+import { Beds, Now, Trend } from "./room-parts.tsx";
+import { AirValues, HeroFrame, HistoryButton } from "./room-scene.tsx";
 import { dayText } from "./room-words.ts";
 import { StayNights } from "./stay-flowers.tsx";
 
@@ -154,35 +154,41 @@ function StayRow({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path
   );
 }
 
-export function RoomPastCard({ deps, stays, go }: { deps: Deps; stays: RoomPastStay[]; go: (path: string) => void }) {
-  const last = stays[0];
-  if (!last) return null;
-  return <LastStay deps={deps} stay={last} go={go} />;
-}
-
-function LastStay({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path: string) => void }) {
+export function RoomPastCard({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path: string) => void }) {
   const { avg, failed } = useAverages(deps, stay);
-  const rows = AIR_CODES.flatMap((code) => {
+  const values = AIR_CODES.flatMap((code) => {
     const value = avg?.get(code);
     return value === undefined ? [] : [{ code, value }];
   });
   return (
-    <RoomCardFrame open={() => go(`health/sleep-room/history/${stay.stay}`)}>
-      <RoomScene label={t("Latest stay")} name={stay.name} sub={stayLine(stay)} />
-      {rows.length ? (
-        <div className="h-sroom-b">
-          <h3 className="h-sroom-k">{t("Averages for this stay")}</h3>
-          <AirRows rows={rows} />
-        </div>
-      ) : avg || failed ? null : (
-        <div className="h-sroom-b">
-          <h3 className="h-sroom-k">{t("Averages for this stay")}</h3>
-          <Placeholder>
-            <BoneAir />
-          </Placeholder>
-        </div>
-      )}
-    </RoomCardFrame>
+    <HeroFrame name={stay.name} open={() => go(`health/sleep-room/history/${stay.stay}`)}>
+      <div className="h-hero-r">
+        <p className="h-hero-k">
+          {t("Latest stay")} · {stayLine(stay)}
+        </p>
+        {values.length ? (
+          <>
+            <p className="h-hero-k">{t("Averages for this stay")}</p>
+            <AirValues values={values} />
+          </>
+        ) : avg || failed ? null : (
+          <Bones>
+            <Bar h={70} />
+          </Bones>
+        )}
+      </div>
+    </HeroFrame>
+  );
+}
+
+export function RoomPastRow({ stay, go }: { stay: RoomPastStay; go: (path: string) => void }) {
+  return (
+    <RowButton
+      icon={<BedDouble />}
+      label={t("Latest stay")}
+      note={`${stay.name} · ${stayLine(stay)}`}
+      onClick={() => go(`health/sleep-room/history/${stay.stay}`)}
+    />
   );
 }
 

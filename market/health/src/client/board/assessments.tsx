@@ -6,7 +6,8 @@ import { Bones } from "../loading/dots.tsx";
 import { Duration } from "../value.tsx";
 import { cvdTile, type TileModel } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
-import { NEED, type SleepBoard, useSleepBoard } from "./sleep-card.tsx";
+import { type SleepBoard, useSleepBoard } from "./sleep-card.tsx";
+import { NEED } from "./sleep-latest.tsx";
 import { scoreBand, useFittedWord } from "./sleep-score.tsx";
 
 const t = domain("health");
