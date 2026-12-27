@@ -5,6 +5,7 @@ import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { decide, refusalText } from "pi-roam-parts";
 import { formatChatDigest } from "./senders.ts";
 import { wrapUntrustedDataFence } from "./tool-gate.ts";
+import { notifyAfterCommit, withQueuedNotifications, withSavepointNotifications } from "./transaction-notifications.ts";
 
 export type DemosThreadState = "idle" | "running" | "waiting_input" | "failed" | "stopped";
 
@@ -364,8 +365,6 @@ export class CollabStore {
   readonly #listeners = new Map<string, Set<(msg: DemosThreadMessage) => void>>();
   readonly #eventListeners = new Map<string, Set<(event: DemosThreadEvent) => void>>();
   #txDepth = 0;
-  readonly #deferredNotifications: { threadId: string; msg: DemosThreadMessage }[] = [];
-  readonly #deferredEvents: DemosThreadEvent[] = [];
 
   constructor(db: DatabaseSync, actsFor: ActsFor = () => false, writeGate?: SqliteWriteGate) {
     this.#db = db;
@@ -553,46 +552,30 @@ export class CollabStore {
     const execute = () => {
       this.#txDepth += 1;
       const sp = `demos_collab_tx_${this.#txDepth}`;
-      this.#db.exec(`SAVEPOINT ${sp}`);
       try {
-        const result = work();
-        this.#db.exec(`RELEASE SAVEPOINT ${sp}`);
-        this.#txDepth -= 1;
-        return result;
-      } catch (err) {
-        this.#db.exec(`ROLLBACK TO SAVEPOINT ${sp}; RELEASE SAVEPOINT ${sp}`);
-        this.#txDepth -= 1;
-        if (this.#txDepth === 0) {
-          this.#deferredNotifications.length = 0;
-          this.#deferredEvents.length = 0;
+        this.#db.exec(`SAVEPOINT ${sp}`);
+        try {
+          const result = work();
+          this.#db.exec(`RELEASE SAVEPOINT ${sp}`);
+          return result;
+        } catch (err) {
+          this.#db.exec(`ROLLBACK TO SAVEPOINT ${sp}; RELEASE SAVEPOINT ${sp}`);
+          throw err;
         }
-        throw err;
+      } finally {
+        this.#txDepth -= 1;
       }
     };
-    const result = this.#writeGate ? await this.#writeGate(execute) : execute();
-    if (this.#txDepth === 0) this.#flushNotifications();
-    return result;
+    return this.#writeGate ? withQueuedNotifications(this.#db, this.#writeGate, execute) : withSavepointNotifications(this.#db, execute);
   }
 
   #emitNotification(threadId: string, msg: DemosThreadMessage, event?: DemosThreadEvent): void {
-    if (this.#txDepth > 0) {
-      this.#deferredNotifications.push({ threadId, msg });
-      if (event) this.#deferredEvents.push(event);
-      return;
-    }
-    this.#notifyListeners(threadId, msg);
-    if (event) this.#notifyEventListeners(event);
-  }
-
-  #flushNotifications(): void {
-    if (this.#deferredNotifications.length > 0) {
-      const pending = this.#deferredNotifications.splice(0, this.#deferredNotifications.length);
-      for (const item of pending) this.#notifyListeners(item.threadId, item.msg);
-    }
-    if (this.#deferredEvents.length > 0) {
-      const pendingEvents = this.#deferredEvents.splice(0, this.#deferredEvents.length);
-      for (const ev of pendingEvents) this.#notifyEventListeners(ev);
-    }
+    notifyAfterCommit(this.#db, {
+      message: () => this.#notifyListeners(threadId, msg),
+      event: () => {
+        if (event) this.#notifyEventListeners(event);
+      },
+    });
   }
 
   ensureBot(opts: {

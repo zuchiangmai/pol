@@ -46,6 +46,7 @@ import { type BotHistoryIndex, createBotHistoryExtension } from "./history.ts";
 import { createRakazoMemoryExtension, type SqliteMarkdownMemoryStore } from "./memory/index.ts";
 import { createSubagentsExtension } from "./subagents.ts";
 import type { ToolGate } from "./tool-gate.ts";
+import { withSavepointNotifications } from "./transaction-notifications.ts";
 import { pathInside } from "./workspace-files.ts";
 
 export const QUESTION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -792,28 +793,30 @@ export class ArtifactAndQuestionStore {
     ) as { question_id: string }[];
     if (rows.length === 0) return [];
     const expired: DemosQuestionRecord[] = [];
-    this.#db.exec("SAVEPOINT demos_expire_questions");
-    try {
-      for (const row of rows) {
-        const q = this.getQuestion(String(row.question_id));
-        if (q?.status !== "pending") continue;
-        this.#db
-          .prepare("UPDATE demos_questions SET status = 'expired', updated_at = ? WHERE question_id = ? AND status = 'pending'")
-          .run(now, q.questionId);
-        if (q.threadId) {
-          this.#updateThreadBlock(
-            q.threadId,
-            (b) => b.kind === "question" && b.questionId === q.questionId,
-            (b) => (b.kind === "question" ? { ...b, status: "expired" } : b),
-          );
+    withSavepointNotifications(this.#db, () => {
+      this.#db.exec("SAVEPOINT demos_expire_questions");
+      try {
+        for (const row of rows) {
+          const q = this.getQuestion(String(row.question_id));
+          if (q?.status !== "pending") continue;
+          this.#db
+            .prepare("UPDATE demos_questions SET status = 'expired', updated_at = ? WHERE question_id = ? AND status = 'pending'")
+            .run(now, q.questionId);
+          if (q.threadId) {
+            this.#updateThreadBlock(
+              q.threadId,
+              (b) => b.kind === "question" && b.questionId === q.questionId,
+              (b) => (b.kind === "question" ? { ...b, status: "expired" } : b),
+            );
+          }
+          expired.push({ ...q, status: "expired" });
         }
-        expired.push({ ...q, status: "expired" });
+        this.#db.exec("RELEASE SAVEPOINT demos_expire_questions");
+      } catch (err) {
+        this.#db.exec("ROLLBACK TO SAVEPOINT demos_expire_questions; RELEASE SAVEPOINT demos_expire_questions");
+        throw err;
       }
-      this.#db.exec("RELEASE SAVEPOINT demos_expire_questions");
-    } catch (err) {
-      this.#db.exec("ROLLBACK TO SAVEPOINT demos_expire_questions; RELEASE SAVEPOINT demos_expire_questions");
-      throw err;
-    }
+    });
     return expired;
   }
 

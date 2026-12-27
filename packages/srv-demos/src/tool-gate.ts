@@ -7,6 +7,7 @@ import { fromHex, multikeyToDidKey, randomSecretKey, secretKeySigner, toHex, utf
 import { redactKeptToolText } from "rakazo-context";
 import type { ConversationScope, MessageBlock, SqliteWriteGate } from "./collab.ts";
 import { type HttpFetchNet, httpFetch } from "./http-fetch.ts";
+import { withQueuedNotifications, withSavepointNotifications } from "./transaction-notifications.ts";
 import type { AgentSecretVault } from "./vm-pool.ts";
 
 export const DEVICE_WORK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -545,16 +546,18 @@ export class ToolGate {
   }
 
   async #runWrite<T>(work: () => T): Promise<T> {
-    if (this.#writeGate) return await this.#writeGate(work);
-    this.#db.exec("SAVEPOINT demos_tool_gate_tx");
-    try {
-      const result = work();
-      this.#db.exec("RELEASE SAVEPOINT demos_tool_gate_tx");
-      return result;
-    } catch (err) {
-      this.#db.exec("ROLLBACK TO SAVEPOINT demos_tool_gate_tx; RELEASE SAVEPOINT demos_tool_gate_tx");
-      throw err;
-    }
+    if (this.#writeGate) return withQueuedNotifications(this.#db, this.#writeGate, work);
+    return withSavepointNotifications(this.#db, () => {
+      this.#db.exec("SAVEPOINT demos_tool_gate_tx");
+      try {
+        const result = work();
+        this.#db.exec("RELEASE SAVEPOINT demos_tool_gate_tx");
+        return result;
+      } catch (err) {
+        this.#db.exec("ROLLBACK TO SAVEPOINT demos_tool_gate_tx; RELEASE SAVEPOINT demos_tool_gate_tx");
+        throw err;
+      }
+    });
   }
 
   expireStaleDeviceWork(opts?: { readonly threadId?: string; readonly now?: number; readonly ttlMs?: number }): DemosDeviceWorkRecord[] {
@@ -569,21 +572,23 @@ export class ToolGate {
     ) as Record<string, unknown>[];
     if (rows.length === 0) return [];
     const expired = rows.map(mapDeviceWorkRow);
-    this.#db.exec("SAVEPOINT demos_expire_dw");
-    try {
-      for (const work of expired) {
-        this.#db
-          .prepare(
-            "UPDATE demos_device_works SET status = 'expired', reported = 1, updated_at = ? WHERE work_id = ? AND status = 'pending'",
-          )
-          .run(now, work.workId);
-        this.#showDecision(work, "expired");
+    withSavepointNotifications(this.#db, () => {
+      this.#db.exec("SAVEPOINT demos_expire_dw");
+      try {
+        for (const work of expired) {
+          this.#db
+            .prepare(
+              "UPDATE demos_device_works SET status = 'expired', reported = 1, updated_at = ? WHERE work_id = ? AND status = 'pending'",
+            )
+            .run(now, work.workId);
+          this.#showDecision(work, "expired");
+        }
+        this.#db.exec("RELEASE SAVEPOINT demos_expire_dw");
+      } catch (err) {
+        this.#db.exec("ROLLBACK TO SAVEPOINT demos_expire_dw; RELEASE SAVEPOINT demos_expire_dw");
+        throw err;
       }
-      this.#db.exec("RELEASE SAVEPOINT demos_expire_dw");
-    } catch (err) {
-      this.#db.exec("ROLLBACK TO SAVEPOINT demos_expire_dw; RELEASE SAVEPOINT demos_expire_dw");
-      throw err;
-    }
+    });
     return expired.map((w) => ({ ...w, status: "expired", updatedAt: now }));
   }
 
