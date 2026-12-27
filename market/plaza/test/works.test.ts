@@ -143,6 +143,48 @@ test.each([false, true])("works preserve attribution, editions, ordering and vis
   expect((await commands.work.run({ id: deck })).ok).toBe(false);
 });
 
+test.each([false, true])("slide illustrations stay inside the recap with Archive mounted = %s", async (shared) => {
+  const { device, commands, works } = open(shared);
+  const figure = "symposium-fig-03";
+  const orphan = "demos-0123456789abcdef0123456789abcdef-img-1";
+  for (const key of [figure, orphan, "gallery-img-1"]) {
+    device.seed(owner, {
+      type: "arc/file",
+      key,
+      to: city,
+      at: now - 30,
+      body: { kind: "image", title: key, file: { cid: key, type: "image/png", size: 80 } },
+    });
+  }
+  device.seed(owner, photo("audience", now - 20));
+  device.seed(owner, {
+    type: "arc/article",
+    key: "symposium:en",
+    to: city,
+    at: now - 10,
+    body: {
+      kind: "recap",
+      work: "symposium",
+      title: "Symposium",
+      event,
+      from: [`${owner}~${figure}`, `${owner}~audience`],
+      slides: { cid: "slides", type: "application/pdf", size: 512 },
+      pages: 8,
+      lang: "en",
+      file: "recap",
+      size: 160,
+    },
+  });
+  await device.settle();
+
+  const page = await unwrapOutcome(commands.works.run({ sort: "latest" }));
+  expect(page.items.map((w) => w.id)).toEqual(["work:symposium", `${owner}~audience`, `${owner}~gallery-img-1`]);
+  for (const key of [figure, orphan]) expect((await commands.work.run({ id: `${owner}~${key}` })).ok).toBe(false);
+  const recap = works()?.find((w) => w.kind === "recap");
+  expect(recap?.slides).toMatchObject({ cid: "slides", pages: 8 });
+  expect(recap?.photos?.map((p) => p.cid).sort()).toEqual(["audience", figure]);
+});
+
 test("cursor advances by stable identity across insertions with no event photo cap", async () => {
   const { device, commands } = open(false);
   for (let i = 0; i < 90; i++) device.seed(owner, photo(`photo-${String(i).padStart(2, "0")}`, now - 5));
