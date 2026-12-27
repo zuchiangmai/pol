@@ -1,12 +1,8 @@
-import { clamp, ease, flyAt, type Grain, gatherAt, grainsOf, gridOf, LEVELS, nightLevel, type Slot, type Spot, TRACK } from "./motion.ts";
+import { clamp, ease, gatherAt, grainsOf, LEVELS, nightLevel, type Slot, type Spot, TRACK } from "./motion.ts";
 import { type Shape, SIDE, shapeOf, starsOf } from "./shapes.ts";
 import type { Ink, Scene } from "./stage.ts";
 
 type G = CanvasRenderingContext2D;
-
-export interface Leaving extends Scene {
-  leaving(s: number): (g: G, k: number, ink: Ink) => void;
-}
 
 const TAU = Math.PI * 2;
 const SPARK = 0.82;
@@ -19,9 +15,8 @@ const dot = (g: G, { x, y }: Spot, r: number): void => {
 const GRAINS = 420;
 const FULL = 1.5;
 
-export function gather(shapes: readonly Shape[], place: Slot, slots: readonly Slot[], n = GRAINS): Leaving {
+export function gather(shapes: readonly Shape[], place: Slot, n = GRAINS): Scene {
   const grains = grainsOf(n);
-  const seats = gridOf(slots, n);
   const scale = Math.min(FULL, place.w / (SIDE + 10), place.h / (SIDE + 10));
   const left = place.x + (place.w - SIDE * scale) / 2;
   const top = place.y + (place.h - SIDE * scale) / 2;
@@ -33,36 +28,20 @@ export function gather(shapes: readonly Shape[], place: Slot, slots: readonly Sl
       return { x: left + p.x * scale, y: top + p.y * scale };
     });
   };
-  const paint = (g: G, at: (i: number, d: Grain) => Spot, fade: number, ink: Ink): void => {
-    for (const spark of [false, true]) {
-      g.fillStyle = spark ? ink.spark : ink.main;
-      for (const deep of [false, true]) {
-        g.globalAlpha = (deep ? 0.92 : 0.66) * fade;
-        g.beginPath();
-        grains.forEach((d, i) => {
-          if (d.seat > SPARK === spark && d.lag > 0.5 === deep) dot(g, at(i, d), (1.3 + d.lag * 1.1) * small);
-        });
-        g.fill();
-      }
-    }
-  };
   return {
     paint(g, s, ink) {
       const spots = fromAt(g, s);
-      paint(g, (i) => spots[i] ?? place, 1, ink);
-    },
-    leaving(s) {
-      let spots: Spot[] | null = null;
-      return (g, k, ink) => {
-        spots ??= fromAt(g, s);
-        const from = spots;
-        paint(
-          g,
-          (i, d) => flyAt(from[i] ?? place, seats[Math.floor(d.seat * seats.length)] ?? from[i] ?? place, d, k),
-          0.85 * (1 - ease(k * 1.7 - 0.6)),
-          ink,
-        );
-      };
+      for (const spark of [false, true]) {
+        g.fillStyle = spark ? ink.spark : ink.main;
+        for (const deep of [false, true]) {
+          g.globalAlpha = deep ? 0.92 : 0.66;
+          g.beginPath();
+          grains.forEach((d, i) => {
+            if (d.tone > SPARK === spark && d.lag > 0.5 === deep) dot(g, spots[i] ?? place, (1.3 + d.lag * 1.1) * small);
+          });
+          g.fill();
+        }
+      }
     },
   };
 }

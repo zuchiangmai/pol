@@ -1554,7 +1554,6 @@
   .h-bones-long { display: inline-block; padding: 4px 12px; border-radius: 999px; background: var(--h-card); animation: h-fade .4s ease-out; }
   .h-bones-b { position: relative; display: grid; gap: inherit; min-inline-size: 0; }
   .h-dots { --h-spark: #e0893a; --h-st-awake: #e0b066; --h-st-rem: #c3cbf0; --h-st-light: #7fb8c4; --h-st-deep: #3fb3a5; position: absolute; z-index: 1; inset: 0; inline-size: 100%; block-size: 100%; pointer-events: none; color: var(--h-accent); animation: h-fade .2s ease-out .3s backwards; }
-  .h-dots-out { inset: auto; animation: none; }
   .h-dots[data-on] ~ i[data-under], .h-dots[data-on] ~ * i[data-under] { animation: none; background-color: transparent; transition: background-color .2s ease-out .3s; }
   .h-dot-mark { position: relative; flex: none; display: block; inline-size: 56px; block-size: 56px; }
   .h-value-wait { display: inline-grid; vertical-align: middle; }
