@@ -1305,31 +1305,30 @@ test("in a closed city the archive shows what it holds and nothing that adds or 
   expect(box.querySelector(".arc-mat-up")).toBeNull();
 });
 
-test("space 素材 wall filters blocks by event tags and resets cleanly", async () => {
+test("the items wall opens a tagged event through the event picker without showing tag filters", async () => {
   const a = archiveOf({});
-  const ev = a.chans.get(data.EVENT) as Chan;
-  const taggedEv: Chan = {
-    ...ev,
-    ...(ev.ev ? { ev: { ...ev.ev, tags: ["治理", "共居"] } } : {}),
-  };
-  const withTags: Archive = {
-    ...a,
-    chans: new Map(a.chans).set(data.EVENT, taggedEv),
-  };
-  const box = await page("", {}, undefined, [], { useArchive: hookOf(cell(withTags)) });
+  const ev = a.chans.get(data.EVENT);
+  if (!ev?.ev) throw new Error("Missing event");
+  const tagged = { ...ev, ev: { ...ev.ev, tags: ["治理", "共居"] } };
+  const h = historyAt({ at: "/archive" });
+  const box = await page(h.sub(), {}, undefined, [], {
+    ...h.over,
+    useArchive: hookOf(cell({ ...a, chans: new Map(a.chans).set(data.EVENT, tagged) })),
+  });
   await act(async () => blocksView(box));
-
-  const tagChips = [...box.querySelectorAll<HTMLButtonElement>(".ar-tag-chips .ar-tag-chip")];
-  expect(tagChips.map((c) => c.textContent)).toEqual(["全部标签", "#共居", "#治理"]);
+  expect(box.textContent).not.toMatch(/全部标签|#共居|#治理/);
   expect(wallOf(box)).toContain(data.LOOSE);
 
-  const govChip = tagChips.find((c) => c.textContent === "#治理");
-  expect(govChip).toBeDefined();
-  await act(async () => govChip?.click());
-  expect(wallOf(box)).toEqual([data.MINUTES, data.TEXT, data.LINK, data.PHOTO, data.DOC, data.AUDIO, data.HIDDEN]);
-
-  const allChip = tagChips.find((c) => c.textContent === "全部标签");
-  await act(async () => allChip?.click());
+  await act(async () => click(box, ".ar-date-btn"));
+  const row = [...document.querySelectorAll<HTMLButtonElement>(".ar-cal-ev-row")].find((b) => b.textContent?.includes(ev.title));
+  expect(row).toBeDefined();
+  await act(async () => row?.click());
+  expect(h.now().at).toBe(`/archive/e/${short(data.EVENT)}`);
+  await moveTo(h.sub());
+  expect(wallOf(box)).toContain(data.TEXT);
+  expect(wallOf(box)).not.toContain(data.LOOSE);
+  await act(async () => click(box, ".ar-ev-on-x"));
+  await moveTo(h.sub());
   expect(wallOf(box)).toContain(data.LOOSE);
 });
 
