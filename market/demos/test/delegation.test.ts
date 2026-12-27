@@ -4,8 +4,9 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import type { RemoteThreadSubscribeSnapshot } from "../src/remote.ts";
+import type { RemoteThreadSnapshot, RemoteThreadSubscribeSnapshot } from "../src/remote.ts";
 import type { DemosCtx } from "../src/studio.ts";
+import { projectHomeTurns } from "../src/turns.ts";
 import { type TestAgentSnapshot, threadSnapshotFromTest } from "./test-entries.ts";
 
 type Snapshot = TestAgentSnapshot;
@@ -39,12 +40,38 @@ function toSubscribeSnapshot(threadId: string, frame: Snapshot): RemoteThreadSub
 }
 
 async function setup(initial = request, worker: string = child.job, firstEvent = brief) {
+  const pages = new Map<string, RemoteThreadSnapshot>();
+  const store = (frame: RemoteThreadSubscribeSnapshot) => {
+    const { threadId, thread, cursor, messages, live } = frame;
+    if (!thread) throw new Error("Missing thread");
+    const previous = pages.get(threadId);
+    const bySeq = new Map(previous?.messages.map((m) => [m.seq, m]));
+    for (const message of messages) bySeq.set(message.seq, message);
+    pages.set(threadId, {
+      thread: { ...thread, state: frame.state },
+      cursor: Math.max(Number(previous?.cursor ?? 0), Number(cursor)),
+      messages: [...bySeq.values()],
+      hasMoreBefore: false,
+      queued: [],
+      ...(live ? { live } : {}),
+    });
+  };
+  store(toSubscribeSnapshot(worker, { ...child, job: worker, state: "running", events: [firstEvent] }));
+  const readSummary = async (threadId: string, me: string): Promise<RemoteThreadSnapshot> => {
+    const page = pages.get(threadId);
+    if (!page || page.thread.ownerDid !== me) throw Object.assign(new Error("Denied"), { word: "deny" });
+    return { ...page, messages: [], hasMoreBefore: page.messages.length > 0 };
+  };
+  const summary = vi.fn(readSummary);
   const reads: unknown[] = [];
   const savingParent = vi.fn(async () => {});
   const watches: {
     job: string;
     after: number;
+    input: unknown;
     next: (frame: Snapshot) => void | Promise<void>;
+    deliver: (snap: RemoteThreadSubscribeSnapshot) => Promise<void>;
+    end: (error?: Error) => void;
     closed: boolean;
   }[] = [];
   const app = {
@@ -63,7 +90,7 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
         },
         "svc.demos": {
           ...agent,
-          watch(_method, input, next, _end) {
+          watch(_method, input, next, end) {
             const after =
               "afterEventSeq" in input && input.afterEventSeq !== undefined
                 ? Number(input.afterEventSeq)
@@ -71,11 +98,17 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
                   ? Number(input.afterSeq)
                   : 0;
             const threadId = String(input.threadId);
-            const push = async (frame: Snapshot) => {
-              await (next as (snap: RemoteThreadSubscribeSnapshot) => void | Promise<void>)(toSubscribeSnapshot(threadId, frame));
+            const deliver = async (snap: RemoteThreadSubscribeSnapshot) => {
+              if (stream.closed) return;
+              await (next as (snap: RemoteThreadSubscribeSnapshot) => void | Promise<void>)(snap);
               await new Promise((resolve) => setTimeout(resolve));
             };
-            const stream = { job: threadId, after, next: push, closed: false };
+            const push = (frame: Snapshot) => {
+              const snap = toSubscribeSnapshot(threadId, frame);
+              store(snap);
+              return deliver(snap);
+            };
+            const stream = { job: threadId, after, input, next: push, deliver, end, closed: false };
             watches.push(stream);
             return () => {
               stream.closed = true;
@@ -96,8 +129,9 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
         if (call === "threads-get") {
           const threadId = String(input.threadId);
           reads.push(threadId);
+          if (input.limit === 0) return (await summary(threadId, device.ctx.city.source.getSnapshot().me ?? "")) as unknown as ValueMap;
           if (threadId === child.job) {
-            return threadSnapshotFromTest(child.job, { ...child, state: "running", events: [brief] }) as unknown as ValueMap;
+            return threadSnapshotFromTest(child.job, { ...child, state: "running", events: [firstEvent] }) as unknown as ValueMap;
           }
           if (threadId === worker) {
             return threadSnapshotFromTest(worker, {
@@ -140,7 +174,7 @@ async function setup(initial = request, worker: string = child.job, firstEvent =
   expect(main.closed).toBe(true);
   const writer = await watch(1);
   expect(writer.job).toBe(worker);
-  return { device, snapshot, writer, watches, watch, model, reads, savingParent };
+  return { device, snapshot, writer, watches, watch, model, reads, savingParent, pages, store, summary, readSummary };
 }
 
 test("a plugin task is discovered from the dispatch event alone and replies in the original chat", async () => {
@@ -437,4 +471,264 @@ test("re-subscribes to a cached non-summary queued child job when the parent sna
   await device.settle();
   await model.commands.open.run({ job: parent.job });
   await vi.waitFor(() => expect(watches.filter((w) => w.job === childJob).length).toBeGreaterThanOrEqual(2));
+});
+
+const confirmation = {
+  ...parent,
+  state: "done",
+  text: "Complete",
+  events: [event(6, "delegation", { delegation: { job: child.job, seq: 4 } }), event(7, "done", { verified: true, text: "Complete" })],
+};
+
+async function pendingReport(other = false) {
+  const app = await setup(request, child.job, other ? event(1, "approval_req", { callId: "w_other" }) : brief);
+  const { writer, watch, model, snapshot } = app;
+  await writer.next({ ...child, state: "waiting_approval", events: [event(2, "routine", trigger), event(3, "approval_req", {})] });
+  const previous = await watch(2);
+  const unsub = model.sources.state.subscribe(() => {
+    const chat = snapshot().libraryTasks.find((t) => t.job === parent.job);
+    if (chat?.entries?.at(-1)?.entryId !== 5) return;
+    unsub();
+    void writer.next({ ...child, state: "done", events: [event(4, "done", { verified: true })] });
+  });
+  await previous.next({ ...parent, state: "done", events: report });
+  const last = await watch(3);
+  expect(writer.closed).toBe(true);
+  expect(app.watches.map((s) => [s.job, s.after])).toEqual([
+    ["chat", 0],
+    ["writer", 1],
+    ["chat", 3],
+    ["chat", 5],
+  ]);
+  const task = () => snapshot().libraryTasks.find((t) => t.job === child.job);
+  expect(task()).toMatchObject({ state: "waiting_approval", eventCursor: 4, pending: { callId: "w_3" } });
+  return { ...app, task, last };
+}
+
+function receipt(seq: number, status = "declined", cursor = 5): RemoteThreadSubscribeSnapshot {
+  const callId = seq === 1 ? "w_other" : "w_3";
+  const frame = toSubscribeSnapshot(child.job, {
+    ...child,
+    state: "done",
+    events: [event(seq, "approval_res", { callId, status, allow: status === "submitted" })],
+  });
+  const first = frame.messages[0];
+  if (!first) throw new Error("Missing decision");
+  const message = { ...first, eventSeq: cursor };
+  return {
+    ...frame,
+    cursor,
+    messages: [message],
+    events: [{ type: "message.updated", threadId: child.job, seq, eventSeq: cursor, at: cursor, message }],
+  };
+}
+
+test("a closed idle child with no new event stays pending without reopening its stream", async () => {
+  const { last, task, watches, device, summary } = await pendingReport();
+  await last.next(confirmation);
+  await device.settle();
+  expect(summary).toHaveBeenCalledExactlyOnceWith(child.job, owner);
+  expect(watches).toHaveLength(4);
+  expect(watches.every((s) => s.closed)).toBe(true);
+  expect(task()).toMatchObject({ state: "waiting_approval", eventCursor: 4, pending: { callId: "w_3" } });
+});
+
+test.each([
+  [3, "declined", "denied"],
+  [1, "declined", "denied"],
+  [3, "submitted", "approved"],
+  [3, "sign_failed", "sign_failed"],
+  [3, "expired", "expired"],
+] as const)(
+  "a late update to message %i (%s) is applied by work ID from the subscribed event, never the summary",
+  async (seq, status, projected) => {
+    const { last, store, task, watch, watches, device, summary } = await pendingReport(seq === 1);
+    const update = receipt(seq, status);
+    store(update);
+    await last.next(confirmation);
+    const replay = await watch(4);
+    expect(summary).toHaveBeenCalledExactlyOnceWith(child.job, owner);
+    expect(replay.input).toEqual({ threadId: child.job, afterEventSeq: 4, limit: 200 });
+    expect(task()).toMatchObject({ eventCursor: 4, pending: { callId: "w_3" } });
+    await replay.deliver(update);
+    await device.settle();
+    expect(replay.closed).toBe(true);
+    expect(watches).toHaveLength(5);
+    const current = task();
+    expect(current?.entries?.at(-1)?.entryId).toBe(4);
+    expect(current?.eventCursor).toBe(5);
+    expect(current?.state).toBe(seq === 1 ? "waiting_approval" : "done");
+    expect(current?.pending?.callId).toBe(seq === 1 ? "w_3" : undefined);
+    const callId = seq === 1 ? "w_other" : "w_3";
+    const entry = current?.entries?.find((e) => e.entryId === seq);
+    expect(entry?.callId).toBe(callId);
+    expect(JSON.parse(entry?.data ?? "{}")).toMatchObject({ status });
+    expect(projectHomeTurns(current).filter((turn) => turn.kind === "permission_card")).toMatchObject([
+      { id: `device-work-${callId}`, status: projected, seq },
+    ]);
+    expect(device.calls.map((c) => c.call).filter((name) => ["threads-send", "devices-submit", "threads-answer"].includes(name))).toEqual([
+      "threads-send",
+    ]);
+  },
+);
+
+test.each(["running", "waiting_input", "queued", "old page", "cursor regression", "offline"])(
+  "a %s summary preserves the subscription from the applied event",
+  async (mode) => {
+    const { summary, last, watch, task, readSummary } = await pendingReport();
+    const page = await readSummary(child.job, owner);
+    if (mode === "offline") summary.mockRejectedValueOnce(Object.assign(new Error("Offline"), { word: "offline" }));
+    else if (mode === "old page")
+      summary.mockResolvedValueOnce(threadSnapshotFromTest(child.job, { ...child, state: "running", events: [brief] }));
+    else if (mode === "cursor regression") summary.mockResolvedValueOnce({ ...page, cursor: 3 });
+    else if (mode === "queued")
+      summary.mockResolvedValueOnce({ ...page, queued: [{ dispatchId: "next", requestId: "ask", triggerKind: "followUp", createdAt: 5 }] });
+    else summary.mockResolvedValueOnce({ ...page, thread: { ...page.thread, state: mode } });
+    await last.next(confirmation);
+    expect(summary).toHaveBeenCalledOnce();
+    const replay = await watch(4);
+    expect(replay).toMatchObject({ job: child.job, after: 4 });
+    await replay.deliver(receipt(3));
+    expect(task()).toMatchObject({ state: "done", eventCursor: 5 });
+  },
+);
+
+test.each(["deny", "botId", "threadId", "ownerDid"] as const)("a %s mismatch cannot start another read", async (reason) => {
+  const { summary, last, task, device, watches, readSummary } = await pendingReport();
+  if (reason === "deny") summary.mockRejectedValueOnce(Object.assign(new Error("Denied"), { word: "deny" }));
+  else {
+    const page = await readSummary(child.job, owner);
+    summary.mockResolvedValueOnce({ ...page, thread: { ...page.thread, [reason]: "other" }, cursor: 5 });
+  }
+  await last.next(confirmation);
+  await device.settle();
+  expect(summary).toHaveBeenCalledOnce();
+  expect(watches).toHaveLength(4);
+  expect(task()).toMatchObject({ state: "waiting_approval", eventCursor: 4 });
+});
+
+async function delayedSummary() {
+  const app = await pendingReport();
+  const page = await app.readSummary(child.job, owner);
+  let resolveCursor: (value: number) => void;
+  const cursor = new Promise<number>((resolve) => {
+    resolveCursor = resolve;
+  });
+  app.summary.mockImplementationOnce(async () => ({ ...page, cursor: await cursor }));
+  return { ...app, finish: (value: number) => resolveCursor(value) };
+}
+
+test.each(["sign out", "switch member", "remove child", "remove parent", "dispose"])(
+  "discard the outstanding summary after %s",
+  async (mode) => {
+    const { last, model, device, watches, summary, finish } = await delayedSummary();
+    await last.next(confirmation);
+    expect(last.closed).toBe(true);
+    expect(summary).toHaveBeenCalledOnce();
+    if (mode === "dispose") device.dispose();
+    else if (mode === "sign out") device.as("");
+    else if (mode === "switch member") device.as("did:zu:other", ["coordinator"]);
+    else expect((await model.commands.remove.run({ job: mode === "remove child" ? child.job : parent.job })).ok).toBe(true);
+    await device.settle();
+    const count = device.calls.length;
+    finish(5);
+    await device.settle();
+    expect(device.calls).toHaveLength(count);
+    expect(watches).toHaveLength(4);
+  },
+);
+
+test("a newer confirmation samples again while the first read is outstanding", async () => {
+  const { summary, last, watch, task, store, watches, device, finish } = await delayedSummary();
+  await last.next({ ...confirmation, state: "running" });
+  await last.next({ ...confirmation, state: "running" });
+  expect(summary).toHaveBeenCalledOnce();
+  expect(watches).toHaveLength(4);
+  const update = receipt(3);
+  store(update);
+  await last.next({ ...parent, state: "done", events: [event(8, "delegation", { delegation: { job: child.job, seq: 4 } })] });
+  expect(summary).toHaveBeenCalledTimes(2);
+  const replay = await watch(4);
+  expect(replay.after).toBe(4);
+  await replay.deliver(update);
+  finish(4);
+  await device.settle();
+  expect(watches).toHaveLength(5);
+  expect(task()).toMatchObject({ state: "done", eventCursor: 5 });
+});
+
+test("a replayed decision followed by new work cannot reinstate the old card or execute a tool", async () => {
+  const { last, store, task, watch, watches, device } = await pendingReport();
+  const decision = { ...receipt(3, "submitted"), state: "running" };
+  store(decision);
+  await last.next(confirmation);
+  const replay = await watch(4);
+  await replay.deliver(decision);
+  await replay.deliver(decision);
+  await replay.deliver(toSubscribeSnapshot(child.job, { ...child, state: "running", events: [event(3, "approval_req", {})] }));
+  expect(task()).toMatchObject({ state: "running", eventCursor: 5 });
+  expect(task()?.pending).toBeUndefined();
+  const next = toSubscribeSnapshot(child.job, { ...child, state: "done", events: [event(5, "approval_req", { callId: "new" })] });
+  const fresh = { ...next, cursor: 6, messages: next.messages.map((m) => ({ ...m, eventSeq: 6 })) };
+  store(fresh);
+  await replay.deliver(fresh);
+  const follow = await watch(5);
+  expect(follow).toMatchObject({ job: parent.job, after: 7 });
+  await follow.next({ ...parent, state: "done", events: [event(8, "delegation", { delegation: { job: child.job, seq: 5 } })] });
+  await device.settle();
+  expect(watches).toHaveLength(6);
+  expect(task()).toMatchObject({ state: "waiting_approval", pending: { callId: "new" }, eventCursor: 6 });
+  expect(projectHomeTurns(task()).filter((turn) => turn.kind === "permission_card")).toMatchObject([
+    { id: "device-work-w_3", status: "approved" },
+  ]);
+  expect(device.calls.filter(({ call }) => call === "devices-submit" || call === "threads-answer")).toHaveLength(0);
+});
+
+test("a later receipt for the remaining card resumes at the last applied event", async () => {
+  const { last, store, task, watch, watches, device, model } = await pendingReport(true);
+  const other = receipt(1);
+  store(other);
+  await last.next(confirmation);
+  const replay = await watch(4);
+  await replay.deliver({ ...other, messages: [] });
+  expect(task()).toMatchObject({ state: "waiting_approval", pending: { callId: "w_3" }, eventCursor: 5 });
+  const final = receipt(3, "declined", 6);
+  store(final);
+  model.wake();
+  const next = await watch(5);
+  expect(next).toMatchObject({ job: child.job, after: 5 });
+  await next.deliver(final);
+  await device.settle();
+  expect(watches).toHaveLength(6);
+  expect(task()).toMatchObject({ state: "done", eventCursor: 6 });
+  expect(task()?.pending).toBeUndefined();
+  expect(projectHomeTurns(task()).filter((turn) => turn.kind === "permission_card")).toMatchObject([
+    { id: "device-work-w_other", status: "denied" },
+    { id: "device-work-w_3", status: "denied" },
+  ]);
+});
+
+test("a refresh during a pending check keeps its own stream and retries from the applied event", async () => {
+  const { last, model, task, watch, watches, device, finish } = await delayedSummary();
+  await last.next(confirmation);
+  model.wake();
+  const active = await watch(4);
+  expect(active).toMatchObject({ job: child.job, after: 4 });
+  finish(5);
+  await device.settle();
+  expect(watches).toHaveLength(5);
+  active.end(Object.assign(new Error("Offline"), { word: "offline" }));
+  const retry = await watch(5);
+  expect(retry).toMatchObject({ job: child.job, after: 4 });
+  await retry.deliver(receipt(3));
+  await device.settle();
+  expect(task()).toMatchObject({ state: "done", eventCursor: 5 });
+  expect(watches.every((s) => s.closed)).toBe(true);
+});
+
+test("a historical reference does not confirm the latest result", async () => {
+  const { last, watch, summary } = await pendingReport();
+  await last.next({ ...parent, state: "done", events: [event(6, "delegation", { delegation: { job: child.job, seq: 3 } })] });
+  expect(summary).not.toHaveBeenCalled();
+  expect(await watch(4)).toMatchObject({ job: child.job, after: 4 });
 });
