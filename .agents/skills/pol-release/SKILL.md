@@ -94,7 +94,6 @@ If `--auto-rollback` triggers (or if the service crash-loops later, roll back ma
 ```sh
 curl -fsS https://zuchiangmai.com/version.json && echo
 curl -fsS https://zuchiangmai.com/.well-known/pol-city && echo
-curl -sS -o /dev/null -w "handle route http=%{http_code}\n" https://test.zuchiangmai.com/.well-known/zu-did
 node scripts/release-smoke.ts head https://zuchiangmai.com
 ssh -o ControlMaster=no -o ControlPath=none sibian-os.exe.xyz '
   echo "live: $(readlink -f /srv/pol)"
@@ -103,7 +102,7 @@ ssh -o ControlMaster=no -o ControlPath=none sibian-os.exe.xyz '
 '
 ```
 
-Confirm `version.json` names `HEAD`, `handle route` answers `200` or `404` (never connection/TLS error), `release-smoke.ts head` prints `ok`, and `NRestarts=0` on both units.
+Confirm `version.json` names `HEAD`, `pol-city` identifies the expected city, `release-smoke.ts head` prints `ok`, and `NRestarts=0` on both units.
 
 ## 7. Tag `v0.3.x` and publish GitHub Release
 
@@ -115,7 +114,7 @@ Write structured release notes in the `v0.3.19` house style instead of raw `--ge
 2. Write `/tmp/pol-release-notes.md` (outside the repository) with these sections:
    - `## Pol $NEXT_TAG` followed by one executive-summary paragraph naming `$NEXT_TAG`, `$SHA12`, PR count since `$PREV_TAG`, and the headline user-facing and platform changes.
    - `### Highlights` — bullet groups by feature/subsystem (`- **Topic** (\`<sha9>\` #<pr>, ...):`), each with concrete sub-bullets covering what changed, key packages/routes, and user or operational impact.
-   - `### Checked on this release` — concrete observed verification facts from this deploy (test/precache counts, side-port & live-port smoke checks, `version.json`, `pol-city`, handle route, `NRestarts=0`, V0.2 upgrade summary, and preview verification). Never fabricate numbers.
+   - `### Checked on this release` — concrete observed verification facts from this deploy (test/precache counts, side-port & live-port smoke checks, `version.json`, `pol-city`, `NRestarts=0`, V0.2 upgrade summary, and preview verification). Never fabricate numbers.
    - `### Rolling back` — note `deploy/zuchiangmai.com/rollback.sh` returns `/srv/pol` to `$PREV_TAG` (`<prev-sha12>`), plus any storage/data migration caveats (or state that no storage layout migration occurred).
    - `Full Changelog: https://github.com/zuchiangmai/pol/compare/${PREV_TAG}...${NEXT_TAG}`.
 3. Tag and publish with `--notes-file`:
