@@ -591,6 +591,18 @@ test("archive.adoptDeliverable atomically writes shared -fig-N images and :en/:z
     deliverable: multilingualDeliverable,
   });
   const expectedWork = "recap-longevity-day-2026";
+  const target = (lang: string, images: string[], work = expectedWork) => {
+    const code = recapBlockId(`work:${work}`).slice(0, 10);
+    const body = device.records("arc/article").find((r) => r.header.key === `${work}:${lang}`)?.body?.file;
+    if (typeof body !== "string" || !body.startsWith("baf")) throw new Error(`Missing ${lang} body`);
+    return { lang, href: `/archive/b/${code}?article=${lang}`, body, images };
+  };
+  const images = [coverKept.cid, slide3Kept.cid, roomKept.cid];
+  const en = target("en", images);
+  const zh = target("zh-Hans", images);
+  const th = target("th", images);
+  const waiting = [en.body, ...images, zh.body, th.body];
+  expect(new Set(waiting).size).toBe(6);
   expect(adopted).toEqual({
     ok: true,
     data: {
@@ -603,6 +615,8 @@ test("archive.adoptDeliverable atomically writes shared -fig-N images and :en/:z
         `${expectedWork}-fig-4`,
       ],
       standalone: true,
+      pending: true,
+      delivery: { state: "uploading", editions: [en, zh, th], total: 6, waiting, failed: [] },
     },
   });
 
@@ -651,6 +665,17 @@ test("archive.adoptDeliverable atomically writes shared -fig-N images and :en/:z
     });
   }
 
+  if (!adopted.ok) throw new Error(adopted.error.messageKey);
+  const recovered = await model.commands.adoptDeliverable.run({
+    prefix: "demos-77777777777777777777777777777777",
+    deliverable: multilingualDeliverable,
+    priorKeys: adopted.data.keys,
+    recovering: true,
+  });
+  expect(recovered).toEqual(adopted);
+  expect(device.records("arc/article")).toEqual(artRecs);
+  expect(device.records("arc/file")).toEqual(fileRecs);
+
   const jaDeliverable = {
     id: "recap-ja",
     kind: "post_article" as const,
@@ -677,11 +702,14 @@ test("archive.adoptDeliverable atomically writes shared -fig-N images and :en/:z
     prefix: "demos-88888888888888888888888888888888",
     deliverable: jaDeliverable,
   });
+  const ja = target("ja", [coverKept.cid, slide3Kept.cid]);
   expect(adoptedJa).toEqual({
     ok: true,
     data: {
       keys: [`${expectedWork}:ja`, `${expectedWork}-fig-1`, `${expectedWork}-fig-3`],
       standalone: true,
+      pending: true,
+      delivery: { state: "uploading", editions: [ja], total: 3, waiting: [ja.body, coverKept.cid, slide3Kept.cid], failed: [] },
     },
   });
   expect(device.records("arc/article")).toHaveLength(4);
@@ -702,6 +730,63 @@ test("archive.adoptDeliverable atomically writes shared -fig-N images and :en/:z
     },
   });
   expect(dupLang).toMatchObject({ ok: false, error: { code: "invalid" } });
+
+  const variant = (lang: string, ...images: string[]) => ({
+    lang,
+    title: `Field notes (${lang})`,
+    blocks: [
+      { kind: "paragraph", text: "Discussion and questions." },
+      { kind: "image", cid: coverKept.cid, cover: true },
+      ...images.map((cid) => ({ kind: "image", cid })),
+    ],
+  });
+  const adoptVariants = (editions: unknown) =>
+    model.commands.adoptDeliverable.run({
+      prefix: "demos-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      deliverable: {
+        ...multilingualDeliverable,
+        body: JSON.stringify({ workKind: "recap", work: "field-notes", ...variant("en"), editions }),
+      },
+    });
+  const first = variant("en", slide3Kept.cid);
+  const last = variant("th", slide3Kept.cid, roomKept.cid, slide3Kept.cid);
+  for (const invalid of [
+    [],
+    [first, null],
+    [variant("zh"), variant("zh-Hans")],
+    [first, { ...last, work: "other-work" }],
+    Array(21).fill(first),
+    { en: first },
+  ]) {
+    expect(await adoptVariants(invalid)).toMatchObject({ ok: false, error: { code: "invalid" } });
+  }
+  expect(device.records("arc/article")).toHaveLength(4);
+  expect(device.records("arc/file")).toHaveLength(3);
+  const variants = await adoptVariants([first, last]);
+  const variantWork = "recap-field-notes";
+  const english = target("en", [coverKept.cid, slide3Kept.cid], variantWork);
+  const thai = target("th", [coverKept.cid, slide3Kept.cid, roomKept.cid, slide3Kept.cid], variantWork);
+  expect(variants).toEqual({
+    ok: true,
+    data: {
+      keys: [
+        "recap-field-notes:en",
+        "recap-field-notes:th",
+        "recap-field-notes-fig-1",
+        "recap-field-notes-fig-2",
+        "recap-field-notes-fig-3",
+      ],
+      standalone: true,
+      pending: true,
+      delivery: {
+        state: "uploading",
+        editions: [english, thai],
+        total: 5,
+        waiting: [english.body, ...english.images, thai.body, roomKept.cid],
+        failed: [],
+      },
+    },
+  });
 
   const mdArticleDeliverable = {
     id: "article-md-bilingual",

@@ -27,6 +27,8 @@ import {
   deliveryProgress,
   detectArticleLang,
   domainCalendarOf,
+  type EditionTarget,
+  editionProgress,
   eventCredits,
   eventHeldUnit,
   type FileMaterial,
@@ -39,6 +41,7 @@ import {
   isCitySelfCredit,
   isCreatorDid,
   isRecapBold,
+  isRecapReceipt,
   type Manuscript,
   type ManuscriptPara,
   Materials,
@@ -57,6 +60,7 @@ import {
   recapArticles,
   recapBlockId,
   recapBoldHtml,
+  recapDelivery,
   recapLinks,
   recapSource,
   recapSpeakerCredits,
@@ -65,6 +69,7 @@ import {
   s,
   translationLang,
   v02FromHeld,
+  validEditions,
   withInteraction,
 } from "@pol/app-kit";
 import { blobRef, utf8 } from "@pol/zu";
@@ -189,14 +194,21 @@ export const adoptArchiveDeliverableArgs = s.object({
   agent: s.optional(s.doc(AgentList, "Drafting agent attribution records")),
 });
 
-export const adoptedArchiveDeliverable = s.object({
+const adoptedKeys = {
   keys: s.array(s.text(200), 80),
   standalone: s.boolean(),
-  delivery: s.optional(articleDelivery),
-  lang: s.optional(s.text(35)),
-  href: s.optional(s.text(512)),
+};
+const adoption = s.object({
+  ...adoptedKeys,
+  delivery: s.optional(recapDelivery),
   pending: s.optional(s.boolean()),
 });
+
+export const adoptedArchiveDeliverable = {
+  ...adoption,
+  is: (value: unknown): value is Infer<typeof adoption> =>
+    adoption.is(value) && (Object.keys(value).every((key) => Object.hasOwn(adoptedKeys, key)) || isRecapReceipt(value)),
+};
 
 export type AdoptArchiveDeliverableInput = Infer<typeof adoptArchiveDeliverableArgs>;
 export type AdoptArchiveDeliverableResult = Infer<typeof adoptedArchiveDeliverable>;
@@ -1549,7 +1561,7 @@ function standalonePostArticleBundleOf(deliverable: ArchiveDeliverableInput): St
   if (!original || original.edition === "manuscript" || original.verbatim === true) return undefined;
   if (!Array.isArray(original.editions)) {
     const single = standalonePostArticleOf(deliverable);
-    if (!single) return undefined;
+    if (!single || (single.workKind === "recap" && original.editions !== undefined)) return undefined;
     return {
       workKind: single.workKind,
       ...(single.work ? { work: single.work } : {}),
@@ -1791,7 +1803,7 @@ async function buildStandalonePostArticleTargets(opts: {
   readonly sharedEvents?: Source<unknown> | Readonly<Record<string, Source<unknown>>> | undefined;
   readonly me: string;
   readonly prefix: string;
-}): Promise<PreparedTarget[] | undefined> {
+}): Promise<{ workId: string; targets: PreparedTarget[] } | undefined> {
   const { bundle, deliverable, store, city, files, sharedEvents, me, prefix } = opts;
   const firstSpec = bundle.editions[0];
   if (!firstSpec) return undefined;
@@ -1844,7 +1856,10 @@ async function buildStandalonePostArticleTargets(opts: {
         size: stored.size,
         blob: stored.blob,
       };
-      return [{ ...prepareTarget(DeckArticles, body, articleKey), recap: { body, manuscript } }, ...figureTargets];
+      return {
+        workId: work,
+        targets: [{ ...prepareTarget(DeckArticles, body, articleKey), recap: { body, manuscript } }, ...figureTargets],
+      };
     }
   }
 
@@ -2011,7 +2026,30 @@ async function buildStandalonePostArticleTargets(opts: {
     articleTargets.push(isRecap ? { ...article, recap: { body, manuscript: cleaned } } : article);
   }
 
-  return [...articleTargets, ...imageTargets];
+  return { workId, targets: [...articleTargets, ...imageTargets] };
+}
+
+function recapEditionTargets(
+  bundle: StandalonePostArticleBundle,
+  workId: string,
+  targets: readonly PreparedTarget[],
+): EditionTarget[] | undefined {
+  const articles = targets.filter((target) => target.type === DeckArticles.type);
+  if (articles.length !== bundle.editions.length) return;
+  const code = recapBlockId(`work:${workId}`).slice(0, 10);
+  const editions: EditionTarget[] = [];
+  for (const [index, target] of articles.entries()) {
+    if (!target.recap) return;
+    const { body, manuscript } = target.recap;
+    if (body.kind !== "recap" || body.work !== workId || body.lang !== bundle.editions[index]?.lang) return;
+    editions.push({
+      lang: body.lang,
+      href: `/archive/b/${code}?article=${body.lang}`,
+      body: body.file,
+      images: articleImages(manuscript, body.cover?.cid),
+    });
+  }
+  return validEditions(editions) ? editions : undefined;
 }
 
 function parsePluginActionsText(deliverable: ArchiveDeliverableInput, parsed: Record<string, unknown>): string {
@@ -2247,28 +2285,36 @@ export async function adoptArchiveDeliverable(
   }
 
   const contribution: AgentContribution = args.agent?.[0] ?? { name: "Demos", roleName: "Drafting" };
-  const targets: PreparedTarget[] | undefined = publication
-    ? await buildPublicationArticleTargets({
-        publication,
-        figures,
-        city: cityView,
-        files: ctx.files,
-        me,
-        prefix,
-      })
-    : standaloneBundle
-      ? await buildStandalonePostArticleTargets({
-          bundle: standaloneBundle,
-          contribution,
-          deliverable,
-          store: ctx.store,
-          city: cityView,
-          files: ctx.files,
-          sharedEvents: ctx["domain.events"],
-          me,
-          prefix,
-        })
-      : originalTargets;
+  let targets: PreparedTarget[] | undefined = originalTargets;
+  let editions: EditionTarget[] | undefined;
+  if (publication) {
+    targets = await buildPublicationArticleTargets({
+      publication,
+      figures,
+      city: cityView,
+      files: ctx.files,
+      me,
+      prefix,
+    });
+  } else if (standaloneBundle) {
+    const prepared = await buildStandalonePostArticleTargets({
+      bundle: standaloneBundle,
+      contribution,
+      deliverable,
+      store: ctx.store,
+      city: cityView,
+      files: ctx.files,
+      sharedEvents: ctx["domain.events"],
+      me,
+      prefix,
+    });
+    if (!prepared) return invalidPublicationOutcome();
+    targets = prepared.targets;
+    if (standaloneBundle.workKind === "recap") {
+      editions = recapEditionTargets(standaloneBundle, prepared.workId, targets);
+      if (!editions) return invalidPublicationOutcome();
+    }
+  }
 
   if (!targets || !targets.length || targets.some((r) => !r.valid)) return invalidPublicationOutcome();
   if (args.priorKeys && args.priorKeys.length !== targets.length) return writeConflictOutcome();
@@ -2300,13 +2346,9 @@ export async function adoptArchiveDeliverable(
     keys.push(recordKey);
   }
 
-  const recap = targets[0]?.recap;
-  if (recap) {
-    const { body, manuscript } = recap;
-    const { lang } = body;
-    const code = recapBlockId(`work:${body.work}`).slice(0, 10);
-    const delivery = await deliveryProgress(ctx.files, body.file, articleImages(manuscript, body.cover?.cid), true);
-    return { ok: true, data: { keys, standalone: true, href: `/archive/b/${code}?article=${lang}`, lang, pending: true, delivery } };
+  if (editions) {
+    const { progress } = await editionProgress(ctx.files, editions, true);
+    return { ok: true, data: { keys, standalone: true, pending: true, delivery: { ...progress, editions } } };
   }
   return { ok: true, data: { keys, standalone: Boolean(publication || standaloneBundle) } };
 }

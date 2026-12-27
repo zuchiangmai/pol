@@ -1,13 +1,16 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CommandProgressEvent } from "@pol/app-kit";
+import { PassThrough } from "node:stream";
+import { type CommandProgressEvent, recapBlockId } from "@pol/app-kit";
 import type { Layer } from "@pol/boot";
+import { createApprovalToken } from "@pol/command/resume";
 import type { CommandSpec } from "@pol/contract/outcome";
 import { createHandler, DiffSets, Storage, staticKeys } from "@pol/host";
-import { bodyCid, decode, encode, fromHex, ROLE_TYPE, recordCid, secretKeySigner, signRecord } from "@pol/zu";
+import { bodyCid, Cid, decode, encode, fromHex, isValueMap, ROLE_TYPE, recordCid, secretKeySigner, signRecord } from "@pol/zu";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { type CliIo, runCommandCli } from "../src/command.ts";
+import { type CliIo, runCommandCli, runResumeCli } from "../src/command.ts";
+import { runMcpCli } from "../src/mcp.ts";
 import { type CommandRuntime, startCommandRuntime } from "../src/runtime.ts";
 
 const tempDirs: string[] = [];
@@ -527,3 +530,358 @@ describe("CLI online sync barrier, streaming progress, cross-process catch-up, a
     expect(listJson.data?.notes?.[0]?.text).toBe("Retry after sign-in");
   }, 15_000);
 });
+
+const recapPage = (lang: string, body: string, images: readonly string[]) =>
+  new Response(
+    `<article data-archive-body="${body}" lang="${lang}">${images.map((cid) => `<img src="/.well-known/rasl/${cid}">`).join("")}</article>`,
+    { headers: { "content-type": "text/html" } },
+  );
+
+const pageFaults = ["only English", "old Thai", "old English", "language", "missing", "order", "wrong image", "409", "redirect", "timeout"];
+
+function respondToEdition(problem: string, lang: string, body: string, images: readonly string[]) {
+  if (problem === "only English" && lang !== "en") return new Response(null, { status: 404 });
+  if (problem === "old English" && lang === "en") return recapPage(lang, "previous", images);
+
+  if (lang === "th") {
+    if (problem === "old Thai") return recapPage(lang, "previous", images);
+    if (problem === "language") return recapPage("en", body, images);
+    if (problem === "missing") return recapPage(lang, body, images.slice(0, -1));
+    if (problem === "order") return recapPage(lang, body, [...images].reverse());
+    if (problem === "wrong image") return recapPage(lang, body, [...images.slice(0, -1), "wrong"]);
+    if (problem === "409") return new Response(null, { status: 409 });
+    if (problem === "redirect") return new Response(null, { status: 302, headers: { location: "https://other.invalid/archive/b/field" } });
+  }
+  return recapPage(lang, body, images);
+}
+
+test("Recap settlement checks the whole batch once and never carries a matching edition into another round", async () => {
+  const edition = (lang: string, images: string[]) => ({ lang, href: `/archive/b/field?article=${lang}`, body: `body-${lang}`, images });
+  const en = edition("en", ["cover", "slide"]);
+  const zh = edition("zh-Hans", ["cover", "slide"]);
+  const th = edition("th", ["cover", "slide", "room", "slide"]);
+  const editions = [en, zh, th];
+  const ids = [en.body, "cover", "slide", zh.body, th.body, "room"];
+  const delivery = { state: "uploading", editions, total: 6, waiting: ids, failed: [] };
+  const keys = ["field:en", "field:zh-Hans", "field:th", "field-fig-1", "field-fig-2", "field-fig-3"];
+  const data = { keys, standalone: true, pending: true, delivery };
+  const pages: string[] = [];
+  const controller = new AbortController();
+  let problem = "";
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const req = new Request(input, init);
+    const url = new URL(req.url);
+    if (url.pathname === "/.well-known/pol-city") return Response.json({ did: CITY_DID, name: "Test City" });
+    if (!url.pathname.startsWith("/archive/")) return new Response(null, { status: 404 });
+    pages.push(req.url);
+    const target = editions.find((item) => item.href === url.pathname + url.search);
+    if (!target || req.credentials !== "omit" || req.cache !== "no-store" || req.redirect !== "manual")
+      return new Response(null, { status: 400 });
+    if (problem === "cancel" && target.lang === "en") controller.abort();
+    if (problem === "timeout" && target.lang === "th") {
+      await new Promise<void>((resolve) => req.signal.addEventListener("abort", () => resolve(), { once: true }));
+    }
+    return respondToEdition(problem, target.lang, target.body, target.images);
+  });
+  const runtime = await startCommandRuntime({
+    profile: "cli",
+    dir: makeTempDir("pol-editions-"),
+    city: TEST_ORIGIN,
+    patches: [linkLayer(TEST_ORIGIN, CITY_DID)],
+    syncTimeoutMs: 250,
+  });
+  cleanups.push(() => runtime.dispose({ flush: false }));
+  const { commands, files, link } = runtime.app.ctx;
+  const fetchPage = vi.spyOn(link, "fetch");
+  let flushed = true;
+  let offline = false;
+  const flush = vi.spyOn(commands, "flushOutbox").mockImplementation(async () => ({ flushed, offline, pending: flushed ? 0 : 1 }));
+  const states = new Map<string, "pending" | "sent" | "absent" | "refused">([["unrelated", "refused"]]);
+  const state = vi.spyOn(files, "state").mockImplementation(async (cid) => {
+    if (problem === "unknown" && cid === th.body) throw new Error("File state unavailable");
+    return states.get(cid) ?? "sent";
+  });
+  const settle = async (fault: string, count: number, signal?: AbortSignal) => {
+    problem = fault;
+    pages.length = 0;
+    fetchPage.mockClear();
+    state.mockClear();
+    flush.mockClear();
+    const out = await commands.settlePublication({ ok: true, data }, signal);
+    expect(flush, fault).toHaveBeenCalledTimes(1);
+    expect(state.mock.calls.flat(), fault).toEqual(ids);
+    expect(pages, fault).toEqual(editions.slice(0, count).map((item) => TEST_ORIGIN + item.href));
+    if (count) {
+      const budgets = fetchPage.mock.calls.filter(([path]) => String(path).includes("/archive/")).map(([, init]) => init?.signal);
+      expect(budgets[0]).toBeDefined();
+      expect(new Set(budgets).size).toBe(1);
+    }
+    return out;
+  };
+  const expected = (state: string, waiting: string[] = [], failed: string[] = []) => ({
+    ok: true,
+    data: { ...data, pending: state !== "verified", delivery: { ...delivery, state, waiting, failed } },
+  });
+  for (const fault of pageFaults) {
+    expect(await settle(fault, 3), fault).toEqual(expected("verifying"));
+  }
+  states.set(zh.body, "refused");
+  expect(await settle("Chinese refused", 0)).toEqual(expected("failed", [], [zh.body]));
+  states.set("room", "pending");
+  expect(await settle("refusal", 0)).toEqual(expected("failed", ["room"], [zh.body]));
+  states.clear();
+  expect(await settle("unknown", 0)).toEqual(expected("uploading", [th.body]));
+  for (const cid of ids) {
+    states.set(cid, "pending");
+    expect(await settle(cid, 0)).toEqual(expected("uploading", [cid]));
+    states.clear();
+  }
+  flush.mockRejectedValueOnce(new Error("Sync unavailable"));
+  expect(await settle("sync error", 0)).toEqual(expected("saved"));
+  flushed = false;
+  expect(await settle("records pending", 0)).toEqual(expected("saved"));
+  flushed = true;
+  offline = true;
+  expect(await settle("offline", 0)).toEqual(expected("saved"));
+  offline = false;
+  states.set("room", "absent");
+  expect(await settle("available on host", 3)).toEqual(expected("verified"));
+  states.clear();
+  expect(await settle("all sent", 3)).toEqual(expected("verified"));
+  expect(await settle("cancel", 1, controller.signal)).toEqual(expected("verifying"));
+  expect(data.delivery.waiting).toEqual(ids);
+
+  const single = { body: en.body, images: en.images, waiting: [], failed: [], state: "verifying", total: 3 };
+  const legacy = { ...data, delivery: single, href: en.href, lang: en.lang };
+  const { keys: _, ...noKeys } = data;
+  const { pending: _pending, ...noPending } = data;
+  const { standalone: _standalone, ...noStandalone } = data;
+  const invalid = [
+    legacy,
+    { ...data, standalone: false },
+    { ...data, delivery: { ...delivery, waiting: ["unrelated"] } },
+    { ...data, delivery: { ...delivery, failed: [zh.body] } },
+    { ...data, delivery: { ...delivery, editions: undefined } },
+    noKeys,
+    noPending,
+    noStandalone,
+    { ...data, href: en.href },
+    { ...data, lang: en.lang },
+    { ...data, body: en.body },
+    { ...data, delivery: { ...delivery, href: en.href } },
+    { ...legacy, editions },
+    { ...data, delivery: undefined },
+    { ...data, keys: [] },
+    { ...legacy, delivery: { ...delivery, ...single } },
+    { ...data, delivery: { ...delivery, body: en.body } },
+    { ...data, delivery: { ...delivery, images: en.images } },
+    { ...data, delivery: { ...delivery, total: 4 } },
+    ...[
+      [],
+      [en, zh],
+      [en, en, th],
+      [en, zh, { ...zh, lang: "zh", href: "/archive/b/field?article=zh" }],
+      [en, zh, { ...th, href: "/archive/b/other?article=th" }],
+      [en, zh, { ...th, href: en.href }],
+      [en, zh, { ...th, images: undefined }],
+      [en, zh, { ...th, body: "" }],
+      Array(21).fill(en),
+    ].map((editions) => ({ ...data, delivery: { ...delivery, editions } })),
+  ];
+  pages.length = 0;
+  flush.mockClear();
+  state.mockClear();
+  for (const broken of invalid) {
+    const out = await commands.settlePublication({ ok: true, data: broken });
+    expect(out.ok).toBe(false);
+  }
+  expect(pages).toEqual([]);
+  expect(flush).not.toHaveBeenCalled();
+  expect(state).not.toHaveBeenCalled();
+  const article = { ok: true as const, data: { keys, standalone: true } };
+  expect(await commands.settlePublication(article)).toBe(article);
+  const feed = { ok: true as const, data: { lang: "en", editions } };
+  expect(await commands.settlePublication(feed)).toBe(feed);
+}, 30_000);
+
+test("CLI write, CLI resume and MCP confirm the actual adopted Recap pages without writing the same records twice", async () => {
+  const dir = makeTempDir("pol-recap-device-");
+  const storage = new Storage(makeTempDir("pol-recap-city-"));
+  cleanups.push(async () => storage.close());
+  const keyMap: Record<string, string[]> = { [CITY_DID]: [CITY_SIGNER.pub] };
+  const handler = createHandler({ storage, keys: staticKeys(keyMap), diffSets: new DiffSets(storage, 1_000_000) });
+  const pages: string[] = [];
+  let problem = "old Thai";
+  let cancel: () => void;
+  const work = "recap-longevity-day";
+  const code = recapBlockId(`work:${work}`).slice(0, 10);
+  const href = (lang: string) => `/archive/b/${code}?article=${lang}`;
+  const langs = ["en", "zh-Hans", "th"];
+  const blobs: { path: string; cid: string; mime: string; size: number }[] = [];
+  let did = "";
+  const uploads = new Map<string, () => void>();
+  const referenced = (cid: string) => storage.existing(did)?.referring(Cid.parse(cid)).length;
+  const bodyOf = (lang: string) => {
+    const cid = storage.existing(did)?.current("arc/article", `${work}:${lang}`)?.header.body;
+    const bytes = cid && storage.block(cid);
+    const article = bytes && decode(bytes);
+    if (!isValueMap(article) || article.lang !== lang || typeof article.file !== "string") throw new Error(`No ${lang} article in host`);
+    return article.file;
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const req = input instanceof Request ? input : new Request(input, init);
+    const url = new URL(req.url);
+    if (url.origin !== TEST_ORIGIN) throw new Error("Unexpected city");
+    if (url.pathname === "/.well-known/pol-city") return Response.json({ did: CITY_DID, name: "Test City" });
+    if (url.pathname === "/.well-known/zu-live") return new Response(null, { status: 404 });
+    if (req.method === "PUT" && url.pathname.startsWith("/.well-known/zu-blob/")) {
+      const cid = url.pathname.slice("/.well-known/zu-blob/".length);
+      if (!referenced(cid)) await new Promise<void>((resolve) => uploads.set(cid, resolve));
+    }
+    if (req.method === "POST" && url.pathname === "/.well-known/zu-recs") {
+      const response = await handler(req);
+      for (const [cid, resume] of uploads) {
+        if (referenced(cid)) {
+          uploads.delete(cid);
+          resume();
+        }
+      }
+      return response;
+    }
+    if (!url.pathname.startsWith("/archive/")) return handler(req);
+    pages.push(url.pathname + url.search);
+    const lang = url.searchParams.get("article") ?? "";
+    if (problem === "timeout" && lang === "th") throw new DOMException("Page timed out", "TimeoutError");
+    if (problem === "cancel" && lang === "en") cancel();
+    return respondToEdition(problem, lang, bodyOf(lang), blobs.map((b) => b.cid).slice(0, lang === "ja" ? 2 : 3));
+  });
+  const seed = await startCommandRuntime({ profile: "cli", dir, local: true, city: CITY_DID });
+  try {
+    const create = await requireCommand(seed, "identity", "create");
+    expect(await create.run({ submitPlc: false }, seed.dispatchEnv("identity"))).toMatchObject({ ok: true });
+    const ctx = seed.app.ctx;
+    did = ctx.keys.did() ?? "";
+    const pub = ctx.keys.pub();
+    if (!did || !pub) throw new Error("Missing local test identity");
+    keyMap[did] = [pub];
+    const source = ctx.intercept("files", { write: ["image/png"] });
+    for (const png of [
+      "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8DAwAAABQAB/6P8sQAAAABJRU5ErkJggg==",
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAACCAIAAAD91JpzAAAADUlEQVR4nGNgYGD4DwAAggEA/8b6XwAAAABJRU5ErkJggg==",
+      "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAADklEQVR4nGP4z8BQDwAEgAF/QualzQAAAABJRU5ErkJggg==",
+    ]) {
+      const image = await source.files.put(Uint8Array.from(Buffer.from(png, "base64")), "image/png");
+      blobs.push({ cid: image.cid, path: `image-${blobs.length}.png`, mime: image.type, size: image.size });
+    }
+  } finally {
+    await seed.dispose({ flush: false });
+  }
+  const edition = (lang: string) => ({
+    lang,
+    title: `Longevity Day (${lang})`,
+    blocks: [
+      { kind: "paragraph", text: "Resistance training and metabolic reserve." },
+      ...blobs.slice(0, lang === "ja" ? 2 : 3).map((b, i) => ({ kind: "image", cid: b.cid, cover: i === 0 })),
+    ],
+  });
+  const request = (japanese = false) => ({
+    prefix: "demos-77777777777777777777777777777777",
+    deliverable: {
+      id: "longevity-day",
+      kind: "post_article",
+      title: "Longevity Day",
+      summary: "Recap",
+      blobs,
+      body: JSON.stringify({ workKind: "recap", work, ...(japanese ? edition("ja") : { editions: ["en", "zh", "th"].map(edition) }) }),
+    },
+  });
+  const device = ["--dir", dir, "--city", TEST_ORIGIN, "--no-local"];
+  const execute = async (mode: "write" | "resume" | "mcp" | "local" | "local MCP", args: Record<string, unknown>): Promise<unknown> => {
+    pages.length = 0;
+    const flags = mode === "local" || mode === "local MCP" ? ["--dir", dir, "--city", CITY_DID, "--local"] : device;
+    if (mode === "mcp" || mode === "local MCP") {
+      const input = JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "archive.adoptDeliverable", arguments: args },
+      });
+      const stdout = new PassThrough();
+      const stderr = new PassThrough();
+      const stdin = new PassThrough();
+      stdin.write(`${input}\n`);
+      cancel = () => stdin.end(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } })}\n`);
+      if (problem !== "cancel") stdin.end();
+      const status = await runMcpCli(flags, { stdin, stdout, stderr });
+      expect(status, stderr.read()?.toString()).toBe(0);
+      const reply = stdout.read();
+      return reply && JSON.parse(reply.toString()).result.structuredContent;
+    }
+    const captured = captureIo();
+    const controller = new AbortController();
+    cancel = () => controller.abort();
+    const options = { signal: controller.signal };
+    const status =
+      mode === "resume"
+        ? await runResumeCli(
+            [
+              createApprovalToken(dir, { app: "archive", command: "adoptDeliverable", args, city: TEST_ORIGIN, local: false }).token,
+              ...flags,
+              "--json",
+            ],
+            captured.io,
+            options,
+          )
+        : await runCommandCli(["archive", "adoptDeliverable", "--input", JSON.stringify(args), ...flags, "--json"], captured.io, options);
+    expect(status, captured.stdout.join("") + captured.stderr.join("")).toBe(0);
+    return JSON.parse(captured.stdout.join(""));
+  };
+  const expected = (languages: string[], verified: boolean) => {
+    const images = blobs.slice(0, languages.includes("ja") ? 2 : 3).map((b) => b.cid);
+    const keys = [...languages.map((lang) => `${work}:${lang}`), ...images.map((_, i) => `${work}-fig-${i + 1}`)];
+    const editions = languages.map((lang) => ({ lang, href: href(lang), body: bodyOf(lang), images }));
+    return {
+      ok: true,
+      data: {
+        keys,
+        standalone: true,
+        pending: !verified,
+        delivery: {
+          state: verified ? "verified" : "verifying",
+          editions,
+          total: languages.length + images.length,
+          waiting: [],
+          failed: [],
+        },
+      },
+    };
+  };
+  const initial = await execute("write", request());
+  expect(pages, JSON.stringify(initial)).toEqual(langs.map(href));
+  expect(initial).toEqual(expected(langs, false));
+  const recovery = { ...request(), recovering: true, priorKeys: expected(langs, false).data.keys };
+  for (const mode of ["resume", "mcp", "write"] as const) {
+    for (const fault of pageFaults) {
+      problem = fault;
+      expect(await execute(mode, recovery), `${mode} ${fault}`).toEqual(expected(langs, false));
+      expect(pages).toEqual(langs.map(href));
+    }
+    problem = "cancel";
+    expect(await execute(mode, recovery)).toEqual(mode === "mcp" ? null : expected(langs, false));
+    expect(pages).toEqual([href("en")]);
+    problem = "";
+    expect(await execute(mode, recovery)).toEqual(expected(langs, true));
+    expect(pages).toEqual(langs.map(href));
+  }
+  for (const mode of ["local", "local MCP"] as const) {
+    expect(await execute(mode, recovery)).toMatchObject({ ok: true, data: { pending: true } });
+    expect(pages).toEqual([]);
+  }
+  const ja = await execute("mcp", request(true));
+  expect(ja).toEqual(expected(["ja"], true));
+  expect(pages).toEqual([href("ja")]);
+  const person = storage.existing(did);
+  const paths = person?.paths().filter(({ type }) => type === "arc/file" || type === "arc/article") ?? [];
+  expect(paths).toHaveLength(7);
+  for (const { type, key } of paths) expect(person?.atPath(type, key)).toHaveLength(1);
+}, 60_000);

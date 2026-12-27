@@ -13,7 +13,15 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { articleReceipt, type CommandProgressEvent, type CommandRunContext, deliveryProgress, verifyArticleReceipt } from "@pol/app-kit";
+import {
+  articleReceipt,
+  articleTarget,
+  type CommandProgressEvent,
+  type CommandRunContext,
+  editionProgress,
+  isRecapReceipt,
+  verifyEditions,
+} from "@pol/app-kit";
 import type { AppStatus, AppsService } from "@pol/apps";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
@@ -1225,37 +1233,54 @@ export class CommandService extends Service {
   }
 
   async settlePublication(outcome: ActionOutcome<unknown>, signal?: AbortSignal): Promise<ActionOutcome<unknown>> {
-    if (!outcome.ok || !articleReceipt.is(outcome.data)) return outcome;
-    const receipt = outcome.data;
-    const saved = { ...receipt.delivery, state: "saved" as const };
+    if (!outcome.ok || !isPlainRecord(outcome.data)) return outcome;
+    const data = outcome.data;
+    const batch = isRecapReceipt(data);
+    const hasEditions = isPlainRecord(data.delivery) && "editions" in data.delivery;
+    const adoption = "keys" in data || "standalone" in data;
+    const hasPublication = "delivery" in data || "pending" in data || "href" in data || "lang" in data;
+    if (!batch && (hasEditions || (adoption && hasPublication) || ("editions" in data && "delivery" in data))) {
+      return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Invalid Recap delivery receipt." } };
+    }
+    if (!batch && !articleReceipt.is(data)) return outcome;
+    const targets = batch ? data.delivery.editions : [articleTarget(data)];
+    const saved = { ...data.delivery, state: data.delivery.failed.length ? "failed" : "saved" };
     const origin = this.remoteOrigin;
     const link = this.ctx.get("link", false);
     const sync = this.ctx.get("sync", false);
     const files = this.ctx.get("files", false);
     if (this.local || !origin || !this.cityDid || link?.origin !== origin || sync?.link.origin !== origin || !files) {
-      return { ok: true, data: { ...receipt, pending: true, delivery: saved } };
+      return { ok: true, data: { ...data, pending: true, delivery: saved } };
     }
     const result = await this.flushOutbox({ ...(signal ? { signal } : {}) }).catch(() => undefined);
-    const progress = await deliveryProgress(files, saved.body, saved.images, !result?.flushed).catch(() => saved);
-    const verified = await verifyArticleReceipt(receipt, async (path) => {
-      const timeout = AbortSignal.timeout(this.config.syncTimeoutMs);
-      const options: RequestInit = {
-        cache: "no-store",
-        credentials: "omit",
-        redirect: "manual",
-        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-      };
-      let response = await link.fetch(origin + path, options);
-      if (response.status === 301 || response.status === 302) {
-        const dest = response.headers.get("location");
+    const { progress, canVerify } = await editionProgress(files, targets, !result?.flushed || result.offline);
+    const delivery = { ...data.delivery, ...progress };
+    if (!canVerify) return { ok: true, data: { ...data, pending: true, delivery } };
+    const timeout = AbortSignal.timeout(this.config.syncTimeoutMs);
+    const budget = signal ? AbortSignal.any([timeout, signal]) : timeout;
+    const options: RequestInit = {
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "manual",
+      signal: budget,
+    };
+    const verified = await verifyEditions(
+      targets,
+      async (path) => {
+        let response = await link.fetch(origin + path, options);
+        if (response.status === 301 || response.status === 302) {
+          const dest = response.headers.get("location");
+          await response.body?.cancel();
+          if (budget.aborted || !dest || !/^\/archive\/b\/[\w-]+(?:\?article=[\w-]+)?$/.test(dest)) return;
+          response = await link.fetch(origin + dest, options);
+        }
+        if (response.status === 200 && response.headers.get("content-type")?.startsWith("text/html")) return response.text();
         await response.body?.cancel();
-        if (!dest || !/^\/archive\/b\/[\w-]+(?:\?article=[\w-]+)?$/.test(dest)) return;
-        response = await link.fetch(origin + dest, options);
-      }
-      if (response.status === 200 && response.headers.get("content-type")?.startsWith("text/html")) return response.text();
-      await response.body?.cancel();
-    });
-    return { ok: true, data: { ...receipt, pending: !verified, delivery: verified ?? progress } };
+      },
+      budget,
+    );
+    if (!verified) return { ok: true, data: { ...data, pending: true, delivery } };
+    return { ok: true, data: { ...data, pending: false, delivery: { ...delivery, state: "verified", waiting: [], failed: [] } } };
   }
 
   async schemas(): Promise<readonly AppSchemaEntry[]> {
