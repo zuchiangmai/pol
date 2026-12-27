@@ -14,7 +14,7 @@ export interface Grain {
   seat: number;
 }
 
-export const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
+const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
 export const clamp = (v: number, low = 0, high = 1): number => Math.min(high, Math.max(low, v));
 export const ease = (v: number): number => {
   const k = clamp(v);
@@ -55,8 +55,6 @@ export function gridOf(slots: readonly Slot[], most = MOST): Spot[] {
   }
   return out;
 }
-
-export const swell = ({ x, y }: Spot, s: number): number => 0.5 + 0.5 * Math.sin(x * 0.045 - s * 2.6 + y * 0.05);
 
 const HOLD = 2.3;
 

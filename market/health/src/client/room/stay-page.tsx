@@ -330,7 +330,7 @@ export function StayBody({
         return <SideAsk setFirst={(s) => setFirst(s, true)} />;
       case "loading":
         return view.failed || !hadNight ? null : greeting === "morning" || greeting === null ? (
-          <Placeholder night>
+          <Placeholder>
             <BoneNight h={410} />
             <BoneCard h={154} />
             <BoneRows n={3} h={57} />
@@ -339,7 +339,7 @@ export function StayBody({
             <BoneFolds n={1} />
           </Placeholder>
         ) : (
-          <Placeholder night>
+          <Placeholder>
             <BoneFolds n={1} />
           </Placeholder>
         );
@@ -356,7 +356,7 @@ export function StayBody({
             zone={zone}
             empty={
               brief && arriving ? (
-                <Placeholder night title={t("Loading this room’s data…")}>
+                <Placeholder title={t("Loading this room’s data…")}>
                   <Bar w="56%" h={37} />
                   <Bar w="78%" />
                   <Bar w="30%" />
@@ -400,7 +400,7 @@ export function StayBody({
             )}
           </Fold>
         ) : arriving ? (
-          <Placeholder night>
+          <Placeholder>
             <BoneFolds n={1} />
           </Placeholder>
         ) : null;
@@ -492,7 +492,7 @@ export function StayPage({
   if (!room.loaded)
     return (
       <Page title={null} back={back}>
-        <Placeholder night>
+        <Placeholder>
           <Bar w="54%" h={44} />
           <BoneCard h={330}>
             <BoneAir />

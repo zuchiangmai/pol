@@ -1,12 +1,9 @@
-import { domain } from "@pol/locale/words";
 import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import { useCalm } from "../still.ts";
 import type { Slot } from "./motion.ts";
-import { both, digits, gather, type Leaving, night as nightScene, ripple } from "./scenes.ts";
+import { gather, type Leaving, night } from "./scenes.ts";
 import type { Shape } from "./shapes.ts";
 import { type Ink, mount, type Scene, waited } from "./stage.ts";
-
-const t = domain("health");
 
 const FLY_MS = 600;
 const SHOWN_MS = 300;
@@ -22,32 +19,23 @@ const ONES: readonly Shape[] = ["drop", "heart", "moon"];
 const within = (s: Slot, card: Slot): boolean =>
   s.y >= card.y && s.y + s.h <= card.y + card.h + 1 && s.x >= card.x && s.x < card.x + card.w;
 
-function slotsIn(box: HTMLElement): { slots: Slot[]; hero: Slot | null; spot: Slot | null } {
+function figureIn(box: HTMLElement, shapes: readonly Shape[]): Leaving | null {
   const at = box.getBoundingClientRect();
   const slotOf = (el: Element): Slot => {
     const r = el.getBoundingClientRect();
     return { x: r.left - at.left, y: r.top - at.top, w: r.width, h: r.height };
   };
-  const slots: Slot[] = [];
-  let hero: Slot | null = null;
-  let spot: Slot | null = null;
+  const marked = box.querySelector("i[data-spot]");
+  const place = marked ? slotOf(marked) : [...box.querySelectorAll(CARD)].map(slotOf).find((s) => s.h >= ROOMY);
+  if (!place?.w || !place.h) return null;
+  const seats: Slot[] = [];
   for (const el of box.querySelectorAll("i")) {
     const slot = slotOf(el);
-    if (!slot.w || !slot.h) continue;
-    if (el.classList.contains("h-bone-night")) hero = slot;
-    else if (el.hasAttribute("data-spot")) spot = slot;
-    else slots.push(slot);
+    const under = within(slot, place);
+    el.toggleAttribute("data-under", under);
+    if (under && el !== marked && slot.w && slot.h) seats.push(slot);
   }
-  spot ??= [...box.querySelectorAll(CARD)].map(slotOf).find((s) => s.h >= ROOMY) ?? null;
-  return { slots, hero, spot };
-}
-
-function sceneFor(box: HTMLElement, shapes: readonly Shape[], night: boolean): Leaving {
-  const { slots, hero, spot } = slotsIn(box);
-  if (night) return nightScene(hero, slots);
-  if (!shapes.length || !spot) return ripple(slots);
-  const card = spot;
-  return both(gather(shapes, card, slots), ripple(slots.filter((s) => !within(s, card))));
+  return gather(shapes, place, seats);
 }
 
 const STILL_WAITING = ":scope > :is(.h-bones, .h-rw, .h-bones-b)";
@@ -88,7 +76,7 @@ function flyOut(root: HTMLElement, canvas: HTMLCanvasElement, at: Slot, draw: Re
 
 function useScene(
   ref: RefObject<HTMLCanvasElement | null>,
-  sceneOf: (box: HTMLElement, w: number, h: number) => Scene | Leaving,
+  sceneOf: (box: HTMLElement, w: number, h: number) => Scene | Leaving | null,
   look = "",
 ) {
   const calm = useCalm();
@@ -111,6 +99,7 @@ function useScene(
       const h = box.clientHeight;
       if (!w || !h || (w === at.w && h === at.h)) return;
       const drawn = latest.current(box, w, h);
+      if (!drawn) return;
       scene = drawn;
       at = { x: 0, y: 0, w, h };
       on.fit(w, h, {
@@ -136,27 +125,28 @@ function useScene(
   }, [ref, calm, look]);
 }
 
+function Figure({ shapes }: { shapes: readonly Shape[] }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useScene(ref, (box) => figureIn(box, shapes), shapes.join(" "));
+  // biome-ignore lint/a11y/noAriaHiddenOnFocusable: a canvas is not focusable
+  return <canvas ref={ref} className="h-dots" aria-hidden="true" />;
+}
+
 export function Bones({
   shape,
-  night = false,
   inline = false,
   spoken = false,
   children,
 }: {
   shape?: Shape | readonly Shape[] | undefined;
-  night?: boolean | undefined;
   inline?: boolean;
   spoken?: boolean;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const shapes = shape === undefined ? [] : typeof shape === "string" ? [shape] : shape;
-  useScene(ref, (box) => sceneFor(box, shapes, night), `${shapes.join(" ")} ${night}`);
   const Box = inline ? "span" : "div";
   return (
     <Box className="h-bones-b" aria-hidden={spoken ? undefined : "true"}>
-      {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a canvas is not focusable */}
-      <canvas ref={ref} className="h-dots" data-night={night ? "" : undefined} aria-hidden="true" />
+      {shape ? <Figure shapes={typeof shape === "string" ? [shape] : shape} /> : null}
       {children}
     </Box>
   );
@@ -172,24 +162,18 @@ export function DotMark() {
   );
 }
 
-export function ValueWait() {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useScene(ref, digits);
-  return (
-    <span className="h-dot-value">
-      {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a canvas is not focusable */}
-      <canvas ref={ref} className="h-dots" aria-hidden="true" />
-      <span className="visually-hidden">{t("Loading…")}</span>
-    </span>
-  );
-}
-
 export function BoneNight({ h }: { h: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useScene(ref, (_, w, tall) => night(w, tall));
   useLayoutEffect(() => {
     skies++;
     return () => {
       skies--;
     };
   }, []);
-  return <i className="h-bone-night" style={{ blockSize: h }} />;
+  return (
+    <div className="h-bone-night" style={{ blockSize: h }}>
+      <canvas ref={ref} className="h-dots" />
+    </div>
+  );
 }

@@ -1,19 +1,4 @@
-import {
-  clamp,
-  ease,
-  flyAt,
-  type Grain,
-  gatherAt,
-  grainsOf,
-  gridOf,
-  LEVELS,
-  mix,
-  nightLevel,
-  type Slot,
-  type Spot,
-  swell,
-  TRACK,
-} from "./motion.ts";
+import { clamp, ease, flyAt, type Grain, gatherAt, grainsOf, gridOf, LEVELS, nightLevel, type Slot, type Spot, TRACK } from "./motion.ts";
 import { type Shape, SIDE, shapeOf, starsOf } from "./shapes.ts";
 import type { Ink, Scene } from "./stage.ts";
 
@@ -24,48 +9,12 @@ export interface Leaving extends Scene {
 }
 
 const TAU = Math.PI * 2;
-const SHADES = 5;
 const SPARK = 0.82;
 
 const dot = (g: G, { x, y }: Spot, r: number): void => {
   g.moveTo(x + r, y);
   g.arc(x, y, r, 0, TAU);
 };
-
-export function ripple(slots: readonly Slot[]): Leaving {
-  const dots = gridOf(slots);
-  const lift = slots.some((s) => s.h > 60) ? 3 : 1;
-  const paint = (g: G, s: number, ink: Ink, fade: number): void => {
-    g.fillStyle = ink.main;
-    const shades: Spot[][] = Array.from({ length: SHADES }, () => []);
-    for (const d of dots) shades[Math.min(SHADES - 1, Math.floor(swell(d, s) * SHADES))]?.push(d);
-    shades.forEach((list, i) => {
-      const z = i / (SHADES - 1);
-      g.globalAlpha = (0.16 + 0.6 * z) * fade;
-      g.beginPath();
-      for (const d of list) dot(g, { x: d.x, y: d.y + Math.sin(d.x * 0.03 - s * 2) * lift }, mix(0.9, 2.1, swell(d, s)));
-      g.fill();
-    });
-  };
-  return {
-    paint: (g, s, ink) => paint(g, s, ink, 1),
-    leaving: (s) => (g, k, ink) => paint(g, s + k * 0.6, ink, 1 - ease(k * 2)),
-  };
-}
-
-export const both = (a: Leaving, b: Leaving): Leaving => ({
-  paint(g, s, ink) {
-    a.paint(g, s, ink);
-    b.paint(g, s, ink);
-  },
-  leaving(s) {
-    const [first, second] = [a.leaving(s), b.leaving(s)];
-    return (g, k, ink) => {
-      first(g, k, ink);
-      second(g, k, ink);
-    };
-  },
-});
 
 const GRAINS = 420;
 const FULL = 1.5;
@@ -165,57 +114,4 @@ function sky(g: G, { x, y, w, h }: Slot, s: number, ink: Ink): void {
   }
 }
 
-const BAR = 9;
-
-function bars(g: G, slots: readonly Slot[], s: number, fade: number): void {
-  for (const strong of [false, true]) {
-    g.globalAlpha = (strong ? 0.5 : 0.3) * fade;
-    g.beginPath();
-    for (const { x, y, w, h } of slots) {
-      const n = Math.max(1, Math.floor(w / BAR));
-      for (let i = 0; i < n; i++) {
-        const z = 0.5 + 0.5 * Math.sin(s * 2 - i * 0.42 + y * 0.02);
-        if (z > 0.5 !== strong) continue;
-        const tall = Math.max(3, h * mix(0.3, 1, z));
-        g.roundRect(x + i * BAR, y + (h > 60 ? h - tall : (h - tall) / 2), BAR - 4, tall, Math.min(2.5, tall / 2));
-      }
-    }
-    g.fill();
-  }
-}
-
-export function night(hero: Slot | null, slots: readonly Slot[]): Leaving {
-  return {
-    paint(g, s, ink) {
-      if (hero) sky(g, hero, s, ink);
-      g.fillStyle = ink.main;
-      bars(g, slots, s, 1);
-    },
-    leaving: (s) => (g, k, ink) => {
-      g.fillStyle = ink.main;
-      bars(g, slots, s + k * 0.6, 1 - ease(k * 2));
-    },
-  };
-}
-
-const PLACES = [0, 1, 2];
-const COLS = 4;
-const ROWS = 6;
-
-export function digits(): Scene {
-  const grains = grainsOf(PLACES.length * COLS * ROWS);
-  return {
-    paint(g, s, ink) {
-      g.fillStyle = ink.main;
-      grains.forEach((d, i) => {
-        const place = Math.floor(i / (COLS * ROWS));
-        const col = Math.floor((i % (COLS * ROWS)) / ROWS);
-        const z = 0.5 + 0.5 * Math.sin(s * 4 - (place * COLS + col) * 0.55 + d.turn);
-        g.globalAlpha = 0.12 + 0.75 * z * z;
-        g.beginPath();
-        dot(g, { x: 2 + place * 18 + col * 3.6, y: 2 + (i % ROWS) * 3.6 }, 1.35);
-        g.fill();
-      });
-    },
-  };
-}
+export const night = (w: number, h: number): Scene => ({ paint: (g, s, ink) => sky(g, { x: 0, y: 0, w, h }, s, ink) });

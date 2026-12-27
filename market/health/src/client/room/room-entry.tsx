@@ -82,7 +82,7 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
       {view.report || view.failed || localDay(stay.from, zoneMin) === localDay(now, zoneMin) ? (
         <LastNight view={view} />
       ) : (
-        <Bones night>
+        <Bones>
           <Bar h={41} />
         </Bones>
       )}
@@ -110,7 +110,7 @@ export function RoomCard({ deps, room }: { deps: Deps; room: RoomView }) {
             />
           </div>
         ) : series || seriesLost || !values.length || end - from < TREND_MS ? null : (
-          <Bones night>
+          <Bones>
             <Bar h={94} />
           </Bones>
         )}

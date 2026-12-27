@@ -198,7 +198,7 @@ export function Trend({
       ) : failed ? (
         <Failed title={t("Can’t read the data.")} />
       ) : (
-        <Placeholder night>
+        <Placeholder>
           <Bar h={44} />
           <Bar h={200} />
         </Placeholder>
@@ -298,7 +298,7 @@ export const firstPull = (s: RoomStay, room: Pick<RoomView, "missed" | "syncing"
 export function RoomEmpty({ stay, room, now, retry }: { stay: RoomStay; room: RoomView; now: number; retry: () => void }) {
   if (room.read === null || firstPull(stay, room))
     return (
-      <Placeholder night title={t("Loading this room’s data…")}>
+      <Placeholder title={t("Loading this room’s data…")}>
         <BoneAir />
       </Placeholder>
     );

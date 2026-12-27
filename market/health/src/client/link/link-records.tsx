@@ -1,9 +1,8 @@
 import { domain, fmt } from "@pol/locale/words";
 import { ListChecks } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Bar, Placeholder } from "../bones.tsx";
+import { Bar, Placeholder, ValueWait } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
-import { ValueWait } from "../loading/dots.tsx";
 import { RowButton, TopBar } from "../parts.tsx";
 import type { LinkEntry, Listed } from "./link-log.ts";
 
