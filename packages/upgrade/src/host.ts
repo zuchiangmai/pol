@@ -1,6 +1,7 @@
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
+import { setImmediate as yieldToRequests } from "node:timers/promises";
 import { type ClockLike, clockNow } from "@pol/app-kit";
 import { field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
@@ -171,6 +172,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   const keepAsCity = async (items: readonly { type: string; key: string; body: ValueMap }[]): Promise<Word[]> => {
     const words: Word[] = [];
     for (let i = 0; i < items.length; i += BATCH) {
+      if (i) await yieldToRequests();
       const recs: Header[] = [];
       const blocks: Record<string, ValueMap> = {};
       const slots: number[] = [];
@@ -521,7 +523,12 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
 
     const items: { type: string; key: string; body: ValueMap }[] = [];
     const uploads = new Map<string, { file: KeptFile; bytes?: Uint8Array }>();
+    let since = performance.now();
     for (const r of c.records.values()) {
+      if (performance.now() - since >= 50) {
+        await yieldToRequests();
+        since = performance.now();
+      }
       if (hidden.has(r.id)) continue;
       const files = filesIn(r.rec.e.body, (h) => keptFile(from, h));
       for (const f of files) uploads.set(f.hash, { file: f });
@@ -552,6 +559,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     }
     const files = { stored: 0, held: 0, failed: 0, missing: 0 };
     for (const { file, bytes } of uploads.values()) {
+      if (performance.now() - since >= 50) {
+        await yieldToRequests();
+        since = performance.now();
+      }
       const stream = bytes
         ? new Blob([bytes.slice()]).stream()
         : (Readable.toWeb(createReadStream(join(from, "files", file.hash))) as ReadableStream<Uint8Array>);
@@ -965,6 +976,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     },
   });
 
+  const releaseReady = ctx.http.holdReady("upgrade");
   setTimeout(
     () =>
       void queue(async () => {
@@ -973,7 +985,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           throw new Error(`the key file is of ${cityDid}, but this host operates ${cities.city() ?? "no city"}`);
         carryOver();
         await run();
-      }),
+      }).finally(releaseReady),
     0,
   );
 }

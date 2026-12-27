@@ -25,6 +25,7 @@ import {
   type ValueMap,
 } from "@pol/zu";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
+import * as corpus from "../src/corpus.ts";
 import type { Report } from "../src/host.ts";
 import { ARCHIVE_TYPE, asKey, FROM_TYPE, fromBody, ROSTER_TYPE, readArchive, successorStatement } from "../src/records.ts";
 import { type OldCity, type OldPerson, oldCity, writeKeep } from "./city.ts";
@@ -128,6 +129,61 @@ async function upgrade(p: OldPerson): Promise<string> {
   expect(await send([{ header: joinHeader, body: join }])).toEqual(["ok"]);
   return did;
 }
+
+test("the host keeps serving HTTP but reports pending until its first archive pass settles", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-upgrade-ready-"));
+  ports = [await freePort(), await freePort()];
+  writeKeep(join(dir, "KEEP"), old);
+  mkdirSync(join(dir, "data"), { recursive: true });
+  writeFileSync(join(dir, "roster.json"), JSON.stringify(old.roster));
+
+  let resume!: () => void;
+  let reached!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const started = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const collect = corpus.collectSliced;
+  const reading = vi.spyOn(corpus, "collectSliced").mockImplementationOnce(async (lines) => {
+    reached();
+    await gate;
+    return collect(lines);
+  });
+  try {
+    await start();
+    await started;
+    const response = await fetch(`${origin}/.well-known/pol-ready`);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ ready: false, pending: expect.arrayContaining(["upgrade"]) });
+  } finally {
+    resume();
+    reading.mockRestore();
+    await report();
+  }
+  await vi.waitFor(async () => {
+    expect((await fetch(`${origin}/.well-known/pol-ready`)).status).toBe(200);
+  });
+});
+
+test("an optional archive failure releases its startup hold", async () => {
+  dir = mkdtempSync(join(tmpdir(), "pol-upgrade-failed-"));
+  ports = [await freePort(), await freePort()];
+  writeKeep(join(dir, "KEEP"), old);
+  mkdirSync(join(dir, "data"), { recursive: true });
+  writeFileSync(join(dir, "roster.json"), JSON.stringify(old.roster));
+  const reading = vi.spyOn(corpus, "collectSliced").mockRejectedValueOnce(new Error("Cannot read test archive"));
+  try {
+    await start();
+    await vi.waitFor(async () => {
+      expect(reading).toHaveBeenCalled();
+      expect((await fetch(`${origin}/.well-known/pol-ready`)).status).toBe(200);
+    });
+  } finally {
+    reading.mockRestore();
+  }
+});
 
 test("a V0.2 city is archived, its people admitted with their roles, and a second run signs nothing", async () => {
   dir = mkdtempSync(join(tmpdir(), "pol-upgrade-"));
