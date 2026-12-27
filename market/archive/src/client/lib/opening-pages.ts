@@ -29,7 +29,7 @@ function raster(page: OpeningPage): boolean {
   return header.startsWith("\xff\xd8\xff");
 }
 
-function dataUrl(blob: Blob): Promise<string> {
+export function dataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : "");

@@ -1,8 +1,22 @@
 import { compileManuscript, type Manuscript, normalizeArticleLang } from "@pol/app-kit";
+import { DIRECT_RASL_CID } from "./edited.ts";
 
 export interface PublicArticle {
   readonly article: Manuscript;
   readonly lang: string;
+  readonly cover?: { readonly cid: string; readonly w: number; readonly h: number };
+}
+
+function publicCover(header: string, page: URL, article: Manuscript): PublicArticle["cover"] {
+  const value = /^cover: "([^"\s]+)"\r?$/m.exec(header)?.[1];
+  if (!value) return;
+  const path = value.startsWith(`${page.origin}/`) ? value.slice(page.origin.length) : value;
+  const cid = /^\/\.well-known\/rasl\/([^/]+)$/.exec(path)?.[1];
+  if (!cid || !DIRECT_RASL_CID.test(cid)) return;
+  if (article.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && (p.cid === cid || p.photo === cid)))) return;
+  const w = Number(/^coverWidth: (\d{1,5})\r?$/m.exec(header)?.[1] ?? 0);
+  const h = Number(/^coverHeight: (\d{1,5})\r?$/m.exec(header)?.[1] ?? 0);
+  return { cid, w, h };
 }
 
 function publicArticleFrom(text: string, page: URL): PublicArticle | undefined {
@@ -18,11 +32,14 @@ function publicArticleFrom(text: string, page: URL): PublicArticle | undefined {
   if (selected !== wanted && (selected || normalizeArticleLang(wanted ?? "") !== lang)) return;
   if (wanted && wanted !== "orig" && normalizeArticleLang(wanted) !== lang) return;
   const body = text.slice(header[0].length);
-  const start = body.search(/^## /m);
+  const start = body.search(/^(?:## |!\[.*\]\((?:https?:\/\/[^)\s]+)?\/\.well-known\/rasl\/[\w-]+\)\r?$)/m);
   if (start < 0) return;
   const intro = body.slice(0, start).replace(/^(?:Event|Topic): \[.*\]\(https?:\/\/\S+\.md\)\r?$/gm, "");
-  const article = compileManuscript(intro + body.slice(start));
-  if (article?.title && article.sections.length) return { article, lang };
+  const content = body.slice(start);
+  const article = compileManuscript(intro + (content.startsWith("![") ? "## @0:00\n" : "") + content);
+  if (!article?.title || !article.sections.length) return;
+  const cover = publicCover(header[1] ?? "", page, article);
+  return { article, lang, ...(cover ? { cover } : {}) };
 }
 
 export async function readPublicArticle(slug: string, language: string | null, signal: AbortSignal): Promise<PublicArticle | undefined> {

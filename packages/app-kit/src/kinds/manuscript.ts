@@ -762,6 +762,19 @@ export function publicationBlocks(article: Manuscript): PublicationBlock[] {
   return blocks;
 }
 
+export function publishedImageCid(
+  figure: { readonly cid?: string; readonly photo?: string; readonly slide?: number },
+  photos: ReadonlyMap<string, string>,
+  slides: ReadonlyMap<number, string>,
+): string | undefined {
+  if (figure.photo) {
+    const photo = photos.get(figure.photo) ?? (DIRECT_CID.test(figure.photo) ? figure.photo : undefined);
+    if (photo === undefined || (figure.cid && photo !== figure.cid)) return;
+    return photo;
+  }
+  return figure.cid ?? (figure.slide ? slides.get(figure.slide) : undefined);
+}
+
 export interface PublicationBodyOptions {
   readonly baseUrl?: string;
   readonly resolveImageSrc?: (p: ManuscriptPara) => string | undefined;

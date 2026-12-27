@@ -186,7 +186,8 @@ export function PlazaArticle({
       />
     );
   const slides =
-    Boolean(block.files?.[0]?.file) && edition.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.slide !== undefined));
+    Boolean(block.files?.[0]?.file) &&
+    edition.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.slide !== undefined && !p.cid));
   return (
     <Published
       key={JSON.stringify([block.id, block.files?.[0]?.file, slides, attempt])}
@@ -197,6 +198,7 @@ export function PlazaArticle({
       article={edition}
       lang={lang}
       openDeck={openDeck}
+      onReconnect={onReconnect}
       useFile={useFile}
       t={t}
     />
@@ -211,9 +213,10 @@ function Published({
   article,
   lang,
   openDeck,
+  onReconnect,
   useFile,
   t,
-}: Pick<Props, "openDeck" | "useFile" | "lang" | "t"> & {
+}: Pick<Props, "openDeck" | "onReconnect" | "useFile" | "lang" | "t"> & {
   readonly slides: boolean;
   readonly retry: () => void;
   readonly block: Block;
@@ -251,6 +254,7 @@ function Published({
         deck={block}
         blocks={blocks}
         useFile={useFile}
+        onReconnect={onReconnect}
         lang={lang}
         d={deck}
         Slide={Slide}

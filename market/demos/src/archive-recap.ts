@@ -1,6 +1,7 @@
 import {
   type ActionOutcome,
   type AgentContribution,
+  articleDelivery,
   type Infer,
   isCitySelfCredit,
   isCreatorDid,
@@ -51,6 +52,7 @@ export const archivedRecap = s.object({
   href: s.text(512),
   created: s.boolean(),
   pending: s.boolean(),
+  delivery: s.optional(articleDelivery),
   articleCreated: s.boolean(),
   lang: s.text(35),
   sections: s.int(),
@@ -234,7 +236,7 @@ export async function archiveVerifiedRecap(opts: {
   if (!result.ok) return result;
   const saved = result.data;
   if (!archivedRecap.is(saved) || !allowed() || opts.task() !== task) return reviewWrite();
-  if (saved.pending) return { ok: true, data: saved };
+  if (!saved.delivery || (saved.pending && saved.delivery.state !== "verifying")) return { ok: true, data: { ...saved, pending: true } };
   await recordPluginActionReceipt({
     data: ctx.data,
     city: ctx.city.source.getSnapshot(),

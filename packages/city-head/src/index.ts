@@ -147,6 +147,10 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   const file = resolve(config.page);
   const page = readFileSync(file, "utf8");
   const eventPage = preloadCityModules(page);
+  const readerFile = join(dirname(file), "article.html");
+  const readerPage = existsSync(readerFile)
+    ? readFileSync(readerFile, "utf8")
+    : '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Archive</title></head><body><main id="reader"></main></body></html>';
   const uploadFile = join(dirname(file), "event-upload.html");
   const guestPage = existsSync(uploadFile) ? readFileSync(uploadFile, "utf8") : undefined;
   if (!hasHead(page)) throw new HeadError(`${file} has no </head>`);
@@ -310,12 +314,24 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
               ? ctx.bail("head/preview", reqPath, articleLang ? { lang: articleLang } : undefined)
               : undefined;
           const preview = await pendingPreview;
+          const full = new URLSearchParams(rawUri?.split("?")[1]).get("full") === "1";
+          if (preview?.articlePending && !full) {
+            return text(
+              '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Archive</title></head><body><main><h1>Archive</h1><p>This edition is not ready yet.</p><a href="">Try Again</a></main></body></html>',
+              "text/html; charset=utf-8",
+              { "retry-after": "10", "cache-control": "no-store", "x-robots-tag": "noindex", "x-pol-article": "1" },
+              503,
+            );
+          }
           const canonicalRedirect = previewCanonicalRedirect(rawUri, reqPath, preview?.canonicalPath);
           if (canonicalRedirect !== undefined) {
             return new Response(null, {
               status: 301,
               headers: {
-                location: canonicalRedirect,
+                location:
+                  full && preview?.readerHtml
+                    ? `${canonicalRedirect}${canonicalRedirect.includes("?") ? "&" : "?"}full=1`
+                    : canonicalRedirect,
                 "cache-control": "no-cache",
                 ...CORS,
               },
@@ -375,26 +391,33 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
               ? preview.gallery
               : undefined;
           const appPage = reqPath?.startsWith("/events/") && isPublicMarkdownRoute(reqPath) ? eventPage : page;
-          const html = isScriptlessCrawlerUa(req.headers.get("user-agent"))
-            ? crawlerPage(card, head, preview)
-            : gallery && guestPage
-              ? fillPage(guestPage, {
-                  ...head,
-                  tags: [
-                    ...head.tags,
-                    ...gallery.items.slice(0, 3).flatMap((item) => {
-                      const url = item.preview ?? item.photo;
-                      return url ? [`<link rel="preload" as="image" href="${escapeHtml(url)}">`] : [];
-                    }),
-                    `<script type="application/json" id="event-gallery">${jsonLd(gallery)}</script>`,
-                  ],
-                })
-              : fillPage(forUpload && guestPage ? guestPage : appPage, head);
+          const reader =
+            preview?.readerHtml && reqPath?.startsWith("/archive/") && !full && ctx.cities.closedAt() === undefined
+              ? preview.readerHtml
+              : undefined;
+          const html = reader
+            ? fillPage(readerPage, head).replace('<main id="reader"></main>', () => reader)
+            : isScriptlessCrawlerUa(req.headers.get("user-agent"))
+              ? crawlerPage(card, head, preview)
+              : gallery && guestPage
+                ? fillPage(guestPage, {
+                    ...head,
+                    tags: [
+                      ...head.tags,
+                      ...gallery.items.slice(0, 3).flatMap((item) => {
+                        const url = item.preview ?? item.photo;
+                        return url ? [`<link rel="preload" as="image" href="${escapeHtml(url)}">`] : [];
+                      }),
+                      `<script type="application/json" id="event-gallery">${jsonLd(gallery)}</script>`,
+                    ],
+                  })
+                : fillPage(forUpload && guestPage ? guestPage : appPage, head);
           return text(
             html,
             "text/html; charset=utf-8",
             {
               vary: "Accept, User-Agent",
+              ...(reader ? { "x-pol-article": "1" } : {}),
               ...(allowsFraming(reqPath)
                 ? {}
                 : {

@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import type { CommandProgressEvent, CommandRunContext } from "@pol/app-kit";
+import { articleReceipt, type CommandProgressEvent, type CommandRunContext, deliveryProgress, verifyArticleReceipt } from "@pol/app-kit";
 import type { AppStatus, AppsService } from "@pol/apps";
 import type { PolLoader } from "@pol/boot";
 import { field, fields } from "@pol/boot/config";
@@ -74,6 +74,7 @@ interface GardenMirror {
 export interface CommandServiceConfig {
   readonly dir: string;
   readonly city: string;
+  readonly origin?: string;
   readonly local: boolean;
   readonly target: string;
   readonly syncTimeoutMs: number;
@@ -152,7 +153,11 @@ export async function resolveCityOption(
   if (!local && (candidate.startsWith("http://") || candidate.startsWith("https://"))) {
     const origin = new URL(candidate).origin;
     try {
-      const res = await fetch(`${origin}/.well-known/pol-city`, { signal: AbortSignal.timeout(3_000) });
+      const res = await fetch(`${origin}/.well-known/pol-city`, {
+        signal: AbortSignal.timeout(3_000),
+        redirect: "error",
+        credentials: "omit",
+      });
       if (res.ok) {
         const info = (await res.json()) as { did?: unknown; name?: unknown };
         if (typeof info.did === "string" && info.did !== "") {
@@ -390,6 +395,7 @@ export class CommandService extends Service {
   static readonly Config = fields<CommandServiceConfig>({
     dir: field.string(""),
     city: field.string(""),
+    origin: field.string(""),
     local: field.boolean(false),
     target: field.string(""),
     syncTimeoutMs: field.integer(1, 600_000, 3_500),
@@ -477,6 +483,15 @@ export class CommandService extends Service {
     return this.resolvedCityDid;
   }
 
+  get targetCity(): string {
+    return this.remoteOrigin || this.cityDid;
+  }
+
+  matchesTarget(city: string): boolean {
+    if (/^https?:\/\//i.test(city)) return URL.canParse(city) && new URL(city).origin === this.remoteOrigin;
+    return city === this.cityDid;
+  }
+
   async [Service.init](): Promise<void> {
     this.initializing = true;
     try {
@@ -488,7 +503,7 @@ export class CommandService extends Service {
       await this.refreshCliApps();
 
       const cityInfo = await resolveCityOption(this.config.city, this.dataDir, this.local, { useEnv: false });
-      this.remoteOrigin = cityInfo.origin;
+      this.remoteOrigin = this.config.origin || cityInfo.origin;
       const bootCityDid = this.ctx.get("city", false)?.now().did ?? "";
       this.resolvedCityDid = cityInfo.did || bootCityDid;
 
@@ -1178,14 +1193,12 @@ export class CommandService extends Service {
   }
 
   async flushOutbox(flushOptions?: { readonly timeoutMs?: number; readonly signal?: AbortSignal }): Promise<RuntimeFlushResult> {
-    if (this.local || !this.hasRemoteHost()) {
-      const pending = this.activeStore.pending().length;
-      return { pending, flushed: pending === 0, offline: this.local };
-    }
+    const files = this.ctx.get("files", false);
+    await files?.ready();
     const sync = this.ctx.get("sync", false);
-    if (!sync || typeof sync.flushOutbox !== "function") {
-      const pending = this.activeStore.pending().length;
-      return { pending, flushed: pending === 0, offline: false };
+    if (this.local || !this.hasRemoteHost() || !sync || typeof sync.flushOutbox !== "function") {
+      const pending = this.activeStore.pending().length + (files?.pending().length ?? 0);
+      return { pending, flushed: pending === 0, offline: this.local || !this.hasRemoteHost() };
     }
     const recOutcome = await sync
       .flushOutbox({
@@ -1196,18 +1209,53 @@ export class CommandService extends Service {
         const pending = this.activeStore.pending().length;
         return { pending, flushed: pending === 0, offline: true };
       });
-    const files = this.ctx.get("files", false);
-    if (!recOutcome.offline && files && typeof files.flush === "function" && files.pending().length > 0) {
-      const leftFiles = await files
-        .flush({
-          ...(flushOptions?.timeoutMs !== undefined ? { timeoutMs: flushOptions.timeoutMs } : {}),
-          ...(flushOptions?.signal !== undefined ? { signal: flushOptions.signal } : {}),
-        })
-        .catch(() => files.pending().length);
+    if (files && files.pending().length > 0) {
+      const leftFiles = recOutcome.offline
+        ? files.pending().length
+        : await files
+            .flush({
+              ...(flushOptions?.timeoutMs !== undefined ? { timeoutMs: flushOptions.timeoutMs } : {}),
+              ...(flushOptions?.signal !== undefined ? { signal: flushOptions.signal } : {}),
+            })
+            .catch(() => files.pending().length);
       const totalPending = recOutcome.pending + leftFiles;
       return { pending: totalPending, flushed: totalPending === 0, offline: recOutcome.offline };
     }
     return recOutcome;
+  }
+
+  async settlePublication(outcome: ActionOutcome<unknown>, signal?: AbortSignal): Promise<ActionOutcome<unknown>> {
+    if (!outcome.ok || !articleReceipt.is(outcome.data)) return outcome;
+    const receipt = outcome.data;
+    const saved = { ...receipt.delivery, state: "saved" as const };
+    const origin = this.remoteOrigin;
+    const link = this.ctx.get("link", false);
+    const sync = this.ctx.get("sync", false);
+    const files = this.ctx.get("files", false);
+    if (this.local || !origin || !this.cityDid || link?.origin !== origin || sync?.link.origin !== origin || !files) {
+      return { ok: true, data: { ...receipt, pending: true, delivery: saved } };
+    }
+    const result = await this.flushOutbox({ ...(signal ? { signal } : {}) }).catch(() => undefined);
+    const progress = await deliveryProgress(files, saved.body, saved.images, !result?.flushed).catch(() => saved);
+    const verified = await verifyArticleReceipt(receipt, async (path) => {
+      const timeout = AbortSignal.timeout(this.config.syncTimeoutMs);
+      const options: RequestInit = {
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "manual",
+        signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+      };
+      let response = await link.fetch(origin + path, options);
+      if (response.status === 301 || response.status === 302) {
+        const dest = response.headers.get("location");
+        await response.body?.cancel();
+        if (!dest || !/^\/archive\/b\/[\w-]+(?:\?article=[\w-]+)?$/.test(dest)) return;
+        response = await link.fetch(origin + dest, options);
+      }
+      if (response.status === 200 && response.headers.get("content-type")?.startsWith("text/html")) return response.text();
+      await response.body?.cancel();
+    });
+    return { ok: true, data: { ...receipt, pending: !verified, delivery: verified ?? progress } };
   }
 
   async schemas(): Promise<readonly AppSchemaEntry[]> {

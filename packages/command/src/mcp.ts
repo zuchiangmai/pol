@@ -1182,7 +1182,7 @@ export class McpServerService extends Service {
         app: appName,
         command: cmdName,
         args: normalizeForJson(args) as Record<string, unknown>,
-        ...(commands.cityDid !== "" ? { city: commands.cityDid } : {}),
+        ...(commands.targetCity ? { city: commands.targetCity } : {}),
         local: commands.local,
         ...(pass ? { passDigest: pass.rawDigest } : {}),
         ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
@@ -1219,7 +1219,7 @@ export class McpServerService extends Service {
             app: appName,
             command: cmdName,
             args: normalizeForJson(args) as Record<string, unknown>,
-            ...(commands.cityDid !== "" ? { city: commands.cityDid } : {}),
+            ...(commands.targetCity ? { city: commands.targetCity } : {}),
             local: commands.local,
             ...(pass ? { passDigest: pass.rawDigest } : {}),
             ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
@@ -1259,7 +1259,9 @@ export class McpServerService extends Service {
       );
     }
     if (!deviceOnly && spec.effect === "write" && outcome.ok && !commands.local) {
-      await commands.flushOutbox(signal ? { signal } : undefined);
+      const delivered = await commands.settlePublication(outcome, signal);
+      if (delivered === outcome) await commands.flushOutbox(signal ? { signal } : undefined);
+      outcome = delivered;
       if (signal?.aborted) return undefined;
     }
     if (!outcome.ok) {

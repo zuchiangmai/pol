@@ -4,6 +4,7 @@ import {
   ArchiveCredits,
   archiveCreatorKey,
   archiveCreditsOf,
+  articleImages,
   articleWorkGroupKey,
   CreatorCredits,
   cell,
@@ -12,6 +13,7 @@ import {
   compileManuscript,
   coordinatorAt,
   createServiceClient,
+  deliveryProgress,
   derive,
   detectCameraContainer,
   extractCameraPhotoJpeg,
@@ -2098,7 +2100,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
             throw new Error("Can’t read this file.");
           }
         }
-        if (!keptFig || !mime) continue;
+        if (!keptFig || !mime || (fig.cid && keptFig.cid !== fig.cid)) throw new Error("Can’t read this file.");
 
         const cidTag = keptFig.cid.replace(/[^A-Za-z0-9]/g, "").slice(-12) || idOf(keptFig.cid).slice(0, 12);
         const figKey = `${rawWork.slice(0, 36)}-${cidTag}-img-1`;
@@ -2171,6 +2173,9 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
       );
       const cleaned = cleanManuscript(withRestoredFigures, 0);
       if (!cleaned) throw new Error(composeInvalid);
+      if (cleaned.sections.some((section) => section.paragraphs.some((p) => p.kind === "figure" && !p.cid))) {
+        throw new Error("Can’t read this file.");
+      }
 
       const data = slice.getSnapshot();
       const ownArts = await Articles.list(ctx.store, { to: to(), by: author });
@@ -2197,7 +2202,7 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
           const picH = (input.cover.h && input.cover.h > 0 ? Math.round(input.cover.h) : undefined) ?? probed?.h;
           if (!picType || !picW || !picH) throw new Error("Can’t read this file.");
           const keptCover = await keepPicture({ bytes: input.cover.bytes, type: picType, w: picW, h: picH });
-          if (!keptCover) throw new Error("Can’t read this file.");
+          if (!keptCover || (input.cover.cid && keptCover.cid !== input.cover.cid)) throw new Error("Can’t read this file.");
           resolvedCover = keptCover;
         } else if (input.cover.cid) {
           const matchingExisting = groupArts.map((a) => a.body.cover).find((c) => c?.cid === input.cover?.cid);
@@ -2273,8 +2278,12 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
       const latestWorld = currentWorld();
       const updatedBlock = latestWorld.blocks.get(blockId);
       const code = blockId.slice(0, 10);
-      const fileState = await files.state(manuscriptFile.cid).catch(() => "ready");
-      const pending = Boolean(updatedBlock?.pending) || fileState === "pending";
+      const delivery = await deliveryProgress(
+        files,
+        manuscriptFile.cid,
+        articleImages(cleaned, resolvedCover?.cid),
+        !updatedBlock || updatedBlock.pending,
+      );
       const updatedAt = unchanged ? (previousRecord?.at ?? nowAt) : nowAt;
       return {
         id: blockId,
@@ -2283,7 +2292,8 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
         lang,
         file: manuscriptFile.cid,
         created,
-        pending,
+        pending: delivery.state !== "verifying" && delivery.state !== "verified",
+        delivery,
         publishedAt,
         updatedAt,
         sections: cleaned.sections.length,

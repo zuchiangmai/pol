@@ -501,16 +501,19 @@ async function page(event) {
     event.request.cache === "no-cache" ||
     event.request.cache === "reload" ||
     event.request.cache === "no-store";
+  const reading = /^\/archive\/(?:c\/[a-z0-9_-]+\/)?b\/[a-z0-9_-]+\/?$/.test(url.pathname);
   const liveRoute =
+    reading ||
     url.pathname === "/health" ||
     url.pathname.startsWith("/health/") ||
     /^\/events\/[a-z0-9_-]+\/upload\/?$/.test(url.pathname) ||
     /^\/archive\/e\/[a-z0-9_-]+\/?$/.test(url.pathname);
   const preview = liveRoute || isReload;
   if (kept && !preview) return kept;
-  const timeoutMs = kept ? 1500 : 3000;
+  const timeoutMs = reading ? 15000 : kept ? 1500 : 3000;
   try {
     let res = await within(timeoutMs, fetch(event.request));
+    if (reading && isSameOriginResponse(res) && res.headers.get("x-pol-article") === "1") return res;
     if (res.ok && !isHtml(res) && !isStaticAssetPath(url.pathname)) {
       res = await within(timeoutMs, fetch(new Request(event.request.url, { cache: "reload" })));
     }

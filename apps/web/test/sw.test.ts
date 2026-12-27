@@ -1068,6 +1068,11 @@ test("top-level navigate passes .xml, .md, .txt, and feed.json straight through 
       if (url.pathname === "/archive/b/gone-slug") {
         return withUrl(makeRes(goneHtml, "text/html; charset=utf-8", 410));
       }
+      if (url.pathname === "/archive/b/ready" || url.pathname === "/archive/b/pending") {
+        const res = makeRes("<article>Read</article>", "text/html", url.pathname.endsWith("/ready") ? 200 : 503);
+        res.headers.set("x-pol-article", "1");
+        return withUrl(res);
+      }
       if (url.pathname === "/archive/b/upstream-down") {
         return withUrl(makeRes("<html>503</html>", "text/html; charset=utf-8", 503));
       }
@@ -1135,6 +1140,8 @@ test("top-level navigate passes .xml, .md, .txt, and feed.json straight through 
   expect(goneArchive.status).toBe(410);
   expect(goneArchive.body).toBe(goneHtml);
 
+  expect((await navigateRes("/archive/b/ready")).body).toBe("<article>Read</article>");
+  expect((await navigateRes("/archive/b/pending")).status).toBe(503);
   const upstreamError = await navigateRes("/archive/b/upstream-down", "reload");
   expect(upstreamError.status).toBe(200);
   expect(upstreamError.body).toBe(cityShell);

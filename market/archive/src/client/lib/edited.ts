@@ -1,4 +1,4 @@
-import type { Manuscript, ManuscriptPara } from "@pol/app-kit";
+import { type Manuscript, type ManuscriptPara, normalizeManuscriptInline } from "@pol/app-kit";
 import { cleanDownloadStem } from "./tape.ts";
 
 interface TextRun {
@@ -12,19 +12,34 @@ interface ManuscriptGroup {
   readonly items: readonly ManuscriptPara[];
 }
 
-export function textRuns(p: ManuscriptPara): readonly TextRun[] {
+function textRuns(p: Pick<ManuscriptPara, "text" | "marks">, from = 0, to = p.text.length): readonly TextRun[] {
   const out: TextRun[] = [];
-  let at = 0;
+  let at = from;
   const push = (end: number, bold: boolean): void => {
     if (end > at) out.push({ at, text: p.text.slice(at, end), bold });
     at = end;
   };
   for (const [start, end] of p.marks ?? []) {
-    push(start, false);
-    push(end, true);
+    if (end <= from || start >= to) continue;
+    push(Math.max(start, from), false);
+    push(Math.min(end, to), true);
   }
-  push(p.text.length, false);
+  push(to, false);
   return out;
+}
+
+export function linkedRuns(p: ManuscriptPara) {
+  const parts: { at: number; href?: string; runs: readonly TextRun[] }[] = [];
+  const line = p.links?.length ? normalizeManuscriptInline(p.text, p.marks, p.links) : p;
+  let at = 0;
+  for (const { start, end, href } of line.links ?? []) {
+    if (start < at || end <= start || end > line.text.length) continue;
+    if (start > at) parts.push({ at, runs: textRuns(line, at, start) });
+    parts.push({ at: start, href, runs: textRuns(line, start, end) });
+    at = end;
+  }
+  if (at < line.text.length) parts.push({ at, runs: textRuns(line, at) });
+  return parts;
 }
 
 export function manuscriptGroups(paragraphs: readonly ManuscriptPara[]): readonly ManuscriptGroup[] {
@@ -51,17 +66,20 @@ const STYLE =
   "@media print{body{margin:0 auto}figure,blockquote{break-inside:avoid}}";
 
 const runsHtml = (p: ManuscriptPara): string =>
-  textRuns(p)
-    .map((r) => (r.bold ? `<strong>${esc(r.text)}</strong>` : esc(r.text)))
+  linkedRuns(p)
+    .map(({ href, runs }) => {
+      const html = runs.map((r) => (r.bold ? `<strong>${esc(r.text)}</strong>` : esc(r.text))).join("");
+      return href ? `<a href="${esc(href)}">${html}</a>` : html;
+    })
     .join("");
 
-const DIRECT_EXPORT_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
+export const DIRECT_RASL_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
 
 function resolveExportSrc(raw: string | undefined): string | undefined {
   const trimmed = raw?.trim();
   if (!trimmed) return undefined;
   if (/^(?:https?:|data:|blob:|\/|\.)/i.test(trimmed)) return trimmed;
-  if (DIRECT_EXPORT_CID.test(trimmed)) return `/.well-known/rasl/${trimmed}`;
+  if (DIRECT_RASL_CID.test(trimmed)) return `/.well-known/rasl/${trimmed}`;
   return trimmed;
 }
 
@@ -69,12 +87,13 @@ function figureExportSrc(p: ManuscriptPara, slides: ReadonlyMap<number, string>,
   if (p.photo) {
     const byPhoto = photos?.get(p.photo);
     if (byPhoto) return resolveExportSrc(byPhoto);
+    if (photos) return;
   }
   if (p.cid) {
     const byCid = photos?.get(p.cid);
     return resolveExportSrc(byCid ?? p.cid);
   }
-  if (p.photo && DIRECT_EXPORT_CID.test(p.photo)) {
+  if (p.photo && DIRECT_RASL_CID.test(p.photo)) {
     return `/.well-known/rasl/${p.photo}`;
   }
   return resolveExportSrc(slides.get(p.slide ?? 0));

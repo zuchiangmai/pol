@@ -1,25 +1,44 @@
-import type { GardenSiteRouteInfo, Manuscript, ManuscriptPara, ManuscriptSection } from "@pol/app-kit";
+import {
+  type GardenSiteRouteInfo,
+  type Manuscript,
+  type ManuscriptPara,
+  type ManuscriptSection,
+  probeImageMeta,
+  publishedImageCid,
+} from "@pol/app-kit";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Check, Download, FileText, Layers, Link2, List, Play } from "lucide-react";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block, EditionResult } from "../model.ts";
 import { EDITION_WAIT_MS } from "../model.ts";
+import { ArticleImage, type PhotoAsset } from "./article-image.tsx";
 import type { Deck } from "./lib/deck.ts";
-import { articleFileName, articleHtml, manuscriptGroups, textRuns } from "./lib/edited.ts";
+import { articleFileName, articleHtml, DIRECT_RASL_CID, linkedRuns, manuscriptGroups } from "./lib/edited.ts";
 import { endonym } from "./lib/flip.ts";
-import { nearWatch } from "./lib/near.ts";
+import { dataUrl } from "./lib/opening-pages.ts";
 import type { PublicArticle } from "./lib/public-article.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, publicBlockHrefOf } from "./lib/routes.ts";
 import { readerCreators } from "./lib/shelf.ts";
-import { Pic } from "./parts.tsx";
 import { TranslateBar, type TrPref, useReading } from "./reading.tsx";
 import { MaterialByline, MaterialCredits } from "./sharer.tsx";
 import type { ArchiveFace, ArchiveProps, Names, T } from "./store.ts";
 
-export type SlideView = (props: { readonly d: Deck | null; readonly i: number; readonly label: string; readonly t: T }) => ReactNode;
+export type SlideView = (props: {
+  readonly d: Deck | null;
+  readonly i: number;
+  readonly label: string;
+  readonly t: T;
+  readonly retry?: () => void;
+  readonly failed?: boolean;
+  readonly active?: boolean;
+}) => ReactNode;
 
 interface TextProps {
   readonly article: Manuscript;
+  readonly publicCover?: PublicArticle["cover"];
+  readonly onReconnect?: ArchiveFace["onReconnect"];
+  readonly retrySlide?: () => void;
+  readonly slideFailed?: boolean;
   readonly deck?: Block;
   readonly blocks: Archive["blocks"];
   readonly useFile: ArchiveProps["useFile"];
@@ -42,14 +61,13 @@ interface SheetProps extends TextProps {
   readonly contents?: ReactNode;
 }
 
-const DIRECT_RASL_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
-
-type PhotoAsset = Pick<Block, "pic" | "picType" | "title" | "w" | "h">;
-
 function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks"]) {
   const photo = (id: string) => {
     const b = blocks.get(id);
-    if (b?.kind !== "image" || !b.pic || !b.picType.startsWith("image/") || !b.inCity) return;
+    if (b?.kind !== "image" || !b.pic || !b.picType.startsWith("image/")) return;
+    if (!b.may.see || b.state !== "open" || b.private || b.pending || b.waiting || b.archived || b.missingEvent) return;
+    if (!b.event && b.by === deck.by && /-(?:fig|img)-\d+$/.test(b.ref) && deck.from.includes(id)) return b;
+    if (!b.inCity) return;
     if (
       deck.event
         ? b.event
@@ -58,57 +76,42 @@ function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks
         : Boolean(b.event) || !deck.from.includes(id)
     )
       return;
-    if (!b.may.see || b.state !== "open" || b.private || b.pending || b.waiting || b.archived) return;
     return b;
   };
 
   const fromBlocks = deck.from.map(photo).filter((b): b is Block => b !== undefined);
   const inline = new Map<ManuscriptPara, PhotoAsset>();
-  const slideImages = new Map<number, PhotoAsset>();
+  const byCid = new Map(fromBlocks.map((b) => [b.pic, b]));
+  const slides = new Map<number, string>();
+  const pictures = new Map<string, string>();
   for (const b of fromBlocks) {
-    const m = /-fig-(\d+)$/.exec(b.ref);
-    if (!m) continue;
-    const slideNum = Number(m[1]);
-    if (Number.isSafeInteger(slideNum) && slideNum >= 1 && !slideImages.has(slideNum)) {
-      slideImages.set(slideNum, b);
-    }
+    pictures.set(b.id, b.pic);
+    pictures.set(b.pic, b.pic);
+    const n = Number(/-fig-(\d+)$/.exec(b.ref)?.[1]);
+    if (Number.isSafeInteger(n) && n >= 1 && !slides.has(n)) slides.set(n, b.pic);
   }
   const seen = new Set<string>();
   for (const section of article.sections) {
     for (const p of section.paragraphs) {
       if (p.kind !== "figure") continue;
-      if (p.photo) {
-        const byBlock = photo(p.photo) ?? fromBlocks.find((b) => b.pic === p.photo);
-        const directCid = !byBlock ? (p.cid ?? (DIRECT_RASL_CID.test(p.photo) ? p.photo : undefined)) : undefined;
-        const asset: PhotoAsset | undefined =
-          byBlock ??
-          (directCid
-            ? {
-                pic: directCid,
-                picType: p.mime || "image/jpeg",
-                title: p.alt ?? p.text,
-                w: p.w ?? 0,
-                h: p.h ?? 0,
-              }
-            : undefined);
-        if (!asset || seen.has(asset.pic)) continue;
-        seen.add(asset.pic);
-        inline.set(p, asset);
-        continue;
+      if (p.photo && !pictures.has(p.photo)) {
+        const source = photo(p.photo);
+        if (source) {
+          pictures.set(p.photo, source.pic);
+          byCid.set(source.pic, source);
+        }
       }
-      if (p.cid && !p.slide) {
-        const byBlock = fromBlocks.find((b) => b.pic === p.cid);
-        const asset: PhotoAsset = byBlock ?? {
-          pic: p.cid,
-          picType: p.mime || "image/jpeg",
-          title: p.alt ?? p.text,
-          w: p.w ?? 0,
-          h: p.h ?? 0,
-        };
-        if (seen.has(asset.pic)) continue;
-        seen.add(asset.pic);
-        inline.set(p, asset);
-      }
+      const cid = publishedImageCid(p, pictures, slides);
+      if (!cid || seen.has(cid)) continue;
+      seen.add(cid);
+      const material = byCid.get(cid);
+      inline.set(p, {
+        pic: cid,
+        picType: material?.picType || p.mime || "image/jpeg",
+        title: material?.title || p.alt || p.text,
+        w: material?.w || p.w || 0,
+        h: material?.h || p.h || 0,
+      });
     }
   }
   const covers = deck.pic && !seen.has(deck.pic) ? fromBlocks.filter((b) => b.pic === deck.pic) : [];
@@ -120,7 +123,7 @@ function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks
     deck.pic === deck.coverCid &&
     (!deck.picType || deck.picType.startsWith("image/")) &&
     !seen.has(deck.coverCid) &&
-    ![...blocks.values()].some((b) => b.id !== deck.id && b.pic === deck.coverCid)
+    ![...blocks.values()].some((b) => b.kind === "image" && b.id !== deck.id && b.pic === deck.coverCid)
   ) {
     cover = {
       pic: deck.coverCid,
@@ -130,50 +133,7 @@ function articlePhotos(article: Manuscript, deck: Block, blocks: Archive["blocks
       h: deck.h,
     };
   }
-  return { inline, slideImages, cover };
-}
-
-function EventPhoto({
-  image,
-  caption,
-  alt,
-  photoId,
-  isCover,
-  useFile,
-}: {
-  readonly image: PhotoAsset;
-  readonly caption: string;
-  readonly alt?: string | undefined;
-  readonly photoId?: string | undefined;
-  readonly isCover?: boolean | undefined;
-  readonly useFile: ArchiveProps["useFile"];
-}): ReactNode {
-  const url = useFile(image.pic, image.picType || "image/jpeg");
-  const [failed, setFailed] = useState<string>();
-  if (!url || url === failed) return null;
-  const cleanCaption = caption.trim();
-  const altText = (alt ?? "").trim() || cleanCaption || image.title;
-  return (
-    <figure data-photo-id={photoId} data-cover={isCover ? "true" : undefined} onErrorCapture={() => setFailed(url)}>
-      <div className="ar-post-media">
-        <Pic useFile={() => url} b={image} className="ar-post-img" alt={altText} loading={isCover ? "eager" : "lazy"} />
-      </div>
-      {cleanCaption ? <figcaption>{cleanCaption}</figcaption> : null}
-    </figure>
-  );
-}
-
-function InlinePhoto(props: Parameters<typeof EventPhoto>[0]): ReactNode {
-  const { w, h } = props.image;
-  const box = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    if (!box.current) return;
-    const watch = nearWatch("900px 0px");
-    watch.track(box.current, () => setVisible(true));
-    return () => watch.stop();
-  }, []);
-  return visible ? <EventPhoto {...props} /> : <div ref={box} aria-hidden="true" style={{ aspectRatio: w && h ? w / h : 1.5 }} />;
+  return { inline, cover };
 }
 
 function manuscriptKeys() {
@@ -191,8 +151,16 @@ function chapterLabel(sec: ManuscriptSection, pageName: TextProps["pageName"]) {
 
 export function ManuscriptText(props: TextProps): ReactNode {
   const { article, deck, blocks, useFile, title, lang, now, d, Slide, pageName, sectionRef, nowRef, t } = props;
-  const Photo = title === undefined ? InlinePhoto : EventPhoto;
   const photos = useMemo(() => deck && articlePhotos(article, deck, blocks), [article, deck, blocks]);
+  const cover =
+    photos?.cover ??
+    (props.publicCover && {
+      pic: props.publicCover.cid,
+      picType: "image/jpeg",
+      title: article.title ?? title ?? "",
+      w: props.publicCover.w,
+      h: props.publicCover.h,
+    });
   const heading = (sec: ManuscriptSection) => {
     const label = deck?.publication ? sec.title : chapterLabel(sec, pageName);
     return label ? <h3 tabIndex={sectionRef ? -1 : undefined}>{label}</h3> : null;
@@ -204,7 +172,36 @@ export function ManuscriptText(props: TextProps): ReactNode {
     p.t === now && nowRef ? { className: "now", ref: nowRef } : { className: "" };
 
   const words = (p: ManuscriptPara): ReactNode =>
-    textRuns(p).map((r) => (r.bold ? <strong key={r.at}>{r.text}</strong> : <span key={r.at}>{r.text}</span>));
+    linkedRuns(p).map(({ at, href, runs }) => {
+      const content = runs.map((r) => (r.bold ? <strong key={r.at}>{r.text}</strong> : <span key={r.at}>{r.text}</span>));
+      return href ? (
+        <a key={at} href={href}>
+          {content}
+        </a>
+      ) : (
+        content
+      );
+    });
+  let firstImage = true;
+  function picture(image: PhotoAsset, p?: ManuscriptPara) {
+    const caption = p?.text.trim() ?? "";
+    const defer = !!p && !firstImage;
+    if (p) firstImage = false;
+    return (
+      <ArticleImage
+        key={JSON.stringify([lang, image.pic, image.picType])}
+        image={image}
+        caption={caption}
+        alt={p?.alt?.trim() || caption || image.title}
+        photoId={p?.photo ?? p?.cid}
+        isCover={!p}
+        defer={defer}
+        useFile={useFile}
+        onReconnect={props.onReconnect}
+        t={t}
+      />
+    );
+  }
 
   const block = (p: ManuscriptPara): ReactNode => {
     switch (p.kind) {
@@ -220,43 +217,32 @@ export function ManuscriptText(props: TextProps): ReactNode {
       case "figure": {
         const cleanText = p.text.trim();
         if (!deck) {
-          return p.cid && DIRECT_RASL_CID.test(p.cid) ? (
-            <InlinePhoto
-              image={{ pic: p.cid, picType: "image/jpeg", title: cleanText, w: 0, h: 0 }}
-              caption={cleanText}
-              useFile={useFile}
-            />
-          ) : null;
+          return p.cid && DIRECT_RASL_CID.test(p.cid)
+            ? picture({ pic: p.cid, picType: p.mime || "image/jpeg", title: cleanText, w: p.w ?? 0, h: p.h ?? 0 }, p)
+            : null;
         }
         if (deck.publication) {
           const image = deck.publication.figures.find((f) => f.slide === p.slide);
-          return (
+          return image ? (
+            picture({ pic: image.cid, picType: image.type, title: cleanText, w: image.w, h: image.h }, p)
+          ) : cleanText ? (
             <figure>
-              {image ? (
-                <Pic
-                  useFile={useFile}
-                  b={{ pic: image.cid, picType: image.type }}
-                  alt={cleanText}
-                  loading="lazy"
-                  width={image.w}
-                  height={image.h}
-                />
-              ) : null}
-              {cleanText ? <figcaption>{cleanText}</figcaption> : null}
+              <figcaption>{cleanText}</figcaption>
             </figure>
-          );
+          ) : null;
         }
-        if (p.photo !== undefined || (p.cid !== undefined && p.slide === undefined)) {
-          const image = photos?.inline.get(p);
-          return image ? <Photo image={image} caption={p.text} alt={p.alt} photoId={p.photo ?? p.cid} useFile={useFile} /> : null;
-        }
-        if (!d && p.slide !== undefined) {
-          const helperSlide = photos?.slideImages.get(p.slide);
-          if (helperSlide) return <Photo image={helperSlide} caption={p.text} useFile={useFile} />;
-        }
-        return (d || title === undefined) && p.slide !== undefined ? (
+        const image = photos?.inline.get(p);
+        if (image) return picture(image, p);
+        return !p.photo && !p.cid && p.slide !== undefined ? (
           <figure>
-            <Slide d={d} i={p.slide - 1} label={cleanText} t={t} />
+            <Slide
+              d={d}
+              i={p.slide - 1}
+              label={cleanText || pageName(p.slide)}
+              t={t}
+              {...(props.retrySlide ? { retry: props.retrySlide } : {})}
+              {...(props.slideFailed ? { active: true, failed: true } : {})}
+            />
             {cleanText ? <figcaption>{cleanText}</figcaption> : null}
           </figure>
         ) : null;
@@ -272,7 +258,7 @@ export function ManuscriptText(props: TextProps): ReactNode {
     <article className="ar-ms-text" lang={lang || undefined}>
       {props.heading ?? (title !== undefined ? <h2>{article.title ?? title}</h2> : null)}
       {props.credits}
-      {photos?.cover ? <EventPhoto image={photos.cover} caption="" isCover useFile={useFile} /> : null}
+      {cover ? picture(cover) : null}
       {article.lead ? <p className="lead">{article.lead}</p> : null}
       {article.sections.map((sec, i) => (
         <section
@@ -300,10 +286,18 @@ export function ManuscriptText(props: TextProps): ReactNode {
   );
 }
 
-export function OpeningArticle({ value, blocks, useFile, t }: Pick<TextProps, "blocks" | "useFile" | "t"> & { value: PublicArticle }) {
+export function OpeningArticle({
+  value,
+  blocks,
+  useFile,
+  onReconnect,
+  t,
+}: Pick<TextProps, "blocks" | "useFile" | "onReconnect" | "t"> & { value: PublicArticle }) {
   return (
     <ManuscriptSheet
       article={value.article}
+      publicCover={value.cover}
+      onReconnect={onReconnect}
       lang={value.lang}
       title={value.article.title ?? ""}
       blocks={blocks}
@@ -349,6 +343,7 @@ export function editionNoticeKey(w: Archive, b: Block, key: string | undefined):
 
 export function EditionNotice({
   children,
+  revision = "",
   blockId,
   language,
   load,
@@ -357,6 +352,7 @@ export function EditionNotice({
   t,
 }: {
   readonly children?: ReactNode;
+  readonly revision?: string;
   readonly blockId: string;
   readonly language: string | undefined;
   readonly load: ArchiveFace["loadEdition"];
@@ -365,7 +361,7 @@ export function EditionNotice({
   readonly t: T;
 }): ReactNode {
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<EditionResult>();
+  const [resolved, setResolved] = useState<{ revision: string; result: EditionResult }>();
   useEffect(() => {
     if (!load || language === undefined) return;
     let active = true;
@@ -373,24 +369,25 @@ export function EditionNotice({
     const open = async (retry: boolean): Promise<void> => {
       timer = setTimeout(() => {
         active = false;
-        setResult("unavailable");
+        setResolved({ revision, result: "unavailable" });
       }, EDITION_WAIT_MS);
       const state = await load(blockId, language).catch(() => "unavailable" as const);
       if (!active) return;
       clearTimeout(timer);
       if (state === "unavailable" && retry) timer = setTimeout(() => void open(false), 1500);
-      else setResult(state);
+      else setResolved({ revision, result: state });
     };
     void open(attempt === 0);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [attempt, blockId, language, load]);
+  }, [attempt, blockId, language, load, revision]);
 
+  const result = resolved?.revision === revision ? resolved.result : undefined;
   const state = load && language !== undefined ? result : "missing";
   const retry = useCallback(() => {
-    setResult(undefined);
+    setResolved(undefined);
     setAttempt((n) => n + 1);
   }, []);
   const retriedOnline = useRef(false);
@@ -401,7 +398,7 @@ export function EditionNotice({
       retry();
     });
   }, [state, retry, onReconnect]);
-  if (!state && children) return children;
+  if (children && (!load || language === undefined || !state || state === "unavailable" || state === "ready")) return children;
   const message = !state
     ? t("Loading…")
     : state === "unavailable"
@@ -425,7 +422,6 @@ export function EditionNotice({
 }
 
 export function ArticleRead({
-  opening,
   linkedLanguage,
   showEdition,
   onEditionChange,
@@ -446,13 +442,12 @@ export function ArticleRead({
   readonly inChan?: string;
   readonly title?: string;
   readonly linkedLanguage?: string | null;
-  readonly opening?: (PublicArticle & { readonly key: string }) | undefined;
   readonly showEdition?: ((edition: { id: string; key: string }) => void) | undefined;
   readonly onEditionChange?: (edition: { readonly draftId: string; readonly articleLang: string } | undefined) => void;
   readonly names?: Names;
   readonly closed?: boolean;
   readonly face: Pick<ArchiveFace, "articleLanguage" | "setCredits" | "openDeck"> &
-    Partial<Pick<ArchiveFace, "translateTake" | "saveText" | "missing" | "loadEdition" | "onReconnect">> & {
+    Partial<Pick<ArchiveFace, "translateTake" | "saveText" | "missing" | "loadEdition" | "onReconnect" | "readBytes">> & {
       readonly siteOfDid?: ((did: string) => GardenSiteRouteInfo | undefined) | undefined;
     } & TrPref;
   readonly toast: ArchiveProps["toast"];
@@ -478,10 +473,13 @@ export function ArticleRead({
   }, [draftTargetRef, selectedEdition, onEditionChange]);
 
   const f = b.files?.[0];
-  const hasSlides = Boolean(article?.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.slide !== undefined)));
+  const hasSlides = Boolean(
+    article?.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.slide !== undefined && !p.cid)),
+  );
   const fileId = hasSlides ? (f?.file ?? "") : "";
   const fileType = f?.type || "application/octet-stream";
-  const slideHref = useFile(article ? (f?.file ?? "") : "", fileType);
+  const [dlOpen, setDlOpen] = useState(false);
+  const slideHref = useFile(article && (dlOpen || hasSlides) ? (f?.file ?? "") : "", fileType);
   const [d, setD] = useState<Deck | null>(null);
   const [fail, setFail] = useState<"" | "absent" | "bad">("");
   const [tries, setTries] = useState(0);
@@ -535,7 +533,6 @@ export function ArticleRead({
   const [barH, setBarH] = useState(0);
   const [readChapter, setReadChapter] = useState(0);
   const [contentsOpen, setContentsOpen] = useState(false);
-  const [dlOpen, setDlOpen] = useState(false);
 
   useEffect(() => {
     if (!article || typeof IntersectionObserver === "undefined") return undefined;
@@ -595,7 +592,7 @@ export function ArticleRead({
 
   const workTitle = (recap && article?.title) || title || b.title || (b.kind === "article" ? t("Article") : t("Recap"));
   const saveCredits = !closed && !w.closed && b.may.creditArticle?.includes(articleKey) ? face.setCredits : undefined;
-  const hasSlideDl = Boolean(f && slideHref);
+  const hasSlideDl = Boolean(article && f);
   const hasHtmlDl = Boolean(article && face.saveText);
   const hasAnyDl = hasHtmlDl || hasSlideDl;
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
@@ -669,26 +666,50 @@ export function ArticleRead({
   const downloadArticle = async (art: Manuscript): Promise<void> => {
     if (!face.saveText) return;
     setDlOpen(false);
+    const { inline, cover } = articlePhotos(art, b, w.blocks);
     const pics = new Map<number, string>();
-    if (d && d.kind === "pdf" && !fail) {
-      for (const n of new Set(art.sections.flatMap((s) => s.paragraphs.map((p) => p.slide ?? 0)))) {
+    if (d && !fail) {
+      for (const n of new Set(
+        art.sections.flatMap((s) => s.paragraphs.map((p) => (!p.cid && !p.photo && !inline.has(p) ? (p.slide ?? 0) : 0))),
+      )) {
         if (n <= 0 || n > d.count) continue;
+        if (d.kind === "pptx") {
+          const rendered = await d.cover(1600, n - 1).catch(() => null);
+          if (!rendered) return toast(t("Image unavailable"), true);
+          pics.set(n, await dataUrl(rendered));
+          continue;
+        }
         const canvas = document.createElement("canvas");
         try {
-          await d.draw(n - 1, canvas, 960);
-          if (canvas.width > 0) pics.set(n, canvas.toDataURL("image/jpeg", 0.85));
-        } catch {}
+          await d.draw(n - 1, canvas, 1600);
+          if (canvas.width > 0) pics.set(n, canvas.toDataURL("image/jpeg", 0.9));
+        } catch {
+          return toast(t("Image unavailable"), true);
+        }
       }
     }
     const photoUrls = new Map<string, string>();
-    for (const fig of sectionElRef.current?.querySelectorAll<HTMLElement>("figure[data-photo-id]") ?? []) {
-      const pid = fig.dataset.photoId;
-      const src = fig.querySelector("img")?.getAttribute("src");
-      if (pid && src) photoUrls.set(pid, src);
+    const encode = async (image: PhotoAsset) => {
+      const bytes = await face.readBytes?.(image.pic);
+      const type = bytes && probeImageMeta(bytes)?.type;
+      return bytes && type ? dataUrl(new Blob([new Uint8Array(bytes)], { type })) : "";
+    };
+    let coverSrc: string | undefined;
+    try {
+      if (cover) {
+        coverSrc = await encode(cover);
+        if (!coverSrc) return toast(t("Image unavailable"), true);
+      }
+      for (const [p, image] of inline) {
+        const src = await encode(image);
+        if (!src) return toast(t("Image unavailable"), true);
+        const key = p.photo || p.cid;
+        if (key) photoUrls.set(key, src);
+        else if (p.slide) pics.set(p.slide, src);
+      }
+    } catch {
+      return toast(t("Image unavailable"), true);
     }
-    const coverSrc =
-      sectionElRef.current?.querySelector<HTMLImageElement>('figure[data-cover="true"] img')?.getAttribute("src") ??
-      (b.pic ? (DIRECT_RASL_CID.test(b.pic) ? `/.well-known/rasl/${b.pic}` : b.pic) : undefined);
     face.saveText(
       articleHtml(workTitle, articleLang, art, pics, photoUrls, coverSrc),
       articleFileName(art.title ?? workTitle),
@@ -775,10 +796,22 @@ export function ArticleRead({
                       </button>
                     ) : null}
                     {hasSlideDl && f ? (
-                      <a className="ar-dl-item" download={f.name || workTitle} href={slideHref} onClick={() => setDlOpen(false)}>
+                      <a
+                        className="ar-dl-item"
+                        download={f.name || workTitle}
+                        href={slideHref}
+                        aria-disabled={!slideHref}
+                        onClick={() => {
+                          if (slideHref) setDlOpen(false);
+                        }}
+                      >
                         <Layers size={14} aria-hidden="true" />
                         <span className="ar-dl-lbl">{t("Download slides")}</span>
-                        {f.size ? <span className="ar-dl-sub">{sizeOf(f.size)}</span> : null}
+                        {!slideHref ? (
+                          <span className="ar-dl-sub">{t("Loading…")}</span>
+                        ) : f.size ? (
+                          <span className="ar-dl-sub">{sizeOf(f.size)}</span>
+                        ) : null}
                       </a>
                     ) : null}
                   </PopoverContent>
@@ -807,6 +840,7 @@ export function ArticleRead({
           deck={b}
           blocks={w.blocks}
           useFile={useFile}
+          onReconnect={face.onReconnect}
           credits={
             speakers?.length ? (
               <MaterialByline w={w} value={{ creator: speakers }} names={names} t={t} />
@@ -819,6 +853,8 @@ export function ArticleRead({
           top={barH}
           contents={contents}
           d={fail ? null : d}
+          slideFailed={!!fail || !fileId}
+          {...(fileId ? { retrySlide: () => setTries((n) => n + 1) } : {})}
           Slide={Slide}
           pageName={pageName}
           sectionRef={readRef}
@@ -833,9 +869,7 @@ export function ArticleRead({
           onReconnect={face.onReconnect}
           alternatives={edited.editions.size > (edited.editions.has(articleLang) ? 1 : 0)}
           t={t}
-        >
-          {opening && opening.key === articleKey ? <OpeningArticle value={opening} blocks={w.blocks} useFile={useFile} t={t} /> : null}
-        </EditionNotice>
+        />
       )}
     </section>
   );

@@ -89,7 +89,7 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
   const profile = profiles[options.profile];
 
   const excluded = new Set<string>();
-  if (local) {
+  if (local || !cityInfo.origin) {
     excluded.add("sync");
     excluded.add("host");
   }
@@ -153,12 +153,20 @@ export async function buildDeviceRuntimeBoot(options: RuntimeOptions): Promise<D
       config: {
         dir: configuredDir,
         city: cityInfo.did,
+        origin: cityInfo.origin ?? "",
         local,
         target,
         ...(options.syncTimeoutMs !== undefined ? { syncTimeoutMs: options.syncTimeoutMs } : {}),
       },
     },
   ];
+  if (!excluded.has("files")) {
+    patches.push({
+      op: "config",
+      id: "files",
+      config: { deliveryOrigin: !local && cityInfo.did ? (cityInfo.origin ?? "") : "" },
+    });
+  }
   if (!excluded.has("garden")) {
     patches.push({
       op: "config",

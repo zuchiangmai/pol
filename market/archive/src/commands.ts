@@ -5,8 +5,10 @@ import {
   ARCHIVE_RECORD_TEXT_LIMIT,
   ARCHIVE_TEXT_KINDS,
   ARCHIVE_TEXT_LIMIT,
+  type ArticleDelivery,
   actionErrorOf,
   archiveCreditsOf,
+  articleDelivery,
   type CommandConfirm,
   type CommandEffect,
   type CommandEnv,
@@ -154,6 +156,7 @@ export interface PublishArticleResult {
   readonly file: string;
   readonly created: boolean;
   readonly pending: boolean;
+  readonly delivery: ArticleDelivery;
   readonly publishedAt: number;
   readonly updatedAt: number;
   readonly sections: number;
@@ -2530,6 +2533,7 @@ export function archiveCommands(ops: ArchiveCommandOps) {
         file: s.string(),
         created: s.boolean(),
         pending: s.boolean(),
+        delivery: articleDelivery,
         publishedAt: s.int(),
         updatedAt: s.int(),
         sections: s.int(),
@@ -2575,6 +2579,16 @@ export function archiveCommands(ops: ArchiveCommandOps) {
                     ...(subtitle ? { subtitle } : {}),
                   }
                 : decoded;
+            const hasBareSlides = cleanManuscript(candidate)?.sections.some((section) =>
+              section.paragraphs.some((p) => p.kind === "figure" && p.slide && !p.cid),
+            );
+            if (hasBareSlides)
+              return errOutcome(
+                "invalid",
+                "Attach an image for every slide.",
+                "Pass each rendered image in figures and reference it by photo or CID.",
+                "figures",
+              );
             parsed = cleanManuscript(candidate, 0);
           } else if (markdown) {
             parsed = compileManuscript(markdown);

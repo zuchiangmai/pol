@@ -1,5 +1,6 @@
 import { ArchiveCredits, archiveCreatorKey, manuscriptProblems, recapBlockId } from "@pol/app-kit";
 import { start } from "@pol/app-kit/testing";
+import { blobRef } from "@pol/zu";
 import { expect, test } from "vitest";
 import { draftAgentCredit } from "../src/archive-recap.ts";
 import { projectChat, selectedDraft } from "../src/chat.ts";
@@ -15,6 +16,14 @@ const event = `${city}~event`;
 const slides = `${city}~slides`;
 const photo = `${city}~stage`;
 const audio = `${city}~take`;
+const photoBytes = Uint8Array.from(
+  Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8DAwAAABQAB/6P8sQAAAABJRU5ErkJggg==", "base64"),
+);
+const slideBytes = Uint8Array.from(
+  Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAACCAIAAAD91JpzAAAADUlEQVR4nGNgYGD4DwAAggEA/8b6XwAAAABJRU5ErkJggg==", "base64"),
+);
+const photoCid = blobRef(photoBytes, "image/png").ref.toString();
+const slideCid = blobRef(slideBytes, "image/png").ref.toString();
 const source = {
   id: "ab".repeat(16),
   event,
@@ -31,8 +40,8 @@ const source = {
   parts: [{ cid: "part-2", mime: "audio/wav", offset: 50_000 }],
   reviewOnly: true,
   pictures: [
-    { ref: photo, cid: "photo", mime: "image/jpeg", size: 55 },
-    { ref: slides, cid: "slide", mime: "image/png", size: 33, slide: 3 },
+    { ref: photo, cid: photoCid, mime: "image/png", size: photoBytes.length },
+    { ref: slides, cid: slideCid, mime: "image/png", size: slideBytes.length, slide: 3 },
   ],
 };
 const item = (edition: string, blocks: readonly object[]) => ({
@@ -44,10 +53,10 @@ const item = (edition: string, blocks: readonly object[]) => ({
   body: JSON.stringify({ edition, lead: "An experiment.", blocks }),
 });
 const story = item("story", [
-  { kind: "image", cid: "photo", cover: true },
+  { kind: "image", cid: photoCid, cover: true },
   { kind: "heading", text: "Measuring time", timeLabel: "0:24", slide: 2 },
-  { kind: "paragraph", text: "  Light   and darkness.", marks: [[2, 7]] },
-  { kind: "image", cid: "slide", caption: "A real chart", slide: 3 },
+  { kind: "paragraph", text: "  Light   and darkness.", marks: [[2, 7]], links: [{ start: 14, end: 22, href: "https://example.org/sky" }] },
+  { kind: "image", cid: slideCid, caption: "A real chart", slide: 3 },
   { kind: "quote", timeLabel: "0:47", text: "One more day." },
 ]);
 const manuscript = item("manuscript", [{ kind: "paragraph", text: "Good morning", timeLabel: "0:02" }]);
@@ -77,7 +86,8 @@ const archived = {
   channelId: recapBlockId(event),
   created: true,
   articleCreated: true,
-  pending: false,
+  pending: true,
+  delivery: { state: "verifying", total: 3, body: expect.stringMatching(/^baf/), images: [photoCid, slideCid], waiting: [], failed: [] },
   lang: "en",
   sections: 1,
   href: `/archive/b/${code}?article=en`,
@@ -116,6 +126,8 @@ async function setup(plugins?: string[], initial = remote, who = me) {
     }),
   });
   peer = device.ctx;
+  await device.ctx.files.put(photoBytes, "image/png");
+  await device.ctx.files.put(slideBytes, "image/png");
   device.seed(city, { type: "city/role", key: "office", to: city, at: now - 100, body: { who, kind: "coordinator", ok: true } });
   await device.settle();
   const ops = device.model<DemosModel>("demos").commands;
@@ -153,7 +165,7 @@ test("archiveRecap writes a standalone Recap arc/article without calling archive
     title: story.title,
     about: "An experiment.",
     event,
-    from: [audio, slides, photo],
+    from: [audio, slides, photo, `${me}~${expectedWork}-fig-3`],
     pages: 5,
     lang: "en",
   });
@@ -172,7 +184,7 @@ test("archiveRecap writes a standalone Recap arc/article without calling archive
         t: 24000,
         slide: 2,
         paragraphs: [
-          { text: "Light and darkness.", marks: [[0, 5]] },
+          { text: "Light and darkness.", marks: [[0, 5]], links: [{ start: 10, end: 18, href: "https://example.org/sky" }] },
           { kind: "figure", slide: 3, text: "A real chart" },
           { kind: "quote", text: "One more day.", t: 47000 },
         ],
@@ -289,7 +301,7 @@ test("archiving a Recap omits legacy subtitle captions from stored arc/article J
       slideCount: 5,
       cueTimes: [2010, 540, 3610, 320],
       blocks: [
-        { kind: "image", cid: "slide", slide: 3 },
+        { kind: "image", cid: slideCid, slide: 3 },
         { kind: "paragraph", timeLabel: "0:02", text: "[0:02] 1 · Good morning.\n[0:02] 2 · Hello." },
       ],
     }),
@@ -319,10 +331,10 @@ test("the visible headline and summary, first paragraph anchors, images and both
   const blocks = [
     { kind: "heading", text: "Light" },
     { kind: "paragraph", timeLabel: "0:05", text: "First interval.", slide: 3 },
-    { kind: "image", timeLabel: "0:08", cid: "photo" },
+    { kind: "image", timeLabel: "0:08", cid: photoCid },
     { kind: "heading", text: "Darkness" },
     { kind: "paragraph", timeLabel: "0:40", text: "Second interval.", slide: 3 },
-    { kind: "image", timeLabel: "0:44", cid: "slide", caption: "Measured values", slide: 3 },
+    { kind: "image", timeLabel: "0:44", cid: slideCid, caption: "Measured values", slide: 3 },
   ];
   const reviewed = {
     ...story,
@@ -364,7 +376,7 @@ test("unversioned old drafts remain available to read but cannot be silently app
 test("a source link is not a substitute for the whole body and a multiline introduction cannot change the headline", async () => {
   const blocks = [
     { kind: "paragraph", timeLabel: "0:05", text: "Actual text." },
-    { kind: "image", cid: "slide", slide: 3 },
+    { kind: "image", cid: slideCid, slide: 3 },
     { kind: "paragraph", text: "https://example.org/archive/e/lecture" },
   ];
   for (const lead of ["", "First line.\n# Another title"]) {
@@ -909,8 +921,8 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
     expect(storedMs).toMatchObject({ subtitle: "两组时钟的温漂差异", lead: "相位锁定取决于温漂补偿。" });
     const figParas = storedMs.sections[0].paragraphs.filter((p: { kind?: string }) => p.kind === "figure");
     expect(figParas).toEqual([
-      { t: 0, kind: "figure", slide: 4, text: "图 4：温漂曲线", alt: "两条曲线" },
-      { t: 0, kind: "figure", photo: recapBlockId(photo), text: "" },
+      { t: 0, kind: "figure", slide: 4, text: "图 4：温漂曲线", alt: "两条曲线", cid: slideFigBlob.cid, mime: "image/png", w: 1, h: 2 },
+      { t: 0, kind: "figure", photo: recapBlockId(photo), text: "", cid: photoBlob.cid, mime: "image/png", w: 1, h: 1 },
     ]);
 
     const adoptedDraft = await model.commands.adopt.run({

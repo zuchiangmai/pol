@@ -42,7 +42,7 @@ import {
 import { wallOf } from "./lib/wall.ts";
 import { openInZuPost, useZuPostExtension } from "./lib/zupost.ts";
 import { LiveReportView } from "./live-report.tsx";
-import { ManuscriptText, OpeningArticle } from "./manuscript.tsx";
+import { EditionNotice, editionNoticeKey, ManuscriptText, OpeningArticle } from "./manuscript.tsx";
 import { ago, Editable, Kv, Mine, PersonMark, Pic, Say } from "./parts.tsx";
 import { TranslateBar, useReading } from "./reading.tsx";
 import { docLabel, videoLabel } from "./sections.tsx";
@@ -275,6 +275,7 @@ interface BlockProps {
 const said = (x: unknown): string => (x instanceof Error ? x.message : String(x));
 
 function PublicationView({
+  onReconnect,
   b,
   heading,
   w,
@@ -285,6 +286,7 @@ function PublicationView({
   b: Block;
   heading: ReactNode;
   w: Archive;
+  onReconnect: ArchiveFace["onReconnect"];
   save: ((text: string) => Promise<boolean | string>) | undefined;
   t: T;
   useFile: ArchiveProps["useFile"];
@@ -344,6 +346,7 @@ function PublicationView({
           blocks={w.blocks}
           heading={heading}
           useFile={useFile}
+          onReconnect={onReconnect}
           lang=""
           d={null}
           Slide={Slide}
@@ -429,6 +432,9 @@ function usePublicArticle(
     b.state === "open" &&
     !b.private &&
     !b.archived &&
+    !b.waiting &&
+    !b.pending &&
+    !b.missingEvent &&
     typeof value === "object";
   const key = eligible ? openingEditionKey(b, city, language, value.lang) : undefined;
   const handoff = eligible && (key === undefined || !b.articles?.has(key));
@@ -501,8 +507,20 @@ export function BlockPage({
     if (reportId) void face.loadReports?.([reportId]).catch(() => undefined);
     if (cacheCid) void face.loadLinkCaches?.([cacheCid]);
   }, [fillId, reportId, cacheCid, face]);
-  if (publicArticle && opening.key === undefined) {
-    return <OpeningArticle value={publicArticle} blocks={w.blocks} useFile={useFile} t={t} />;
+  if (publicArticle) {
+    return (
+      <EditionNotice
+        revision={b ? editionNoticeKey(w, b, opening.key) : ""}
+        blockId={id}
+        language={opening.key}
+        load={face.loadEdition}
+        onReconnect={face.onReconnect}
+        alternatives={false}
+        t={t}
+      >
+        <OpeningArticle value={publicArticle} blocks={w.blocks} useFile={useFile} onReconnect={face.onReconnect} t={t} />
+      </EditionNotice>
+    );
   }
   if (!b) {
     if (opening.value === "failed") {
@@ -604,7 +622,6 @@ export function BlockPage({
     ) : b.kind === "recap" || b.kind === "article" ? (
       <ArticleRead
         key={JSON.stringify([w.here?.id, w.me, b.id])}
-        opening={publicArticle && opening.key !== undefined ? { ...publicArticle, key: opening.key } : undefined}
         linkedLanguage={articleLanguage}
         showEdition={showEdition}
         onEditionChange={setEdition}
@@ -637,7 +654,16 @@ export function BlockPage({
         t={t}
       />
     ) : b.publication ? (
-      <PublicationView key={b.id} b={b} heading={heading} w={w} save={mine ? save("body") : undefined} t={t} useFile={useFile} />
+      <PublicationView
+        onReconnect={face.onReconnect}
+        key={b.id}
+        b={b}
+        heading={heading}
+        w={w}
+        save={mine ? save("body") : undefined}
+        t={t}
+        useFile={useFile}
+      />
     ) : mine ? (
       <Editable
         as="div"

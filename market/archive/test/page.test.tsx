@@ -296,6 +296,37 @@ test("a public deep link reads before another tab delivers the index and yields 
   expect(readPublicArticle).toHaveBeenCalledTimes(1);
 });
 
+test("the public cover stays mounted while the local index and selected article file arrive independently", async () => {
+  const a = archiveOf({});
+  const item = a.blocks.get(data.TEXT);
+  if (!item) throw new Error("Missing fixture");
+  const blocks = new Map(a.blocks);
+  blocks.delete(item.id);
+  const source = cell<Archive>({ ...a, blocks });
+  const readPublicArticle = vi.fn(async () => ({
+    article: { title: "Field notes", sections: [{ title: "Opening", t: 0, slide: 0, paragraphs: [{ t: 0, text: "Public body" }] }] },
+    cover: { cid: "bafkreipublishedcover", w: 1800, h: 900 },
+    lang: "en",
+  }));
+  const loadEdition = vi.fn(async () => "unavailable" as const);
+  const box = await page(`b/notes-${short(item.id)}`, {}, undefined, [], { useArchive: hookOf(source), readPublicArticle, loadEdition });
+  const cover = box.querySelector("article figure img");
+  expect(cover).toBeTruthy();
+  const recap: Block = {
+    ...item,
+    kind: "recap",
+    pending: false,
+    articleCredits: new Map([["en", { by: item.by, key: "first", lang: "en", file: "first-version" }]]),
+  };
+  await act(async () => source.set({ ...a, blocks: new Map(a.blocks).set(item.id, recap) }));
+  expect(loadEdition).toHaveBeenCalledWith(item.id, "en");
+  expect(box.querySelector("article figure img")).toBe(cover);
+  expect(box.textContent).toContain("Public body");
+  await act(async () => source.set({ ...a, blocks: new Map(a.blocks).set(item.id, { ...recap, private: true }) }));
+  expect(box.querySelector("article figure img")).toBeNull();
+  expect(box.textContent).not.toContain("Public body");
+});
+
 test("a cold offline link can retry on reconnect, and a cached item never needs a public request", async () => {
   const a = archiveOf({});
   const blocks = new Map(a.blocks);

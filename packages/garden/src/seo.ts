@@ -155,6 +155,7 @@ export function buildBreadcrumbJsonLd(site: string, items: readonly BreadcrumbIt
 const DIRECT_IMAGE_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
 
 interface RenderManuscriptHtmlOptions {
+  readonly figure?: (cid: string, alt: string, caption: string) => string;
   readonly site?: string;
   readonly photoCids?: ReadonlyMap<string, string> | Readonly<Record<string, string>>;
   readonly slideCids?: ReadonlyMap<number, string>;
@@ -203,6 +204,10 @@ export function renderManuscriptBlocksHtml(manuscript: Manuscript, options?: Ren
         const src = `${base}/.well-known/rasl/${resolvedCid}`;
         const rawCaption = (block.caption ?? "").trim();
         const alt = (block.alt ?? "").trim() || rawCaption;
+        if (options?.figure) {
+          parts.push(options.figure(resolvedCid, alt, rawCaption));
+          continue;
+        }
         parts.push(
           `<figure><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" />${rawCaption ? `<figcaption>${escapeHtml(rawCaption)}</figcaption>` : ""}</figure>`,
         );
@@ -388,6 +393,7 @@ export function renderBylineMarkdown(credits: readonly ResolvedCreditEntry[], ba
 }
 
 interface MarkdownTwinOptions {
+  readonly cover?: { readonly url: string; readonly w: number; readonly h: number };
   readonly title: string;
   readonly url: string;
   readonly language: string;
@@ -409,6 +415,8 @@ export function formatMarkdownTwin(options: MarkdownTwinOptions): string {
     `url: ${yamlScalar(options.url)}`,
     `language: ${yamlScalar(options.language || "en")}`,
   ];
+  if (options.cover)
+    fm.push(`cover: ${yamlScalar(options.cover.url)}`, `coverWidth: ${options.cover.w}`, `coverHeight: ${options.cover.h}`);
   if (options.author?.trim()) {
     fm.push(`author: ${yamlScalar(options.author)}`);
   }

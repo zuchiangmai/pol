@@ -1194,6 +1194,14 @@ button.ar-check:hover .ar-check-o { background: color-mix(in srgb, var(--ui-ink)
 .ar-ms-text li::marker { color: var(--ui-muted); }
 .ar-ms-text .now { border-radius: 4px; background: color-mix(in srgb, var(--ui-accent) 12%, transparent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--ui-accent) 12%, transparent); }
 .ar-ms-text figure { margin: 28px 0 8px; }
+.ar-ms-text p a, .ar-ms-text li a { color: var(--ui-accent); text-decoration: underline; text-underline-offset: .18em; }
+.ar-ms-image { position: relative; width: 100%; background: var(--soft); border-radius: 8px; }
+.ar-ms-image img { display: block; width: 100%; height: auto; object-fit: contain; border-radius: inherit; }
+.ar-ms-text .ar-ms-image img[width][height] { position: absolute; inset: 0; height: 100%; }
+.ar-ms-image[aria-busy="true"] img { opacity: 0; }
+.ar-ms-image > span, .ar-ms-image > div { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 8px; padding: 12px; overflow: auto; text-align: center; font-size: 14px; color: var(--ui-muted); }
+.ar-ms-image small { overflow-wrap: anywhere; }
+.ar-ms-image button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .ar-ms-text figcaption { margin-top: 10px; font-size: 14px; line-height: 1.6; color: var(--ui-muted); }
 .ar-ms-text blockquote { margin: 30px 0; padding: 2px 0; padding-inline-start: 20px; border-inline-start: 3px solid var(--ui-ink); }
 .ar-ms-text blockquote p { margin: 0; font-size: 21px; line-height: 1.6; font-weight: 600; }
