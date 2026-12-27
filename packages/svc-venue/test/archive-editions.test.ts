@@ -451,14 +451,16 @@ describe("Decision 0212 svc-venue 14-language editions, 0-LLM zh-Hant, gap repai
     const at = (key: string) => h.listCityRecords(DeckArticles.type).find((r) => r.key === key)?.body;
     const slotOf = (work: string) => sha256Hex(`work:${work}`).slice(0, 32);
     const covered = slotOf("covered");
-    const blobs = [
+    const [coveredOriginal, oldTranslation, freshOriginal] = [
       await publish("covered", "covered-orig", "", "Pain, Posture & the Nervous System"),
       await publish("covered", `${covered}:en`, "en", "Pain, Posture, and the Nervous System", [
         { name: "Archive", roleName: "Translation" },
       ]),
       await publish("fresh", "fresh-orig", "", "The Heart of Aging"),
     ];
-    for (const blob of blobs) await blob.upload();
+    await oldTranslation.upload();
+    await coveredOriginal.upload();
+    await freshOriginal.upload();
     await settle();
 
     expect(translateCalls).toContain("fr");
