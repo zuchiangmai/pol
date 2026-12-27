@@ -11,7 +11,7 @@ import { Bones } from "../loading/dots.tsx";
 import { greetingOf } from "../room/greeting-when.ts";
 import { leadOf, type Told } from "../room/night-heading.ts";
 import { useRoomReport } from "../room/night-report.tsx";
-import { StageBars } from "../room/night-sky.tsx";
+import { StageBars, StageTotals } from "../room/night-sky.tsx";
 import { AIR_CODES } from "../room/room-chart.tsx";
 import { open, type RoomView } from "../room/room-data.ts";
 import { QUIET_MS, RoomEmpty, STALE_MS, staleText } from "../room/room-parts.tsx";
@@ -70,6 +70,7 @@ function NightPart({ night, told, trend }: { night: RoomNight; told: Told & { mo
             <span aria-hidden="true">{fmt.clock(night.window.start, zone)}</span>
             <span aria-hidden="true">{fmt.clock(night.window.end, zone)}</span>
           </p>
+          <StageTotals n={night} />
         </>
       ) : null}
       {flag ? (
@@ -111,7 +112,7 @@ export function SleepHero({ deps, room, trend }: { deps: Deps; room: RoomView; t
         <NightPart night={night} told={{ now, from: stay.from, past: false, morning: greeting === "morning" }} trend={trend} />
       ) : night === null ? (
         <Bones>
-          <Bar h={lead === "night" ? 150 : 72} />
+          <Bar h={lead === "night" ? 236 : 190} />
         </Bones>
       ) : view.failed ? (
         <p className="h-hero-k">{t("Can’t read last night’s report.")}</p>

@@ -62,13 +62,34 @@ export function StageBars({ n, since = null }: { n: RoomNight; since?: number | 
   ) : null;
 }
 
+const stagesIn = (n: RoomNight): RoomStage[] => ROWS.filter((s) => n.stages.some((x) => x.stage === s));
+const StageTime = ({ n, stage }: { n: RoomNight; stage: RoomStage }) => (
+  <Duration ms={n.stages.filter((x) => x.stage === stage).reduce((a, x) => a + x.end - x.start, 0)} />
+);
+
+export function StageTotals({ n }: { n: RoomNight }) {
+  const used = stagesIn(n);
+  return used.length ? (
+    <ul className="h-sky-k h-hero-g">
+      {[...used].reverse().map((s) => (
+        <li key={s} data-stage={s}>
+          {stageName(s)}{" "}
+          <b>
+            <StageTime n={n} stage={s} />
+          </b>
+        </li>
+      ))}
+    </ul>
+  ) : null;
+}
+
 function Track({ n, zone }: { n: RoomNight; zone: string }) {
   const [since] = useState(skyTime);
   const { start, end } = n.window;
   const pct = (at: number) => shareOf(n.window, at);
   const box = (from: number, to: number) => boxIn(n.window, from, to);
   const off = n.findings.flatMap((f) => ("code" in f ? [f] : []));
-  const used = ROWS.filter((s) => n.stages.some((x) => x.stage === s));
+  const used = stagesIn(n);
   if (!used.length && !n.sleep && !off.length) return null;
   return (
     <>
@@ -103,7 +124,7 @@ function Track({ n, zone }: { n: RoomNight; zone: string }) {
             {stageName(s)}
             <span className="visually-hidden">
               {" "}
-              <Duration ms={n.stages.filter((x) => x.stage === s).reduce((a, x) => a + x.end - x.start, 0)} />
+              <StageTime n={n} stage={s} />
             </span>
           </li>
         ))}

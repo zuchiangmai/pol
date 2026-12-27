@@ -243,10 +243,10 @@ export function Home(p: HomeProps) {
         <DbNotice view={view} onRetry={p.onRetry} trying={p.trying} detail={p.dbDetail} onClear={p.onClear} />
       ) : null}
 
+      {shown ? <CheckIns go={p.go} visits={visitsOf(results)} heads={tracks} award={p.award} /> : null}
       {shown && (p.roomLive || slept || p.roomPast || !start) ? (
         <div className="h-board-top">{p.roomLive ?? (slept ? sleep?.node : (p.roomPast?.card ?? <RoomInvite go={p.go} />))}</div>
       ) : null}
-      {shown ? <CheckIns go={p.go} visits={visitsOf(results)} heads={tracks} award={p.award} /> : null}
       {shown && start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
       {shown && start && !p.roomLive && !slept && !p.roomPast ? <RoomInvite go={p.go} /> : null}
       {shown && (listed || tiles.length || unread || slot) ? (

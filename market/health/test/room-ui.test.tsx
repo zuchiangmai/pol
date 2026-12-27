@@ -311,7 +311,7 @@ test("checking in elsewhere says the current stay ends", async () => {
   expect(button(box, "Move to E1 East")).toBeTruthy();
 });
 
-test("the dashboard shows the stay on top with the room's latest readings, and says when the sensors stopped", async () => {
+test("the dashboard shows the stay right after the stations, with the room's latest readings, and says when the sensors stopped", async () => {
   vi.setSystemTime(NOW);
   const { box } = await open("", (d) => {
     fakeRoom(d, [stayOf()]);
@@ -324,6 +324,8 @@ test("the dashboard shows the stay on top with the room's latest readings, and s
   expect(card?.textContent).toContain("48%");
   expect(card?.textContent).not.toContain("31");
   expect(box.querySelector(".h-board-top")?.firstElementChild).toBe(card);
+  const stations = box.querySelector(".h-ci-go");
+  expect(stations && card && stations.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
   const late = await open("", (d) => {
     fakeRoom(d, [stayOf({ winTo: NOW - 3 * 3_600_000 })]);
@@ -1401,6 +1403,10 @@ test("the home card sums up the room and the latest night, and opens the stay pa
   const card = box.querySelector(".h-hero");
   expect(card?.querySelector(".h-hero-r")?.textContent).toMatch(/^Room nowComfortable/);
   expect(card?.querySelector(".h-hero-n")?.textContent).toContain("2 things to note");
+  const shown = roomNight().stages;
+  const times = [...(card?.querySelectorAll(".h-hero-g li") ?? [])];
+  expect(times.map((li) => li.getAttribute("data-stage")).sort()).toEqual([...new Set(shown.map((x) => x.stage))].sort());
+  for (const li of times) expect(li.textContent).toMatch(/\d.*(hr|min)$/);
   expect(card?.querySelectorAll(".h-sky-s > span").length).toBeGreaterThan(0);
   expect(card?.querySelectorAll("button")).toHaveLength(1);
   await click(card?.querySelector(".h-sl-open"));
