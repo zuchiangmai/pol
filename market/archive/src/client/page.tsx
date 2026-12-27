@@ -23,11 +23,11 @@ import {
   chanHref,
   chanHrefById,
   eventHrefOf,
-  eventMatsHref,
   personHrefOf,
   resolveArchivePerson,
   resolveBlockId,
   resolveChanId,
+  useEventMaterials,
 } from "./lib/routes.ts";
 import { spaceOf } from "./lib/shelf.ts";
 import { viewOnly } from "./lib/shut.ts";
@@ -199,9 +199,10 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
   const tabs: SpaceTabs | null = c && w.me !== "" && space ? { on: space, city: c.name, label: title, pick: pickSpace } : null;
   const blockNow = kind !== "b" || measured !== null;
   const who = under === "u" ? id : space === "me" ? w.me : null;
+  const materials = useEventMaterials(w, props, chanCodes);
   const pickEvent = (to: string): void => {
     const e = to ? w.chans.get(to) : undefined;
-    if (e) go(eventMatsHref(w, e, chanCodes));
+    if (e) materials.open(e);
     else if (byEvent) go("/archive");
   };
   const openCreator = (did: string | undefined, label: string): void => {
@@ -503,7 +504,8 @@ export function ArchivePage(props: ArchiveProps): ReactNode {
             onClose={() => setAdding(null)}
             onSee={(to, href) => {
               setAdding(null);
-              go(href ?? (byEvent && chan ? eventMatsHref(w, chan, chanCodes) : chanHrefById(w, to, chanCodes)));
+              if (href) go(href);
+              else if (!byEvent) go(chanHrefById(w, to, chanCodes));
             }}
             tidy={tidyOptions(w, pref, props.setPref)}
             t={t}

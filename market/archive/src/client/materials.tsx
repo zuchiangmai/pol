@@ -17,7 +17,7 @@ import { guestAddApi } from "./guest-sheet.tsx";
 import { KindIcon, kindsName, nameOf } from "./home.tsx";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { endonym } from "./lib/flip.ts";
-import { blockCodesOf, blockHrefOf, chanHrefById, eventMatsHref } from "./lib/routes.ts";
+import { blockCodesOf, blockHrefOf, chanHrefById, useEventMaterials } from "./lib/routes.ts";
 import { viewOnly } from "./lib/shut.ts";
 import { clock } from "./lib/tape.ts";
 import { countsOf, kindOf } from "./lib/wall.ts";
@@ -112,6 +112,7 @@ function Adding({
   } = p;
   const pref = usePref((x) => x);
   const names = useNames((n) => n);
+  const materials = useEventMaterials(w, p);
   const addApi: AddApi = useMemo(
     () => ({
       dests: (keep) => w.dests.filter((d) => d.open || d.id === keep),
@@ -195,7 +196,8 @@ function Adding({
       onSee={(to, href) => {
         close();
         const x = w.chans.get(to);
-        go(href ?? (x?.kind === "event" ? eventMatsHref(w, x) : chanHrefById(w, to)));
+        if (!href && x?.kind === "event") materials.open(x);
+        else go(href ?? chanHrefById(w, to));
       }}
       {...(channel ? { tidy: tidyOptions(w, pref, setPref) } : {})}
       t={t}
@@ -377,18 +379,14 @@ function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items
 
 export function ArchiveEventUpload(p: EntryProps<"demos.materials", MaterialsFace, never, "archive">): ReactNode {
   const { w, c, items, uploads } = useHere(p);
+  const materials = useEventMaterials(w, p);
   if (c?.kind !== "event" || c.ref !== p.sub || !c.ev || c.ev.state === "cancelled") return null;
   if (p.view === "organized") return <OrganizedMaterials p={p} w={w} items={items} />;
   if (p.view === "summary") {
-    const { t, go } = p;
+    const { t } = p;
     const kinds = [...new Set(items.map(materialKind))];
     return (
-      <button
-        type="button"
-        className="arc-agent-summary"
-        data-empty={items.length === 0 || undefined}
-        onClick={() => go(eventMatsHref(w, c))}
-      >
+      <button type="button" className="arc-agent-summary" data-empty={items.length === 0 || undefined} onClick={() => materials.open(c)}>
         {kinds.length > 0 && (
           <span className="arc-agent-kinds" aria-hidden="true">
             {kinds.slice(0, 3).map((k) => (
@@ -424,6 +422,7 @@ function Entry({
 }): ReactNode {
   const { useFile, t } = p;
   const { w, c, items, waiting, uploads } = here;
+  const materials = useEventMaterials(w, p);
   const direct = !summaryOnly && p.surface === "public" && p.upload;
   if (direct && (!w.read || (!c && w.syncing))) return <SectionSkeleton variant="rows" label={t("Loading…")} />;
   const inbox =
@@ -450,7 +449,7 @@ function Entry({
           data-summary={summaryOnly || undefined}
         >
           {items.length || waiting ? (
-            <a className="arc-mat-see" href={eventMatsHref(w, c)} title={kinds}>
+            <a className="arc-mat-see" {...materials.link(c)} title={kinds}>
               {publicWorks || summaryOnly ? <Folder aria-hidden="true" /> : <Peek items={items} useFile={useFile} />}
               <span className="arc-mat-t">
                 <span className="arc-mat-n">

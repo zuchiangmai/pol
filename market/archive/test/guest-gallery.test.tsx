@@ -4,12 +4,13 @@ import { applyLanguages, appWords } from "@pol/locale/words";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { GuestGallery, type GuestGalleryData } from "../src/client/guest-page.tsx";
+import { AccountGallery, GuestGallery, type GuestGalleryData } from "../src/client/guest-page.tsx";
 import { click, type as enterText, settle } from "./screens/draw.tsx";
 
 const destination = { event: "did:zu:host~launch", title: "Launch" };
 const gallery: GuestGalleryData = {
   ...destination,
+  uploadHref: "/events/launch-43ugq2gk/upload",
   items: [
     { title: "Room", photo: "/room.jpg", preview: "/small.jpg", href: "/archive/b/room" },
     { title: "Notes", href: "/archive/b/notes" },
@@ -17,8 +18,8 @@ const gallery: GuestGalleryData = {
   ],
 };
 let root: Root;
-beforeEach(() => {
-  applyLanguages(["en"]);
+beforeEach(async () => {
+  await applyLanguages(["en"]);
   root = createRoot(document.body.appendChild(document.createElement("main")));
 });
 afterEach(async () => {
@@ -33,6 +34,15 @@ async function show(lookup: () => Promise<typeof destination | null>, data = gal
 }
 
 const press = (selector: string) => act(async () => click(document, selector));
+
+test("visitors with an account use the event upload link and keep the same public gallery", async () => {
+  await act(async () => root.render(<AccountGallery gallery={gallery} t={appWords("archive")} />));
+  expect(document.querySelector(".ag-gallery img")?.getAttribute("src")).toBe("/small.jpg");
+  const upload = document.querySelector('a[data-upload][data-variant="primary"]');
+  expect(upload?.textContent).toBe("Upload Materials");
+  expect(upload?.getAttribute("href")).toBe(gallery.uploadHref);
+  expect(document.querySelector(".aa-sheet")).toBeNull();
+});
 
 test("the gallery displays while intake resolves and opens original photos without leaving the event", async () => {
   const lookup = vi.fn(() => new Promise<null>(() => {}));
@@ -71,7 +81,7 @@ test.each([null, { ...destination, event: "did:zu:host~another" }])(
 
 test("an empty event allows the first contribution after retrying an offline inbox, without displaying unapproved items", async () => {
   const lookup = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(destination);
-  const call = await show(lookup, { ...destination, items: [] });
+  const call = await show(lookup, { ...gallery, items: [] });
   expect(document.querySelector(".ag-meta")?.textContent).toContain("Nothing shared yet");
   expect(document.querySelector("[role=alert]")?.textContent).toContain("Check your connection");
   await press(".ag-bar button");

@@ -12,6 +12,7 @@ interface GalleryItem {
 
 export interface GuestGalleryData {
   readonly event: string;
+  readonly uploadHref: string;
   readonly title: string;
   readonly items: readonly GalleryItem[];
 }
@@ -19,7 +20,7 @@ export interface GuestGalleryData {
 interface GalleryProps {
   readonly gallery: GuestGalleryData;
   readonly action: ReactNode;
-  readonly children: ReactNode;
+  readonly children?: ReactNode;
   readonly t: T;
 }
 

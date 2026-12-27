@@ -1,8 +1,39 @@
 import { personSlug, resolveCityDid, resolvePersonSlug } from "@pol/app-kit";
-import type { Archive } from "../../model.ts";
-import type { Names } from "../store.ts";
+import type { Archive, Chan } from "../../model.ts";
+import { eventMatsHref } from "../../routes.ts";
+import type { ArchiveProps, Names } from "../store.ts";
 
 export * from "../../routes.ts";
+
+export function useEventMaterials(
+  w: Archive,
+  { useLink, usePanelInfo, go }: Pick<ArchiveProps, "useLink" | "usePanelInfo" | "go">,
+  codes?: ReadonlyMap<string, string>,
+) {
+  const online = useLink((link) => link !== "down");
+  const path = usePanelInfo((panel) => panel.path);
+  const link = (c: Chan) => {
+    const gallery =
+      online &&
+      w.read &&
+      !w.closed &&
+      !c.pending &&
+      c.city === w.here?.id &&
+      c.ev?.guestUpload &&
+      typeof window !== "undefined" &&
+      window.self === window.top &&
+      /^https?:$/.test(window.location.protocol) &&
+      window.location.pathname === path &&
+      window.navigator.onLine !== false;
+    return { href: eventMatsHref(w, c, codes), target: gallery ? "_top" : undefined };
+  };
+  const open = (c: Chan): void => {
+    const { href, target } = link(c);
+    if (target) window.location.assign(href);
+    else go(href);
+  };
+  return { link, open };
+}
 
 function archivePeopleOf(w: Archive): string[] {
   const seen = new Set<string>();

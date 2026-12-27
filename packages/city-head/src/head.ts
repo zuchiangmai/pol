@@ -78,6 +78,7 @@ export interface AgentMap {
 export interface PagePreview {
   readonly gallery?: {
     readonly event: string;
+    readonly uploadHref: string;
     readonly title: string;
     readonly items: readonly { readonly title: string; readonly href: string; readonly photo?: string; readonly preview?: string }[];
   };

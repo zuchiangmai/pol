@@ -1047,10 +1047,13 @@ test("public archive galleries follow visible event placements, including empty 
         body: { title: key, scope, start: 1_796_000_000_000, end: 1_796_003_600_000, place: "Hall", about: "" },
       });
     }
-    await vi.waitFor(async () => expect(await gallery("talk")).toEqual({ event: ref("talk"), title: "talk", items: [] }));
+    const uploadHref = "/events/talk-talk/upload";
+    await vi.waitFor(async () => expect(await gallery("talk")).toEqual({ event: ref("talk"), title: "talk", uploadHref, items: [] }));
     expect(await gallery("invite")).toBeUndefined();
     expect(await gallery("members")).toBeUndefined();
-    expect((await host.ctx.bail("head/preview", `/events/${encodeURIComponent(ref("talk"))}`))?.gallery).toBeUndefined();
+    const detail = await host.ctx.bail("head/preview", `/events/${encodeURIComponent(ref("talk"))}`);
+    expect(`${detail?.canonicalPath}/upload`).toBe(uploadHref);
+    expect(detail?.gallery).toBeUndefined();
     await s.write(photo("photo", ref("talk")));
     await s.write(photo("private", ref("talk"), { private: true }));
     await s.write(photo("hidden", ref("talk")));
@@ -1065,7 +1068,9 @@ test("public archive galleries follow visible event placements, including empty 
       body: { kind: "note", event: ref("talk"), title: "Notes", text: "Full notes" },
     });
     await vi.waitFor(async () => {
-      const items = (await gallery("talk"))?.items;
+      const album = await gallery("talk");
+      expect(album?.uploadHref).toBe(uploadHref);
+      const items = album?.items;
       expect(items?.map((item) => item.title).sort()).toEqual(["Notes", "photo", "shared"]);
       expect(items?.find((item) => item.title === "photo")).toEqual({
         title: "photo",

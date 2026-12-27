@@ -1,5 +1,5 @@
 import type { ServiceBridge } from "@pol/app-kit";
-import { Button } from "@pol/ui-kit/button";
+import { Button, ButtonLink } from "@pol/ui-kit/button";
 import { EmptyState } from "@pol/ui-kit/page-state";
 import { Upload } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -78,6 +78,16 @@ export function GuestUploadPage({ lookup, inbox, onClose, t }: UploadPageProps):
     );
   }
   return <GuestForm target={target} inbox={inbox} onClose={onClose} t={t} />;
+}
+
+export function AccountGallery({ gallery, t }: { readonly gallery: GuestGalleryData; readonly t: T }): ReactNode {
+  const action = (
+    <ButtonLink data-upload="" variant="primary" href={gallery.uploadHref} style={{ color: "var(--ui-on-accent)" }}>
+      <Upload aria-hidden="true" />
+      {t("Upload Materials")}
+    </ButtonLink>
+  );
+  return <EventGallery gallery={gallery} action={action} t={t} />;
 }
 
 export function GuestGallery({
