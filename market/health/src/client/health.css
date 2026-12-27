@@ -1475,13 +1475,11 @@
   .h-bones-long { display: inline-block; padding: 4px 12px; border-radius: 999px; background: var(--h-card); animation: h-fade .4s ease-out; }
   .h-bones-b { position: relative; display: grid; gap: inherit; min-inline-size: 0; }
   .h-dots { --h-spark: #e0893a; --h-st-awake: #e0b066; --h-st-rem: #c3cbf0; --h-st-light: #7fb8c4; --h-st-deep: #3fb3a5; position: absolute; z-index: 1; inset: 0; inline-size: 100%; block-size: 100%; pointer-events: none; color: var(--h-accent); animation: h-fade .2s ease-out .3s backwards; }
-  .h-dots[data-night] { color: #7188cc; }
   .h-dots-out { inset: auto; animation: none; }
-  .h-dots[data-on] ~ i, .h-dots[data-on] ~ * i { animation: none; transition: background-color .2s ease-out .3s; }
-  .h-dots[data-on] ~ i:not(.h-bone-night), .h-dots[data-on] ~ * i:not(.h-bone-night) { background-color: transparent; }
+  .h-dots[data-on] ~ i[data-under], .h-dots[data-on] ~ * i[data-under] { animation: none; background-color: transparent; transition: background-color .2s ease-out .3s; }
   .h-dot-mark { position: relative; flex: none; display: block; inline-size: 56px; block-size: 56px; }
-  .h-dot-value { position: relative; display: inline-block; vertical-align: middle; inline-size: 52px; block-size: 22px; }
-  @media (forced-colors: active) { .h-dots, .h-dots[data-night] { --h-spark: CanvasText; --h-st-awake: CanvasText; --h-st-rem: CanvasText; --h-st-light: CanvasText; --h-st-deep: CanvasText; color: CanvasText; } .h-bones-b .h-bone-night { forced-color-adjust: none; background: Canvas; border: 1px solid CanvasText; } }
+  .h-value-wait { display: inline-grid; vertical-align: middle; }
+  @media (forced-colors: active) { .h-dots { --h-spark: CanvasText; --h-st-awake: CanvasText; --h-st-rem: CanvasText; --h-st-light: CanvasText; --h-st-deep: CanvasText; color: CanvasText; } .h-bones-b .h-bone-night { forced-color-adjust: none; background: Canvas; border: 1px solid CanvasText; } }
   .h-page > .h-bones, .h-page > .h-bones-b { gap: 12px; }
   :is(.h-stay, .h-stay-page) > .h-bones { gap: 16px; }
   :is(.h-card, .h-sec, .h-cat, .h-unfold-b, .h-lib-mine) .h-bones { gap: 12px; }
@@ -1491,7 +1489,7 @@
   .h-bone-row { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; padding-inline: 18px; }
   .h-bone-row + .h-bone-row { border-block-start: 1px solid var(--h-line); }
   .h-bone-card.h-bone-row { border-block-start: 0; border-radius: 16px; }
-  .h-bones-b .h-bone-night { inline-size: 100%; border-radius: 22px; background: linear-gradient(178deg, #141d3b, #2a3a68); }
+  .h-bones-b .h-bone-night { position: relative; flex: none; overflow: hidden; inline-size: 100%; border-radius: 22px; background: linear-gradient(178deg, #141d3b, #2a3a68); }
   .h-bone-air { display: grid; gap: 14px; }
   .h-bone-air > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; row-gap: 6px; min-block-size: 40px; }
   .h-qr-wait { box-sizing: border-box; display: grid; place-items: center; background: var(--h-card); }

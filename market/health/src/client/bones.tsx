@@ -10,17 +10,7 @@ const waiting: symbol[] = [];
 
 export const Bar = ({ w = "100%", h = 14 }: { w?: string; h?: number }) => <i style={{ inlineSize: w, blockSize: h }} />;
 
-export function Placeholder({
-  title,
-  shape,
-  night,
-  children,
-}: {
-  title?: string;
-  shape?: Shape | readonly Shape[];
-  night?: boolean;
-  children: ReactNode;
-}) {
+export function Placeholder({ title, shape, children }: { title?: string; shape?: Shape | readonly Shape[]; children: ReactNode }) {
   const [lead, setLead] = useState(false);
   const [long, setLong] = useState(false);
   useEffect(() => {
@@ -39,12 +29,17 @@ export function Placeholder({
         <span className="visually-hidden">{title ?? t("Loading…")}</span>
         {long ? <span className="h-bones-long">{t("Taking a little longer than usual.")}</span> : null}
       </p>
-      <Bones shape={shape} night={night}>
-        {children}
-      </Bones>
+      <Bones shape={shape}>{children}</Bones>
     </div>
   );
 }
+
+export const ValueWait = () => (
+  <span className="h-bones-b h-value-wait">
+    <Bar w="52px" h={16} />
+    <span className="visually-hidden">{t("Loading…")}</span>
+  </span>
+);
 
 const upTo = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 

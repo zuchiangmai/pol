@@ -144,7 +144,7 @@ function StayRow({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (path
         <Averages avg={avg} />
       ) : failed ? null : (
         <span className="h-report-v">
-          <Bones night inline>
+          <Bones inline>
             <Bar h={45} />
           </Bones>
         </span>
@@ -177,7 +177,7 @@ function LastStay({ deps, stay, go }: { deps: Deps; stay: RoomPastStay; go: (pat
       ) : avg || failed ? null : (
         <div className="h-sroom-b">
           <h3 className="h-sroom-k">{t("Averages for this stay")}</h3>
-          <Placeholder night>
+          <Placeholder>
             <BoneAir />
           </Placeholder>
         </div>
@@ -227,7 +227,7 @@ export function RoomHistory({
       {stays ? null : retry ? (
         <Failed title={t("Can’t read the data.")} retry={retry} />
       ) : (
-        <Placeholder night>
+        <Placeholder>
           <BoneCard h={120} />
           <BoneCard h={120} />
         </Placeholder>
@@ -257,7 +257,7 @@ export function RoomHistory({
 }
 
 const PastWait = ({ nights }: { nights: number }) => (
-  <Placeholder night>
+  <Placeholder>
     {nights > 1 ? (
       <BoneRows n={nights} h={55} />
     ) : (

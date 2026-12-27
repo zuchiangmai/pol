@@ -243,7 +243,7 @@ function Panels({ deps, stay, until, readings, past = false }: MattressProps) {
     <>
       {failed ? <p className="h-note">{t("Can’t read the sleep data for this bed.")}</p> : null}
       {end > from && !series && !lost ? (
-        <Placeholder night>
+        <Placeholder>
           <BoneCard h={260} />
         </Placeholder>
       ) : null}

@@ -3,9 +3,9 @@ import { applyLanguages } from "@pol/locale/words";
 import { act, type ReactNode, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { Bar, Placeholder } from "../src/client/bones.tsx";
-import { DotMark, ValueWait } from "../src/client/loading/dots.tsx";
-import { flyAt, type Grain, gatherAt, grainsOf, gridOf, LEVELS, nightLevel, swell } from "../src/client/loading/motion.ts";
+import { Bar, BoneCard, BoneRows, Placeholder, ValueWait } from "../src/client/bones.tsx";
+import { BoneNight, DotMark } from "../src/client/loading/dots.tsx";
+import { flyAt, type Grain, gatherAt, grainsOf, gridOf, LEVELS, nightLevel } from "../src/client/loading/motion.ts";
 import { spread } from "../src/client/loading/shapes.ts";
 import { Failed } from "../src/client/parts.tsx";
 
@@ -37,6 +37,10 @@ beforeEach(() => {
   box = document.createElement("div");
   document.body.append(box);
   root = createRoot(box);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const low = !!this.closest(".h-bone-row");
+    return new DOMRect(0, low ? 300 : 0, 300, this.tagName === "I" ? 12 : low ? 54 : 200);
+  });
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 300 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 80 });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => pen() as never);
@@ -52,8 +56,9 @@ afterEach(() => {
 });
 
 const Waits = () => (
-  <Placeholder>
-    <Bar h={40} />
+  <Placeholder shape="heart">
+    <BoneCard h={200} />
+    <BoneRows n={2} />
   </Placeholder>
 );
 
@@ -70,13 +75,37 @@ test("a grid keeps every dot inside its slot and stays under the limit", () => {
   }
 });
 
-test("waves stay in range", () => {
+test("the drawn night stays on its four levels", () => {
   for (let s = 0; s < 12; s += 0.37) {
-    expect(swell({ x: 90, y: 40 }, s)).toBeGreaterThanOrEqual(0);
-    expect(swell({ x: 90, y: 40 }, s)).toBeLessThanOrEqual(1);
     expect(nightLevel(s / 12, s)).toBeGreaterThanOrEqual(0);
     expect(nightLevel(s / 12, s)).toBeLessThanOrEqual(LEVELS - 1);
   }
+});
+
+test("only the top card is drawn, and cards without a figure keep their plain bars", async () => {
+  await show(<Waits />);
+  await wait(60);
+  expect(box.querySelectorAll("canvas")).toHaveLength(1);
+  expect(box.querySelectorAll(".h-bone-in i[data-under]")).toHaveLength(3);
+  expect(box.querySelectorAll(".h-bone-row i")).toHaveLength(4);
+  expect(box.querySelectorAll(".h-bone-row i[data-under]")).toHaveLength(0);
+
+  await show(
+    <Placeholder key="plain">
+      <Bar h={40} />
+    </Placeholder>,
+  );
+  expect(box.querySelector("canvas")).toBeNull();
+  expect(box.querySelectorAll("i")).toHaveLength(1);
+
+  await show(
+    <Placeholder key="night">
+      <BoneNight h={300} />
+      <BoneRows n={2} />
+    </Placeholder>,
+  );
+  expect(box.querySelectorAll("canvas")).toHaveLength(1);
+  expect(box.querySelector(".h-bone-night > canvas")).not.toBeNull();
 });
 
 test("dots rest on a figure, then on the next, and end a flight on their seats", () => {
