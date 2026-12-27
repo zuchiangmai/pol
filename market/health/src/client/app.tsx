@@ -37,6 +37,7 @@ import { DbNotice, DbPage, Home, TakeCtx } from "./home.tsx";
 import { Identity } from "./identity.tsx";
 import { LabPages } from "./lab/lab.tsx";
 import { latestGroups } from "./latest-groups.ts";
+import { reachOf, whenIdle } from "./lib/calm.ts";
 import type { BodyScan } from "./lib/health/db/lab-results.ts";
 import type { LatestRow } from "./lib/health/db/latest.ts";
 import type { DayValue } from "./lib/health/db/recent-days.ts";
@@ -170,7 +171,18 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const refresh = useCallback(() => setVersion((n) => n + 1), []);
   useEffect(() => deps.onLanSynced(() => setVersion((n) => n + 1)), [deps]);
   useEffect(() => deps.db.onChanged(() => setVersion((n) => n + 1)), [deps]);
-  const room = useRoom(deps, ready, refresh);
+  const [calm, setCalm] = useState(deps.calm.on);
+  const settled = ready ? counts !== null || readFailed : status.state === "fail" || status.state === "away";
+  useEffect(() => {
+    if (calm || !settled) return;
+    return whenIdle(() => {
+      deps.calm.set();
+      setCalm(true);
+    });
+  }, [calm, settled, deps]);
+  const free = ready && calm;
+  const reach = useMemo(() => reachOf(deps), [deps]);
+  const room = useRoom(deps, ready, refresh, free);
   const liveStay = liveStayOf(room.stays, Date.now());
   const stayList = useStayList(deps, ready, `${version}|${room.stays.map((s) => `${s.stay}:${s.winTo ?? ""}:${s.to ?? ""}`).join(",")}`);
   const stayRetry = stayList.failed ? stayList.retry : undefined;
@@ -211,7 +223,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   }, [ready, deps, version]);
 
   useEffect(() => {
-    if (!ready || !deps.receiving) return;
+    if (!free || !deps.receiving) return;
     const p = createPoller({
       run: async () => {
         const r = await deps.inbox.pollOnce();
@@ -219,8 +231,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         if (r.dropped) setDropped((n) => n + r.dropped);
         if (r.saved || r.dropped) refresh();
       },
-      visible: deps.visible,
-      onVisible: deps.onVisible,
+      ...reach,
     });
     poller.current = p;
     p.start();
@@ -232,7 +243,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       p.stop();
       poller.current = null;
     };
-  }, [ready, deps, refresh]);
+  }, [free, reach, deps, refresh]);
   const boost = useCallback(() => {
     wantBoost.current = true;
     poller.current?.boost();
@@ -279,19 +290,19 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const guide = guideOf(sub);
   const onSecaPage = secaDevice !== null;
   useEffect(() => {
-    if (!ready || onSecaPage) return;
-    return watchTests(deps, (n) => {
+    if (!free || onSecaPage) return;
+    return watchTests({ ...deps, ...reach }, (n) => {
       setFresh((m) => m + n);
       refresh();
       shell.toast(t("New test result received and saved on this device"));
     });
-  }, [ready, onSecaPage, deps, refresh, shell]);
+  }, [free, onSecaPage, reach, deps, refresh, shell]);
   const onCloudPage = cloud !== null;
   useEffect(() => {
-    if (!ready || onCloudPage) return;
+    if (!free || onCloudPage) return;
     let live = true;
     const pull = () => {
-      if (!deps.visible()) return;
+      if (!reach.visible()) return;
       for (const link of [deps.whoop, deps.oura, deps.withings, deps.polar, deps.wahoo])
         void link
           .sync()
@@ -302,13 +313,13 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     };
     pull();
     const timer = setInterval(pull, CLOUD_PULL_MS);
-    const off = deps.onVisible(pull);
+    const off = reach.onVisible(pull);
     return () => {
       live = false;
       clearInterval(timer);
       off();
     };
-  }, [ready, onCloudPage, deps, refresh]);
+  }, [free, onCloudPage, reach, deps, refresh]);
   const cloudDone = useCallback(
     (msg: { bad: boolean; text: string } | null, here: boolean) => {
       if (msg) shell.toast(msg.text, msg.bad);

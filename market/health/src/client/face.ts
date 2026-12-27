@@ -9,10 +9,12 @@ import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import type { AppleState } from "./sources/apple-state.ts";
 
+export type OpenFailure = "files" | "page";
+
 export type Wiring =
   | { readonly k: "idle" }
   | { readonly k: "opening" }
-  | { readonly k: "failed" }
+  | { readonly k: "failed"; readonly why: OpenFailure }
   | { readonly k: "ready"; readonly deps: Deps };
 
 export interface HealthFace {

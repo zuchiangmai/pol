@@ -102,7 +102,7 @@ test("selecting a test shows only its curve, and selecting it again goes back to
   await click(rows()[1]);
   expect(rows()[1]?.getAttribute("aria-pressed")).toBe("false");
   expect(page.querySelectorAll(".h-dyn-plot polyline")).toHaveLength(2);
-  expect([...page.querySelectorAll("h2")].map((x) => x.textContent)).toContain("肩前屈");
+  expect(page.querySelector(".h-res-l")?.textContent).toContain("肩前屈");
 });
 
 test("the history lists the days of the chosen movement, and an earlier day shows the page as it stood then", async () => {

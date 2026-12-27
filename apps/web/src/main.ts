@@ -275,10 +275,21 @@ const markBootStart = (): void => {
   } catch {}
 };
 
+const KEEP_HEALTH_MS = 5000;
+const keepHealthOffline = (): void => {
+  if (!sw) return;
+  const keep = () => void software("install", ["@pol-view/health"]).catch(() => undefined);
+  setTimeout(
+    () => (typeof requestIdleCallback === "function" ? requestIdleCallback(keep, { timeout: KEEP_HEALTH_MS }) : keep()),
+    KEEP_HEALTH_MS,
+  );
+};
+
 const bootHealthPage = async (): Promise<App> => {
   const wrappedHealth = staleChunks.wrap(healthModules);
   for (const load of Object.values(wrappedHealth)) void load().catch(() => undefined);
   markBootStart();
+  keepHealthOffline();
   return boot(
     profiles.health,
     [

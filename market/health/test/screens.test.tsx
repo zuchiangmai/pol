@@ -127,7 +127,7 @@ const SCREENS: Readonly<Record<string, () => Promise<string>>> = {
     return page({ k: "idle" });
   },
   opening: () => page({ k: "opening" }),
-  failed: () => page({ k: "failed" }),
+  failed: () => page({ k: "failed", why: "page" }),
   chat: () =>
     app("chat", async (deps) => {
       deps.ai.usable = async () => ({ key: "k", model: "m" });

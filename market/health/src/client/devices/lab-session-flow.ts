@@ -79,6 +79,7 @@ interface Entry {
   gen: number;
   bad: number;
   last: number;
+  done: boolean;
   older: Older[];
 }
 interface Older {
@@ -114,7 +115,16 @@ function readKept(v: unknown): Kept {
           if (os && SESSION.test(os) && of && FEED.test(of))
             older.push({ session: os, feed: of, cursor: int(o.cursor) ?? 0, bad: int(o.bad) ?? 0 });
         }
-      devices[device] = { session, feed, cursor: int(e.cursor) ?? 0, bad: int(e.bad) ?? 0, gen: g, last, older: older.slice(-OLDER_MAX) };
+      devices[device] = {
+        session,
+        feed,
+        cursor: int(e.cursor) ?? 0,
+        bad: int(e.bad) ?? 0,
+        gen: g,
+        last,
+        done: e.done === true,
+        older: older.slice(-OLDER_MAX),
+      };
     }
   return { gen, devices };
 }
@@ -220,6 +230,7 @@ export function createLabSelf<S extends LabSession>(
           bad: old && old.feed === feed ? old.bad : 0,
           gen,
           last: now,
+          done: false,
           older: older.slice(-OLDER_MAX),
         };
         return true;
@@ -266,6 +277,11 @@ export function createLabSelf<S extends LabSession>(
         return { ok: false, code: "none" };
       }
       if (!r.ok) return r;
+      const done = !r.stuck && older === 0 && !self.following(r.session);
+      await update((k) => {
+        const e = k.devices[device];
+        if (e?.feed === h.feed) e.done = done;
+      });
       return { ok: true, session: r.session, taken: taken + r.taken, bad: bad + r.bad, unsaved: stuck || r.stuck, older };
     },
 
@@ -293,7 +309,7 @@ export function createLabSelf<S extends LabSession>(
       let following = false;
       let failed = false;
       for (const [device, e] of Object.entries(k.devices)) {
-        if (e.gen !== k.gen || now - e.last > KEEP_MS) continue;
+        if (e.gen !== k.gen || e.done || now - e.last > KEEP_MS) continue;
         const r = await self.check(device);
         if (!r.ok) {
           failed ||= r.code === "network" || r.code === "server" || r.code === "slow";

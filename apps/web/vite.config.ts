@@ -24,6 +24,7 @@ const graph = releaseGraph();
 
 function precacheList(): Plugin {
   let out = "";
+  let healthFiles: string[] = [];
   let releaseAssets: Awaited<ReturnType<typeof graph.collect>> | undefined;
   return {
     name: "pol-precache",
@@ -38,6 +39,7 @@ function precacheList(): Plugin {
     },
     async writeBundle(_options, bundle) {
       releaseAssets = graph.collect(bundle);
+      healthFiles = graph.health(bundle);
     },
     async closeBundle() {
       if (!releaseAssets || !existsSync(out)) return;
@@ -120,7 +122,16 @@ function precacheList(): Plugin {
       );
       if (existsSync(swPath)) {
         const rawSw = await readFile(swPath, "utf8");
-        const fields = { RELEASE: stamp, BOOT_ASSETS: assets, MODULE_ASSETS: moduleDigests, MODULES: modules, LAZY: lazy };
+        const health: Record<string, string> = {};
+        for (const path of healthFiles) if (!assets[path]) health[path] = (await digest(path)).integrity;
+        const fields = {
+          RELEASE: stamp,
+          BOOT_ASSETS: assets,
+          MODULE_ASSETS: moduleDigests,
+          MODULES: modules,
+          LAZY: lazy,
+          HEALTH_ASSETS: health,
+        };
         const header = Object.entries(fields)
           .map(([key, value]) => `self.__POL_${key}__ = ${JSON.stringify(value)};\n`)
           .join("");

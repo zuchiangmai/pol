@@ -1,17 +1,15 @@
 import { domain, fmt } from "@pol/locale/words";
-import { ChevronRight, CircleHelp } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Fold } from "../../fold.tsx";
 import type { BodyScan } from "../../lib/health/db/lab-results.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
 import { deviceTitle } from "../registry.tsx";
 import { ReportPage, usePicked } from "../report-page.tsx";
+import { CardHead, VisitStamp } from "../result-card.tsx";
 import { tested } from "../station-time.ts";
 import { TRACKED } from "../tracked.ts";
-import { entryOf, useStampBook } from "../visit/book.ts";
-import { Stamp } from "../visit/stamp.tsx";
-import { dayWord } from "../visit/ticket.tsx";
 import {
   adultAt,
   arcPoint,
@@ -137,6 +135,7 @@ function Card({
   missing,
   shown,
   about,
+  stamp,
   children,
 }: {
   ctx: Ctx;
@@ -147,41 +146,16 @@ function Card({
   missing?: string;
   shown?: number;
   about?: readonly string[];
+  stamp?: ReactNode;
   children?: ReactNode;
 }) {
   const s = ctx.scans[ctx.i];
   const v = main ? numOf(s, main.code) : null;
-  const id = useId();
-  const [open, setOpen] = useState(false);
   const given = subs.filter((x) => numOf(s, x.code) !== null);
   if (main ? v === null && !missing && !given.length : subs.length > 0 && !given.length) return null;
   return (
     <section className="h-sec" aria-label={title}>
-      <header className="h-sec-h">
-        <span className="h-sec-t">
-          <h3>{title}</h3>
-          {about ? (
-            <button
-              type="button"
-              className="h-sec-why"
-              aria-label={t("What is {name}?", { name: title })}
-              aria-expanded={open}
-              aria-controls={id}
-              onClick={() => setOpen(!open)}
-            >
-              <CircleHelp aria-hidden="true" />
-            </button>
-          ) : null}
-        </span>
-        <span className="h-sec-ab">{abbr}</span>
-      </header>
-      {about ? (
-        <div id={id} className="h-sec-about" hidden={!open}>
-          {about.map((x) => (
-            <p key={x}>{x}</p>
-          ))}
-        </div>
-      ) : null}
+      <CardHead title={title} abbr={abbr} about={about} />
       {main ? (
         v !== null ? (
           <div className="h-sec-vrow">
@@ -190,10 +164,14 @@ function Card({
               {main.unit ? <small> {main.unit}</small> : null}
             </p>
             <Change ctx={ctx} code={main.code} digits={main.digits} scale={main.scale ?? 1} unit={main.unit} />
+            {stamp}
           </div>
-        ) : missing ? (
-          <p className="h-note">{missing}</p>
-        ) : null
+        ) : (
+          <>
+            {missing ? <p className="h-note">{missing}</p> : null}
+            {stamp ? <div className="h-sec-vrow">{stamp}</div> : null}
+          </>
+        )
       ) : null}
       {children}
       {given.length ? (
@@ -518,8 +496,6 @@ function BmiCard({ ctx }: { ctx: Ctx }) {
 
 function Report({ ctx, history }: { ctx: Ctx; history: ReactNode }) {
   const s = ctx.scans[ctx.i];
-  const book = useStampBook();
-  const visit = s ? entryOf(book, "seca", s.start_ms, Date.now()) : null;
   const ree = numOf(s, C.ree);
   const z = numOf(s, C.zsmi);
   return (
@@ -546,17 +522,11 @@ function Report({ ctx, history }: { ctx: Ctx; history: ReactNode }) {
             { label: t("Skeletal muscle share of weight"), code: C.smmp, unit: U.pct, digits: 1 },
             { label: t("Body mass index"), code: C.bmi, unit: U.kgm2, digits: 1 },
           ]}
+          stamp={s ? <VisitStamp kind="seca" at={s.start_ms} /> : null}
         >
           <SmmGauge z={z} />
-          {visit?.done ? (
-            <span className="h-smm-stamp">
-              <Stamp kind="seca" day={visit.day} />
-              <span className="visually-hidden">
-                {t("Checked in", { $ctx: "body check-in" })} {dayWord(visit.day)}
-              </span>
-            </span>
-          ) : null}
         </Card>
+        {history}
         <div className="h-sec-pair">
           <Card
             ctx={ctx}
@@ -575,7 +545,6 @@ function Report({ ctx, history }: { ctx: Ctx; history: ReactNode }) {
           />
           <VatCard ctx={ctx} />
         </div>
-        {history}
         {hasSegments(s, SSMM) ? (
           <Card
             ctx={ctx}

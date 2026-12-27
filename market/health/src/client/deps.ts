@@ -21,7 +21,9 @@ import { type BackupNotes, backupNotes } from "./export/backup-reminder.ts";
 import { createAccount, type HealthAccount, partitioned } from "./lib/account.ts";
 import { sharedLimit } from "./lib/ai/shared-limit.ts";
 import { boxOf } from "./lib/box.ts";
+import { type Calm, createCalm } from "./lib/calm.ts";
 import { writeClip } from "./lib/clip.ts";
+import { type Contact, withContact } from "./lib/contact.ts";
 import { createLink, type Link, type Provider } from "./lib/health/cloud/link.ts";
 import type { LinkConnector } from "./lib/health/db/moved.ts";
 import { createInbox, type Inbox } from "./lib/health/inbox.ts";
@@ -142,6 +144,8 @@ export interface Deps {
   profile: ProfileStore;
   sync: SyncStore;
   lan: Lan;
+  calm: Calm;
+  contact: Contact;
   runLan(): () => void;
   onLanSynced(fn: () => void): () => void;
   shareFile(file: File): Promise<"shared" | "cancelled" | "unsupported" | "failed">;
@@ -162,6 +166,8 @@ function lanName(): string {
 }
 
 const DEVICE_SLOT = "device";
+const GAVE_KEY = "link-gave";
+const GAVE_MS = 24 * 3600_000;
 const REGISTER_DUE = "due";
 
 export const dropOldModels = (
@@ -176,13 +182,14 @@ export function createDeps(
     apple: Pick<Cell<AppleState>, "getSnapshot" | "set">;
     chat: Pick<Cell<ChatRun | null>, "getSnapshot" | "set">;
   },
-  backend: Net = backendNet(),
+  service: Net = backendNet(),
   lasting = false,
 ): Deps {
   void dropOldModels();
   const box = boxOf(() => model.secret());
   const scratch: HealthOs["scratch"] = spaceScratch(model.scratch);
   const own = partitioned(scratch, `p:${DEVICE_SLOT}`);
+  const { net: backend, contact } = withContact(service, { kept: own, now: () => Date.now() });
   const account = createAccount({ scratch: own, box, changed: () => lan.refresh() });
   const os: HealthShell = {
     me: () => ({ id: DEVICE_SLOT, name: "" }),
@@ -196,7 +203,10 @@ export function createDeps(
   const registerDue = async () => {
     if ((await own.get("registered")) === REGISTER_DUE) await keys.register();
   };
-  const links = createLinkLog({ scratch: own, box });
+  const links = createLinkLog({ scratch: own, box, added: () => joined() });
+  const joined = () => {
+    if (lan.live().idle === "not_linked") lan.refresh();
+  };
   const db = createDbClient({ os, tabs: browserTabs(), version: VERSION });
   const ingest = async (doc: Record<string, unknown>) => {
     const { outcome } = await db.rpc.ingest({ doc });
@@ -257,10 +267,20 @@ export function createDeps(
     changed: () => db.keptOutside(),
     lock,
   });
+  const linked = async (): Promise<boolean> => {
+    if (Object.keys((await sync.state()).peers).length) return true;
+    const a = await account.get(false);
+    if (!a) return false;
+    const gave = await own.get(GAVE_KEY).catch(() => null);
+    if (typeof gave === "number" && Date.now() - gave < GAVE_MS) return true;
+    const l = await links.list(a.id);
+    return !l.ok || l.entries.length > 0;
+  };
   const lan = createLan({
     amk: () => account.amk(),
     deviceId: () => sync.deviceId(),
     state: () => sync.state(),
+    linked,
     host: async () => createSessionHost({ deviceId: await sync.deviceId(), db: db.rpc, kept: sync }),
     relay: relayOf(backend),
     rtc: browserRtc,
@@ -307,6 +327,7 @@ export function createDeps(
     now: () => Date.now(),
     tz: (at) => -new Date(at).getTimezoneOffset(),
     locks: roomLocks(),
+    linked,
   });
   let held: File | null = null;
   let draft: Draft | null = null;
@@ -380,7 +401,15 @@ export function createDeps(
     channel: () => (typeof BroadcastChannel === "undefined" ? null : (new BroadcastChannel(`health:${DEVICE_SLOT}`) as Channel)),
     keys,
     account,
-    link: linkFlow({ account, net: backend, log: links }),
+    link: linkFlow({
+      account,
+      net: backend,
+      log: links,
+      unsure: async () => {
+        await own.set(GAVE_KEY, Date.now());
+        joined();
+      },
+    }),
     linkRecords: {
       async list() {
         const a = await account.get(false);
@@ -389,6 +418,7 @@ export function createDeps(
     },
     async forgetAccount() {
       await own.set("registered", REGISTER_DUE);
+      await own.set(GAVE_KEY, undefined);
       await own.set("seca-ticket", undefined);
       await seca.forget();
       await fd.forget();
@@ -478,6 +508,8 @@ export function createDeps(
     profile,
     sync,
     lan,
+    calm: createCalm(),
+    contact,
     onLanSynced(fn) {
       lanSynced.add(fn);
       return () => lanSynced.delete(fn);

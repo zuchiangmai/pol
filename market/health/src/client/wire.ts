@@ -60,9 +60,9 @@ export async function wire(o: {
   mirror(handoff.state, handoff.subscribe, sinks.take);
   mirror(deps.lan.live, deps.lan.subscribe, sinks.lan);
   offs.push(deps.room.subscribe(() => sinks.rooms.set(sinks.rooms.getSnapshot() + 1)));
-  offs.push(deps.runLan());
-  offs.push(deps.runCount());
-  offs.push(deps.library.run());
+  offs.push(deps.calm.after(() => deps.runLan()));
+  offs.push(deps.calm.after(() => deps.runCount()));
+  offs.push(deps.calm.after(() => deps.library.run()));
   const stop = () => {
     deps.chat.close();
     deps.ai.client.close();

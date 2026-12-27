@@ -764,3 +764,41 @@ describe("a stay the desk moved because the guest scanned the wrong room", () =>
     expect((await room.stays())[0]).toMatchObject({ stay: S1, to: IN.from + 3_600_000, movedTo: "E2 West", voided: false });
   });
 });
+
+describe("when the service is asked about a stay", () => {
+  function rig(linked = false) {
+    const store = new Map<string, unknown>();
+    let reply: { ok: true; body: Record<string, unknown> } | Failure = { ok: false, code: "network" };
+    let now = 1_796_688_000_000;
+    const room = createRoomSelf({
+      scratch: { get: async (k) => store.get(k), set: async (k, v) => store.set(k, v) },
+      box: { seal: async (v) => JSON.stringify(v), open: async (b) => JSON.parse(String(b)) },
+      keys: { registeredPk: async () => "pk", post: async <T>() => reply as { ok: true; body: T } | Failure },
+      net: { base: "https://h.test", fetch: async () => new Response("{}", { status: 410 }) },
+      importRoom: async () => ({ written: 0 }),
+      eraseRoomStay: async () => ({ erased: 0 }),
+      now: () => now,
+      tz: () => 0,
+      linked: async () => linked,
+    });
+    return { room, answer: (r: typeof reply) => (reply = r), tick: (ms: number) => (now += ms), now: () => now };
+  }
+
+  it("never, for someone who has not stayed; on opening only, when another device could have checked in", async () => {
+    expect(await rig().room.due(false)).toBe(false);
+    expect(await rig(true).room.due(false)).toBe(true);
+    expect(await rig(true).room.due(true)).toBe(false);
+  });
+
+  it("all through a stay, and after a check-in whose answer was lost", async () => {
+    const r = rig();
+    expect(await r.room.checkIn("e1-east")).toMatchObject({ ok: false, code: "network" });
+    expect(await r.room.due(true)).toBe(true);
+    r.answer({ ok: true, body: {} });
+    await r.room.refresh();
+    expect(await r.room.due(true)).toBe(false);
+    r.answer({ ok: true, body: { stay: STAY1, room: "e1-east", from: r.now(), until: r.now() + 86_400_000 } });
+    expect(await r.room.checkIn("e1-east")).toMatchObject({ ok: true });
+    expect(await r.room.due(true)).toBe(true);
+  });
+});

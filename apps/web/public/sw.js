@@ -5,6 +5,11 @@ const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
 const CITY_ASSET = /^\/(?:favicon\.ico|apple-touch-icon(?:-precomposed)?\.png|icon-(?:180|192|512)\.png|manifest\.webmanifest)$/;
 const PRECACHE_CONCURRENCY = 4;
 const REFRESH_SHELL_MS = 10000;
+const RELOAD_MS = 5000;
+const STAGE_HEALTH_MS = 20000;
+const FAILED_MS = 10 * 60 * 1000;
+const TRIAL_MS = 60 * 1000;
+const HEALTH = "@pol-view/health";
 const inflightFiles = new Map();
 
 async function usableReleaseFile(path, res) {
@@ -30,10 +35,11 @@ const RELEASE = self.__POL_RELEASE__;
 const INDEX = "/.pol-software/index";
 const PLUGINS_INDEX = "/.pol-software/plugin-overrides";
 const shell = (id) => `/.pol-software/${id}`;
+const health = self.__POL_HEALTH_ASSETS__ ?? {};
 const manifest = {
   boot: self.__POL_BOOT_ASSETS__ ?? {},
-  files: self.__POL_MODULE_ASSETS__ ?? {},
-  modules: self.__POL_MODULES__ ?? {},
+  files: { ...self.__POL_MODULE_ASSETS__, ...health },
+  modules: { ...self.__POL_MODULES__, ...(Object.keys(health).length ? { [HEALTH]: Object.keys(health) } : {}) },
   lazy: self.__POL_LAZY__ ?? [],
 };
 
@@ -135,7 +141,35 @@ async function ensure(cache, version, files) {
 }
 
 function required(version) {
-  return new Set([...Object.keys(version.boot), ...paths(version, version.pins)]);
+  const { [HEALTH]: _, ...pins } = version.pins;
+  return new Set([...Object.keys(version.boot), ...paths(version, pins)]);
+}
+
+function healthFiles(version) {
+  return version?.pins?.[HEALTH] ? paths(version, { [HEALTH]: true }) : new Set();
+}
+
+function blocked(state, release) {
+  return state.failed === release && Date.now() - (state.failedAt ?? 0) < FAILED_MS;
+}
+
+function trying(state) {
+  return Boolean(state.tried) && Date.now() - (state.triedAt ?? 0) < TRIAL_MS;
+}
+
+function markFailed(state, release) {
+  state.failed = release;
+  state.failedAt = Date.now();
+}
+
+async function offlineHealth(cache, state, first) {
+  const present = new Set((await cache.keys()).map((key) => new URL(key.url).pathname));
+  for (const id of [first, state.current, state.previous]) {
+    const files = healthFiles(state.versions[id]);
+    if (!files.size || ![...files].every((path) => present.has(path))) continue;
+    const kept = await cache.match(shell(id), ANY);
+    if (await isSharedShell(kept, id)) return kept;
+  }
 }
 
 function inheritedPins(state, version) {
@@ -145,7 +179,7 @@ function inheritedPins(state, version) {
 
 function collectUnused(state, garbage) {
   for (const other of Object.values(state.versions)) {
-    for (const path of required(other)) garbage.delete(path);
+    for (const path of [...required(other), ...healthFiles(other)]) garbage.delete(path);
   }
 }
 
@@ -157,6 +191,7 @@ async function stage() {
   const pins = inheritedPins(state, manifest);
   const next = { ...manifest, pins, clients: [] };
   await ensure(cache, next, required(next));
+  await within(STAGE_HEALTH_MS, ensure(cache, next, healthFiles(next))).catch(() => undefined);
   await cache.put(shell(RELEASE), res);
   await cache.put(`${shell(RELEASE)}/pins`, Response.json(pins));
   await self.skipWaiting();
@@ -175,7 +210,7 @@ async function prune(state, garbage) {
   const live = new Set(clients.map((client) => client.id));
   for (const [id, version] of Object.entries(state.versions)) {
     version.clients = version.clients.filter((client) => live.has(client));
-    if (version.clients.length || [state.current, state.previous, state.candidate].includes(id)) continue;
+    if (version.clients.length || [state.current, state.previous, state.candidate, RELEASE].includes(id)) continue;
     for (const path of [...Object.keys(version.boot), ...Object.keys(version.files), shell(id), `${shell(id)}/pins`]) garbage.add(path);
     delete state.versions[id];
   }
@@ -197,7 +232,12 @@ async function promote(cache, state, release) {
   if (state.failed === release) delete state.failed;
 }
 
-function command({ type, release, ids }, client) {
+async function command({ type, release, ids }, client) {
+  if (type === "pol:install" && Array.isArray(ids) && ids.includes(HEALTH)) {
+    const cache = await caches.open(KEPT);
+    const version = (await catalog(cache)).versions[release];
+    if (version?.modules[HEALTH]) await ensure(cache, version, paths(version, { [HEALTH]: true }));
+  }
   return update(async (cache, state, garbage) => {
     const version = state.versions[release];
     if (type === "pol:failed") {
@@ -207,7 +247,7 @@ function command({ type, release, ids }, client) {
       const fallback = ahead ? state.current : release === state.current ? state.previous : undefined;
       if (!fallback) {
         if (!version?.pins) {
-          state.failed = release;
+          markFailed(state, release);
           await cache.put(INDEX, Response.json(state));
         }
         throw new Error("No previous release");
@@ -216,7 +256,7 @@ function command({ type, release, ids }, client) {
       if (ids && !ids.some((id) => Object.hasOwn(old.pins, id) && old.modules[id][0] !== version?.modules[id]?.[0])) {
         throw new Error("No previous plugin version");
       }
-      state.failed = release;
+      markFailed(state, release);
       await ensure(cache, old, required(old));
       await promote(cache, state, fallback);
       if (state.previous === fallback) delete state.previous;
@@ -225,7 +265,7 @@ function command({ type, release, ids }, client) {
     if (!version?.pins) throw new Error("Missing release");
     if (client && !version.clients.includes(client)) version.clients.push(client);
     if (type === "pol:ready") {
-      if (release === state.candidate) {
+      if (release === state.candidate || (release === RELEASE && release !== state.current && !blocked(state, release))) {
         state.previous = state.current;
         await promote(cache, state, release);
       }
@@ -447,18 +487,19 @@ function within(ms, work) {
 }
 
 async function cachedPage(cache, state) {
-  if (state.candidate && state.candidate !== state.failed && (!state.tried || !state.current)) {
+  if (state.candidate && !blocked(state, state.candidate) && (!trying(state) || !state.current)) {
     const next = await cache.match(shell(state.candidate), ANY);
     if (await isSharedShell(next, state.candidate)) {
       if (!state.current) return { kept: next, wonTrial: true };
       const trial = await update(async (store, latest, garbage) => {
-        if (latest.candidate !== state.candidate || latest.tried) return false;
+        if (latest.candidate !== state.candidate || trying(latest)) return false;
         const candidate = latest.versions[latest.candidate];
         for (const path of paths(candidate, candidate.pins)) garbage.add(path);
         candidate.pins = inheritedPins(latest, candidate);
         await ensure(store, candidate, required(candidate));
         collectUnused(latest, garbage);
         latest.tried = true;
+        latest.triedAt = Date.now();
         return true;
       }).catch(() => false);
       if (trial) return { kept: next, wonTrial: true };
@@ -510,7 +551,7 @@ async function page(event) {
     /^\/archive\/e\/[a-z0-9_-]+\/?$/.test(url.pathname);
   const preview = liveRoute || isReload;
   if (kept && !preview) return kept;
-  const timeoutMs = reading ? 15000 : kept ? 1500 : 3000;
+  const timeoutMs = reading ? 15000 : !kept ? 3000 : isReload ? RELOAD_MS : 1500;
   try {
     let res = await within(timeoutMs, fetch(event.request));
     if (reading && isSameOriginResponse(res) && res.headers.get("x-pol-article") === "1") return res;
@@ -523,7 +564,7 @@ async function page(event) {
     const activeRelease = state.current ?? RELEASE;
     const rel = html ? releaseOf(html) : undefined;
     if (!html?.includes('id="app"') || (activeRelease && !rel)) return kept ?? res;
-    if ((rel && state.failed === rel) || (!isReload && rel && state.candidate === rel && !wonTrial)) {
+    if ((rel && blocked(state, rel)) || (!isReload && rel && state.candidate === rel && !wonTrial)) {
       return kept ?? res;
     }
     if (rel && rel !== activeRelease) {
@@ -537,7 +578,10 @@ async function page(event) {
     }
     return res;
   } catch {
-    return kept ?? Response.error();
+    const health = url.pathname === "/health" || url.pathname.startsWith("/health/");
+    const whole =
+      health && kept ? await offlineHealth(cache, state, wonTrial ? state.candidate : undefined).catch(() => undefined) : undefined;
+    return whole ?? kept ?? Response.error();
   }
 }
 

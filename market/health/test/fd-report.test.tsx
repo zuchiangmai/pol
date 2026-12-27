@@ -48,8 +48,9 @@ const value = (box: HTMLElement, name: string) =>
 test("shows the latest time's best jump, its change from the time before's best, each jump, and the trend", () => {
   const box = mount(<FdReport sessions={sessions} back={() => {}} />);
   expect(box.textContent).toContain("反向纵跳（CMJ）");
-  expect(box.textContent).toContain("3 跳");
-  expect(box.textContent).toContain("下面是这次最好的一跳（第 2 跳）");
+  expect(box.querySelectorAll(".h-fd-jumps button")).toHaveLength(3);
+  const result = () => box.querySelector(".h-sec-vrow")?.textContent;
+  expect(result()).toBe("23.3 cm第 2 跳 · 最好");
   expect(value(box, "跳跃高度（冲量-动量法）")).toContain("23.3");
   expect(value(box, "跳跃高度（冲量-动量法）")).toBe("23.3 cm");
   expect(box.textContent).toContain("各项指标较上次");
@@ -57,7 +58,7 @@ test("shows the latest time's best jump, its change from the time before's best,
   expect(box.querySelectorAll(".h-chg-plot i")).toHaveLength(3);
   expect(value(box, "峰值功率")).toContain("200");
   press(box, "第 3 跳");
-  expect(box.textContent).toContain("下面是第 3 跳");
+  expect(result()).toMatch(/^21 cm第 3 跳 · /);
   expect(value(box, "跳跃高度（冲量-动量法）")).toContain("21");
   expect(box.querySelector(".h-fd-vals .h-sec-d")).toBeNull();
   expect(box.textContent).not.toContain("各项指标较上次");

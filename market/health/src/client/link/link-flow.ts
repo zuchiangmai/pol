@@ -10,6 +10,7 @@ const LINK_MS = 10 * 60_000;
 const POLL_MS = 2000;
 
 export interface LinkDeps {
+  readonly unsure?: () => Promise<void>;
   account: HealthAccount;
   net: Pick<Net, "fetch" | "base">;
   log: Pick<LinkLog, "add">;
@@ -107,6 +108,7 @@ export function linkFlow(d: LinkDeps) {
           body: JSON.stringify({ ct: b64u(sealed) }),
         });
       } catch {
+        await d.unsure?.().catch(() => undefined);
         return { ok: false, code: "network" };
       }
       const r = await readReply(res);

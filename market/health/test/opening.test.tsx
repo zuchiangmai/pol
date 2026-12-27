@@ -95,7 +95,7 @@ test("automatically retries once on transient chunk failure and allows manual re
     try {
       await act(async () => root2.render(<HealthSlotPage {...makeProps("add")} loader={loader} retryDelayMs={5} />));
       await vi.waitFor(() => expect(box2.querySelector(".h-gate")).not.toBeNull(), { timeout: 2000 });
-      expect(box2.textContent).toContain("打开失败，请检查网络后重试");
+      expect(box2.textContent).toContain("部分文件未加载");
       expect(calls).toBe(2);
 
       shouldSucceed = true;
@@ -110,6 +110,27 @@ test("automatically retries once on transient chunk failure and allows manual re
       act(() => root2.unmount());
     }
   } finally {
+    errSpy.mockRestore();
+  }
+});
+
+const Broken = (): never => {
+  throw new Error("x is not defined");
+};
+
+test("a page that breaks says so, and does not blame the network", async () => {
+  const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const box = document.createElement("div");
+  document.body.append(box);
+  const root = createRoot(box);
+  try {
+    await act(async () => root.render(<HealthSlotPage {...makeProps()} loader={async () => ({ default: Broken })} retryDelayMs={5} />));
+    await vi.waitFor(() => expect(box.querySelector(".h-gate")).not.toBeNull(), { timeout: 2000 });
+    expect(box.textContent).toContain("页面出错了");
+    expect(box.textContent).toContain("本机数据没有被删除");
+    expect(box.textContent).not.toContain("网络");
+  } finally {
+    act(() => root.unmount());
     errSpy.mockRestore();
   }
 });

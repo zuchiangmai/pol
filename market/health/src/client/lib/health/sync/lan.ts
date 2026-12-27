@@ -2,6 +2,8 @@ import type { SyncState } from "../db/sync.ts";
 import { type Question, Session, type SessionHost, type Status, WEB_LIMITS } from "./session.ts";
 import { type Body, type Day, dayOf, daysAt, hostOnly, Inbox, sealSignal } from "./signal.ts";
 
+const RELAY_RETRY_MS = 10_000;
+const RELAY_RETRY_MAX_MS = 2 * 60_000;
 const HELLO_EVERY_MS = 300_000;
 const HELLO_BACK_MS = 30_000;
 const CONNECT_WITHIN_MS = 15_000;
@@ -58,6 +60,7 @@ interface LanDeps {
   amk(): Promise<Uint8Array | null>;
   deviceId(): Promise<string>;
   state(): Promise<SyncState>;
+  linked(): Promise<boolean>;
   host(): Promise<SessionHost>;
   relay: {
     post(rid: string, ct: string): Promise<void>;
@@ -125,7 +128,7 @@ export function createLan(d: LanDeps): Lan {
   const backoff = new Map<string, number>();
   const helloTo = new Map<string, number>();
   const subs = new Set<(l: Live) => void>();
-  let current: Live = { clock_off: false, peers: [] };
+  let current: Live = { idle: "starting", clock_off: false, peers: [] };
 
   const publish = async () => {
     let st: SyncState | null = null;
@@ -382,6 +385,7 @@ export function createLan(d: LanDeps): Lan {
   const pollLoop = async (g: number, signal: AbortSignal) => {
     const after = new Map<string, number>();
     const polled = new Set<string>();
+    let fails = 0;
     while (running && g === gen) {
       const rids = days.map((x) => x.rid);
       for (const k of after.keys()) if (!rids.includes(k)) after.delete(k);
@@ -394,9 +398,11 @@ export function createLan(d: LanDeps): Lan {
             await item(it.ct, !polled.has(rid));
           }
           polled.add(rid);
+          fails = 0;
         } catch {
           if (signal.aborted) return;
-          await new Promise((r) => setTimeout(r, 10_000));
+          const ms = Math.min(RELAY_RETRY_MAX_MS, RELAY_RETRY_MS * 2 ** Math.min(fails++, 5));
+          await new Promise((r) => setTimeout(r, ms));
         }
         if (!running || g !== gen) return;
       }
@@ -470,7 +476,9 @@ export function createLan(d: LanDeps): Lan {
     const st = await d.state().catch(() => null);
     const amk = await d.amk().catch(() => null);
     if (g !== gen) return;
-    idle = !st?.enabled ? "off" : st.paused ? "paused" : !amk ? "no_account" : undefined;
+    const linked = amk ? await d.linked().catch(() => true) : false;
+    if (g !== gen) return;
+    idle = !st?.enabled ? "off" : st.paused ? "paused" : !amk ? "no_account" : !linked ? "not_linked" : undefined;
     if (idle || !amk) {
       running = false;
       await publish();

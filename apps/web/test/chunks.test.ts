@@ -109,6 +109,24 @@ test("the install keeps the start and the record store, not the heavy parts of a
   expect(bytes).toBeLessThan(4_500_000);
 });
 
+test("the worker knows every file Health needs to open offline, and leaves out photo recognition", () => {
+  const match = /^self\.__POL_HEALTH_ASSETS__ = (.+);$/m.exec(readFileSync(join(out, "sw.js"), "utf8"));
+  const health = Object.keys(JSON.parse(match?.[1] ?? "{}"));
+  const kept = new Set([...health, ...bootFiles()]);
+  const holds = (end: string) => chunks.filter((c) => c.moduleIds.some((id) => id.endsWith(end))).map((c) => `/${c.fileName}`);
+  for (const end of ["/market/health/src/client/page.tsx", "/market/health/src/client/wire.ts"]) {
+    const files = holds(end);
+    expect(files.length).toBeGreaterThan(0);
+    for (const path of files) {
+      expect(kept.has(path), path).toBe(true);
+      for (const name of before(path.slice(1))) expect(kept.has(`/${name}`), name).toBe(true);
+    }
+  }
+  expect(health.some((path) => /\/db\.worker-/.test(path))).toBe(true);
+  expect(health.filter((path) => /\/(?:ort-|pdf-(?!worker)|loinc)|\.bcmap$/.test(path))).toEqual([]);
+  expect(health.reduce((sum, path) => sum + statSync(join(out, `.${path}`)).size, 0)).toBeLessThan(6_500_000);
+});
+
 test("market code belongs to dsh, only standalone Health ships in the web bundle", () => {
   const market = chunks.flatMap((chunk) => chunk.moduleIds).filter((id) => /\/market\/(?!health)/.test(id));
   expect(market).toEqual([]);

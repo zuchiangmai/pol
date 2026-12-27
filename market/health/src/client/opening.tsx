@@ -8,10 +8,11 @@ import { DEVICES, deviceTitle, type Kind, kindOf } from "./devices/registry.tsx"
 import { ReportWait } from "./devices/report-wait.tsx";
 import { roomDeviceOf } from "./devices/self-flow.ts";
 import { envHere, isStandalone } from "./env.ts";
-import type { HealthProps } from "./face.ts";
+import type { HealthProps, OpenFailure } from "./face.ts";
 import { InAppGate } from "./gate.tsx";
 import { writeClip } from "./lib/clip.ts";
 import { inTime, isLate } from "./lib/limits.ts";
+import { failureOf, filesMissing } from "./open-failure.ts";
 
 const t = domain("health");
 
@@ -84,13 +85,31 @@ export function HealthOpeningFallback({ switcher, sub = "" }: { readonly switche
   );
 }
 
-export function HealthLoadFailed({ onRetry }: { readonly onRetry: () => void }): ReactNode {
+function failureText(why: OpenFailure): [string, string] {
+  if (why === "page") return [t("This page ran into a problem"), t("Nothing on this device was deleted.")];
+  return navigator.onLine === false
+    ? [t("Parts of PhysiMind aren’t on this device yet"), t("Go online once to finish loading. Nothing on this device was deleted.")]
+    : [t("Parts of PhysiMind didn’t load"), t("Nothing on this device was deleted.")];
+}
+
+export function HealthLoadFailed({ why, onRetry }: { readonly why: OpenFailure; readonly onRetry: () => void }): ReactNode {
+  const [title, note] = failureText(why);
   return (
     <div className="ui-root v02">
       <div className="frame health">
         <div className="h-gate">
-          <p className="h-note">{t("Couldn’t open. Check your connection and try again.")}</p>
-          <Button onClick={onRetry}>{t("Try Again")}</Button>
+          <div role="alert">
+            <h1>{title}</h1>
+            <p className="h-note">{note}</p>
+          </div>
+          <div className="h-gate-act">
+            <Button onClick={onRetry}>{t("Try Again")}</Button>
+            {location.pathname.startsWith("/health/") ? (
+              <ButtonLink variant="ghost" href="/health">
+                {t("Back to the Dashboard")}
+              </ButtonLink>
+            ) : null}
+          </div>
         </div>
       </div>
     </div>
@@ -103,15 +122,15 @@ interface BoundaryProps {
 }
 
 interface BoundaryState {
-  readonly failed: boolean;
+  readonly failed: OpenFailure | null;
   readonly hung?: boolean;
 }
 
 class ChunkErrorBoundary extends Component<BoundaryProps, BoundaryState> {
-  override state: BoundaryState = { failed: false };
+  override state: BoundaryState = { failed: null };
 
   static getDerivedStateFromError(e: unknown): BoundaryState {
-    return { failed: true, hung: isLate(e) };
+    return { failed: failureOf(e), hung: isLate(e) };
   }
 
   private readonly retry = (): void => {
@@ -119,12 +138,12 @@ class ChunkErrorBoundary extends Component<BoundaryProps, BoundaryState> {
       location.reload();
       return;
     }
-    this.setState({ failed: false });
+    this.setState({ failed: null });
     this.props.onRetry();
   };
 
   override render(): ReactNode {
-    if (this.state.failed) return <HealthLoadFailed onRetry={this.retry} />;
+    if (this.state.failed) return <HealthLoadFailed why={this.state.failed} onRetry={this.retry} />;
     return this.props.children;
   }
 }
@@ -135,7 +154,7 @@ function loadWithSingleRetry(
   loader: () => Promise<{ default: ComponentType<HealthProps> }>,
   retryDelayMs: number,
 ): Promise<{ default: ComponentType<HealthProps> }> {
-  return inTime(loader(), LOAD_MS).catch((e: unknown) => {
+  const first = inTime(loader(), LOAD_MS).catch((e: unknown) => {
     if (isLate(e)) throw e;
     return new Promise<{ default: ComponentType<HealthProps> }>((resolve, reject) => {
       setTimeout(() => {
@@ -143,6 +162,7 @@ function loadWithSingleRetry(
       }, retryDelayMs);
     });
   });
+  return first.catch(filesMissing);
 }
 
 const loadDefaultHealthPage = (): Promise<{ default: ComponentType<HealthProps> }> =>

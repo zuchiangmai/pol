@@ -69,6 +69,7 @@ async function open(sub: string, setup: (d: Deps) => void, rooms = cell<number>(
   );
   deps.db = createDbClient({ os: deps.shell, spawn: () => loopback().w, storage: {}, hold: () => () => {} });
   await deps.db.open();
+  deps.calm.set();
   deps.fd.catchUp = async () => ({ taken: 0, following: false, failed: false });
   deps.bike.catchUp = async () => ({ taken: 0, following: false, failed: false });
   deps.whoop.sync = async () => ({ ok: true, written: 0 }) as Awaited<ReturnType<Deps["whoop"]["sync"]>>;
@@ -134,6 +135,7 @@ const stayOf = (o: Partial<RoomStay> = {}): RoomStay => ({
 function fakeRoom(d: Deps, stays: RoomStay[], moved: RoomStay[] = []) {
   const calls: string[] = [];
   d.room = {
+    due: async () => true,
     place: async () => ({ ok: true, place: { name: "E1 East", tz: "Asia/Bangkok", sides: ["left", "right"] } }),
     moves: async () => moved.filter((s) => !s.endShown).map((s) => ({ ...s })),
     checkIn: async (room) => {

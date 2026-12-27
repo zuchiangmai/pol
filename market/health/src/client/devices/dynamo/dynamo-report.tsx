@@ -1,14 +1,14 @@
-import { domain } from "@pol/locale/words";
+import { domain, fmt } from "@pol/locale/words";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BoneCard, Placeholder } from "../../bones.tsx";
 import type { DynamoMode, DynamoSide, DynamoTest } from "../../lib/health/lab/dynamo.ts";
-import { dailyOf } from "../../lib/health/score/change.ts";
 import { localDay } from "../../lib/health/score/sleep/clock.ts";
 import { ChangeCard } from "../change-card.tsx";
 import { Delta } from "../delta.tsx";
 import { deviceTitle } from "../registry.tsx";
 import { ReportPage, usePicked } from "../report-page.tsx";
+import { ResultCard } from "../result-card.tsx";
 import { Choice } from "../station-parts.tsx";
 import { tested } from "../station-time.ts";
 import { TRACKED } from "../tracked.ts";
@@ -20,7 +20,8 @@ const t = domain("health");
 
 type Series = (test: DynamoTest & { mode: DynamoMode }) => Promise<[number, number][]>;
 
-const when = (x: DynamoTest) => tested(x.start_ms, x.tz_min, "minute");
+const clock = (x: DynamoTest) => tested(x.start_ms, x.tz_min, "clock");
+const when = (x: DynamoTest, day: string) => (dayOf(x) === day ? clock(x) : tested(x.start_ms, x.tz_min, "minute"));
 const keyOf = (x: DynamoTest) => `${x.source_id}:${x.start_ms}`;
 const metricText = (mode: DynamoMode) => (mode === "force" ? t("Peak force") : t("Max angle"));
 
@@ -77,32 +78,49 @@ function verdictText(mode: DynamoMode, stronger: DynamoSide | "even" | null, asy
 
 function Compare({
   mode,
+  movement,
   tests,
-  day,
-  title,
+  today,
   tracked,
 }: {
   mode: DynamoMode;
+  movement: string | null;
   tests: DynamoTest[];
-  day: string;
-  title: string;
+  today: Day;
   tracked: boolean;
 }) {
   const c = compareOf(tests);
   const top = Math.max(c.left?.test.best ?? 0, c.right?.test.best ?? 0) || 1;
+  const best = today.tests.reduce<DynamoTest | null>(
+    (a, x) => (x.best !== null && x.best > (a?.best ?? Number.NEGATIVE_INFINITY) ? x : a),
+    null,
+  );
+  const both = new Set(today.tests.flatMap((x) => x.side ?? [])).size > 1;
+  const unit = mode === "force" ? "N" : "°";
+  const side = !best?.side ? null : both ? (best.side === "right" ? t("Right, best") : t("Left, best")) : sideText(best.side);
   return (
-    <section className="h-sec" aria-label={title}>
-      <header className="h-sec-h">
-        <h2>{title}</h2>
-        <span className="h-sec-ab">{metricText(mode)}</span>
-      </header>
+    <ResultCard
+      kind="dynamo"
+      at={today.at}
+      title={metricText(mode)}
+      {...(movement === "grip" ? { abbr: movementName(movement) } : {})}
+      about={[
+        mode === "force"
+          ? t("The highest force you reached in one squeeze or push.")
+          : t("The furthest angle you reached in one movement."),
+        t("Left and right are compared by each side’s best test that day. Difference = (larger − smaller) ÷ larger."),
+      ]}
+      value={best?.best == null ? null : fmt.number(best.best, { maximumFractionDigits: 0 })}
+      unit={unit}
+      label={[movement === "grip" ? null : movementName(movement), side].filter(Boolean).join(" · ")}
+    >
       <p className="h-dyn-verdict">{verdictText(mode, c.stronger, c.asym)}</p>
       <div className="h-dyn-bars">
         {(["left", "right"] as const).map((side) => {
           const v = c[side];
           const best = v?.test.best ?? null;
           const change = tracked ? null : changeOf(mode, v?.delta ?? null);
-          const older = v && dayOf(v.test) !== day ? tested(v.test.start_ms, v.test.tz_min) : null;
+          const older = v && dayOf(v.test) !== today.day ? tested(v.test.start_ms, v.test.tz_min) : null;
           return (
             <div key={side} className="h-dyn-bar" data-side={side} data-top={c.stronger === side ? "" : undefined}>
               <span className="h-dyn-bar-l">{sideText(side)}</span>
@@ -121,8 +139,7 @@ function Compare({
           );
         })}
       </div>
-      <p className="h-note">{t("Latest test of each side. Difference = (larger − smaller) ÷ larger.")}</p>
-    </section>
+    </ResultCard>
   );
 }
 
@@ -131,7 +148,7 @@ function linesOf(points: readonly [number, number][], from: number, span: number
   return points.map(([at, v]) => `${(((at - from) / span) * 100).toFixed(2)},${(100 - ((v - lo) / h) * 100).toFixed(2)}`).join(" ");
 }
 
-function Curves({ mode, shown, series }: { mode: DynamoMode; shown: DynamoTest[]; series: Series }) {
+function Curves({ mode, day, shown, series }: { mode: DynamoMode; day: string; shown: DynamoTest[]; series: Series }) {
   const [data, setData] = useState<{ test: DynamoTest; points: [number, number][] }[] | null>(null);
   useEffect(() => {
     let live = true;
@@ -159,9 +176,10 @@ function Curves({ mode, shown, series }: { mode: DynamoMode; shown: DynamoTest[]
   return (
     <figure className="h-sec h-dyn-curve" aria-label={t("{name} curve", { name: metricText(mode) })}>
       <figcaption>
+        <h2>{t("{name} curve", { name: metricText(mode) })}</h2>
         {data.map((d) => (
           <span key={keyOf(d.test)} className="h-dyn-key" data-side={d.test.side ?? undefined}>
-            {d.test.side ? sideText(d.test.side) : "–"} · {when(d.test)}
+            {d.test.side ? sideText(d.test.side) : "–"} · {when(d.test, day)}
           </span>
         ))}
       </figcaption>
@@ -215,7 +233,7 @@ function DayTests({
                   {x.side ? sideText(x.side) : "–"}
                 </span>
                 <span className="h-dyn-item-t">
-                  <span>{when(x)}</span>
+                  <span>{clock(x)}</span>
                   <small>
                     {t("{n, plural, one {# rep} other {# reps}}", { n: x.reps })}
                     {x.bad_s > 0 ? <span className="h-dyn-lost"> · {t("Some data was lost")}</span> : null}
@@ -278,7 +296,6 @@ export function DynamoReport({
   const shown = useMemo(() => (one ? [one] : [left, right].filter((x): x is DynamoTest => !!x)), [one, left, right]);
   const tracked = g?.movement === "grip" && g.mode === "force";
   const lines = tracked ? hands(upTo) : [];
-  const lone = lines.every((l) => dailyOf(l.readings, TRACKED.dynamo.pick).length < 2);
   const history = <ChangeCard lines={lines} latest={at === 0} rule={TRACKED.dynamo} />;
   const pick = (k: number) => {
     setN(k);
@@ -324,16 +341,9 @@ export function DynamoReport({
               text={(k) => movementName(groups.find((x) => x.key === k)?.movement ?? null)}
             />
           ) : null}
-          {lone ? null : history}
-          <Compare
-            mode={g.mode}
-            tests={upTo}
-            day={cur.day}
-            tracked={tracked}
-            title={groups.length > 1 || g.movement === "grip" ? t("Left and right") : movementName(g.movement)}
-          />
-          {lone ? history : null}
-          <Curves mode={g.mode} shown={shown} series={series} />
+          <Compare mode={g.mode} movement={g.movement} tests={upTo} today={cur} tracked={tracked} />
+          {history}
+          <Curves mode={g.mode} day={cur.day} shown={shown} series={series} />
           <DayTests mode={g.mode} tests={cur.tests} picked={picked} pick={setPicked} />
         </>
       ) : null}

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 const SOURCE = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 
@@ -1389,6 +1389,7 @@ function city() {
   let active = "";
   let pending = 0;
   let peak = 0;
+  let delay = 0;
 
   function version(release: string, retired = false) {
     const listeners = new Map<string, (event: unknown) => void>();
@@ -1400,6 +1401,7 @@ function city() {
     const view = file("events-ui");
     const late = file("demos");
     const manage = `/assets/plugins/${release}/@pol-view/events/client.manage.js`;
+    const health = [file("health-page"), file("health-db")];
     const css = file("events-style").replace(/js$/, "css");
     const modules = {
       "@pol-market/events": [model, shared],
@@ -1424,7 +1426,7 @@ function city() {
       ]) {
         network.set(path, new Response(html, { headers: { "Content-Type": "text/html" } }));
       }
-      for (const path of [...core, ...Object.values(modules).flat()]) {
+      for (const path of [...core, ...health, ...Object.values(modules).flat()]) {
         network.set(path, path.endsWith(".css") ? new Response(path, { headers: { "Content-Type": "text/css" } }) : bootJs(path));
       }
     };
@@ -1435,6 +1437,7 @@ function city() {
       peak = Math.max(peak, pending);
       await Promise.resolve();
       pending--;
+      if (delay) await new Promise((done) => setTimeout(done, delay));
       const res = network.get(path)?.clone();
       if (!res) throw new Error(`offline ${path}`);
       if (init?.integrity && init.integrity !== eventHash(await res.clone().text())) throw new Error("wrong integrity");
@@ -1446,6 +1449,7 @@ function city() {
       __POL_MODULE_ASSETS__: stamp(Object.values(modules).flat()),
       __POL_MODULES__: modules,
       __POL_LAZY__: [manage],
+      __POL_HEALTH_ASSETS__: stamp(health),
       location: { origin },
       registration: {
         update: async () => {
@@ -1466,7 +1470,7 @@ function city() {
       keys: async () => [...legacy, "pol-page-v2"],
       delete: async (name: string) => legacy.delete(name),
     };
-    runInNewContext(SOURCE, { self, caches, fetch, Request: LocalRequest, Response, URL, setTimeout, clearTimeout, crypto, btoa });
+    runInNewContext(SOURCE, { self, caches, fetch, Request: LocalRequest, Response, URL, setTimeout, clearTimeout, crypto, btoa, Date });
     const dispatch = async (name: string, args = {}) => {
       const waits: Promise<unknown>[] = [];
       listeners.get(name)?.({ ...args, waitUntil: (p: Promise<unknown>) => waits.push(p) });
@@ -1514,6 +1518,7 @@ function city() {
     return {
       entry,
       core,
+      health,
       model,
       view,
       shared,
@@ -1530,7 +1535,7 @@ function city() {
       updates: () => updates,
     };
   }
-  return { version, network, stored, tabs, fetched, legacy, active: () => active, peak: () => peak };
+  return { version, network, stored, tabs, fetched, legacy, active: () => active, peak: () => peak, slow: (ms: number) => (delay = ms) };
 }
 
 test("a legacy worker cannot sweep the new release index and its own cache survives until its last tab leaves", async () => {
@@ -1570,6 +1575,125 @@ test("only the boot closure is installed eagerly, even when idle, and each plugi
   expect(await restart.navigate()).toBe(a.html);
   expect(await restart.load(a.view)).toBe(a.view);
   expect(await restart.load(a.css)).toBe(a.css);
+});
+
+const HEALTH = ["@pol-view/health"];
+
+test("Health, once opened, is kept whole and comes with an update, so it still opens offline", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  expect(c.fetched).not.toContain(a.health[0]);
+  expect(await a.message("install", HEALTH)).toBe(true);
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  c.network.clear();
+  expect(await b.load("/health", true)).toBe(b.html);
+  for (const path of b.health) expect(await b.load(path)).toBe(path);
+  await b.message("ready");
+  for (const path of a.health) expect(await a.load(path)).toBe(path);
+});
+
+test("a Health file that can't be fetched never holds an update back; offline, the last complete Health opens until it is in", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  await a.message("install", HEALTH);
+  const b = c.version("b");
+  b.publish();
+  const late = b.health[1] ?? "";
+  const file = c.network.get(late) as Response;
+  c.network.delete(late);
+  await b.install();
+  expect(c.active()).toBe("b");
+  expect(await b.load("/health", true)).toBe(b.html);
+  expect(await b.load("/health", { isReloadNavigation: true })).toBe(b.html);
+  expect(await b.message("ready")).toBe(true);
+  expect(await b.message("install", HEALTH)).toBe(false);
+  const online = new Map(c.network);
+  c.network.clear();
+  expect(await b.load("/health", true)).toBe(a.html);
+  for (const path of a.health) expect(await b.load(path)).toBe(path);
+  for (const [path, res] of online) c.network.set(path, res);
+  c.network.set(late, file);
+  expect(await b.message("install", HEALTH)).toBe(true);
+  c.network.clear();
+  expect(await b.load("/health", true)).toBe(b.html);
+});
+
+test("a release that failed to start once is offered again after a while and then stays", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  const b = c.version("b");
+  b.publish(true);
+  await b.install();
+  expect(await b.load("/health", true)).toBe(b.html);
+  expect(await b.message("failed", [])).toBe(true);
+  expect(await b.load("/health", { isReloadNavigation: true })).toBe(a.html);
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60_000);
+  try {
+    expect(await b.load("/health", { isReloadNavigation: true })).toBe(b.html);
+    expect(await b.message("ready")).toBe(true);
+  } finally {
+    clock.mockRestore();
+  }
+  c.network.clear();
+  expect(await b.load("/health", true)).toBe(b.html);
+  expect(await b.navigate()).toBe(b.html);
+});
+
+test("a trial nobody confirmed is given again a minute later, without needing a reload the worker can recognise", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  const b = c.version("b");
+  b.publish(true);
+  await b.install();
+  expect(await b.load("/health", true)).toBe(b.html);
+  expect(await b.load("/health", true)).toBe(a.html);
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 61_000);
+  try {
+    expect(await b.load("/health", true)).toBe(b.html);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("a reload waits longer for the newest page than an ordinary visit does", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  const b = c.version("b");
+  b.publish(true);
+  c.slow(2500);
+  expect(await a.load("/health", true)).toBe(a.html);
+  expect(await a.load("/health", { isReloadNavigation: true })).toBe(b.html);
+}, 10_000);
+
+test("someone who never opened Health does not download it with an update", async () => {
+  const c = city();
+  const a = c.version("a");
+  a.publish();
+  await a.install();
+  await a.message("ready");
+  const b = c.version("b");
+  b.publish();
+  await b.install();
+  expect(c.fetched.filter((path) => [...a.health, ...b.health].includes(path))).toEqual([]);
 });
 
 test("a partial upgrade or a shell from a different release cannot replace an offline install", async () => {
