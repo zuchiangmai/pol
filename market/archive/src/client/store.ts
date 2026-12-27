@@ -177,6 +177,7 @@ export interface ArchiveFace {
   saveText(text: string, name: string, type?: string): void;
   saveRecording(parts: readonly ArcTapePart[], title: string, merged: boolean, totalParts?: number, partIndex?: number): Promise<boolean>;
   online(): boolean;
+  onReconnect?(retry: () => void): () => void;
 
   keys(heard: (e: KeyboardEvent) => void): () => void;
   drops(heard: DropHeard): () => void;

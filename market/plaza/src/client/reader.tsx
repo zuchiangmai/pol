@@ -27,7 +27,7 @@ declare module "@deepseek-ai/dsh-client-ui-slots" {
   }
 }
 
-type Page = Pick<PlazaProps, "t" | "useFile" | "useName" | "renderSlot" | "readArticle" | "readSlideBytes"> &
+type Page = Pick<PlazaProps, "t" | "useFile" | "useName" | "renderSlot" | "readArticle" | "readSlideBytes" | "onArticleAvailable"> &
   Partial<Pick<PlazaProps, "go" | "usePanelInfo">>;
 interface ReaderProps {
   readonly work: PlazaWork;
@@ -425,7 +425,7 @@ type UsePanelSearch = (sel: (info: { readonly search: string }) => string) => st
 const useFallbackPanelSearch: UsePanelSearch = (sel) => sel({ search: "" });
 
 export function WorkReader({ work, event, page, workPath, onEvent }: ReaderProps): ReactNode {
-  const { t, renderSlot, readArticle, go, usePanelInfo } = page;
+  const { t, renderSlot, readArticle, onArticleAvailable, go, usePanelInfo } = page;
   const usePanelSearch: UsePanelSearch = usePanelInfo ?? useFallbackPanelSearch;
   const panelSearch = usePanelSearch(({ search }) => search);
   const requestedLang = useMemo(() => new URLSearchParams(panelSearch).get("article")?.trim(), [panelSearch]);
@@ -467,6 +467,16 @@ export function WorkReader({ work, event, page, workPath, onEvent }: ReaderProps
   }, [cid, readArticle, requestKey, work.slides?.pages, attempt]);
 
   const currentManuscript = direct && loaded?.key === requestKey ? loaded.manuscript : undefined;
+  const recovered = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (recovered.current !== cid) recovered.current = undefined;
+    if (!cid || currentManuscript !== null || recovered.current === cid) return;
+    return onArticleAvailable?.(cid, () => {
+      if (recovered.current === cid) return;
+      recovered.current = cid;
+      setAttempt((n) => n + 1);
+    });
+  }, [cid, currentManuscript, onArticleAvailable]);
   const directHeading = currentManuscript?.title || title;
 
   const personalPrimaryHref =

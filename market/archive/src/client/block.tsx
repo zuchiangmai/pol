@@ -237,6 +237,7 @@ interface BlockProps {
     | "fillCard"
     | "loadTapes"
     | "loadEdition"
+    | "onReconnect"
     | "loadReports"
     | "loadLinkCaches"
     | "keys"

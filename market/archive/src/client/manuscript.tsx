@@ -317,12 +317,14 @@ export function EditionNotice({
   blockId,
   language,
   load,
+  onReconnect,
   alternatives,
   t,
 }: {
   readonly blockId: string;
   readonly language: string | undefined;
   readonly load: ArchiveFace["loadEdition"];
+  readonly onReconnect: ArchiveFace["onReconnect"];
   readonly alternatives: boolean;
   readonly t: T;
 }): ReactNode {
@@ -358,13 +360,11 @@ export function EditionNotice({
   const retriedOnline = useRef(false);
   useEffect(() => {
     if (state !== "unavailable" || retriedOnline.current) return;
-    const online = () => {
+    return onReconnect?.(() => {
       retriedOnline.current = true;
       retry();
-    };
-    window.addEventListener("online", online, { once: true });
-    return () => window.removeEventListener("online", online);
-  }, [state, retry]);
+    });
+  }, [state, retry, onReconnect]);
   const message = !state
     ? t("Loading…")
     : state === "unavailable"
@@ -413,7 +413,7 @@ export function ArticleRead({
   readonly names?: Names;
   readonly closed?: boolean;
   readonly face: Pick<ArchiveFace, "articleLanguage" | "setCredits" | "openDeck"> &
-    Partial<Pick<ArchiveFace, "translateTake" | "saveText" | "missing" | "loadEdition">> & {
+    Partial<Pick<ArchiveFace, "translateTake" | "saveText" | "missing" | "loadEdition" | "onReconnect">> & {
       readonly siteOfDid?: ((did: string) => GardenSiteRouteInfo | undefined) | undefined;
     } & TrPref;
   readonly toast: ArchiveProps["toast"];
@@ -787,6 +787,7 @@ export function ArticleRead({
           blockId={b.id}
           language={edited.editions.get(articleLang)}
           load={face.loadEdition}
+          onReconnect={face.onReconnect}
           alternatives={edited.editions.size > (edited.editions.has(articleLang) ? 1 : 0)}
           t={t}
         />

@@ -12,6 +12,7 @@ interface ReaderFace {
   readonly hooks: { readonly archive: Source<Archive> };
   readonly openDeck: ArchiveFace["openDeck"];
   readonly loadEdition: ArchiveFace["loadEdition"];
+  readonly onReconnect?: ArchiveFace["onReconnect"];
   readonly previewEdition?: (ref: string, language: string) => Promise<unknown>;
 }
 
@@ -121,6 +122,7 @@ export function PlazaArticle({
   preview,
   openDeck,
   loadEdition,
+  onReconnect,
   previewEdition,
   useFile,
   useName,
@@ -178,6 +180,7 @@ export function PlazaArticle({
         blockId={block.id}
         language={language}
         load={loadEdition}
+        onReconnect={onReconnect}
         alternatives={(block.articleCredits?.size ?? 0) > 1}
         t={t}
       />

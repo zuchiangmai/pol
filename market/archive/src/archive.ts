@@ -589,7 +589,6 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
     return loaded;
   };
 
-  // A bulk read can still be waiting for other files after a selected edition has been parsed.
   const unpublished = new Set<string>();
   type EditionRequest = { viewer: string; city: string; id: string; key: string };
   const missedEditions = new Map<string, EditionRequest>();
@@ -1787,7 +1786,6 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
     }
   };
 
-  // Share active reads, but a foreground open never queues behind pending card previews.
   const editionReads = new Map<string, ReturnType<typeof readBytes>>();
   const readSelected = (cid: string) => {
     const active = editionReads.get(cid);
@@ -1827,7 +1825,6 @@ export function archiveOf(ctx: Ctx, files: ArchiveFiles = filesOf(ctx.files), cu
         if (!currentEdition(request, cid)) return "stale";
         if (result === "unavailable") {
           missedEditions.set(cid, request);
-          // Close the race between the failed read and subscription to a later local arrival.
           void recoverEdition(cid).catch(() => undefined);
         } else publishEdition(cid);
         return result;

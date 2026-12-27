@@ -25,7 +25,6 @@ export function manuscriptLang(deck: ArcBlock, code: string, city: string | unde
   return /[A-Za-z]/.test(text) && !/[^\p{Script=Latin}\P{Letter}]/u.test(text) ? "en" : code;
 }
 
-/** Display language to storage key. A cold legacy city original is provisionally English. */
 export function readingEditions(block: Block, city: string | undefined): Map<string, string> {
   const known = new Set([...(block.articleCredits?.keys() ?? []), ...(block.articles?.keys() ?? [])]);
   const result = new Map<string, string>();

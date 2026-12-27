@@ -1327,7 +1327,6 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
           articleCache.set(cacheKey, cached);
           return cached;
         }
-        // The file service shares active downloads. A stalled promise must not pin retries here.
         const bytes = await ctx.files.read(cid).catch(() => undefined);
         if (!bytes) return null;
         const parsed = parseArticleManuscript(bytes, maxPages && maxPages > 0 ? maxPages : Number.POSITIVE_INFINITY);
@@ -1356,6 +1355,13 @@ export function plazaOf(ctx: Ctx, Shows: RecordType<ShowChoice>): PlazaModel {
   return {
     sources: { plaza },
     commands,
+    onArticleAvailable(cid, ready) {
+      return (
+        ctx.files?.watch((changed) => {
+          if (changed === cid) ready();
+        }) ?? (() => {})
+      );
+    },
     ...(readArticlePreview ? { readArticlePreview } : {}),
     ...(readArticle ? { readArticle } : {}),
     ...(readSlideBytes ? { readSlideBytes } : {}),

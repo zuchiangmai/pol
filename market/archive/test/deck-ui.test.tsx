@@ -851,7 +851,14 @@ test("a cold English edition wins over a cached transcript preference, and a lat
 test("a failed legacy English edition retries once, once more on reconnect, and on manual retry", async () => {
   const b = { ...legacyDeck(), articles: new Map([["zh-Hans", { ...EDITED, title: "中文版" }]]) };
   const loadEdition = vi.fn(async () => "unavailable" as const).mockRejectedValueOnce(new Error("offline"));
-  const face = { ...prefOf(), openDeck: async () => STAND_IN_DECK, loadEdition };
+  let wake: (() => void) | undefined;
+  const onReconnect = (fn: () => void) => {
+    wake = fn;
+    return () => {
+      wake = undefined;
+    };
+  };
+  const face = { ...prefOf(), openDeck: async () => STAND_IN_DECK, loadEdition, onReconnect };
   vi.useFakeTimers();
   try {
     const box = mount(<ArticleRead b={b} w={WORLD} face={face} toast={vi.fn()} useFile={() => undefined} Slide={() => null} t={t} />);
@@ -865,7 +872,7 @@ test("a failed legacy English edition retries once, once more on reconnect, and 
     expect(box.querySelector(".ar-ms-wait")?.textContent).toContain(t("Couldn’t load this edition."));
     const reconnect = async () => {
       await act(async () => {
-        window.dispatchEvent(new Event("online"));
+        wake?.();
       });
     };
     await reconnect();

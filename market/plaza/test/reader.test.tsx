@@ -454,7 +454,7 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
   expect(box.querySelector<HTMLAnchorElement>("[data-primary-article-link]")?.getAttribute("href")).toBe("/@lin/solo-river-essay");
 });
 
-test("the direct Plaza reader can recover from a stalled file without leaving the page", async () => {
+test.each(["button", "arrival"])("the direct Plaza reader can recover from a stalled file via %s", async (via) => {
   vi.useFakeTimers();
   try {
     const work: PlazaWork = { ...base, kind: "article", editions: [{ key: "en", lang: "en", cid: "english", title: "Essay" }] };
@@ -464,13 +464,23 @@ test("the direct Plaza reader can recover from a stalled file without leaving th
         sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: "Recovered prose" }] }],
       }))
       .mockImplementationOnce(() => new Promise(() => {}));
-    const page = { ...standardKit({ useFile }), t: appWords("plaza"), renderSlot, readArticle };
+    let wake: (() => void) | undefined;
+    const onArticleAvailable = (cid: string, listener: () => void) => {
+      expect(cid).toBe("english");
+      wake = listener;
+      return () => {
+        wake = undefined;
+      };
+    };
+    const page = { ...standardKit({ useFile }), t: appWords("plaza"), renderSlot, readArticle, onArticleAvailable };
     await act(async () => root.render(<WorkReader work={work} page={page} event={undefined} onEvent={onEvent} />));
     await act(async () => vi.advanceTimersByTime(15_000));
     expect(box.querySelector(".pz-missing button")).not.toBeNull();
-    await act(async () => box.querySelector<HTMLButtonElement>(".pz-missing button")?.click());
+    if (via === "button") await act(async () => box.querySelector<HTMLButtonElement>(".pz-missing button")?.click());
+    else await act(async () => wake?.());
     expect(box.textContent).toContain("Recovered prose");
     expect(readArticle).toHaveBeenCalledTimes(2);
+    expect(wake).toBeUndefined();
   } finally {
     vi.useRealTimers();
   }

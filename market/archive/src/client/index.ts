@@ -851,6 +851,10 @@ export function apply(ctx: Context): void {
       return true;
     },
     online: () => (typeof navigator === "undefined" ? true : navigator.onLine !== false),
+    onReconnect(retry) {
+      window.addEventListener("online", retry, { once: true });
+      return () => window.removeEventListener("online", retry);
+    },
     keys(heard) {
       document.addEventListener("keydown", heard);
       return () => document.removeEventListener("keydown", heard);
@@ -900,6 +904,7 @@ export function apply(ctx: Context): void {
           hooks: { archive: articleArchive },
           openDeck: face.openDeck,
           loadEdition: face.loadEdition,
+          onReconnect: face.onReconnect,
           previewEdition,
         }),
       },
