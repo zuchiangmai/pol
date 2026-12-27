@@ -139,7 +139,7 @@ test("a station report opens under its own name with its outline, from the shell
       ["seca", "体脂与肌肉"],
       ["dynamo", "握力"],
       ["fd", "弹跳与爆发力"],
-      ["bike", "VO2 Max"],
+      ["bike", "VO2 max"],
     ] as const) {
       await act(async () => root.render(<HealthSlotPage key={sub} {...makeProps(sub)} loader={never} />));
       expect(box.querySelector("h1")?.textContent).toBe(title);

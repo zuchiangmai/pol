@@ -11,7 +11,9 @@ import { riderOf } from "./board/cvd-data.ts";
 import { CvdPage, hasBoardCard } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
+import { TODAY_CODES } from "./board/today.tsx";
 import { Chat } from "./chat/chat.tsx";
+import { localToday } from "./day.ts";
 import type { Counts } from "./db/handlers.ts";
 import type { Deps } from "./deps.ts";
 import { DynamoReport } from "./devices/dynamo/dynamo-report.tsx";
@@ -35,8 +37,11 @@ import { LabPages } from "./lab/lab.tsx";
 import { latestGroups } from "./latest-groups.ts";
 import type { BodyScan } from "./lib/health/db/lab-results.ts";
 import type { LatestRow } from "./lib/health/db/latest.ts";
+import type { DayValue } from "./lib/health/db/recent-days.ts";
 import type { BikeRide } from "./lib/health/lab/bike.ts";
 import type { DynamoMode, DynamoTest } from "./lib/health/lab/dynamo.ts";
+import { addDays } from "./lib/health/score/sleep/clock.ts";
+import { FRESH_DAYS, USUAL_DAYS } from "./lib/health/score/usual.ts";
 import { LibraryPage } from "./library/library-page.tsx";
 import { packOfHash } from "./library/library-view.ts";
 import { Licenses } from "./licenses.tsx";
@@ -93,6 +98,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [fd, setFd] = useState<FdSession[] | null>(null);
   const [rides, setRides] = useState<BikeRide[] | null>(null);
   const [dyn, setDyn] = useState<DynamoTest[] | null>(null);
+  const [days, setDays] = useState<readonly DayValue[]>([]);
   const [stamped, setStamped] = useState<Stamped | null>(null);
   const [played, setPlayed] = useState<Stamped>({});
   const [awarding, setAwarding] = useState(false);
@@ -172,6 +178,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     if (!ready) return;
     let live = true;
     setReadFailed(false);
+    const today = localToday(Date.now());
     Promise.all([
       deps.db.rpc.latest(),
       deps.db.rpc.counts(),
@@ -180,8 +187,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       deps.db.rpc.bikeRides(),
       deps.db.rpc.dynamoTests(),
       readStamped(deps),
+      deps.db.rpc.recentDays({ codes: TODAY_CODES, from: addDays(today, -USUAL_DAYS - FRESH_DAYS), to: today }),
     ])
-      .then(([r, c, b, f, k, y, s]) => {
+      .then(([r, c, b, f, k, y, s, n]) => {
         if (!live) return;
         setRows(r);
         setCounts(c);
@@ -190,6 +198,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         setRides(k);
         setDyn(y);
         setStamped((was) => s ?? was);
+        setDays(n);
       })
       .catch(() => {
         if (live) setReadFailed(true);
@@ -553,6 +562,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           <Home
             view={view}
             rows={rows}
+            days={days}
             scans={scans}
             fd={fd}
             rides={rides}

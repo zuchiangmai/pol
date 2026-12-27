@@ -6,7 +6,7 @@ import { type Award, CheckIns } from "./board/check-ins.tsx";
 import { Today, tilesOf } from "./board/today.tsx";
 import { tracksOf } from "./board/tracks.ts";
 import { BoneCard, BoneRows } from "./bones.tsx";
-import { useToday } from "./day.ts";
+import { localToday, useToday } from "./day.ts";
 import type { Counts } from "./db/handlers.ts";
 import type { TakeState } from "./db/handoff.ts";
 import type { Rider } from "./devices/bike/bike-vo2.tsx";
@@ -15,6 +15,7 @@ import { visitsOf } from "./devices/visit/book.ts";
 import { latestGroups } from "./latest-groups.ts";
 import type { BodyScan } from "./lib/health/db/lab-results.ts";
 import type { LatestRow } from "./lib/health/db/latest.ts";
+import type { DayValue } from "./lib/health/db/recent-days.ts";
 import type { BikeRide } from "./lib/health/lab/bike.ts";
 import type { DynamoTest } from "./lib/health/lab/dynamo.ts";
 import { Bones } from "./loading/dots.tsx";
@@ -30,6 +31,7 @@ const day = (ms: number) => fmt.date(ms, "short");
 interface HomeProps {
   view: DbView;
   rows: LatestRow[] | null;
+  days?: readonly DayValue[] | undefined;
   scans?: BodyScan[] | null;
   fd?: FdSession[] | null;
   rides?: BikeRide[] | null;
@@ -141,7 +143,7 @@ export function Home(p: HomeProps) {
   const cards = useMasonry();
   const sleepFirst = !!p.board?.some((c) => c.key === "sleep" && c.node && (c.full || groups.some((g) => g.category === "sleep")));
   const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
-  const tiles = p.rows ? tilesOf(p.rows) : [];
+  const tiles = p.rows ? tilesOf(p.rows, p.days ?? [], localToday(now)) : [];
   const listed = groups.length > 0 || !!p.risk;
   return (
     <div className="h-page h-dash">

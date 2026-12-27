@@ -14,7 +14,7 @@ vi.mock("@pol/qr", () => ({
   },
 }));
 
-const { CheckIns, checkIn, dueStamps } = await import("../src/client/board/check-ins.tsx");
+const { CheckIns, checkIn, dueStamps, newsOf } = await import("../src/client/board/check-ins.tsx");
 const { CheckInGuide, guideOf } = await import("../src/client/board/check-in-guide.tsx");
 const { Board } = await import("../src/client/board/board.tsx");
 
@@ -82,8 +82,8 @@ it("shows a station's latest result with its unit, also once its stamp has run o
   expect([...host.querySelectorAll("button")].map(spoken)).toEqual([
     "Body Fat & Muscle30.0 kgSkeletal muscle massChecked in Dec 18Next in 22 days",
     "Grip Strength429 NRight, best90 days since your last visit",
-    "Jump & PowerVALD ForceDecksNo check-ins yet",
-    "VO2 MaxKICKR BIKE SHIFTNo check-ins yet",
+    "Jump & PowerHow high you can jumpNot tested yet",
+    "VO2 MaxHow well your body uses oxygenNot tested yet",
   ]);
 });
 
@@ -99,7 +99,7 @@ it("titles each station by what it tests and opens it", async () => {
   const cards = [...host.querySelectorAll("button")];
   expect(cards.map(spoken)).toEqual([
     "Body Fat & MuscleSECA mBCA ProChecked in Dec 18Next in 22 days",
-    "Grip StrengthVALD DynaMo PlusNo check-ins yet",
+    "Grip StrengthHow strong your grip isNot tested yet",
     "Jump & PowerVALD ForceDecksChecked in Dec 12Next in 2 days",
     "VO2 MaxKICKR BIKE SHIFT30 days since your last visit",
   ]);
@@ -287,5 +287,30 @@ describe("the stamp given after a test", () => {
     expect(a.landed).toHaveBeenCalledWith({ bike: at(0) });
     expect(host.querySelectorAll(".h-ci-c")[3]?.querySelector(".h-ci-s svg")).toBeTruthy();
     expect(host.querySelector("dialog")).toBeNull();
+  });
+});
+
+describe("what a card says about the last test", () => {
+  const track = (...points: [daysAgo: number, v: number][]) => ({
+    label: "",
+    value: "",
+    unit: "N",
+    days: points.map(([n, v]) => ({ at: Date.parse(`${ago(n)}T09:00:00Z`), tz: 0, v })),
+  });
+
+  it("always compares on the day of a test, also when nothing really changed", () => {
+    expect(newsOf("dynamo", track([30, 400], [0, 404]), TODAY)).toBe("About the same as last time.");
+    expect(newsOf("dynamo", track([30, 400], [1, 404]), TODAY)).toBeNull();
+  });
+
+  it("keeps a real change for a week, then leaves the line to the next test", () => {
+    expect(newsOf("dynamo", track([30, 300], [6, 400]), TODAY)).toBe("About 100 N higher than last time.");
+    expect(newsOf("dynamo", track([30, 300], [7, 400]), TODAY)).toBeNull();
+  });
+
+  it("has nothing to compare after one test, or for a test without a line", () => {
+    expect(newsOf("dynamo", track([0, 300]), TODAY)).toBeNull();
+    expect(newsOf("dynamo", track(), TODAY)).toBeNull();
+    expect(newsOf("dynamo", null, TODAY)).toBeNull();
   });
 });

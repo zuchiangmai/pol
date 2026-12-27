@@ -21,17 +21,24 @@ const row = (code: string, value: number | null, daysAgo = 0): LatestRow => ({
   externalId: "",
   sourceName: "",
 });
-const text = (rows: LatestRow[]) => renderToStaticMarkup(<Today tiles={tilesOf(rows)} now={NOW} />).replace(/<[^>]+>/g, "|");
+const text = (rows: LatestRow[]) =>
+  renderToStaticMarkup(<Today tiles={tilesOf(rows, [], "2026-12-24")} now={NOW} />).replace(/<[^>]+>/g, "|");
 
 test("only readings that exist get a tile, always in the same order", () => {
-  expect(tilesOf([])).toEqual([]);
+  expect(tilesOf([], [], "2026-12-24")).toEqual([]);
   const rows = [row("x:recovery_score", 76), row("loinc:29463-7", 60), row("loinc:55423-8", null), row("loinc:40443-4", 58)];
-  expect(tilesOf(rows).map((x) => x.code)).toEqual(["loinc:40443-4", "x:recovery_score"]);
+  expect(tilesOf(rows, [], "2026-12-24").map((x) => x.row.code)).toEqual(["loinc:40443-4", "x:recovery_score"]);
 });
 
-test("a reading from another day says its date, never today", () => {
-  expect(text([row("loinc:55423-8", 8240)])).toMatch(/8,240.*Steps.*Today/);
-  const old = text([row("loinc:55423-8", 8240, 3)]);
-  expect(old).not.toContain("Today");
-  expect(old).toContain("21");
+test("a reading from another day says its date, and one from today says nothing", () => {
+  expect(text([row("loinc:40443-4", 58)])).not.toMatch(/Yesterday|Dec|24/);
+  expect(text([row("loinc:40443-4", 58, 1)])).toContain("Yesterday");
+  expect(text([row("loinc:40443-4", 58, 3)])).toContain("21");
+});
+
+test("the figure and its usual range come from the same days", () => {
+  const days = Array.from({ length: 9 }, (_, i) => ({ code: "loinc:40443-4", day: `2026-12-${16 + i}`, value: 60 + i }));
+  const html = renderToStaticMarkup(<Today tiles={tilesOf([row("loinc:40443-4", 99)], days, "2026-12-24")} now={NOW} />);
+  expect(html.replace(/<[^>]+>/g, "|")).toMatch(/Usually 61–66.*68/);
+  expect(html).not.toContain("99");
 });

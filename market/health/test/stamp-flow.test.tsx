@@ -330,7 +330,7 @@ test("the bike: a finished ride is found by its session id and stamped", async (
   const closed = { id: "ride-s1", state: "closed", from, to: from + 300_000, reason: "user", result: "ready" };
   await act(async () => on?.({ ok: true, session: closed, taken: 1, bad: 0, unsaved: false } as never));
   await flush();
-  await stampThenHome(page, "VO2 Max", "118");
+  await stampThenHome(page, "VO2 max", "118");
 });
 
 test("a card that is due opens the guide, and the last report is one tap away and leads back to it", async () => {

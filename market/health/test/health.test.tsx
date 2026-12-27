@@ -438,7 +438,7 @@ test("a DynaMo test shows its best on the dashboard, and all data has a card tha
   });
   const board = mount(<App deps={deps} sub="" />);
   await settle(8);
-  expect(board.querySelector(".h-ci-h")?.textContent).toMatch(/\d+/);
+  expect(board.querySelector(".h-ci-h b")?.textContent).toMatch(/\d+/);
   const home = mount(<App deps={deps} sub="all" />);
   await settle(8);
   const card = [...home.querySelectorAll<HTMLButtonElement>(".h-report")].find(
