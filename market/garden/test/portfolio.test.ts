@@ -781,6 +781,59 @@ test("propagates hero cover and lead/about summary into portfolio items and clas
   device.dispose();
 });
 
+test("public articles open in English while blank and orig links open the untagged manuscript", async () => {
+  const device = start(garden, { me: desk, city, residents: [desk, speaker], now: at, offline: true, hangHost: true });
+  try {
+    const model = device.model<GardenModel>("garden");
+    device.seed(speaker, { type: "garden/name", key: "writer", to: city, body: {} });
+    device.seed(speaker, {
+      type: "site/index",
+      key: "site",
+      to: city,
+      body: { kind: "static", files: { "/index.html": { hash: "bafy-home", mime: "text/html", size: 64 } } },
+    });
+    for (const [lang, title] of [
+      ["", "Original manuscript"],
+      ["en", "English manuscript"],
+    ] as const) {
+      const bytes = new TextEncoder().encode(
+        JSON.stringify({
+          lang,
+          title,
+          sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: title }] }],
+        }),
+      );
+      const { cid, size } = await device.ctx.files.put(bytes, "application/json");
+      const file = device.files.get(cid);
+      if (file) file.state = "sent";
+      device.seed(speaker, {
+        type: "arc/article",
+        key: `essay:${lang || "orig"}`,
+        to: city,
+        body: { kind: "article", work: "essay", title, lang, file: cid, size, creator: [{ did: speaker, roleName: "Author" }] },
+      });
+    }
+    await device.settle();
+    const directory = await model.readPublicationDirectory?.(speaker);
+    const first = directory?.items[0];
+    if (!first) throw new Error("Missing article");
+    const read = (lang?: string) => model.readPublicationArticle?.(speaker, "writer", first.articleSlug, lang);
+    expect(first.title).toBe("English manuscript");
+    expect(await read()).toMatchObject({ status: "ok", title: "English manuscript", isDefaultEdition: true });
+    expect(await read("en")).toMatchObject({ status: "ok", title: "English manuscript" });
+    for (const lang of ["", "orig"]) {
+      expect(await read(lang)).toMatchObject({
+        status: "ok",
+        title: "Original manuscript",
+        isDefaultEdition: false,
+        canonicalPath: `/@writer/${first.articleSlug}?article=orig`,
+      });
+    }
+  } finally {
+    device.dispose();
+  }
+});
+
 test("resolves primary URLs, co-authorship, site conflicts, handle reassignment, and untitled slide-0 companion inline photos", async () => {
   const lin = "did:web:lin.example";
   const mei = "did:web:mei.example";
