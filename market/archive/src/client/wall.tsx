@@ -1,12 +1,10 @@
 import { resolvedCreators } from "@pol/app-kit";
-import { lang } from "@pol/locale/words";
 import { fmt } from "@pol/ui/helpers";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Layers, LayoutGrid } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { preferredManuscript } from "../article-languages.ts";
-import type { Archive, Block, Chan } from "../model.ts";
-import { KindIcon, kindName, kindsName, nameOf, PlayIcon, Wave } from "./home.tsx";
+import type { Archive, Chan } from "../model.ts";
+import { KindIcon, kindName, kindsName, nameOf, PlayIcon, useArticlePreview, Wave } from "./home.tsx";
 import { linkParts } from "./lib/link.ts";
 import { type Near, nearWatch } from "./lib/near.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf } from "./lib/routes.ts";
@@ -38,13 +36,6 @@ const RING = (
   </span>
 );
 
-const restOf = (b: Block, shownTitle?: string): string => {
-  const msLead = (b.kind === "recap" || b.kind === "article") && !b.bodyEdited ? preferredManuscript(b, lang())?.lead?.trim() : undefined;
-  const body = (msLead ?? b.body ?? "").trim();
-  const title = (shownTitle ?? b.title ?? "").trim();
-  return title && body.startsWith(title) ? body.slice(title.length).trim() : body;
-};
-
 export function Face({
   cell,
   c,
@@ -65,14 +56,7 @@ export function Face({
   readonly t: T;
 }): ReactNode {
   const { b } = cell;
-  const needsArticles =
-    near &&
-    Boolean(loadArticles) &&
-    (b.kind === "recap" || b.kind === "article") &&
-    (b.articleCredits?.size ?? 0) > (b.articles?.size ?? 0);
-  useEffect(() => {
-    if (needsArticles) void loadArticles?.([b.id]);
-  }, [needsArticles, loadArticles, b.id]);
+  const preview = useArticlePreview(b, c?.city, near ? loadArticles : undefined, true);
   if (b.kind === "report") {
     return <ReportWallFace b={b} c={c} wide={cell.wide} rep={b.report ? reports?.get(b.report) : undefined} t={t} />;
   }
@@ -145,8 +129,9 @@ export function Face({
     case "recap":
     case "article": {
       const badge = cell.kind === "article" ? t("Article") : t("Recap");
-      const name = nameOf(b, c, t);
-      const rest = restOf(b, name);
+      const name = nameOf(b, c, t, preview);
+      const body = (preview ? (preview.lead ?? "") : b.body).trim();
+      const rest = body.startsWith(name) ? body.slice(name.length).trim() : body;
       if (b.pic) {
         return (
           <span className="ar-wc-box lk pic">

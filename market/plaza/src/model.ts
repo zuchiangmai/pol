@@ -129,6 +129,7 @@ export interface PlazaCity {
 }
 
 export interface PlazaEdition extends CreatorCredits {
+  readonly about?: string;
   readonly key: string;
   readonly lang: string;
   readonly title: string;

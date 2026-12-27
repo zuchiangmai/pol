@@ -25,6 +25,21 @@ export function manuscriptLang(deck: ArcBlock, code: string, city: string | unde
   return /[A-Za-z]/.test(text) && !/[^\p{Script=Latin}\P{Letter}]/u.test(text) ? "en" : code;
 }
 
+/** Display language to storage key. A cold legacy city original is provisionally English. */
+export function readingEditions(block: Block, city: string | undefined): Map<string, string> {
+  const known = new Set([...(block.articleCredits?.keys() ?? []), ...(block.articles?.keys() ?? [])]);
+  const result = new Map<string, string>();
+  for (const key of new Set(["en", "", ...known])) {
+    if (!known.has(key)) continue;
+    const body = block.articles?.get(key);
+    const credit = block.articleCredits?.get(key);
+    if (body && !isManuscript(body) && !credit?.candidateFiles?.length) continue;
+    const display = key === "" && !body && legacyCityPair(block, city) ? "en" : manuscriptLang(block, key, city);
+    if (!result.has(display)) result.set(display, key);
+  }
+  return result;
+}
+
 export function manuscriptStatus(deck: Block, lang: string, city: string | undefined) {
   if (deck.articleCredits?.has(lang) || deck.articles?.has(lang)) return "published";
   if (lang !== "en" || !legacyCityPair(deck, city)) return "missing";
@@ -55,42 +70,4 @@ export function inferredEditionLang(
   if (/[\u4e00-\u9fff]/u.test(sample)) return "zh-Hans";
   if (/[A-Za-z]/.test(sample)) return "en";
   return "";
-}
-
-export function preferredManuscript(
-  block: Pick<ArcBlock, "kind" | "id" | "deckRef" | "articles" | "articleCredits">,
-  uiLang: string,
-): LinkedArticle | undefined {
-  const map = block.articles;
-  if (!map?.size) return undefined;
-  const entries = [...map.entries()].map(([key, art]) => ({
-    key,
-    art,
-    effective: inferredEditionLang(block, key, art),
-  }));
-  return preferredEdition(entries, uiLang)?.art;
-}
-
-export function preferredEdition<E extends { key: string; effective: string }>(entries: readonly E[], uiLang: string): E | undefined {
-  const raw = uiLang.trim();
-  const target = raw === "" ? "en" : translationLang(raw);
-  const base = target.split("-")[0]?.toLowerCase() ?? "";
-  const family = target.startsWith("zh") ? ["zh-Hans", "zh-Hant"] : base ? [base] : [];
-  for (const candidate of [target, ...family]) {
-    if (!candidate) continue;
-    const exactKey = entries.find((e) => e.key === candidate);
-    if (exactKey) return exactKey;
-    const low = candidate.toLowerCase();
-    const byEffective = entries.find((e) => e.effective.toLowerCase() === low || e.effective.split("-")[0]?.toLowerCase() === low);
-    if (byEffective) return byEffective;
-  }
-  for (const fallback of ["en", ""]) {
-    const direct = entries.find((e) => e.key === fallback);
-    if (direct) return direct;
-    if (fallback !== "") {
-      const byEffective = entries.find((e) => e.effective === fallback);
-      if (byEffective) return byEffective;
-    }
-  }
-  return entries[0];
 }

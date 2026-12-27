@@ -702,6 +702,7 @@ test("previewCanonicalRedirect sends stale slugs, trailing slashes, and UI langu
 });
 
 test("articleLangOf extracts valid BCP-47 ?article= tags and rejects malformed or unsafe values", () => {
+  expect(articleLangOf("/archive/b/work?article=orig")).toBe("orig");
   expect(articleLangOf("/archive/b/work?article=zh-Hans")).toBe("zh-Hans");
   expect(articleLangOf("/archive/b/work?from=%2Farchive&article=en-US#top")).toBe("en-US");
   expect(articleLangOf("/archive/b/work?article=zh-Hant-HK")).toBe("zh-Hant-HK");

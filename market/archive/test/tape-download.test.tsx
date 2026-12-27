@@ -309,6 +309,28 @@ test("recordings prefer a complete language and never mix raw or stale lines int
   expect(saved.mock.calls[1]?.[0]).not.toContain("先从迁移说起");
 });
 
+function recordingPanel(id: string, initial: string) {
+  const path = `/archive/b/${id}`;
+  const panel = cell({
+    activePanelId: "archive",
+    app: "archive",
+    rest: `b/${id}`,
+    path,
+    search: initial,
+    hash: "",
+    from: undefined,
+    missing: null,
+    move: 1,
+    moved: true,
+    y: 0,
+  });
+  const go = async (search: string) => {
+    const info = panel.getSnapshot();
+    await act(async () => panel.set({ ...info, search, move: info.move + 1 }));
+  };
+  return { panel, go };
+}
+
 test.each(["audio", "deck"] as const)("%s follows successive search hits in place, including zero and another part", async (kind) => {
   const base = screenArchiveOf({});
   const id = kind === "deck" ? data.DOC : data.AUDIO;
@@ -326,24 +348,7 @@ test.each(["audio", "deck"] as const)("%s follows successive search hits in plac
     blocks: new Map(base.blocks).set(id, { ...block, kind, take: tape.id }),
     tapes: new Map([[tape.id, tape]]),
   });
-  const path = `/archive/b/${id}`;
-  const panel = cell({
-    activePanelId: "archive",
-    app: "archive",
-    rest: `b/${id}`,
-    path,
-    search: "?t=12.35",
-    hash: "",
-    from: undefined,
-    missing: null,
-    move: 1,
-    moved: true,
-    y: 0,
-  });
-  const go = async (search: string) => {
-    const info = panel.getSnapshot();
-    await act(async () => panel.set({ ...info, search, move: info.move + 1 }));
-  };
+  const { panel, go } = recordingPanel(id, "?t=12.35");
   const box = await page(`b/${id}`, {}, undefined, [], { usePanelInfo: hookOf(panel), useArchive: hookOf(state) });
   const audio = box.querySelector("audio");
   if (!audio) throw new Error("Missing player");
@@ -423,15 +428,65 @@ test.each(["recap", "article"] as const)("an open %s fetches only its selected e
     ...slide,
     kind,
     take: data.TAPE.id,
-    articleCredits: new Map(["en", "zh-Hans"].map(lang => [lang, { by: slide.by, key: lang, lang, file: lang }])),
+    articleCredits: new Map(["en", "zh-Hans"].map((lang) => [lang, { by: slide.by, key: lang, lang, file: lang }])),
   };
+  const { panel, go } = recordingPanel(data.DOC, "");
   const loadTapes = vi.fn(async () => undefined);
   const loadEdition = vi.fn(async () => "missing" as const);
   await page(`c/${data.EVENT}/b/${data.DOC}`, {}, undefined, [], {
     useArchive: hookOf(cell({ ...base, blocks: new Map(base.blocks).set(data.DOC, block) })),
+    usePanelInfo: hookOf(panel),
     loadTapes,
     loadEdition,
   });
   expect(loadTapes).not.toHaveBeenCalled();
   expect(loadEdition.mock.calls).toEqual([[data.DOC, "en"]]);
+  await go("?article=zh-Hans");
+  expect(loadEdition).toHaveBeenLastCalledWith(data.DOC, "zh-Hans");
+  await go("?article=zh-Hans&t=42");
+  expect(loadEdition).toHaveBeenCalledTimes(2);
+  await go("?article=zh-CN");
+  expect(loadEdition).toHaveBeenCalledTimes(2);
+  await go("?article=en-US");
+  expect(loadEdition).toHaveBeenLastCalledWith(data.DOC, "en");
+  await go("");
+  expect(loadEdition).toHaveBeenLastCalledWith(data.DOC, "en");
+  expect(loadTapes).not.toHaveBeenCalled();
+});
+
+test("the reader heading and summary follow the edition even if another record arrived first", async () => {
+  const base = screenArchiveOf({});
+  const slide = base.blocks.get(data.DOC);
+  if (!slide) throw new Error("Missing slide");
+  const records = ["fr", "en", "zh-Hans"];
+  const block = {
+    ...slide,
+    kind: "recap" as const,
+    by: HOST,
+    title: "First title",
+    body: "First summary",
+    may: { ...slide.may, mine: false },
+    articleCredits: new Map(
+      records.map((lang) => [lang, { by: HOST, key: lang, lang, file: lang, title: `${lang} title`, about: `${lang} summary` }]),
+    ),
+  };
+  const { panel, go } = recordingPanel(data.DOC, "");
+  const state = cell({ ...base, blocks: new Map(base.blocks).set(data.DOC, block) });
+  const box = await page(`b/${data.DOC}`, {}, undefined, [], {
+    useArchive: hookOf(state),
+    usePanelInfo: hookOf(panel),
+    loadEdition: vi.fn(async () => "unavailable" as const),
+  });
+  const check = (code: string) => {
+    expect(box.querySelector("h1")?.textContent).toContain(`${code} title`);
+    expect(box.querySelector(".ar-about")?.textContent).toContain(`${code} summary`);
+  };
+  check("en");
+  await go("?article=zh-Hans");
+  check("zh-Hans");
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  await act(async () => document.querySelector<HTMLButtonElement>('.ar-lang-opt[lang="fr"]')?.click());
+  check("fr");
+  await act(async () => state.set({ ...state.getSnapshot(), me: "" }));
+  check("zh-Hans");
 });

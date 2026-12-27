@@ -818,13 +818,22 @@ test("public articles open in English while blank and orig links open the untagg
     const first = directory?.items[0];
     if (!first) throw new Error("Missing article");
     const read = (lang?: string) => model.readPublicationArticle?.(speaker, "writer", first.articleSlug, lang);
-    expect(first.title).toBe("English manuscript");
-    expect(await read()).toMatchObject({ status: "ok", title: "English manuscript", isDefaultEdition: true });
+    expect(first).toMatchObject({ title: "English manuscript", defaultLang: "en", languages: ["en", "und"] });
+    expect(await read()).toMatchObject({
+      status: "ok",
+      title: "English manuscript",
+      isDefaultEdition: true,
+      editions: [
+        { lang: "en", path: `/@writer/${first.articleSlug}` },
+        { lang: "und", path: `/@writer/${first.articleSlug}?article=orig` },
+      ],
+    });
     expect(await read("en")).toMatchObject({ status: "ok", title: "English manuscript" });
     for (const lang of ["", "orig"]) {
       expect(await read(lang)).toMatchObject({
         status: "ok",
         title: "Original manuscript",
+        lang: "und",
         isDefaultEdition: false,
         canonicalPath: `/@writer/${first.articleSlug}?article=orig`,
       });

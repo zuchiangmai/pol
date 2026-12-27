@@ -66,6 +66,21 @@ function click(selector: string) {
   if (!button) throw new Error("Button not found");
   act(() => button.click());
 }
+function panelAt(workPath: string, search: string) {
+  return hookOf({
+    activePanelId: null,
+    app: "plaza",
+    rest: workPath.slice("/plaza/".length),
+    missing: null,
+    path: workPath,
+    search,
+    hash: "",
+    from: undefined,
+    move: 0,
+    moved: false,
+    y: 0,
+  });
+}
 
 test("defaults to English across interface languages, preserving the selected edition's Archive key and credits", async () => {
   draw(article, event);
@@ -107,12 +122,12 @@ test("recaps prefer English over the original and the original over other transl
   expect(box.querySelector("h1")?.textContent).toBe("English recap");
 });
 
-test("shared recap links retain the original even when an English translation exists", () => {
+test.each(["", "fr"])("shared recap links retain the original (%s) even when an English translation exists", (lang) => {
   const work: PlazaWork = {
     ...base,
     kind: "recap",
     editions: [
-      { key: "", lang: "", title: "Original recap" },
+      { key: "", lang, title: "Original recap" },
       { key: "en", lang: "en", title: "English recap" },
     ],
   };
@@ -120,18 +135,20 @@ test("shared recap links retain the original even when an English translation ex
   const workPath = "/plaza/work/item";
   const render = (search: string) => {
     const page = {
-      ...standardKit({ useFile, go }),
+      ...standardKit({ useFile, go, usePanelInfo: panelAt(workPath, search) }),
       t: appWords("plaza"),
       renderSlot,
-      usePanelInfo: <T,>(select: (state: { search: string }) => T) => select({ search }),
     };
     act(() => root.render(<WorkReader work={work} page={page} workPath={workPath} event={undefined} onEvent={onEvent} />));
   };
   render("?article=orig");
   expect(box.querySelector("h1")?.textContent).toBe("Original recap");
+  render("?article=");
+  expect(box.querySelector("h1")?.textContent).toBe("Original recap");
   render("");
   expect(box.querySelector("h1")?.textContent).toBe("English recap");
-  click(".pz-versions button:not([lang])");
+  expect(box.querySelector(".pz-versions button:first-child")?.getAttribute("lang")).toBe("en");
+  click(".pz-versions button:last-child");
   expect(go).toHaveBeenLastCalledWith(`${workPath}?article=orig`, { replace: true });
 });
 
@@ -412,19 +429,7 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
   const bookmarkKit = standardKit({
     useFile,
     go,
-    usePanelInfo: hookOf({
-      activePanelId: null,
-      app: "plaza",
-      rest: `work/${soloArticle.blockId}`,
-      missing: null,
-      path: `/plaza/work/${soloArticle.blockId}`,
-      search: "?article=zh-Hans",
-      hash: "",
-      from: undefined,
-      move: 0,
-      moved: false,
-      y: 0,
-    }),
+    usePanelInfo: panelAt(`/plaza/work/${soloArticle.blockId}`, "?article=zh-Hans"),
   });
   await act(async () => {
     root.render(
@@ -447,4 +452,26 @@ test("G3 Plaza Gallery navigates original Articles top-level to primaryPath whil
   click('button[lang="en"]');
   expect(go).toHaveBeenLastCalledWith(`/plaza/work/${soloArticle.blockId}`, { replace: true });
   expect(box.querySelector<HTMLAnchorElement>("[data-primary-article-link]")?.getAttribute("href")).toBe("/@lin/solo-river-essay");
+});
+
+test("the direct Plaza reader can recover from a stalled file without leaving the page", async () => {
+  vi.useFakeTimers();
+  try {
+    const work: PlazaWork = { ...base, kind: "article", editions: [{ key: "en", lang: "en", cid: "english", title: "Essay" }] };
+    const readArticle = vi
+      .fn(async () => ({
+        title: "Essay",
+        sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: "Recovered prose" }] }],
+      }))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    const page = { ...standardKit({ useFile }), t: appWords("plaza"), renderSlot, readArticle };
+    await act(async () => root.render(<WorkReader work={work} page={page} event={undefined} onEvent={onEvent} />));
+    await act(async () => vi.advanceTimersByTime(15_000));
+    expect(box.querySelector(".pz-missing button")).not.toBeNull();
+    await act(async () => box.querySelector<HTMLButtonElement>(".pz-missing button")?.click());
+    expect(box.textContent).toContain("Recovered prose");
+    expect(readArticle).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });

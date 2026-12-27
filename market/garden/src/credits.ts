@@ -359,12 +359,13 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
 
       const { item, article } = target;
       let selectedEd = article.defaultEdition;
-      if (requestedLang) {
-        const wantNorm = (normalizeArticleLang(requestedLang) ?? requestedLang).toLowerCase();
-        const hit = article.editions.find(
-          (e) => e.lang.toLowerCase() === wantNorm || (normalizeArticleLang(e.ref.lang) ?? e.ref.lang).toLowerCase() === wantNorm,
-        );
-        if (hit) selectedEd = hit;
+      if (requestedLang !== undefined) {
+        const want = (normalizeArticleLang(requestedLang) ?? "").toLowerCase();
+        const key = want === "orig" ? "" : want;
+        selectedEd =
+          article.editions.find((e) => (normalizeArticleLang(e.ref.lang) ?? "").toLowerCase() === key) ??
+          article.editions.find((e) => e.lang.toLowerCase() === key) ??
+          article.defaultEdition;
       }
 
       const cid = selectedEd.ref.cid;
@@ -397,7 +398,8 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
       }
 
       const basePath = `/@${cleanHandle}/${article.articleSlug}`;
-      const canonicalPath = selectedEd.isDefault ? basePath : `${basePath}?article=${encodeURIComponent(selectedEd.lang)}`;
+      const pathFor = (edition: typeof selectedEd) =>
+        edition.isDefault ? basePath : `${basePath}?article=${encodeURIComponent(edition.ref.lang ? edition.lang : "orig")}`;
       const { photos, slides } = buildItemMediaMaps(item, snap.materials);
       const displayTitle = (manuscript.title?.trim() || selectedEd.title || article.defaultTitle).trim();
       const lead = (manuscript.lead?.trim() || selectedEd.about?.trim() || article.defaultAbout?.trim() || "").trim();
@@ -411,14 +413,14 @@ export function gardenCredits(ctx: Ctx, city: string, sites: Source<GardenSlice>
         workRef: article.workRef,
         articleSlug: article.articleSlug,
         basePath,
-        canonicalPath,
+        canonicalPath: pathFor(selectedEd),
         lang: selectedEd.lang,
         isDefaultEdition: selectedEd.isDefault,
         editions: article.editions.map((ed) => ({
           lang: ed.lang,
           isDefault: ed.isDefault,
           title: ed.title,
-          path: ed.isDefault ? basePath : `${basePath}?article=${encodeURIComponent(ed.lang)}`,
+          path: pathFor(ed),
         })),
         title: displayTitle,
         ...(manuscript.subtitle && manuscript.subtitle !== displayTitle ? { subtitle: manuscript.subtitle } : {}),

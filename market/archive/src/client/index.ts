@@ -709,6 +709,7 @@ export function apply(ctx: Context): void {
           loadTapes: (takeIds?: readonly string[]) => model.loadTapes?.(takeIds) ?? Promise.resolve(),
         }
       : {}),
+    ...(model.loadEdition ? { loadEdition: model.loadEdition } : {}),
     ...(model.loadArticles
       ? {
           loadArticles: (blockIds: readonly string[], edition?: string) =>
@@ -887,7 +888,7 @@ export function apply(ctx: Context): void {
   );
 
   const articleArchive = shareSnapshot(archive);
-  const loadEdition = (ref: string, language: string) =>
+  const previewEdition = (ref: string, language: string) =>
     cmds.readRange({ ref, part: "article", lang: language, limit: 1 }, { silent: true });
   ctx.slots.inject("plaza.article", () =>
     ctx.slots.register(
@@ -895,7 +896,12 @@ export function apply(ctx: Context): void {
         name: "plaza.article",
         key: "archive",
         locale: "archive",
-        inject: () => ({ hooks: { archive: articleArchive }, openDeck: face.openDeck, loadEdition }),
+        inject: () => ({
+          hooks: { archive: articleArchive },
+          openDeck: face.openDeck,
+          loadEdition: face.loadEdition,
+          previewEdition,
+        }),
       },
       PlazaArticle,
     ),

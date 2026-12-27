@@ -1,18 +1,18 @@
 import { type Creator, isManuscript, type Manuscript, normalizeLegacyCompilerRole, resolveCityDid } from "@pol/app-kit";
 import type { EntryProps, Source } from "@pol/ui";
-import { SectionSkeleton } from "@pol/ui-kit/page-state";
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Archive, Block } from "../model.ts";
 import { Slide } from "./block.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { readerCreators } from "./lib/shelf.ts";
-import { ManuscriptText } from "./manuscript.tsx";
+import { EditionNotice, editionNoticeKey, ManuscriptText } from "./manuscript.tsx";
 import type { ArchiveFace, T } from "./store.ts";
 
 interface ReaderFace {
   readonly hooks: { readonly archive: Source<Archive> };
   readonly openDeck: ArchiveFace["openDeck"];
-  readonly loadEdition: (ref: string, language: string) => Promise<unknown>;
+  readonly loadEdition: ArchiveFace["loadEdition"];
+  readonly previewEdition?: (ref: string, language: string) => Promise<unknown>;
 }
 
 type Props = EntryProps<"plaza.article", ReaderFace, never, "archive">;
@@ -59,6 +59,7 @@ function Preview({
   article,
   creators,
   heading,
+  summary,
   lang,
   useName,
   t,
@@ -66,6 +67,7 @@ function Preview({
   article: Manuscript | undefined;
   creators: readonly Creator[];
   heading: string;
+  summary: string | undefined;
 }): ReactNode {
   const title = article?.title || heading;
   const sections = article?.sections;
@@ -95,7 +97,7 @@ function Preview({
         {title}
       </strong>
       <span className="ar-preview-excerpt" dir="auto" lang={lang || undefined}>
-        {sample?.excerpt}
+        {sample?.excerpt || summary}
       </span>
       <span className="ar-preview-meta" dir="auto">
         {creators.map((person, i) => (
@@ -119,6 +121,7 @@ export function PlazaArticle({
   preview,
   openDeck,
   loadEdition,
+  previewEdition,
   useFile,
   useName,
   t,
@@ -147,26 +150,19 @@ export function PlazaArticle({
     [block, rawCreators, seatDids],
   );
   const edition = visible ? block.articles?.get(language) : undefined;
-  const ref = (heading === undefined || preview) && visible && credit && !edition ? block.ref : undefined;
-  const [failed, setFailed] = useState("");
+  const key = useArchive((w) => block && editionNoticeKey(w, block, language));
+  const previewRef = preview && visible && credit && !edition && !credit.about?.trim() ? block.ref : undefined;
   const [attempt, setAttempt] = useState(0);
-  const which = JSON.stringify([ref, language, block?.revision, attempt]);
   useEffect(() => {
-    if (!ref) return;
-    let closed = false;
-    void loadEdition(ref, language).catch(() => {
-      if (!closed) setFailed(which);
-    });
-    return () => {
-      closed = true;
-    };
-  }, [which, ref, language, loadEdition]);
+    if (previewRef) void previewEdition?.(previewRef, language).catch(() => undefined);
+  }, [previewRef, language, previewEdition]);
   if (preview && heading !== undefined) {
     return (
       <Preview
         article={edition && isManuscript(edition) ? edition : undefined}
         creators={creators}
         heading={heading}
+        summary={visible ? credit?.about : undefined}
         lang={lang}
         useName={useName}
         t={t}
@@ -176,10 +172,15 @@ export function PlazaArticle({
   if (heading !== undefined) return edition?.title || heading;
   if (!visible || (!credit && !edition) || (edition && !isManuscript(edition))) return <Unavailable t={t} />;
   if (!edition)
-    return failed === which ? (
-      <Unavailable t={t} retry={() => setAttempt((n) => n + 1)} />
-    ) : (
-      <SectionSkeleton variant="reader" label={block.title} />
+    return (
+      <EditionNotice
+        key={key}
+        blockId={block.id}
+        language={language}
+        load={loadEdition}
+        alternatives={(block.articleCredits?.size ?? 0) > 1}
+        t={t}
+      />
     );
   const slides =
     Boolean(block.files?.[0]?.file) && edition.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.slide !== undefined));

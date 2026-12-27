@@ -15,7 +15,7 @@ import { visibleSources } from "../sources.ts";
 import { AttachSlidesSheet } from "./attach-slides.tsx";
 import { ArticleRead, DeckRead } from "./deck.tsx";
 import { PostNoteView, RichLinkView } from "./embed.tsx";
-import { KindIcon, kindName, nameOf } from "./home.tsx";
+import { type articlePreview, KindIcon, kindName, nameOf } from "./home.tsx";
 import type { Deck } from "./lib/deck.ts";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { endonym, formatDeckTranscriptText, manuscriptLang, trLines } from "./lib/flip.ts";
@@ -218,6 +218,8 @@ function ItemSummary({
 }
 
 interface BlockProps {
+  readonly preview?: ReturnType<typeof articlePreview>;
+  readonly showEdition?: (edition: { id: string; key: string }) => void;
   readonly w: Archive;
   readonly id: string;
   readonly inChan: string;
@@ -234,6 +236,7 @@ interface BlockProps {
     | "mark"
     | "fillCard"
     | "loadTapes"
+    | "loadEdition"
     | "loadReports"
     | "loadLinkCaches"
     | "keys"
@@ -364,13 +367,30 @@ function reportMinuteSourcesOf(w: Archive, chanId: string, current: Block): stri
   return out;
 }
 
-export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk, closed, face, toast, useFile, t }: BlockProps): ReactNode {
+export function BlockPage({
+  w,
+  id,
+  inChan,
+  layered,
+  preview,
+  showEdition,
+  names,
+  back,
+  ask,
+  minutesOk,
+  closed,
+  face,
+  toast,
+  useFile,
+  t,
+}: BlockProps): ReactNode {
   const b = w.blocks.get(id);
   const hasZuPost = useZuPostExtension();
   const [edition, setEdition] = useState<{ readonly draftId: string; readonly articleLang: string }>();
   const chanCodes = useMemo(() => chanCodesOf(w), [w]);
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const materials = useEventMaterials(w, face, chanCodes);
+  const articleLanguage = face.usePanelInfo(({ search }) => new URLSearchParams(search).get("article"));
   const momentMs = face.usePanelInfo(({ search }) => {
     const at = new URLSearchParams(search).get("t")?.trim();
     const ms = Math.round(Number(at) * 1000);
@@ -439,7 +459,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
   const creator = <MaterialCredits key={b.id} w={w} b={b} value={b} names={names} t={t} save={editable ? face.setCredits : undefined} />;
   const lp = b.kind === "link" ? linkParts(b) : null;
   const home = ctx ?? b.in.map((x) => w.chans.get(x.chan)).find((c): c is Chan => !!c);
-  const blockTitle = lp ? lp.main : nameOf(b, home, t);
+  const blockTitle = lp ? lp.main : nameOf(b, home, t, preview);
+  const about = preview && !b.bodyEdited && b.articleCredits?.size ? preview.lead : b.body;
   const editableValue = lp ? lp.main : (b.kind === "recap" || b.kind === "article") && !b.titleEdited ? blockTitle : b.title;
   const heading = named ? (
     <Editable
@@ -492,6 +513,9 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
       />
     ) : b.kind === "recap" || b.kind === "article" ? (
       <ArticleRead
+        key={JSON.stringify([w.here?.id, w.me, b.id])}
+        linkedLanguage={articleLanguage}
+        showEdition={showEdition}
         onEditionChange={setEdition}
         inChan={inChan}
         b={b}
@@ -607,8 +631,8 @@ export function BlockPage({ w, id, inChan, layered, names, back, ask, minutesOk,
             multi
             t={t}
           />
-        ) : b.body ? (
-          <p className="ar-about">{b.body}</p>
+        ) : about ? (
+          <p className="ar-about">{about}</p>
         ) : null}
         {b.private ? (
           <p className="ar-who">

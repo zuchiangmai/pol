@@ -765,7 +765,7 @@ test("ArticleRead exposes manuscript languages in the language switcher and targ
       face={{
         openDeck: async () => STAND_IN_DECK,
         setCredits: vi.fn(async () => undefined),
-        articleLanguage: () => null,
+        articleLanguage: () => "zh-Hans",
         ...prefOf(),
       }}
       toast={vi.fn()}
@@ -805,14 +805,25 @@ test("a cold English edition wins over a cached transcript preference, and a lat
     articles: new Map([["zh-Hans", zh]]),
     articleCredits: new Map([["en", { by: WORLD.me, key: "en", lang: "en", file: "english" }]]),
   };
-  const english = Promise.withResolvers<"ready">();
+  let finish = (_status: "ready") => {};
+  const english = new Promise<"ready">((resolve) => {
+    finish = resolve;
+  });
   const face = {
     ...prefOf({ tr: "zh-Hans" }),
     openDeck: async () => STAND_IN_DECK,
-    loadEdition: vi.fn(() => english.promise),
+    loadEdition: vi.fn(() => english),
   };
   const render = (block: Block, request: string | null) => (
-    <ArticleRead b={block} w={WORLD} face={{ ...face, articleLanguage: () => request }} toast={vi.fn()} useFile={() => undefined} Slide={() => null} t={t} />
+    <ArticleRead
+      b={block}
+      w={WORLD}
+      face={{ ...face, articleLanguage: () => request }}
+      toast={vi.fn()}
+      useFile={() => undefined}
+      Slide={() => null}
+      t={t}
+    />
   );
   const box = mount(render(b, null));
   expect(face.loadEdition).toHaveBeenCalledWith(b.id, "en");
@@ -823,7 +834,7 @@ test("a cold English edition wins over a cached transcript preference, and a lat
   expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(zh.title);
   const both = { ...b, articles: new Map(b.articles).set("en", EDITED) };
   await act(async () => {
-    english.resolve("ready");
+    finish("ready");
     root?.render(render(both, null));
   });
   expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(zh.title);
@@ -837,28 +848,124 @@ test("a cold English edition wins over a cached transcript preference, and a lat
   expect(face.setPref).not.toHaveBeenCalled();
 });
 
-test("a failed legacy English edition retries once, then offers a manual retry without requesting the other language", async () => {
+test("a failed legacy English edition retries once, once more on reconnect, and on manual retry", async () => {
   const b = { ...legacyDeck(), articles: new Map([["zh-Hans", { ...EDITED, title: "中文版" }]]) };
   const loadEdition = vi.fn(async () => "unavailable" as const).mockRejectedValueOnce(new Error("offline"));
   const face = { ...prefOf(), openDeck: async () => STAND_IN_DECK, loadEdition };
   vi.useFakeTimers();
   try {
     const box = mount(<ArticleRead b={b} w={WORLD} face={face} toast={vi.fn()} useFile={() => undefined} Slide={() => null} t={t} />);
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(loadEdition.mock.calls).toEqual([[b.id, ""], [b.id, ""]]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(loadEdition.mock.calls).toEqual([
+      [b.id, ""],
+      [b.id, ""],
+    ]);
     expect(box.querySelector(".ar-ms-wait")?.textContent).toContain(t("Couldn’t load this edition."));
-    await act(async () => box.querySelector<HTMLButtonElement>(".ar-ms-wait button")?.click());
+    const reconnect = async () => {
+      await act(async () => {
+        window.dispatchEvent(new Event("online"));
+      });
+    };
+    await reconnect();
     expect(loadEdition).toHaveBeenCalledTimes(3);
+    await reconnect();
+    expect(loadEdition).toHaveBeenCalledTimes(3);
+    await act(async () => box.querySelector<HTMLButtonElement>(".ar-ms-wait button")?.click());
+    expect(loadEdition).toHaveBeenCalledTimes(4);
     expect(loadEdition).toHaveBeenLastCalledWith(b.id, "");
   } finally {
     vi.useRealTimers();
   }
 });
 
+test.each(["ready", "stale", "forbidden"] as const)(
+  "a %s result without a matching manuscript stops waiting and offers alternatives",
+  async (state) => {
+    const loadEdition = vi.fn(async () => state);
+    const face = { ...prefOf(), articleLanguage: () => "en", openDeck: async () => STAND_IN_DECK, loadEdition };
+    const b = { ...legacyDeck(), articles: new Map([["zh-Hans", { ...EDITED, title: "中文版" }]]) };
+    const box = mount(<ArticleRead b={b} w={WORLD} face={face} toast={vi.fn()} useFile={() => undefined} Slide={() => null} t={t} />);
+    await act(async () => {});
+    const message = state === "forbidden" ? t("You don’t have access to this edition.") : t("This edition isn’t available.");
+    expect(box.querySelector(".ar-ms-wait")?.textContent).toContain(message);
+    expect(box.querySelector(".ar-ms-wait button")).toBeNull();
+    expect(loadEdition).toHaveBeenCalledTimes(1);
+    await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+    await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-opt[lang="zh-Hans"]')?.click());
+    expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("中文版");
+  },
+);
+
+test("an unresponsive edition offers retry and a new publication replaces the error", async () => {
+  const loadEdition = vi.fn(async () => "invalid" as const).mockImplementationOnce(() => new Promise(() => {}));
+  const face = { ...prefOf(), openDeck: async () => STAND_IN_DECK, loadEdition };
+  const render = (file: string) => (
+    <ArticleRead
+      b={{ ...RECAP_BLOCK, articleCredits: new Map([["en", { by: WORLD.me, key: "en", lang: "en", file }]]) }}
+      w={WORLD}
+      face={face}
+      toast={vi.fn()}
+      useFile={() => undefined}
+      Slide={() => null}
+      t={t}
+    />
+  );
+  vi.useFakeTimers();
+  try {
+    const box = mount(render("first"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(box.querySelector(".ar-ms-wait button")?.textContent).toBe(t("Try Again"));
+    await act(async () => box.querySelector<HTMLButtonElement>(".ar-ms-wait button")?.click());
+    expect(box.querySelector(".ar-ms-wait")?.textContent).toBe(t("This edition can’t be read."));
+    expect(loadEdition).toHaveBeenCalledTimes(2);
+    await act(async () => root?.render(render("first")));
+    expect(loadEdition).toHaveBeenCalledTimes(2);
+    await act(async () => root?.render(render("second")));
+    expect(loadEdition).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a link to an unpublished language offers the original without starting translation or changing the transcript preference", async () => {
+  const face = {
+    ...prefOf({ tr: "zh-Hans" }),
+    openDeck: async () => STAND_IN_DECK,
+    loadEdition: vi.fn(),
+    translateTake: vi.fn(),
+    articleLanguage: () => "ja",
+  };
+  const b: Block = { ...RECAP_BLOCK, may: { ...RECAP_BLOCK.may, mine: false, flip: false }, articles: new Map([["", EDITED]]) };
+  const box = mount(
+    <ArticleRead
+      b={b}
+      w={{ ...WORLD, me: "did:zu:reader" }}
+      face={face}
+      toast={vi.fn()}
+      useFile={() => undefined}
+      Slide={() => null}
+      t={t}
+    />,
+  );
+  expect(box.querySelector(".ar-ms-wait")?.textContent).toContain(t("This edition isn’t available."));
+  expect(box.querySelector(".ar-ms-wait")?.textContent).toContain(t("Choose another language."));
+  await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
+  expect(document.body.querySelector(".ar-lang-ai")).toBeNull();
+  await act(async () => document.body.querySelector<HTMLButtonElement>(".ar-lang-opt:not([lang])")?.click());
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
+  expect(face.loadEdition).not.toHaveBeenCalled();
+  expect(face.translateTake).not.toHaveBeenCalled();
+  expect(face.setPref).not.toHaveBeenCalled();
+});
+
 test("ArticleRead explains unavailable editions and keeps the Replay player separate", async () => {
   const box = articleWith(RECAP_BLOCK, { ai: "city" });
   await act(async () => {});
-  expect(box.querySelector(".ar-ms-wait")).not.toBeNull();
+  expect(box.querySelector(".ar-ms-wait")?.textContent).toBe(t("This edition isn’t available."));
   expect(box.textContent).not.toContain("Prediction markets are epistemic engines.");
   await act(async () => root?.unmount());
   root = null;
@@ -2052,11 +2159,11 @@ test("published manuscripts remain readable without the recording and without ge
     />,
   );
   await act(async () => {});
-  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("中文版");
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
   await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
   expect(document.body.querySelector(".ar-lang-chip")).toBeNull();
-  await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-opt[lang="en"]')?.click());
-  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
+  await act(async () => document.body.querySelector<HTMLButtonElement>('.ar-lang-opt[lang="zh-Hans"]')?.click());
+  expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("中文版");
 });
 
 function legacyDeck(by = WORLD.ai, lead = EDITED.lead): Block {
@@ -2116,9 +2223,11 @@ test.each([legacyDeck(WORLD.me), legacyDeck(WORLD.ai, "为什么 a price can car
   async (deck) => {
     const box = articleWith(deck, { tr: "en" });
     await act(async () => {});
-    expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe("中文版");
+    expect(box.querySelector(".ar-ms-text h2")?.textContent).toBe(EDITED.title);
+    expect(box.querySelector(".ar-lang-btn")?.textContent).toBe(t("Original"));
     await act(async () => box.querySelector<HTMLButtonElement>(".ar-lang-btn")?.click());
     expect(document.body.querySelector('.ar-lang-opt[lang="en"]')).toBeNull();
+    expect(document.body.querySelector('.ar-lang-opt[lang="zh-Hans"]')).not.toBeNull();
   },
 );
 
@@ -2228,7 +2337,7 @@ test("PlazaArticle renders both legacy deck-split Recaps and slide-less standalo
       ]),
     };
     const openDeck = vi.fn(async () => STAND_IN_DECK);
-    const loadEdition = vi.fn(async () => undefined);
+    const loadEdition = vi.fn(async () => "ready" as const);
 
     const preview = mount(
       <PlazaArticle

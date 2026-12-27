@@ -18,7 +18,7 @@ import { recommend } from "./recommend.ts";
 import { discoverPresets, matchesRule, rulesOf } from "./rules.ts";
 import { inMaterialLibrary, isRulePresentable, searchPlazaLibrary } from "./search.ts";
 import { exposureOf, soonOf, splitShowcase, startedAt, under } from "./when.ts";
-import { editionOf, filterWorks } from "./works.ts";
+import { editionOf, editionPath, filterWorks } from "./works.ts";
 
 interface PlazaCommandOps {
   readPlaza(): Promise<Plaza>;
@@ -156,14 +156,14 @@ function workPresenter(snap: Plaza, lang?: string) {
   const codes = recordCodeMap((snap.works ?? []).map((w) => w.id));
   const events = new Map(snap.events.map((e) => [e.id, e.title]));
   return (work: PlazaWork) => {
-    const edition = lang ? editionOf(work, lang) : undefined;
+    const edition = editionOf(work, lang);
     const title = edition?.title || work.title;
     const eventTitle = work.eventId && events.get(work.eventId);
     const { slides: _slides, photos: _photos, ...publicWork } = work;
     return {
       ...publicWork,
       title,
-      href: `/plaza/work/${recordSlug(work.id, title, codes)}`,
+      href: editionPath(`/plaza/work/${recordSlug(work.id, title, codes)}`, work, edition),
       ...(eventTitle ? { eventTitle } : {}),
       ...(edition?.creator ? { creator: edition.creator } : {}),
       ...(edition?.creditText ? { creditText: edition.creditText } : {}),

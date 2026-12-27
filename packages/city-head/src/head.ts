@@ -336,7 +336,7 @@ export function articleLangOf(uri: string | null): string | undefined {
   const hashAt = uri.indexOf("#", queryAt + 1);
   const rawQuery = hashAt === -1 ? uri.slice(queryAt + 1) : uri.slice(queryAt + 1, hashAt);
   const lang = new URLSearchParams(rawQuery).get("article");
-  return lang !== null && BCP47_LANG.test(lang) ? lang : undefined;
+  return lang !== null && (lang === "orig" || BCP47_LANG.test(lang)) ? lang : undefined;
 }
 
 export function retiredHandleHost(hostHeader: string | null, site: string | undefined): boolean {

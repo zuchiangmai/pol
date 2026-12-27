@@ -7,14 +7,15 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import type { EventSlotOwner } from "@pol-market/events";
 import { ArrowRight, BookOpen, ChevronRight, Folder, Upload } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { inferredEditionLang, preferredEdition } from "../article-languages.ts";
+import { inferredEditionLang, readingEditions } from "../article-languages.ts";
 import { eventBlocks, eventRecaps, materialKind } from "../event-materials.ts";
 import type { Archive, ArchivePref, Block, Chan } from "../model.ts";
+import { EDITION_WAIT_MS } from "../model.ts";
 import { type AddApi, AddSheet } from "./add.tsx";
 import type { GuestActions } from "./guest-actions.ts";
 import { GuestInbox } from "./guest-inbox.tsx";
 import { guestAddApi } from "./guest-sheet.tsx";
-import { KindIcon, kindsName, nameOf } from "./home.tsx";
+import { KindIcon, kindsName, nameOf, useArticlePreview } from "./home.tsx";
 import { mdLabel, wall } from "./lib/ev.ts";
 import { endonym } from "./lib/flip.ts";
 import { blockCodesOf, blockHrefOf, chanHrefById, useEventMaterials } from "./lib/routes.ts";
@@ -302,22 +303,13 @@ function materialDetails(b: Block, w: Archive, t: T) {
   return [docLabel(b), pages].filter(Boolean).join(" · ");
 }
 
-function useMaterialArticles(items: readonly Block[], loadArticles: MaterialsFace["loadArticles"]) {
-  const unhydratedIds = useMemo(
-    () =>
-      items
-        .filter((b) => (b.kind === "recap" || b.kind === "article") && (b.articleCredits?.size ?? 0) > (b.articles?.size ?? 0))
-        .map((b) => b.id),
-    [items],
-  );
-  useEffect(() => {
-    if (unhydratedIds.length > 0) void loadArticles?.(unhydratedIds);
-  }, [unhydratedIds, loadArticles]);
+function MaterialTitle({ b, city, t, load }: { b: Block; city: string | undefined; t: T; load: MaterialsFace["loadArticles"] }) {
+  const preview = useArticlePreview(b, city, load, false);
+  return nameOf(b, undefined, t, preview);
 }
 
 function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items: readonly Block[] }) {
   const { t, go, loadArticles } = p;
-  useMaterialArticles(items, loadArticles);
   const groups = new Map<Block["kind"], Block[]>();
   for (const b of items) {
     const k = materialKind(b);
@@ -358,11 +350,11 @@ function OrganizedMaterials({ p, w, items }: { p: UploadProps; w: Archive; items
                 <button key={b.id} type="button" onClick={() => go(blockHrefOf(w, b.id))}>
                   <span>
                     <bdi>
-                      {(b.kind === "recap" || b.kind === "article" ? nameOf(b, undefined, t) : b.title) ||
-                        b.files?.[0]?.name ||
-                        b.body.slice(0, 80) ||
-                        b.site ||
-                        materialLabel(kind, t)}
+                      {b.kind === "recap" || b.kind === "article" ? (
+                        <MaterialTitle b={b} city={w.here?.id} t={t} load={loadArticles} />
+                      ) : (
+                        b.title || b.files?.[0]?.name || b.body.slice(0, 80) || b.site || materialLabel(kind, t)
+                      )}
                     </bdi>
                     {detail && <small>{detail}</small>}
                   </span>
@@ -573,6 +565,7 @@ function PublishedRecaps({ p, w, c, items }: { p: MaterialsProps; w: Archive; c:
         <RecapCard
           key={block.id}
           block={block}
+          city={w.here?.id}
           t={p.t}
           date={mdLabel(wall(published, c.ev?.tz))}
           href={blockHrefOf(w, block.id, undefined, undefined, codes)}
@@ -585,12 +578,14 @@ function PublishedRecaps({ p, w, c, items }: { p: MaterialsProps; w: Archive; c:
 
 function RecapCard({
   block,
+  city,
   t,
   date,
   href,
   load,
 }: {
   readonly block: Block;
+  readonly city: string | undefined;
   readonly t: T;
   readonly date: string;
   readonly href: string;
@@ -598,34 +593,36 @@ function RecapCard({
 }) {
   const ui = lang();
   const [picked, pick] = useState<string>();
-  const [attempted, finish] = useState<readonly string[]>([]);
-  const keys = new Set([...(block.articleCredits?.keys() ?? []), ...(block.articles?.keys() ?? [])]);
-  const options = [...keys].flatMap((key) => {
+  const [attempted, finish] = useState<string>();
+  const options = [...readingEditions(block, city)].flatMap(([language, key]) => {
     const cached = block.articles?.get(key);
     const meta = block.articleCredits?.get(key);
     const art = cached && isManuscript(cached) ? cached : undefined;
     const file = meta?.candidateFiles?.join(",") ?? meta?.file ?? key;
-    if (!art && (attempted.includes(file) || (cached && !meta?.candidateFiles?.some((cid) => cid !== meta.file)))) return [];
-    return [{ key, file, art, meta: cached ? undefined : meta, effective: inferredEditionLang(block, key, art) }];
+    if (cached && !art && !meta?.candidateFiles?.some((cid) => cid !== meta.file)) return [];
+    return [{ key, file, art, meta: cached ? undefined : meta, effective: language || inferredEditionLang(block, key, art) }];
   });
-  const choice = options.find((o) => o.key === picked) ?? preferredEdition(options, ui);
+  const choice = options.find((o) => o.key === picked) ?? options[0];
   const key = choice?.key;
   const file = choice?.file;
   const art = choice?.art;
+  const failed = !art && file !== undefined && attempted === file;
   useEffect(() => {
-    if (!load || art || key === undefined || file === undefined) return;
+    if (!load || art || failed || key === undefined || file === undefined) return;
     let active = true;
     const done = () => {
-      if (active) finish((seen) => [...seen, file]);
+      if (active) finish(file);
     };
+    const timeout = setTimeout(done, EDITION_WAIT_MS);
     void load([block.id], key).then(done, done);
     return () => {
       active = false;
+      clearTimeout(timeout);
     };
-  }, [block.id, key, file, art, load]);
+  }, [block.id, key, file, art, failed, load]);
   if (!choice) return null;
   const title = art ? art.title?.trim() || nameOf(block, undefined, t) : choice.meta?.title?.trim();
-  if (!title && options.length === 1) return null;
+  if (!title && options.length === 1 && !choice.meta?.file) return null;
   const lead = (art ? art.lead : choice.meta?.about)?.trim();
   const language = choice.effective || undefined;
   const text = title && (
@@ -641,7 +638,7 @@ function RecapCard({
     </>
   );
   return (
-    <article className="arc-event-recap" aria-busy={!art}>
+    <article className="arc-event-recap" aria-busy={!art && !failed}>
       <header>
         <strong>
           <BookOpen aria-hidden="true" />
@@ -673,7 +670,12 @@ function RecapCard({
       ) : (
         <div className="arc-recap-preview">
           {text}
-          <span role="status">{t("Loading…")}</span>
+          <span role="status">{failed ? t("Couldn’t load this edition.") : t("Loading…")}</span>
+          {failed && (
+            <button className="ar-dk-pill" type="button" onClick={() => finish(undefined)}>
+              {t("Try Again")}
+            </button>
+          )}
         </div>
       )}
     </article>

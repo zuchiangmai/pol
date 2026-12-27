@@ -13,6 +13,7 @@ import {
   type CardLink,
   type CompiledPersonalStaticSite,
   type CompiledStaticAsset,
+  defaultPublicEdition,
   type EventInitiatorCity,
   eventInitiatorDids,
   eventSlug,
@@ -1581,10 +1582,8 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
             return false;
           }
         });
-        const firstEd = rawEds[0];
-        if (!firstEd) continue;
-
-        const defRef = rawEds.find((a) => a.cid === item.fileCid) ?? rawEds.find((a) => normalizeArticleLang(a.lang) === "en") ?? firstEd;
+        const defRef = defaultPublicEdition(item, rawEds);
+        if (!defRef) continue;
         const enRef = rawEds.find((a) => normalizeArticleLang(a.lang) === "en");
 
         const pages = item.article.pages ?? item.deck?.pages;
@@ -1626,7 +1625,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         const editions: GardenWorkEditionInput[] = [];
         for (const ed of rawEds) {
           const normLang = normalizeArticleLang(ed.lang);
-          const lang = normLang && BCP47_LANG.test(normLang) ? normLang : "en";
+          const lang = normLang && BCP47_LANG.test(normLang) ? normLang : enRef ? "und" : "en";
           const edAt = ed.at && ed.at > 0 ? ed.at : item.at;
           if (edAt > 0 && edAt < earliestAt) earliestAt = edAt;
           if (edAt > latestAt) latestAt = edAt;
@@ -2013,7 +2012,11 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     const reqUrl = new URL(req.url);
     const rawArticleParam = reqUrl.searchParams.get("article") ?? reqUrl.searchParams.get("lang") ?? reqUrl.searchParams.get("garden-lang");
     const normArticleLang =
-      rawArticleParam && BCP47_LANG.test(rawArticleParam) ? (normalizeArticleLang(rawArticleParam) ?? rawArticleParam) : undefined;
+      rawArticleParam === "orig"
+        ? "und"
+        : rawArticleParam && BCP47_LANG.test(rawArticleParam)
+          ? (normalizeArticleLang(rawArticleParam) ?? rawArticleParam)
+          : undefined;
     const rawScopeParam = reqUrl.searchParams.get("scope");
     const rawTagParam = reqUrl.searchParams.get("tag")?.trim().toLowerCase();
 

@@ -447,6 +447,9 @@ export interface TranslateProgress {
   readonly total: number;
 }
 
+export const EDITION_WAIT_MS = 15_000;
+export type EditionResult = "ready" | "missing" | "unavailable" | "invalid" | "forbidden" | "stale";
+
 export interface ArchiveModel {
   readonly sources: {
     readonly archive: Source<Archive>;
@@ -455,6 +458,7 @@ export interface ArchiveModel {
   };
   readonly commands: ArchiveCommands;
   loadTapes?(takeIds?: readonly string[]): Promise<void>;
+  loadEdition?(blockId: string, language: string): Promise<EditionResult>;
   loadArticles?(blockIds: readonly string[], edition?: string): Promise<void>;
   loadReports?(reportIds?: readonly string[]): Promise<void>;
   loadLinkCaches?(cids?: readonly string[]): Promise<void>;

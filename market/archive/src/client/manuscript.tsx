@@ -1,8 +1,9 @@
 import type { GardenSiteRouteInfo, Manuscript, ManuscriptPara } from "@pol/app-kit";
 import { Popover, PopoverContent, PopoverTrigger } from "@pol/ui-kit/popover";
 import { Check, Download, FileText, Layers, Link2, List, Play } from "lucide-react";
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { Archive, Block } from "../model.ts";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Archive, Block, EditionResult } from "../model.ts";
+import { EDITION_WAIT_MS } from "../model.ts";
 import type { Deck } from "./lib/deck.ts";
 import { articleFileName, articleHtml, manuscriptGroups, textRuns } from "./lib/edited.ts";
 import { endonym } from "./lib/flip.ts";
@@ -296,7 +297,99 @@ function ManuscriptSheet(props: SheetProps): ReactNode {
 const sizeOf = (n: number): string =>
   n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`;
 
+export function editionNoticeKey(w: Archive, b: Block, key: string | undefined): string {
+  const credit = key === undefined ? undefined : b.articleCredits?.get(key);
+  return JSON.stringify([
+    w.here?.id,
+    w.me,
+    b.id,
+    key,
+    credit?.by,
+    credit?.key,
+    credit?.file,
+    credit?.candidateFiles,
+    credit?.pending,
+    b.waiting,
+  ]);
+}
+
+export function EditionNotice({
+  blockId,
+  language,
+  load,
+  alternatives,
+  t,
+}: {
+  readonly blockId: string;
+  readonly language: string | undefined;
+  readonly load: ArchiveFace["loadEdition"];
+  readonly alternatives: boolean;
+  readonly t: T;
+}): ReactNode {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<EditionResult>();
+  useEffect(() => {
+    if (!load || language === undefined) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const open = async (retry: boolean): Promise<void> => {
+      timer = setTimeout(() => {
+        active = false;
+        setResult("unavailable");
+      }, EDITION_WAIT_MS);
+      const state = await load(blockId, language).catch(() => "unavailable" as const);
+      if (!active) return;
+      clearTimeout(timer);
+      if (state === "unavailable" && retry) timer = setTimeout(() => void open(false), 1500);
+      else setResult(state);
+    };
+    void open(attempt === 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [attempt, blockId, language, load]);
+
+  const state = load && language !== undefined ? result : "missing";
+  const retry = useCallback(() => {
+    setResult(undefined);
+    setAttempt((n) => n + 1);
+  }, []);
+  const retriedOnline = useRef(false);
+  useEffect(() => {
+    if (state !== "unavailable" || retriedOnline.current) return;
+    const online = () => {
+      retriedOnline.current = true;
+      retry();
+    };
+    window.addEventListener("online", online, { once: true });
+    return () => window.removeEventListener("online", online);
+  }, [state, retry]);
+  const message = !state
+    ? t("Loading…")
+    : state === "unavailable"
+      ? t("Couldn’t load this edition.")
+      : state === "invalid"
+        ? t("This edition can’t be read.")
+        : state === "forbidden"
+          ? t("You don’t have access to this edition.")
+          : t("This edition isn’t available.");
+  return (
+    <div className="ar-ms-wait" role="status">
+      <b>{message}</b>
+      {state && alternatives ? <p>{t("Choose another language.")}</p> : null}
+      {state === "unavailable" || (state === "missing" && load && language !== undefined) ? (
+        <button type="button" className="ar-dk-pill" onClick={retry}>
+          {t("Try Again")}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export function ArticleRead({
+  linkedLanguage,
+  showEdition,
   onEditionChange,
   inChan,
   b,
@@ -314,11 +407,13 @@ export function ArticleRead({
   readonly w: Archive;
   readonly inChan?: string;
   readonly title?: string;
+  readonly linkedLanguage?: string | null;
+  readonly showEdition?: ((edition: { id: string; key: string }) => void) | undefined;
   readonly onEditionChange?: (edition: { readonly draftId: string; readonly articleLang: string } | undefined) => void;
   readonly names?: Names;
   readonly closed?: boolean;
   readonly face: Pick<ArchiveFace, "articleLanguage" | "setCredits" | "openDeck"> &
-    Partial<Pick<ArchiveFace, "translateTake" | "saveText" | "missing" | "loadTapes">> & {
+    Partial<Pick<ArchiveFace, "translateTake" | "saveText" | "missing" | "loadEdition">> & {
       readonly siteOfDid?: ((did: string) => GardenSiteRouteInfo | undefined) | undefined;
     } & TrPref;
   readonly toast: ArchiveProps["toast"];
@@ -326,12 +421,10 @@ export function ArticleRead({
   readonly Slide: SlideView;
   readonly t: T;
 }): ReactNode {
-  const needsLoad = !b.articles?.size && (b.articleCredits?.size ?? 0) > 0;
-  useEffect(() => {
-    if (needsLoad) void face.loadTapes?.([b.id]).catch(() => undefined);
-  }, [needsLoad, b.id, face]);
-
-  const { articleKey, article: edited } = useReading(undefined, face, b, w.here?.id);
+  const { articleKey, article: edited } = useReading(undefined, face, b, w.here?.id, linkedLanguage);
+  useLayoutEffect(() => {
+    showEdition?.({ id: b.id, key: articleKey });
+  }, [showEdition, b.id, articleKey]);
   const articleLang = edited.lang;
   const article = edited.manuscripts.get(articleLang);
   const credits = b.articleCredits?.get(articleKey);
@@ -349,7 +442,7 @@ export function ArticleRead({
   const hasSlides = Boolean(article?.sections.some((s) => s.paragraphs.some((p) => p.kind === "figure" && p.slide !== undefined)));
   const fileId = hasSlides ? (f?.file ?? "") : "";
   const fileType = f?.type || "application/octet-stream";
-  const slideHref = useFile(f?.file ?? "", fileType);
+  const slideHref = useFile(article ? (f?.file ?? "") : "", fileType);
   const [d, setD] = useState<Deck | null>(null);
   const [fail, setFail] = useState<"" | "absent" | "bad">("");
   const [tries, setTries] = useState(0);
@@ -477,12 +570,12 @@ export function ArticleRead({
     () =>
       b.kind === "article" && b.state === "open" && !b.private && !b.waiting && !b.pending && !b.publication
         ? publicBlockHrefOf(w, b.id, {
-            articleLang: articleLang || undefined,
+            articleLang: articleKey || "orig",
             blockCodes,
             siteOfDid: face.siteOfDid,
           })
         : "",
-    [b, w, articleLang, blockCodes, face.siteOfDid],
+    [b, w, articleKey, blockCodes, face.siteOfDid],
   );
 
   const copyPublicLink = (): void => {
@@ -560,7 +653,7 @@ export function ArticleRead({
     );
   };
 
-  const showBar = Boolean(replayHref) || Boolean(basePublicHref) || edited.manuscripts.size > 0 || hasAnyDl;
+  const showBar = Boolean(replayHref) || Boolean(basePublicHref) || edited.editions.size > 0 || hasAnyDl;
 
   useEffect(() => {
     const bar = barRef.current;
@@ -689,9 +782,14 @@ export function ArticleRead({
           t={t}
         />
       ) : (
-        <div className="ar-ms-wait" role="status">
-          <b>{t("This file hasn’t synced to this device yet. It opens once synced.")}</b>
-        </div>
+        <EditionNotice
+          key={editionNoticeKey(w, b, articleKey)}
+          blockId={b.id}
+          language={edited.editions.get(articleLang)}
+          load={face.loadEdition}
+          alternatives={edited.editions.size > (edited.editions.has(articleLang) ? 1 : 0)}
+          t={t}
+        />
       )}
     </section>
   );

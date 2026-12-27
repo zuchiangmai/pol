@@ -188,8 +188,10 @@ export function publicBlockHrefOf(
   });
   if (resolved) {
     const want = options?.articleLang?.trim();
-    if (want && want !== "original") {
-      const matched = resolved.editions.find((e) => e.lang === want || e.ref.key === want);
+    if (want !== undefined) {
+      const key = want === "original" || want === "orig" ? "" : want;
+      const matched =
+        resolved.editions.find((e) => e.ref.lang === key) ?? resolved.editions.find((e) => e.lang === key || e.ref.key === key);
       if (matched) return matched.primaryPath;
     }
     return resolved.primaryPath;

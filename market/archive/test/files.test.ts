@@ -1198,3 +1198,105 @@ test("a later local file arrival recovers a missed edition without reopening the
   expect(block()?.articles?.get("zh-Hans")?.title).toBe("zh-Hans");
   device.dispose();
 });
+
+test("a preview and a foreground request share one active read and can retry a stalled edition", async () => {
+  const { device, model, remote, id, block } = await coldEditions();
+  const gate = gateOf();
+  const read = vi.spyOn(device.ctx.files, "read").mockImplementation(async () => {
+    await gate.wait;
+    return undefined;
+  });
+  const preview = model.loadArticles?.([id], "en");
+  try {
+    await device.settle();
+    const opened = model.loadEdition?.(id, "en");
+    await device.settle();
+    expect(read).toHaveBeenCalledTimes(1);
+    device.tick(16_000);
+    await device.settle();
+    read.mockResolvedValue(remote.get("en"));
+    expect(await model.loadEdition?.(id, "en")).toBe("ready");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(block()?.articles?.get("en")?.title).toBe("en");
+    gate.release();
+    await Promise.all([opened, preview]);
+    expect(block()?.articles?.get("en")?.title).toBe("en");
+  } finally {
+    gate.release();
+    device.dispose();
+  }
+});
+
+test("a selected edition distinguishes absent, invalid and stale reads after a viewer change", async () => {
+  const { device, model, remote, id } = await coldEditions();
+  const gate = gateOf();
+  const read = vi.spyOn(device.ctx.files, "read").mockResolvedValue(new Uint8Array([1, 2]));
+  expect(await model.loadEdition?.(id, "es")).toBe("missing");
+  expect(read).not.toHaveBeenCalled();
+  expect(await model.loadEdition?.(id, "en")).toBe("invalid");
+  read.mockImplementation(async () => {
+    await gate.wait;
+    return remote.get("zh-Hans");
+  });
+  const opened = model.loadEdition?.(id, "zh-Hans");
+  await device.settle();
+  device.as(COORD);
+  gate.release();
+  expect(await opened).toBe("stale");
+  read.mockResolvedValue(undefined);
+  expect(await model.loadEdition?.(id, "zh-Hans")).toBe("unavailable");
+  device.dispose();
+});
+
+test("closing a work while it downloads prevents delivery and later requests", async () => {
+  const { device, model, remote, id, block } = await coldEditions();
+  const gate = gateOf();
+  const read = vi.spyOn(device.ctx.files, "read").mockImplementation(async () => {
+    await gate.wait;
+    return remote.get("en");
+  });
+  const opened = model.loadEdition?.(id, "en");
+  await device.settle();
+  device.seed(HOST, { type: "arc/mark", key: "work:editions", to: CITY, at: now + 10, body: { to: "drop" } });
+  await device.settle();
+  gate.release();
+  expect(await opened).toBe("forbidden");
+  expect(block()?.may.see).toBeFalsy();
+  expect(await model.loadEdition?.(id, "en")).toBe("forbidden");
+  expect(read).toHaveBeenCalledTimes(1);
+  device.dispose();
+});
+
+test("a revised edition stays selected after an older request finishes", async () => {
+  const { device, model, remote, id, block } = await coldEditions();
+  const gate = gateOf();
+  const revised = articleBytes("en", {
+    title: "Revised",
+    sections: [{ title: "Part", slide: 1, t: 0, paragraphs: [{ t: 0, text: "Revised edition" }] }],
+  });
+  const file = blobRef(revised, "application/json").ref.toString();
+  vi.spyOn(device.ctx.files, "read").mockImplementation(async (cid) => {
+    if (cid === file) return revised;
+    await gate.wait;
+    return remote.get("en");
+  });
+  const opened = model.loadEdition?.(id, "en");
+  await device.settle();
+  device.seed(HOST, {
+    type: "arc/article",
+    key: "en",
+    to: CITY,
+    at: now + 10,
+    body: { work: "editions", kind: "recap", event: `${HOST}~e1`, lang: "en", file, size: revised.length, title: "Revised" },
+  });
+  await device.settle();
+  try {
+    expect(await model.loadEdition?.(id, "en")).toBe("ready");
+    gate.release();
+    expect(await opened).toBe("stale");
+    expect(block()?.articles?.get("en")?.title).toBe("Revised");
+  } finally {
+    gate.release();
+    device.dispose();
+  }
+});

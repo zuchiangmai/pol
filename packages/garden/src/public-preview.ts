@@ -11,6 +11,7 @@ import {
   compileManuscript,
   type DeckArticleRef,
   DeckArticles,
+  defaultPublicEdition,
   detectArticleLang,
   EVENT_SPAN_MS,
   type EventInitiatorCity,
@@ -1161,12 +1162,6 @@ export function eventEndOf(ev: Happening): number {
   return ev.body.end > ev.body.start ? ev.body.end : ev.body.start + EVENT_SPAN_MS;
 }
 
-function defaultEditionOf(item: ArchiveMaterialItem): DeckArticleRef | undefined {
-  const editions = item.article?.articles ?? [];
-  if (editions.length === 0) return undefined;
-  return editions.find((a) => a.cid === item.fileCid) ?? editions.find((a) => normalizeArticleLang(a.lang) === "en") ?? editions[0];
-}
-
 async function editionLangOf(
   ed: DeckArticleRef,
   pages: number | undefined,
@@ -1458,7 +1453,7 @@ export async function resolveBlockWorkMeta(
   }
 
   if (isCandidate && rawEditions.length > 0) {
-    const defEd = defaultEditionOf(item);
+    const defEd = defaultPublicEdition(item);
     const enEd = rawEditions.find((a) => normalizeArticleLang(a.lang) === "en");
     const defMs = defEd ? await loadCachedManuscript(defEd.cid, pages, readBlob, cache) : undefined;
     const enMs = enEd ? (enEd.cid === defEd?.cid ? defMs : await loadCachedManuscript(enEd.cid, pages, readBlob, cache)) : undefined;
@@ -1500,11 +1495,12 @@ export async function resolveBlockWorkMeta(
         }
       }
     }
+    rawLangEditions.sort((a, b) => Number(b.ref === defEd) - Number(a.ref === defEd));
     const editions = rawLangEditions.map((e) => ({
       ref: e.ref,
       lang: e.lang,
-      archivePath: e.ref === defEd ? archivePath : `${archivePath}?article=${encodeURIComponent(e.lang)}`,
-      primaryPath: e.ref === defEd ? primaryPath : `${primaryPath}?article=${encodeURIComponent(e.lang)}`,
+      archivePath: e.ref === defEd ? archivePath : `${archivePath}?article=${encodeURIComponent(e.ref.lang ? e.lang : "orig")}`,
+      primaryPath: e.ref === defEd ? primaryPath : `${primaryPath}?article=${encodeURIComponent(e.ref.lang ? e.lang : "orig")}`,
     }));
     const defLang = defEd ? editions.find((e) => e.ref === defEd)?.lang : undefined;
     let earliestAt = Number.POSITIVE_INFINITY;
@@ -2235,7 +2231,7 @@ export async function publicRoutePreview(
     const mats = match.blocks.map((b) => b.item);
     let lead: string | undefined;
     for (const m of mats) {
-      const firstEd = defaultEditionOf(m) ?? m.deck?.articles[0];
+      const firstEd = defaultPublicEdition(m) ?? m.deck?.articles[0];
       if (firstEd) {
         const ms = await loadCachedManuscript(firstEd.cid, m.article?.pages ?? m.deck?.pages, readBlob, cache);
         if (ms?.lead) {
@@ -2419,9 +2415,10 @@ export async function publicRoutePreview(
 
     if (options?.lang && meta.editions.length > 0) {
       const wantNorm = (normalizeArticleLang(options.lang) ?? options.lang).toLowerCase();
-      const hit = meta.editions.find(
-        (e) => e.lang.toLowerCase() === wantNorm || (normalizeArticleLang(e.ref.lang) ?? e.ref.lang).toLowerCase() === wantNorm,
-      );
+      const key = wantNorm === "orig" ? "" : wantNorm;
+      const hit =
+        meta.editions.find((e) => (normalizeArticleLang(e.ref.lang) ?? e.ref.lang).toLowerCase() === key) ??
+        meta.editions.find((e) => e.lang.toLowerCase() === wantNorm);
       if (hit) {
         selectedEdition = hit.ref;
         selectedLang = hit.lang;
@@ -2440,8 +2437,9 @@ export async function publicRoutePreview(
 
     const isWrittenIndexed = (item.workKind === "recap" || item.workKind === "article") && meta.indexed;
     const noindex = !isWrittenIndexed;
+    const selector = selectedEdition?.lang === "" ? "orig" : selectedLang;
     const canonicalPath =
-      isAlternateEdition && selectedLang ? `${baseCanonicalPath}?article=${encodeURIComponent(selectedLang)}` : baseCanonicalPath;
+      isAlternateEdition && selector ? `${baseCanonicalPath}?article=${encodeURIComponent(selector)}` : baseCanonicalPath;
 
     const alternates: PageAlternate[] = [];
     if (isWrittenIndexed && meta.editions.length > 0) {
@@ -2450,7 +2448,7 @@ export async function publicRoutePreview(
         const key = ed.lang.toLowerCase();
         if (seenHreflang.has(key)) continue;
         seenHreflang.add(key);
-        const edPath = ed.ref === meta.defaultEdition ? baseCanonicalPath : `${baseCanonicalPath}?article=${encodeURIComponent(ed.lang)}`;
+        const edPath = ed.primaryPath;
         alternates.push({ hreflang: ed.lang, path: edPath });
       }
       alternates.push({ hreflang: "x-default", path: baseCanonicalPath });
@@ -2580,9 +2578,7 @@ export async function publicRoutePreview(
     let workMarkdownPath: string | undefined;
     if (isWrittenIndexed) {
       workMarkdownPath =
-        isAlternateEdition && selectedLang
-          ? `${baseCanonicalPath}.md?article=${encodeURIComponent(selectedLang)}`
-          : `${baseCanonicalPath}.md`;
+        isAlternateEdition && selector ? `${baseCanonicalPath}.md?article=${encodeURIComponent(selector)}` : `${baseCanonicalPath}.md`;
       const speakerNames = item.workKind === "recap" ? resolvedCredits.map((c) => c.displayName) : [];
       const authorNames =
         item.workKind === "article" ? resolvedCredits.filter((c) => c.roleKind !== "editor").map((c) => c.displayName) : [];
