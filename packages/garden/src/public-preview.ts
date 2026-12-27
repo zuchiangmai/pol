@@ -673,15 +673,15 @@ export function buildPublicIndex(
     .map((c) => ({ id: sha256Hex(c.id), rawId: c.id, title: c.title, at: c.at }));
   const topicChannelCodes = recordCodeMap(topicChannels.map((c) => c.id));
   const blocks: BlockEntry[] = [];
-  const seenBlocks = new Set<string>();
+  const blocksById = new Map<string, BlockEntry>();
   const blockByItemId = new Map<string, BlockEntry>();
   const blockByRef = new Map<string, BlockEntry>();
   for (const item of archiveMaterials) {
     if (!item.origin) continue;
     const id = sha256Hex(item.origin.blockRef);
-    if (seenBlocks.has(id)) continue;
-    seenBlocks.add(id);
+    if (blocksById.has(id)) continue;
     const entry: BlockEntry = { id, item };
+    blocksById.set(id, entry);
     blocks.push(entry);
     blockByItemId.set(item.id, entry);
     blockByRef.set(item.ref, entry);
@@ -791,24 +791,42 @@ export function buildPublicIndex(
           (normalizeArticleLang(a.body.lang) === "en" ? 0 : 1) - (normalizeArticleLang(b.body.lang) === "en" ? 0 : 1) ||
           compareCid(a.cid, b.cid),
       );
-      const block = blocks.find((b) => b.id === blockId);
-      for (const edition of block?.item.article?.articles ?? []) {
-        const at = edition.at;
-        if (!edition.by || !edition.key || !at) continue;
-        const path = ref(edition.by, edition.key);
-        const previous = revs.filter(
-          (r) =>
-            r.by === edition.by &&
-            r.key === edition.key &&
-            r.at < at &&
-            r.at > (withdrawn.get(path) ?? 0) &&
-            r.body.private !== true &&
-            r.body.lang === edition.lang,
-        );
-        if (previous.length)
-          articleHistory.set(
-            path,
-            previous.reverse().map((r) => ({
+      const first = revs[0];
+      if (!first) continue;
+      const initialTitle = first.body.title?.trim() || undefined;
+      const initialFileCid = first.body.file.trim() || undefined;
+      const initialAt = first.body.publishedAt && first.body.publishedAt > 0 ? Math.min(first.at, first.body.publishedAt) : first.at;
+      let initialGardenSlug: string | undefined;
+      if (revs.length > 1) {
+        const firstByKey = new Map<string, { readonly lang: string; readonly title?: string }>();
+        for (const rev of revs) {
+          if (firstByKey.has(rev.key)) continue;
+          const revTitle = rev.body.title?.trim();
+          if (!revTitle) continue;
+          firstByKey.set(rev.key, {
+            lang: normalizeArticleLang(rev.body.lang) ?? rev.body.lang ?? "en",
+            title: revTitle,
+          });
+        }
+        if (revs.length > firstByKey.size) {
+          if (firstByKey.size > 0)
+            initialGardenSlug = resolveGardenWorkBaseSlug({
+              editions: [...firstByKey.values()],
+              defaultTitle: initialTitle,
+            });
+          const block = blocksById.get(blockId);
+          const active = new Map<string, DeckArticleRef>();
+          for (const edition of block?.item.article?.articles ?? []) {
+            if (edition.by && edition.key && edition.at) active.set(ref(edition.by, edition.key), edition);
+          }
+          for (let i = revs.length - 1; i >= 0; i--) {
+            const r = revs[i];
+            if (!r || r.body.private === true) continue;
+            const path = ref(r.by, r.key);
+            const edition = active.get(path);
+            if (!edition?.at || edition.lang !== r.body.lang || r.at >= edition.at || r.at <= (withdrawn.get(path) ?? 0)) continue;
+            const prior = articleHistory.get(path) ?? [];
+            prior.push({
               ref: { ...edition, cid: r.body.file, size: r.body.size, at: r.at },
               cover: r.body.cover?.cid,
               deck: r.body.slides?.cid,
@@ -821,31 +839,11 @@ export function buildPublicIndex(
                     return match ? [Number(match[1])] : [];
                   }),
               ),
-            })),
-          );
+            });
+            articleHistory.set(path, prior);
+          }
+        }
       }
-      const first = revs[0];
-      if (!first) continue;
-      const initialTitle = first.body.title?.trim() || undefined;
-      const initialFileCid = first.body.file.trim() || undefined;
-      const initialAt = first.body.publishedAt && first.body.publishedAt > 0 ? Math.min(first.at, first.body.publishedAt) : first.at;
-      const firstByKey = new Map<string, { readonly lang: string; readonly title?: string }>();
-      for (const rev of revs) {
-        if (firstByKey.has(rev.key)) continue;
-        const revTitle = rev.body.title?.trim();
-        if (!revTitle) continue;
-        firstByKey.set(rev.key, {
-          lang: normalizeArticleLang(rev.body.lang) ?? rev.body.lang ?? "en",
-          title: revTitle,
-        });
-      }
-      const initialGardenSlug =
-        revs.length > firstByKey.size && firstByKey.size > 0
-          ? resolveGardenWorkBaseSlug({
-              editions: [...firstByKey.values()],
-              defaultTitle: initialTitle,
-            })
-          : undefined;
       workOrigins.set(blockId, {
         ...(initialTitle ? { initialTitle } : {}),
         ...(initialGardenSlug ? { initialGardenSlug } : {}),

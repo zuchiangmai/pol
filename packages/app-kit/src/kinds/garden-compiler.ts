@@ -1792,11 +1792,9 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
   const preTagsByWork = new Map<string, readonly ResolvedGardenTag[]>();
   const preRenderedByWork = new Map<string, readonly { readonly ed: GardenWorkEditionInput; readonly rendered: CachedRenderedEdition }[]>();
 
-  const renderCachedEdition = async (_work: GardenWorkInput, ed: GardenWorkEditionInput): Promise<CachedRenderedEdition> => {
-    const cacheKey = `${ed.cid}\0${designHash}\0${origin}`;
-    const hit = input.editionCache?.get(cacheKey);
-    if (hit) return hit;
-
+  const pendingBodies = new Set<string>();
+  const mediaKeys = new Map<GardenWorkEditionInput, string>();
+  const renderEdition = async (ed: GardenWorkEditionInput, cacheKey: string): Promise<CachedRenderedEdition> => {
     const manuscript = ed.manuscript ?? (input.loadManuscript ? await input.loadManuscript(ed.cid, ed.pages) : undefined);
     let rendered: CachedRenderedEdition;
     if (manuscript) {
@@ -1827,7 +1825,8 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
         plainExcerpt50: first50WordsExcerpt(fallbackText || ed.title),
       };
     }
-    input.editionCache?.set(cacheKey, rendered);
+    if (manuscript) input.editionCache?.set(cacheKey, rendered);
+    else pendingBodies.add(ed.cid);
     return rendered;
   };
 
@@ -1836,7 +1835,13 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     preTagsByWork.set(w.workRef, tags);
     const editionsRendered: { readonly ed: GardenWorkEditionInput; readonly rendered: CachedRenderedEdition }[] = [];
     for (const ed of w.editions) {
-      const rendered = await renderCachedEdition(w, ed);
+      const photos = ed.photoCids;
+      const entries = photos instanceof Map ? (photos.size ? [...photos] : undefined) : photos ? Object.entries(photos) : undefined;
+      const slides = ed.slideCids?.size ? [...ed.slideCids] : undefined;
+      const media = entries?.length || slides ? JSON.stringify([entries, slides]) : "";
+      if (media) mediaKeys.set(ed, media);
+      const cacheKey = `${ed.cid}\0${designHash}\0${origin}\0${media}`;
+      const rendered = input.editionCache?.get(cacheKey) ?? (await renderEdition(ed, cacheKey));
       editionsRendered.push({ ed, rendered });
     }
     preRenderedByWork.set(w.workRef, editionsRendered);
@@ -2007,16 +2012,8 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       .map((t) => ({ name: t.name, slug: t.slug, href: `${basePrefix}/tag/${t.slug}` }));
 
     const defaultEd = pickSiteDefaultEdition(work.editions);
-    const preList = preRenderedByWork.get(work.workRef);
-    const editionsRendered: { readonly ed: GardenWorkEditionInput; readonly rendered: CachedRenderedEdition }[] = preList
-      ? [...preList]
-      : [];
-    if (!preList) {
-      for (const ed of work.editions) {
-        const rendered = await renderCachedEdition(work, ed);
-        editionsRendered.push({ ed, rendered });
-      }
-    }
+    const editionsRendered = preRenderedByWork.get(work.workRef);
+    if (!editionsRendered?.length) continue;
     const defRendered = editionsRendered.find((x) => x.ed === defaultEd)?.rendered ?? editionsRendered[0]!.rendered;
 
     const effectiveCover = work.cover ?? defRendered.firstImage;
@@ -2144,37 +2141,39 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       };
     }
 
-    const workCacheKey = input.workPageCache
-      ? JSON.stringify([
-          designHash,
-          origin,
-          noindex,
-          unclaimedSeat,
-          siteTitle,
-          siteLang,
-          work.workRef,
-          slug,
-          work.soleOwnerAuthor,
-          work.archiveSlug ?? "",
-          work.publishedAt,
-          work.updatedAt,
-          work.cover?.src ?? "",
-          work.event?.path ?? "",
-          work.event?.title ?? "",
-          card.postClass,
-          seriesContext ?? null,
-          editionsRendered.map(({ ed }) => [
-            ed.lang,
-            ed.cid,
-            ed.title,
-            ed.subtitle ?? "",
-            ed.about ?? "",
-            ed.updatedAt,
-            ed.credits,
-            ed.creditText ?? "",
-          ]),
-        ])
-      : undefined;
+    const workCacheKey =
+      input.workPageCache && (!pendingBodies.size || !editionsRendered.some(({ ed }) => pendingBodies.has(ed.cid)))
+        ? JSON.stringify([
+            designHash,
+            origin,
+            noindex,
+            unclaimedSeat,
+            siteTitle,
+            siteLang,
+            work.workRef,
+            slug,
+            work.soleOwnerAuthor,
+            work.archiveSlug ?? "",
+            work.publishedAt,
+            work.updatedAt,
+            work.cover?.src ?? "",
+            work.event?.path ?? "",
+            work.event?.title ?? "",
+            card.postClass,
+            seriesContext ?? null,
+            editionsRendered.map(({ ed }) => [
+              ed.lang,
+              ed.cid,
+              mediaKeys.get(ed),
+              ed.title,
+              ed.subtitle ?? "",
+              ed.about ?? "",
+              ed.updatedAt,
+              ed.credits,
+              ed.creditText ?? "",
+            ]),
+          ])
+        : undefined;
     const cachedWorkPages = workCacheKey ? input.workPageCache?.get(workCacheKey) : undefined;
     if (cachedWorkPages) {
       for (const [k, v] of cachedWorkPages.files) files.set(k, v);
@@ -2467,15 +2466,13 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
         bodySections: mdSections,
       });
 
-      if (isDefault) {
-        const htmlAsset = makeCompiledAsset(`/${slug}/index.html`, finalHtml, "text/html; charset=utf-8");
-        const mdAsset = makeCompiledAsset(`/${slug}.md`, mdTwin, "text/markdown; charset=utf-8");
-        files.set(`/${slug}/index.html`, htmlAsset);
-        files.set(`/${slug}.md`, mdAsset);
-        workFilesOut.push([`/${slug}/index.html`, htmlAsset], [`/${slug}.md`, mdAsset]);
-      }
       const qHtml = makeCompiledAsset(`/${slug}/index.html`, finalHtml, "text/html; charset=utf-8");
       const qMd = makeCompiledAsset(`/${slug}.md`, mdTwin, "text/markdown; charset=utf-8");
+      if (isDefault) {
+        files.set(`/${slug}/index.html`, qHtml);
+        files.set(`/${slug}.md`, qMd);
+        workFilesOut.push([`/${slug}/index.html`, qHtml], [`/${slug}.md`, qMd]);
+      }
       queryVariants.set(`/${slug}?article=${edLang}`, qHtml);
       queryVariants.set(`/${slug}.md?article=${edLang}`, qMd);
       workQueryOut.push([`/${slug}?article=${edLang}`, qHtml], [`/${slug}.md?article=${edLang}`, qMd]);

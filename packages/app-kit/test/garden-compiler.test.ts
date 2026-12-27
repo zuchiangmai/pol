@@ -303,6 +303,67 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     expect(compiled.redirects.get("/@lin/articles/walking-home-7a3c812fd0")).toBe("/@lin/walking-home");
   });
 
+  test("a cached teaser and a deferred slide both give way to the full recap without another edit", async () => {
+    const editionCache = new Map<string, CachedRenderedEdition>();
+    const workPageCache = new Map();
+    const cid = "bafkreicoverfigure0000000000000000000000000000000000000000";
+    const render = async (ready: boolean, page: boolean) => {
+      const now = 1_700_000_000_000;
+      const compiled = await compilePersonalStaticSite({
+        handle: "lin",
+        did: "did:zu:lin",
+        profile: { name: "Lin" },
+        siteOrigin: "https://city.example",
+        editionCache,
+        workPageCache,
+        works: [
+          {
+            workRef: "work:recap",
+            workKind: "recap",
+            soleOwnerAuthor: true,
+            publishedAt: now,
+            updatedAt: now,
+            editions: [
+              {
+                lang: "en",
+                isDefault: true,
+                cid: "same",
+                title: "Recap",
+                about: "Draft excerpt",
+                publishedAt: now,
+                updatedAt: now,
+                credits: [],
+                slideCids: page ? new Map([[1, cid]]) : new Map(),
+              },
+            ],
+          },
+        ],
+        loadManuscript: () =>
+          ready
+            ? cleanManuscript({
+                title: "Recap",
+                sections: [
+                  {
+                    slide: 1,
+                    t: 0,
+                    paragraphs: [
+                      { t: 0, text: "Full report" },
+                      { t: 0, kind: "figure", slide: 1, text: "Page one" },
+                    ],
+                  },
+                ],
+              })
+            : undefined,
+      });
+      const slug = compiled.allocated.workSlugs.get("work:recap");
+      return textOf(compiled.files.get(`/${slug}/index.html`)?.bytes);
+    };
+    expect(await render(false, false)).not.toContain("Full report");
+    expect(await render(true, false)).toContain("Full report");
+    expect(await render(true, true)).toContain(`/.well-known/rasl/${cid}`);
+    expect(await render(true, false)).not.toContain(`/.well-known/rasl/${cid}`);
+  });
+
   test("editionCache + workPageCache skip loadManuscript and page re-renders for unchanged 100 posts when post #101 is added", async () => {
     const editionCache = new Map<string, CachedRenderedEdition>();
     const workPageCache = new Map();
