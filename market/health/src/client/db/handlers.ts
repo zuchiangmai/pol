@@ -83,6 +83,7 @@ import {
 } from "../lib/health/db/ocr.ts";
 import { initDb, pragmas } from "../lib/health/db/open.ts";
 import { type DayValue, recentDays } from "../lib/health/db/recent-days.ts";
+import { keepReportFile, readReportFile, type ScanAt } from "../lib/health/db/report-file.ts";
 import { confirmReview, lookupAlias, type PrintedName } from "../lib/health/db/review.ts";
 import { fitBase, fitRides } from "../lib/health/db/ride-fitness.ts";
 import {
@@ -207,6 +208,15 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
 
     bodyScans(): BodyScan[] {
       return bodyScans(db);
+    },
+
+    reportFile(a: ScanAt): { bytes: Uint8Array } | null {
+      const bytes = readReportFile(db, a);
+      return bytes && { bytes };
+    },
+
+    keepReportFile(a: ScanAt & { uid?: string | undefined; bytes: Uint8Array }): boolean {
+      return keepReportFile(db, a);
     },
 
     fdTrials(): FdTrial[] {

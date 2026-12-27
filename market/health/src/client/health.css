@@ -571,7 +571,9 @@
   .h-seca-form { gap: 14px; }
   .h-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500; }
   .h-field select { font: inherit; font-size: 16px; font-weight: 400; min-block-size: 44px; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--h-card); color: inherit; }
-  .h-sec-pdf { align-self: flex-start; display: inline-flex; align-items: center; min-block-size: 40px; padding: 0 16px; border-radius: 999px; background: var(--h-soft); color: var(--h-accent); font-size: 14px; font-weight: 500; text-decoration: none; }
+  .h-sec-nopdf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .h-sec-pdf svg { inline-size: 18px; block-size: 18px; }
+  .h-sec-pdf { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-block-size: 44px; padding: 0 16px; border-radius: 999px; background: var(--h-soft); color: var(--h-accent); font-size: 14px; font-weight: 500; text-decoration: none; }
   .h-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
   .h-line { display: flex; flex-direction: column; gap: 8px; padding-block-end: 12px; border-block-end: 1px solid var(--line); }
   .h-line[data-skip] { opacity: .5; }
@@ -1738,7 +1740,6 @@
   .h-ride-more { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .h-vo2 .h-bike-figs { align-self: stretch; }
   .h-vo2 > .h-sec-h { align-self: stretch; }
-  .h-vo2-ref { align-self: flex-start; }
   .h-vo2-top { display: grid; gap: 2px; }
   .h-vo2-l { font-size: 15px; font-weight: 600; }
   .h-vo2-v { color: var(--h-muted); font-size: 14px; }

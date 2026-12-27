@@ -64,6 +64,7 @@ test("the report shows the ride's VO2 max with what it used, or why there is non
   expect(ok).toContain("Weight used75 kg");
   expect(ok).toContain("Max heart rate, from your age180 /min");
   expect(ok).toContain("sometimes more than 20% off");
+  expect(ok).not.toContain("References");
   expect((await show({ ...ride, fitness }, { ...rider, bpMed: true }))?.textContent).toContain("You take blood pressure medicine.");
   const easy = { ...ride, fitness: { ...fitness, efforts: [{ power: 60, hr: 90, late: false }] } };
   expect((await show(easy))?.textContent).toContain("ride a little harder");

@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 
 import { applyLanguages } from "@pol/locale/words";
-import { act } from "react";
+import { act, useState } from "react";
 import { beforeAll, expect, test, vi } from "vitest";
 import { SecaReport } from "../src/client/devices/seca/seca.tsx";
 import { adultAt, arcPoint, bandAt, bmiScale, C, SSMM, SSMM_BI } from "../src/client/devices/seca/seca-model.ts";
+import { type PdfFor, SecaPdfLink } from "../src/client/devices/seca/seca-pdf.tsx";
 import { StampBookProvider } from "../src/client/devices/visit/book.ts";
 import { mount, settle, setupHealthTestEnv } from "./health-harness.tsx";
 
@@ -286,4 +287,64 @@ test("the waist from the device is shown to one decimal, without a trailing .0",
   };
   expect(await shown(0.845)).toContain("Waist this time: 84.5 cm");
   expect(await shown(0.84)).toContain("Waist this time: 84 cm");
+});
+
+const report = (pdfFor: PdfFor, at = AT) =>
+  mount(<SecaReport scans={[{ ...scan({ [C.smm]: 24 }), start_ms: at }]} back={() => {}} pdfFor={pdfFor} profile={adult} />);
+
+test("the PDF kept with the measurement opens from the report, however old the measurement is", async () => {
+  const box = await report(async () => ({ got: "file", file: new Blob(["%PDF-"], { type: "application/pdf" }) }), AT - 400 * 86_400_000);
+  await settle();
+  expect(box.querySelector<HTMLAnchorElement>(".h-sec-pdf")?.href).toMatch(/^blob:/);
+});
+
+test("a download that failed can be tried again in place", async () => {
+  let up = false;
+  const box = await report(async () => (up ? { got: "file", file: new Blob(["%PDF-"]) } : { got: "failed" }));
+  await settle();
+  expect(box.querySelector(".h-sec-nopdf")?.textContent).toContain("The PDF report didn’t download.");
+  up = true;
+  await act(async () => box.querySelector<HTMLButtonElement>(".h-sec-nopdf button")?.click());
+  await settle();
+  expect(box.querySelector(".h-sec-pdf")).not.toBeNull();
+  expect(box.querySelector(".h-sec-nopdf")).toBeNull();
+});
+
+test("without a PDF the report says where to get it only while the server still has it", async () => {
+  const none: PdfFor = async () => ({ got: "none" });
+  vi.spyOn(Date, "now").mockReturnValue(AT + 86_400_000);
+  const fresh = await report(none);
+  await settle();
+  expect(fresh.textContent).toContain("in another browser");
+  vi.spyOn(Date, "now").mockReturnValue(AT + 8 * 86_400_000);
+  const old = await report(none);
+  await settle();
+  expect(old.textContent).not.toContain("in another browser");
+  vi.restoreAllMocks();
+});
+
+function Refreshing({ pdfFor }: { pdfFor: PdfFor }) {
+  const [n, setN] = useState(0);
+  return (
+    <>
+      <button type="button" id="again" onClick={() => setN(n + 1)} />
+      {n < 2 ? <SecaPdfLink scan={scan({ n })} pdfFor={pdfFor} /> : null}
+    </>
+  );
+}
+
+test("a refresh of the data leaves the open PDF's address alone, and leaving the report frees it", async () => {
+  const freed = vi.spyOn(URL, "revokeObjectURL");
+  const read = vi.fn<PdfFor>(async () => ({ got: "file", file: new Blob(["%PDF-"]) }));
+  const box = await mount(<Refreshing pdfFor={read} />);
+  await settle();
+  const href = box.querySelector<HTMLAnchorElement>(".h-sec-pdf")?.href;
+  const again = () => act(async () => box.querySelector<HTMLButtonElement>("#again")?.click());
+  await again();
+  await settle();
+  expect(box.querySelector<HTMLAnchorElement>(".h-sec-pdf")?.href).toBe(href);
+  expect(freed).not.toHaveBeenCalled();
+  await again();
+  expect(freed).toHaveBeenCalledWith(href);
+  freed.mockRestore();
 });

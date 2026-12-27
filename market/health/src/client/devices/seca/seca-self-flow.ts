@@ -1,8 +1,14 @@
+import { sha256Hex } from "../../lib/health/packs.ts";
+import { isPdf, MAX_PDF } from "../../lib/health/pdf.ts";
 import type { Ethnicity } from "../../lib/health/profile-values.ts";
+import { hpkeOpen } from "../../lib/health/proto/hpke.ts";
 import { type Failure, readReply } from "../../lib/health/proto/request.ts";
+import { inTime } from "../../lib/limits.ts";
 import { KEEP_MS, publicKey, type StationDeps, takeSealed } from "../station-flow.ts";
 
 export const SECA_INFO = new TextEncoder().encode("sibian-health-seca-1");
+
+export const SECA_PDF_INFO = new TextEncoder().encode("sibian-health-seca-pdf-1");
 
 export { ETHNICITIES, type Ethnicity } from "../../lib/health/profile-values.ts";
 export interface Profile {
@@ -21,6 +27,8 @@ const K_GEN = "seca-gen";
 const kPdf = (device: string, at: number) => `seca-pdf:${device}|${at}`;
 const IDP = /^[A-Za-z0-9-]{8,64}$/;
 const PDF = /^\/h\/1\/seca\/pdf\/[A-Za-z0-9_-]{43}$/;
+const SHA = /^[0-9a-f]{64}$/;
+export const PDF_KEPT_MS = 7 * 86_400_000;
 const TICKET = /^[A-Za-z0-9_-]{43}$/;
 
 type PollState =
@@ -36,7 +44,22 @@ export interface SecaSelf {
   cancel(): Promise<void>;
   pending(): Promise<number | null>;
   poll(): Promise<PollState>;
-  pdfFor(device: string, at: number): Promise<string | null>;
+  pdfFor(device: string, at: number): Promise<SecaPdf>;
+  savePdfs(scans: readonly { device: string; start_ms: number }[]): Promise<void>;
+}
+
+export type SecaPdf = { got: "file"; file: Blob } | { got: "none" } | { got: "failed" };
+
+interface PdfStore {
+  read(device: string, at: number): Promise<Uint8Array | null>;
+  keep(a: { device: string; at: number; uid?: string | undefined; bytes: Uint8Array }): Promise<boolean>;
+}
+
+interface PdfLink {
+  url: string;
+  until: number;
+  uid?: string;
+  sha?: string;
 }
 
 export const needsWarning = (s: { busy: boolean; last: number | null }, now: number): boolean =>
@@ -48,7 +71,20 @@ interface Ticket {
   at: number;
 }
 
-export function createSecaSelf(d: StationDeps): SecaSelf {
+const asPdf = (bytes: Uint8Array): Blob => new Blob([new Uint8Array(bytes)], { type: "application/pdf" });
+
+const linkOf = (v: unknown, now: number): PdfLink | null => {
+  const l = v as Partial<Record<keyof PdfLink, unknown>> | undefined;
+  if (!l || typeof l.url !== "string" || typeof l.until !== "number" || l.until <= now) return null;
+  return {
+    url: l.url,
+    until: l.until,
+    ...(typeof l.uid === "string" ? { uid: l.uid } : {}),
+    ...(typeof l.sha === "string" ? { sha: l.sha } : {}),
+  };
+};
+
+export function createSecaSelf(d: StationDeps & { pdfs: PdfStore }): SecaSelf {
   const getJson = async <T>(path: string): Promise<T | null> => {
     try {
       const r = await readReply<T>(await d.net.fetch(`${d.net.base}${path}`));
@@ -65,6 +101,44 @@ export function createSecaSelf(d: StationDeps): SecaSelf {
   };
   const clear = async (t: Ticket) => {
     if ((await ticketOf())?.ticket === t.ticket) await d.scratch.set(K_TICKET, undefined);
+  };
+
+  const download = async (link: PdfLink): Promise<Uint8Array | "none" | "failed" | "broken"> => {
+    try {
+      const res = await d.net.fetch(link.url);
+      if (res.status === 404) return "none";
+      if (!res.ok || Number(res.headers.get("content-length")) > MAX_PDF) return "failed";
+      const raw = new Uint8Array(await inTime(res.arrayBuffer(), 60_000));
+      if (!link.sha) return isPdf(raw) ? raw : "broken";
+      const sk = await d.keys.secret();
+      const pdf = sk && (await hpkeOpen(sk, raw.subarray(0, 32), raw.subarray(32), { info: SECA_PDF_INFO }));
+      return pdf && isPdf(pdf) && (await sha256Hex(pdf)) === link.sha ? pdf : sk ? "broken" : "failed";
+    } catch {
+      return "failed";
+    }
+  };
+  const broken = new Set<string>();
+  const take = async (device: string, at: number): Promise<SecaPdf> => {
+    const key = kPdf(device, at);
+    const link = linkOf(await d.scratch.get(key), d.now());
+    if (!link) return { got: "none" };
+    const bytes = await download(link);
+    if (bytes === "none") await d.scratch.set(key, undefined);
+    if (bytes === "broken") broken.add(key);
+    if (typeof bytes === "string") return { got: bytes === "none" ? "none" : "failed" };
+    const kept = await d.pdfs.keep({ device, at, uid: link.uid, bytes }).catch(() => false);
+    if (kept) await d.scratch.set(key, undefined);
+    return { got: "file", file: asPdf(bytes) };
+  };
+  const taking = new Map<string, Promise<SecaPdf>>();
+  const takeOnce = (device: string, at: number): Promise<SecaPdf> => {
+    const key = kPdf(device, at);
+    let run = taking.get(key);
+    if (!run) {
+      run = take(device, at).finally(() => taking.delete(key));
+      taking.set(key, run);
+    }
+    return run;
   };
 
   return {
@@ -101,7 +175,7 @@ export function createSecaSelf(d: StationDeps): SecaSelf {
       const r = await d.keys.post<{ ticket?: unknown }>(
         "/h/1/seca",
         "health/seca",
-        { op: "start", idp, pk: pk.pk, vatRange: true },
+        { op: "start", idp, pk: pk.pk, vatRange: true, sealedPdf: true },
         { retryOn: ["unknown"] },
       );
       if (!r.ok) return r;
@@ -134,10 +208,14 @@ export function createSecaSelf(d: StationDeps): SecaSelf {
           await clear(t);
           return { state: "failed" };
         }
-        const { at, rest } = res;
-        const { pdf, pdfUntil } = rest;
-        if (typeof pdf === "string" && PDF.test(pdf) && typeof pdfUntil === "number")
-          await d.scratch.set(kPdf(t.device, at), { url: `${d.net.base}${pdf}`, until: pdfUntil });
+        const { id, at, rest } = res;
+        const { pdf, pdfUntil, pdfSealed, pdfSha256 } = rest;
+        const sha = typeof pdfSha256 === "string" && SHA.test(pdfSha256) ? pdfSha256 : null;
+        if (typeof pdf === "string" && PDF.test(pdf) && typeof pdfUntil === "number" && (pdfSealed !== true || sha)) {
+          const link: PdfLink = { url: `${d.net.base}${pdf}`, until: pdfUntil, uid: id, ...(pdfSealed === true && sha ? { sha } : {}) };
+          await d.scratch.set(kPdf(t.device, at), link);
+          void takeOnce(t.device, at).catch(() => {});
+        }
         await clear(t);
         return { state: "ready", at, device: t.device };
       }
@@ -145,8 +223,20 @@ export function createSecaSelf(d: StationDeps): SecaSelf {
       return r.state === "timeout" || r.state === "replaced" || r.state === "cancelled" ? { state: r.state } : { state: "failed" };
     },
     async pdfFor(device, at) {
-      const v = (await d.scratch.get(kPdf(device, at))) as { url?: unknown; until?: unknown } | undefined;
-      return v && typeof v.url === "string" && typeof v.until === "number" && v.until > d.now() ? v.url : null;
+      try {
+        const kept = await d.pdfs.read(device, at);
+        if (kept) return { got: "file", file: asPdf(kept) };
+        const taken = await takeOnce(device, at);
+        const late = taken.got === "none" ? await d.pdfs.read(device, at) : null;
+        return late ? { got: "file", file: asPdf(late) } : taken;
+      } catch {
+        return { got: "failed" };
+      }
+    },
+    async savePdfs(scans) {
+      for (const s of scans)
+        if (d.now() - s.start_ms < 2 * PDF_KEPT_MS && !broken.has(kPdf(s.device, s.start_ms)))
+          await takeOnce(s.device, s.start_ms).catch(() => {});
     },
   };
 }

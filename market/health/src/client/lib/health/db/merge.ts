@@ -9,6 +9,7 @@ import { HLC_SHIFT } from "./hlc.ts";
 import { mergeLibSub } from "./lib-sub.ts";
 import { dropMoved } from "./moved.ts";
 import { SCHEMA_SQL } from "./open.ts";
+import { mergeReportFile } from "./report-file.ts";
 import { BED_REACH_MS } from "./room.ts";
 import { mergeSetting } from "./setting.ts";
 import { rebuildAllSleep, rebuildSleepRange } from "./sleep-night.ts";
@@ -126,6 +127,11 @@ export function upgradeForMerge(db: Db, now: number): void {
       rebuildAllSleep(db);
       db.exec("PRAGMA user_version = 5");
     }
+    if (v < 6) {
+      for (const [name, ddl] of PATCH_004)
+        if (!db.all("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", [name]).length) db.exec(ddl);
+      db.exec("PRAGMA user_version = 6");
+    }
   });
 }
 
@@ -145,9 +151,16 @@ const PATCH_003: Array<[string, string]> = [
 ].map((m) => [m[1] as string, m[0]]);
 if (PATCH_003.map(([name]) => name).join() !== "setting,sleep_night")
   throw new Error(`schema.sql no longer yields patch 003's tables: ${PATCH_003.map(([name]) => name).join() || "none"}`);
+const PATCH_004: Array<[string, string]> = [...SCHEMA_SQL.matchAll(/^CREATE TABLE (report_file) [\s\S]*?\) STRICT;/gm)].map((m) => [
+  m[1] as string,
+  m[0],
+]);
+if (PATCH_004.map(([name]) => name).join() !== "report_file")
+  throw new Error(`schema.sql no longer yields patch 004's table: ${PATCH_004.map(([name]) => name).join() || "none"}`);
 const P1 = PATCH_001.map(([name]) => name);
 const P2 = PATCH_002.map(([name]) => name);
 const P3 = PATCH_003.map(([name]) => name);
+const P4 = PATCH_004.map(([name]) => name);
 
 function widen(span: Span, rows: Span): Span | null {
   const out: Span = { ...span };
@@ -178,6 +191,7 @@ function checkUtf8(db: Db, P: string): void {
     "api_key",
     "lib_sub",
     "setting",
+    "report_file",
   ]) {
     const cols = db.all<{ name: string }>(`PRAGMA ${P}.table_info("${t}")`).map((c) => String(c.name));
     if (!cols.length) continue;
@@ -214,6 +228,7 @@ const TABLES = [
   "chat_erased",
   "lib_sub",
   "setting",
+  "report_file",
 ] as const;
 
 export const plainSchema = (): string =>
@@ -239,7 +254,11 @@ export function mergeFrom(db: Db, path: string, opts: MergeOptions = {}): MergeR
     const ok = db.all<{ quick_check: string }>("PRAGMA plain.quick_check");
     if (ok.length !== 1 || ok[0]?.quick_check !== "ok") throw new HealthDbError("backup_db", "not a health database");
     const have = objectsOf(db, "plain");
-    if (![[], P3, [...P2, ...P3], [...P1, ...P2, ...P3]].some((without) => have === expectedObjects(db, without)))
+    if (
+      ![[], P4, [...P3, ...P4], [...P2, ...P3, ...P4], [...P1, ...P2, ...P3, ...P4]].some(
+        (without) => have === expectedObjects(db, without),
+      )
+    )
       throw new HealthDbError("backup_db", "not a health database");
     return mergeAttached(db, "plain", opts);
   } finally {
@@ -680,6 +699,7 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
     mergeChat(db, P, maxAt);
     mergeLibSub(db, P, maxAt);
     mergeSetting(db, P, maxAt);
+    mergeReportFile(db, P);
 
     for (const t of touched)
       for (const [k, [from, to]] of Object.entries(t.span)) scopes.push({ metricId: Number(k), sourceId: t.sourceId, from, to });

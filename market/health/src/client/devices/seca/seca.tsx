@@ -38,6 +38,7 @@ import {
   WEIGHT_LEVELS,
   Z_RANGE,
 } from "./seca-model.ts";
+import { type PdfFor, SecaPdfLink } from "./seca-pdf.tsx";
 
 const t = domain("health");
 
@@ -725,13 +726,12 @@ export function SecaReport({
   scans: readonly BodyScan[] | null;
   back: () => void;
   start?: () => void;
-  pdfFor?: (device: string, at: number) => Promise<string | null>;
+  pdfFor?: PdfFor;
   profile?: { get(): Promise<{ birth?: string }> };
 }) {
   const list = scans ?? [];
   const [at, setI] = usePicked(list.map(keyOf));
   const cur = list[at];
-  const [pdf, setPdf] = useState<string | null>(null);
   const [birth, setBirth] = useState<string | null>(null);
   useEffect(() => {
     if (!profile) return;
@@ -741,15 +741,6 @@ export function SecaReport({
       live = false;
     };
   }, [profile]);
-  useEffect(() => {
-    setPdf(null);
-    if (!cur || !pdfFor) return;
-    let live = true;
-    void pdfFor(cur.device, cur.start_ms).then((u) => live && setPdf(u));
-    return () => {
-      live = false;
-    };
-  }, [cur, pdfFor]);
   return (
     <ReportPage
       kind="seca"
@@ -780,11 +771,7 @@ export function SecaReport({
           }
         />
       ) : null}
-      {pdf ? (
-        <a className="h-sec-pdf" href={pdf} target="_blank" rel="noopener noreferrer">
-          {t("PDF report")}
-        </a>
-      ) : null}
+      {cur && pdfFor ? <SecaPdfLink scan={cur} pdfFor={pdfFor} /> : null}
       {cur ? (
         <p className="h-note">
           {t("Bars use seca’s ranges, and WHO cut-offs for adult BMI. For other ratings, see the report from the testing room.")}

@@ -98,6 +98,10 @@ const STEPS: ((c: Ctx) => Step)[] = [
       },
     },
   }),
+  () => ({
+    op: "keepReportFile",
+    args: { device: DYNAMO.device, at: DYNAMO.at, uid: DYNAMO.id, bytes: new TextEncoder().encode("%PDF-1.7 a made-up report") },
+  }),
   () => ({ op: "importLink", args: { connector: "whoop", userId: "u-1", rows: [hr(3 * HOUR, 61), hr(2 * HOUR, 64)] } }),
   () => ({ op: "importLink", args: { connector: "oura", userId: "u-2", rows: [hr(5 * HOUR, 58)] } }),
   () => ({
@@ -193,6 +197,7 @@ const READ_ARGS: Partial<Record<Op, unknown>> = {
   libRead: { sha: "a".repeat(64), sec: 0 },
   syncInventory: { settings: ["board.panel.cvd"] },
   syncImportStatus: { uid: "c".repeat(64) },
+  reportFile: { device: "seca-mbca-01", at: T },
 };
 
 const BY_OP: Readonly<Record<string, unknown>> = READ_ARGS;

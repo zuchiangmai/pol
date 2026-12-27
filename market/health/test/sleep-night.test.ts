@@ -336,7 +336,7 @@ describe("setting", () => {
     setSetting(here, "sleep.goal.min", 420, at(T - 10));
     const path = file("v4");
     const plain = freshDb(path);
-    for (const t of ["setting", "sleep_night"]) plain.exec(`DROP TABLE ${t}`);
+    for (const t of ["setting", "sleep_night", "report_file"]) plain.exec(`DROP TABLE ${t}`);
     plain.close();
     expect(() => mergeFrom(here, path, { now: T })).not.toThrow();
     expect(getSettings(here, ["sleep.goal.min"])).toEqual({ "sleep.goal.min": 420 });

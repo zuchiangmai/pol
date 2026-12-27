@@ -1,5 +1,6 @@
 import type { Db } from "./engine.ts";
 import { metaObj, plainSchema } from "./merge.ts";
+import { hasReportFile } from "./report-file.ts";
 import { hasSetting } from "./setting.ts";
 import { utf8Cmp } from "./utf8.ts";
 
@@ -50,6 +51,8 @@ export function exportSubset(db: Db, uids: readonly string[], corrections: boole
         db.exec("INSERT INTO plain.genotype SELECT * FROM main.genotype WHERE import_id = ?", [id]);
         db.exec("INSERT INTO plain.report_text (rowid, text) SELECT rowid, text FROM main.report_text WHERE rowid = ?", [id]);
       }
+      if (hasReportFile(db))
+        db.exec("INSERT INTO plain.report_file SELECT * FROM main.report_file WHERE import_uid IN (SELECT uid FROM temp.subset_uid)");
       if (corrections) db.exec("INSERT INTO plain.correction SELECT * FROM main.correction");
       if (hasSetting(db)) db.exec("INSERT INTO plain.setting SELECT * FROM main.setting");
       if (chat)
@@ -73,6 +76,7 @@ export function exportPart(db: Db, uid: string, after: Cursor | null, maxRows: n
     if (!after) {
       db.exec("INSERT INTO plain.genotype SELECT * FROM main.genotype WHERE import_id = ?", [id]);
       db.exec("INSERT INTO plain.report_text (rowid, text) SELECT rowid, text FROM main.report_text WHERE rowid = ?", [id]);
+      if (hasReportFile(db)) db.exec("INSERT INTO plain.report_file SELECT * FROM main.report_file WHERE import_uid = ?", [uid]);
     }
     const spans = (meta: string | null) => {
       const out: Array<[string, number, number, number]> = [];

@@ -5,6 +5,7 @@ import type { Db } from "./engine.ts";
 import { HLC_SHIFT } from "./hlc.ts";
 import { hasLibSub } from "./lib-sub.ts";
 import { MAX_SKEW_MS, metaObj, setAtOf } from "./merge.ts";
+import { hasReportFile } from "./report-file.ts";
 import { hasSetting } from "./setting.ts";
 import { utf8Cmp, utf8Len } from "./utf8.ts";
 
@@ -105,6 +106,9 @@ function fingerprints(db: Db): Map<number, string> {
   ))
     add(Number(r.import_id), `g ${text(r.chrom)} ${r.pos} ${optInt(r.rsid)} ${text(r.genotype)}`);
   for (const r of db.all<{ id: number; text: string }>("SELECT rowid AS id, text FROM report_text")) add(Number(r.id), `t ${text(r.text)}`);
+  if (hasReportFile(db))
+    for (const r of db.all<{ id: number; sha: string }>("SELECT i.id, f.sha FROM report_file f JOIN import i ON i.uid = f.import_uid"))
+      add(Number(r.id), `f ${text(r.sha)}`);
   return new Map([...acc].map(([id, { n, h }]) => [id, `${n}:${hex(h)}`]));
 }
 

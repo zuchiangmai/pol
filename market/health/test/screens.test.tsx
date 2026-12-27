@@ -285,7 +285,7 @@ test("the report the self-service page opens shows the measurement it has just t
       await deps.db.rpc.ingest({ doc: scan("new", newer) });
       return { state: "ready", at: newer, device: "seca-mbca-01" };
     },
-    pdfFor: async () => null,
+    pdfFor: async () => ({ got: "none" }),
   } as Deps["seca"];
   deps.deviceKind = async () => ({ ok: true, kind: "seca", name: "SECA mBCA Pro" });
   const db = cell(deps.db.status());

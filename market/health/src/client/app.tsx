@@ -197,7 +197,10 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       const [r, c, b, f, k, y, s, n] = all;
       if (r.status === "fulfilled") setRows(r.value);
       if (c.status === "fulfilled") setCounts(c.value);
-      if (b.status === "fulfilled") setScans(b.value);
+      if (b.status === "fulfilled") {
+        setScans(b.value);
+        void deps.seca.savePdfs(b.value).catch(() => {});
+      }
       if (f.status === "fulfilled") setFd(sessionsOf(f.value));
       if (k.status === "fulfilled") setRides(k.value);
       if (y.status === "fulfilled") setDyn(y.value);

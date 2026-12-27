@@ -293,7 +293,13 @@ export function createDeps(
     now: () => Date.now(),
     lock,
   };
-  const seca = createSecaSelf(station);
+  const seca = createSecaSelf({
+    ...station,
+    pdfs: {
+      read: async (device, at) => (await db.rpc.reportFile({ device, at }))?.bytes ?? null,
+      keep: (a) => db.rpc.keepReportFile(a),
+    },
+  });
   const fd = createFdSelf({ ...station, profile: () => profile.get() });
   const bike = createBikeSelf(station);
   const dynamo = createDynamoSelf(station);

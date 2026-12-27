@@ -430,3 +430,22 @@ CREATE TABLE sleep_night (
   version    INTEGER NOT NULL,
   PRIMARY KEY (day, source_id)
 ) STRICT, WITHOUT ROWID;
+
+-- ===================================================================
+-- 補丁 004（user_version 6）：檢測報告的原文件。只新增表，不改既有的表、索引、視圖。
+-- 老庫由 merge.ts upgradeForMerge 的 user_version < 6 步驟建這張表（從本文件取同一段 DDL），新庫在這裡建。
+-- ===================================================================
+
+-- report_file：檢測設備出的 PDF 報告，一次導入最多一份。隨備份與局域網同步，擦除導入時同一事務內刪除。
+-- 同步合併：缺的補上；兩邊都有而內容不同時 sha 大者勝。
+CREATE TABLE report_file (
+  -- 意圖：屬於哪次導入；用 uid 而非 id，因為確認待審結果時 id 會變
+  -- 引用：→ import.uid [邏輯]    被引用：無
+  import_uid TEXT NOT NULL PRIMARY KEY,
+  -- 意圖：bytes 的 SHA-256（小寫十六進制），同步時只比它，不必讀整份文件
+  -- 引用：→ 由 bytes 計算 [邏輯]    被引用：無
+  sha        TEXT NOT NULL CHECK (length(sha) = 64),
+  -- 意圖：PDF 原文件
+  -- 引用：無    被引用：無
+  bytes      BLOB NOT NULL
+) STRICT;

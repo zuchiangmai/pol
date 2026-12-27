@@ -1,6 +1,7 @@
 import { x25519 } from "@noble/curves/ed25519.js";
 import { describe, expect, it } from "vitest";
-import { createSecaSelf, needsWarning, SECA_INFO } from "../src/client/devices/seca/seca-self-flow.ts";
+import { createSecaSelf, needsWarning, SECA_INFO, SECA_PDF_INFO } from "../src/client/devices/seca/seca-self-flow.ts";
+import { sha256Hex } from "../src/client/lib/health/packs.ts";
 import { hpkeSeal } from "../src/client/lib/health/proto/hpke.ts";
 
 const SK = x25519.utils.randomSecretKey();
@@ -21,6 +22,8 @@ function rig() {
   const gets: Record<string, () => Record<string, unknown>> = {};
   const ingested: Record<string, unknown>[] = [];
   const db = { shut: false };
+  const pdfs = new Map<string, Uint8Array>();
+  const files: Record<string, () => Response> = {};
   const s = createSecaSelf({
     scratch: { get: async (k) => scratch.get(k), set: async (k, v) => void (v === undefined ? scratch.delete(k) : scratch.set(k, v)) },
     keys: {
@@ -37,6 +40,8 @@ function rig() {
       base: "https://api.example",
       fetch: async (url) => {
         const path = String(url).replace("https://api.example", "");
+        const file = files[path];
+        if (file) return file();
         const f = gets[path];
         if (!f) return new Response('{"err":"bad"}', { status: 400 });
         return new Response(JSON.stringify(f()), { status: 200, headers: { "content-type": "application/json" } });
@@ -49,8 +54,16 @@ function rig() {
     },
     me: () => ME,
     now: () => now,
+    pdfs: {
+      read: async (device, at) => pdfs.get(`${device}|${at}`) ?? null,
+      keep: async (a) => {
+        if (db.shut) throw new Error("closed");
+        pdfs.set(`${a.device}|${a.at}`, a.bytes);
+        return true;
+      },
+    },
   });
-  return { s, scratch, posts, replies, gets, ingested, db, tick: (ms: number) => (now += ms), now: () => now };
+  return { s, scratch, posts, replies, gets, files, pdfs, ingested, db, tick: (ms: number) => (now += ms), now: () => now };
 }
 
 describe("the one-time profile", () => {
@@ -127,7 +140,7 @@ describe("measuring", () => {
     expect(r.posts[0]).toEqual({
       path: "/h/1/seca",
       type: "health/seca",
-      body: { op: "start", idp: "H-ABCDEFGHIJKLMNOPQRSTUVWX", pk: PK, vatRange: true },
+      body: { op: "start", idp: "H-ABCDEFGHIJKLMNOPQRSTUVWX", pk: PK, vatRange: true, sealedPdf: true },
       opts: { retryOn: ["unknown"] },
     });
     expect(r.scratch.get("seca-ticket")).toEqual({ ticket: T, device: "seca-mbca-01", at: T0 });
@@ -148,10 +161,7 @@ describe("measuring", () => {
         obs: [{ code: "loinc:29463-7", v: 61.5, u: "kg" }],
       },
     ]);
-    expect(await r.s.pdfFor("seca-mbca-01", at)).toBe(`https://api.example/h/1/seca/pdf/${"P".repeat(43)}`);
     expect(await r.s.poll()).toEqual({ state: "none" });
-    r.tick(8 * 86_400_000);
-    expect(await r.s.pdfFor("seca-mbca-01", at)).toBeNull();
   });
 
   it("a result the database can't take (held in another tab) is unsaved: the ticket stays and the next poll stores it", async () => {
@@ -232,5 +242,106 @@ describe("measuring", () => {
     r.gets[`/h/1/seca/result/${T}`] = () => ({ state: "ready", ct: wrong });
     expect(await r.s.poll()).toEqual({ state: "failed" });
     expect(r.ingested).toEqual([]);
+  });
+});
+
+describe("the PDF report", () => {
+  const T = "T".repeat(43);
+  const NAME = `/h/1/seca/pdf/${"P".repeat(43)}`;
+  const DEVICE = "seca-mbca-01";
+  const PDF = new TextEncoder().encode("%PDF-1.7 a made-up report");
+  const at = T0 + 30_000;
+  const seal = async () => {
+    const { enc, ct } = await hpkeSeal(x25519.getPublicKey(SK), PDF, { info: SECA_PDF_INFO });
+    return new Uint8Array([...enc, ...ct]);
+  };
+  const measured = async (r: ReturnType<typeof rig>, extra: Record<string, unknown>) => {
+    r.scratch.set("seca-ticket", { ticket: T, device: DEVICE, at: T0 });
+    const ct = await sealed({ v: 1, id: "a", device: DEVICE, at, tz: 0, obs: [], pdf: NAME, pdfUntil: at + 7 * 86_400_000, ...extra });
+    r.gets[`/h/1/seca/result/${T}`] = () => ({ state: "ready", ct });
+    expect((await r.s.poll()).state).toBe("ready");
+  };
+  const read = async (r: ReturnType<typeof rig>) => {
+    const got = await r.s.pdfFor(DEVICE, at);
+    return got.got === "file" ? await got.file.text() : got.got;
+  };
+
+  it("is saved with the result, opened with this device's key, and stays after the server has deleted it", async () => {
+    const r = rig();
+    const body = await seal();
+    r.files[NAME] = () => new Response(body);
+    await measured(r, { pdfSealed: true, pdfSha256: await sha256Hex(PDF) });
+    expect(await read(r)).toBe("%PDF-1.7 a made-up report");
+    r.files[NAME] = () => new Response(null, { status: 404 });
+    r.tick(30 * 86_400_000);
+    expect(await read(r)).toBe("%PDF-1.7 a made-up report");
+    expect([...r.scratch.keys()].filter((k) => k.startsWith("seca-pdf"))).toEqual([]);
+  });
+
+  it("is saved from a server that doesn't seal it yet", async () => {
+    const r = rig();
+    r.files[NAME] = () => new Response(PDF);
+    await measured(r, {});
+    expect(await read(r)).toBe("%PDF-1.7 a made-up report");
+    expect(r.pdfs.size).toBe(1);
+  });
+
+  it("is refused when it isn't the file the result names, or isn't a PDF", async () => {
+    const other = rig();
+    const body = await seal();
+    other.files[NAME] = () => new Response(body);
+    await measured(other, { pdfSealed: true, pdfSha256: "0".repeat(64) });
+    expect(await read(other)).toBe("failed");
+    const page = rig();
+    page.files[NAME] = () => new Response("<html>");
+    await measured(page, {});
+    expect(await read(page)).toBe("failed");
+    expect(other.pdfs.size + page.pdfs.size).toBe(0);
+    let asked = 0;
+    page.files[NAME] = () => {
+      asked++;
+      return new Response("<html>");
+    };
+    await page.s.savePdfs([{ device: DEVICE, start_ms: at }]);
+    expect(asked).toBe(0);
+    expect(await read(page)).toBe("failed");
+    expect(asked).toBe(1);
+  });
+
+  it("a file the server no longer has is gone, and isn't asked for again", async () => {
+    const r = rig();
+    r.files[NAME] = () => new Response(null, { status: 404 });
+    await measured(r, {});
+    expect(await read(r)).toBe("none");
+    r.files[NAME] = () => new Response(PDF);
+    expect(await read(r)).toBe("none");
+  });
+
+  it("a download that failed is made up for the next time the results are read, also from a link an older version kept", async () => {
+    const r = rig();
+    r.files[NAME] = () => new Response(null, { status: 503 });
+    await measured(r, {});
+    expect(await read(r)).toBe("failed");
+    r.files[NAME] = () => new Response(PDF);
+    r.scratch.set(`seca-pdf:${DEVICE}|${at + 1}`, { url: `https://api.example${NAME}`, until: at + 7 * 86_400_000 });
+    await r.s.savePdfs([
+      { device: DEVICE, start_ms: at },
+      { device: DEVICE, start_ms: at + 1 },
+    ]);
+    expect(r.pdfs.size).toBe(2);
+  });
+
+  it("keeps the link when the database can't take the file, and asks for nothing once the link has expired", async () => {
+    const r = rig();
+    r.files[NAME] = () => new Response(PDF);
+    await measured(r, {});
+    await read(r);
+    r.pdfs.clear();
+    r.scratch.set(`seca-pdf:${DEVICE}|${at}`, { url: `https://api.example${NAME}`, until: at + 7 * 86_400_000 });
+    r.db.shut = true;
+    expect(await read(r)).toBe("%PDF-1.7 a made-up report");
+    expect(r.scratch.has(`seca-pdf:${DEVICE}|${at}`)).toBe(true);
+    r.tick(8 * 86_400_000);
+    expect(await read(r)).toBe("none");
   });
 });

@@ -1,6 +1,7 @@
 import { dropCitingAnswers } from "./chat.ts";
 import { rebuildDaily, type Scope } from "./daily.ts";
 import type { Db } from "./engine.ts";
+import { dropReportFile } from "./report-file.ts";
 import { HealthDbError, parseMeta } from "./write.ts";
 
 const SHA = /^[0-9a-f]{64}$/;
@@ -12,8 +13,8 @@ interface EraseResult {
 
 export function erase(db: Db, importId: number, opts: { now?: number; later?: boolean } = {}): EraseResult {
   return db.tx(() => {
-    const imp = db.all<{ source_id: number; blob: string | null; status: string; meta: string | null }>(
-      "SELECT source_id, blob, status, meta FROM import WHERE id = ?",
+    const imp = db.all<{ uid: string; source_id: number; blob: string | null; status: string; meta: string | null }>(
+      "SELECT uid, source_id, blob, status, meta FROM import WHERE id = ?",
       [importId],
     )[0];
     if (!imp) throw new HealthDbError("no_import", String(importId));
@@ -47,6 +48,7 @@ export function erase(db: Db, importId: number, opts: { now?: number; later?: bo
     }
     db.exec("DELETE FROM genotype WHERE import_id = ?", [importId]);
     db.exec("DELETE FROM report_text WHERE rowid = ?", [importId]);
+    dropReportFile(db, imp.uid);
     db.exec("UPDATE import SET status = 'erased', blob = NULL, meta = NULL, id = (SELECT max(id) + 1 FROM import) WHERE id = ?", [
       importId,
     ]);
