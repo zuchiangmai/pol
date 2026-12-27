@@ -439,7 +439,7 @@ export function ArticleRead({
   readonly inChan?: string;
   readonly title?: string;
   readonly linkedLanguage?: string | null;
-  readonly opening?: PublicArticle | undefined;
+  readonly opening?: (PublicArticle & { readonly key: string }) | undefined;
   readonly showEdition?: ((edition: { id: string; key: string }) => void) | undefined;
   readonly onEditionChange?: (edition: { readonly draftId: string; readonly articleLang: string } | undefined) => void;
   readonly names?: Names;
@@ -823,7 +823,7 @@ export function ArticleRead({
           alternatives={edited.editions.size > (edited.editions.has(articleLang) ? 1 : 0)}
           t={t}
         >
-          {opening && opening.lang === articleLang ? <OpeningArticle value={opening} blocks={w.blocks} useFile={useFile} t={t} /> : null}
+          {opening && opening.key === articleKey ? <OpeningArticle value={opening} blocks={w.blocks} useFile={useFile} t={t} /> : null}
         </EditionNotice>
       )}
     </section>

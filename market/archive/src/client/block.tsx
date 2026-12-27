@@ -9,6 +9,7 @@ import { Textarea } from "@pol/ui-kit/textarea";
 import { Unsent } from "@pol/ui-kit/unsent";
 import { Check, Ellipsis, FileText, Layers, Maximize2, Minimize2, Pencil, Play, Sparkles } from "lucide-react";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { readingEditions } from "../article-languages.ts";
 import { type Catalog, catalogEntry } from "../catalog.ts";
 import { isSlidesFileBlock } from "../event-materials.ts";
 import type { Archive, ArcMarkTo, ArcTape, Block, Chan } from "../model.ts";
@@ -373,7 +374,21 @@ function reportMinuteSourcesOf(w: Archive, chanId: string, current: Block): stri
   return out;
 }
 
-function usePublicArticle(slug: string | undefined, language: string | null, b: Block | undefined, face: BlockProps["face"]) {
+function openingEditionKey(b: Block, city: string | undefined, request: string | null, lang: string): string | undefined {
+  const editions = readingEditions(b, city);
+  if (request !== "orig" && editions.has(lang)) return editions.get(lang);
+  // An unlabelled original has an empty storage key even when its public page has a language.
+  if ((!request || request === "orig") && [...editions.values()].includes("")) return "";
+  return undefined;
+}
+
+function usePublicArticle(
+  slug: string | undefined,
+  language: string | null,
+  b: Block | undefined,
+  city: string | undefined,
+  face: BlockProps["face"],
+) {
   const { readPublicArticle: read, online, onReconnect } = face;
   const target = b ? undefined : slug;
   const [result, setResult] = useState<{ language: string | null; value: PublicArticle | "missing" | "failed" }>();
@@ -408,19 +423,20 @@ function usePublicArticle(slug: string | undefined, language: string | null, b: 
   useEffect(() => {
     if (target && value === "failed") return onReconnect?.(retry);
   }, [target, value, onReconnect, retry]);
-  const handoff =
+  const eligible =
     b &&
     (b.kind === "article" || b.kind === "recap") &&
     b.may.see &&
     b.state === "open" &&
     !b.private &&
     !b.archived &&
-    typeof value === "object" &&
-    !b.articles?.has(value.lang);
+    typeof value === "object";
+  const key = eligible ? openingEditionKey(b, city, language, value.lang) : undefined;
+  const handoff = eligible && (key === undefined || !b.articles?.has(key));
   useEffect(() => {
     if (b && result && !handoff) setResult(undefined);
   }, [b, result, handoff]);
-  return { value: b && !handoff ? undefined : value, loading: Boolean(target && read && !value), retry };
+  return { value: b && !handoff ? undefined : value, key, loading: Boolean(target && read && !value), retry };
 }
 
 export function BlockPage({
@@ -448,7 +464,7 @@ export function BlockPage({
   const blockCodes = useMemo(() => blockCodesOf(w), [w]);
   const materials = useEventMaterials(w, face, chanCodes);
   const articleLanguage = face.usePanelInfo(({ search }) => new URLSearchParams(search).get("article"));
-  const opening = usePublicArticle(w.read ? slug : undefined, articleLanguage, b, face);
+  const opening = usePublicArticle(w.read ? slug : undefined, articleLanguage, b, w.here?.id, face);
   const publicArticle = typeof opening.value === "object" ? opening.value : undefined;
   const momentMs = face.usePanelInfo(({ search }) => {
     const at = new URLSearchParams(search).get("t")?.trim();
@@ -486,8 +502,11 @@ export function BlockPage({
     if (reportId) void face.loadReports?.([reportId]).catch(() => undefined);
     if (cacheCid) void face.loadLinkCaches?.([cacheCid]);
   }, [fillId, reportId, cacheCid, face]);
+  // Other editions can arrive several pages before the one already on screen.
+  if (publicArticle && opening.key === undefined) {
+    return <OpeningArticle value={publicArticle} blocks={w.blocks} useFile={useFile} t={t} />;
+  }
   if (!b) {
-    if (publicArticle) return <OpeningArticle value={publicArticle} blocks={w.blocks} useFile={useFile} t={t} />;
     if (opening.value === "failed") {
       return (
         <div className="ar-ms-wait" role="status">
@@ -587,7 +606,7 @@ export function BlockPage({
     ) : b.kind === "recap" || b.kind === "article" ? (
       <ArticleRead
         key={JSON.stringify([w.here?.id, w.me, b.id])}
-        opening={publicArticle}
+        opening={publicArticle && opening.key !== undefined ? { ...publicArticle, key: opening.key } : undefined}
         linkedLanguage={articleLanguage}
         showEdition={showEdition}
         onEditionChange={setEdition}

@@ -420,6 +420,56 @@ test("an open deck loads its own articles on publication even without a recordin
   expect(loadTapes).toHaveBeenLastCalledWith([data.DOC]);
 });
 
+test.each([
+  ["", "en", "en"],
+  ["?article=zh-Hans", "zh-Hans", "zh-Hans"],
+  ["?article=orig", "und", ""],
+  ["", "en", ""],
+])("the published body stays readable while other editions arrive first (%s, %s, %s)", async (search, lang, key) => {
+  const base = screenArchiveOf({});
+  const item = base.blocks.get(data.DOC);
+  if (!item) throw new Error("Missing item");
+  const blocks = new Map(base.blocks);
+  blocks.delete(item.id);
+  const state = cell<Archive>({ ...base, blocks });
+  const { panel } = recordingPanel(item.id, search);
+  const body = (text: string) => ({
+    title: "Field notes",
+    lead: "Lead",
+    sections: [{ title: "Findings", t: 0, slide: 0, paragraphs: [{ text, t: 0 }] }],
+  });
+  const loadEdition = vi.fn(() => new Promise<never>(() => {}));
+  const box = await page(`b/${item.id}`, {}, undefined, [], {
+    useArchive: hookOf(state),
+    usePanelInfo: hookOf(panel),
+    readPublicArticle: async () => ({ lang, article: body("Published text") }),
+    loadEdition,
+  });
+  function check(text: string, label = lang) {
+    expect(box.querySelector("article")?.lang).toBe(label);
+    expect(box.querySelector("article")?.textContent).toContain(text);
+    expect(box.querySelector(".ar-ms-wait")).toBeNull();
+  }
+  check("Published text");
+  const receive = async (languages: string[], ready = false) => {
+    const block = {
+      ...item,
+      kind: "article" as const,
+      articleCredits: new Map(languages.map((code) => [code, { by: item.by, key: code, lang: code, file: code }])),
+      articles: new Map([["de", body("Andere Sprache")], ...(ready ? [[key, body("Local text")] as const] : [])]),
+    };
+    await act(async () => state.set({ ...base, blocks: new Map(base.blocks).set(item.id, block) }));
+  };
+  await receive(["de"]);
+  check("Published text");
+  expect(loadEdition).not.toHaveBeenCalled();
+  await receive(["de", key]);
+  check("Published text");
+  expect(loadEdition).toHaveBeenCalledWith(item.id, key);
+  await receive(["de", key], true);
+  check("Local text", key);
+});
+
 test.each(["recap", "article"] as const)("an open %s fetches only its selected edition even when linked to a recording", async (kind) => {
   const base = screenArchiveOf({});
   const slide = base.blocks.get(data.DOC);
