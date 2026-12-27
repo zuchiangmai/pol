@@ -143,6 +143,64 @@ test.each([false, true])("works preserve attribution, editions, ordering and vis
   expect((await commands.work.run({ id: deck })).ok).toBe(false);
 });
 
+test.each([false, true])("slide illustrations stay inside the recap with Archive mounted = %s", async (shared) => {
+  const { device, commands, works } = open(shared);
+  const figure = "symposium-fig-03";
+  const orphan = "demos-0123456789abcdef0123456789abcdef-img-1";
+  for (const key of [figure, orphan, "gallery-img-1"]) {
+    device.seed(owner, {
+      type: "arc/file",
+      key,
+      to: city,
+      at: now - 30,
+      body: { kind: "image", title: key, file: { cid: key, type: "image/png", size: 80 } },
+    });
+  }
+  device.seed(owner, photo("audience", now - 20));
+  device.seed(owner, {
+    type: "arc/article",
+    key: "symposium:en",
+    to: city,
+    at: now - 10,
+    body: {
+      kind: "recap",
+      work: "symposium",
+      title: "Symposium",
+      event,
+      from: [`${owner}~${figure}`, `${owner}~audience`],
+      slides: { cid: "slides", type: "application/pdf", size: 512 },
+      pages: 8,
+      lang: "en",
+      file: "recap",
+      size: 160,
+    },
+  });
+  await device.settle();
+
+  const page = await unwrapOutcome(commands.works.run({ sort: "latest" }));
+  expect(page.items.map((w) => w.id)).toEqual(["work:symposium", `${owner}~audience`, `${owner}~gallery-img-1`]);
+  for (const key of [figure, orphan]) expect((await commands.work.run({ id: `${owner}~${key}` })).ok).toBe(false);
+  const recap = works()?.find((w) => w.kind === "recap");
+  expect(recap?.slides).toMatchObject({ cid: "slides", pages: 8 });
+  expect(recap?.photos?.map((p) => p.cid).sort()).toEqual(["audience", figure]);
+});
+
+test.each([false, true])("generated figures do not inflate Plaza before the manuscript arrives, Archive mounted = %s", async (shared) => {
+  const { device, commands } = open(shared);
+  const cid = "bafkreiexampleqgm33jecak6i";
+  const file = { cid, type: "image/png", size: 80 };
+  device.seed(owner, photo("recap-session-fig-03", now - 17, { file }));
+  device.seed(owner, photo("article-session-qgm33jecak6i-img-1", now - 18, { file }));
+  device.seed(owner, photo("gallery-img-1", now - 19, { file }));
+  await device.settle();
+
+  const snap = device.model<PlazaModel>("plaza").sources.plaza.getSnapshot();
+  expect(snap.city?.worksTotal).toBe(1);
+  expect(snap.events[0]?.photos.map((p) => p.id)).toEqual([`${owner}~gallery-img-1`]);
+  const results = await unwrapOutcome(commands.works.run({ kind: "photo", q: "session" }));
+  expect(results.items).toHaveLength(0);
+});
+
 test("cursor advances by stable identity across insertions with no event photo cap", async () => {
   const { device, commands } = open(false);
   for (let i = 0; i < 90; i++) device.seed(owner, photo(`photo-${String(i).padStart(2, "0")}`, now - 5));
