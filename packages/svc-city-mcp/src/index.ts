@@ -1923,6 +1923,7 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
 
   ctx.effect(
     () => async () => {
+      await work.persist();
       await demos.close();
     },
     "svc-city-mcp",
