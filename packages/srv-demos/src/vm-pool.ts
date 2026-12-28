@@ -48,7 +48,7 @@ import {
   openPiEnvWebSocketTransport,
   SyncGatewayFileClient,
 } from "./cloud-computers.ts";
-import { type DemosConnection } from "./connection.ts";
+import type { DemosConnection } from "./connection.ts";
 import { confineFiles, pathInside } from "./workspace-files.ts";
 
 type StoreDatabase = DatabaseSync | DemosConnection;

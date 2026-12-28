@@ -60,7 +60,6 @@ import {
   cardPredicate,
   createRequestConflictError,
   type DemosDispatchRecord,
-  type DemosRunRecord,
   type DemosThreadMessage,
   type DemosThreadState,
   type DemosThreadSummary,
@@ -1804,16 +1803,17 @@ export class DemosHarness {
 
   async #drainTargetLocked(threadId: string, ownerId: string, botId: string): Promise<{ submitted: number; conversationId?: number }> {
     if (this.#closed || !this.#db.isOpen) return { submitted: 0 };
-    let queued = this.collab.listQueuedDispatches({ threadId, ownerId, botId });
-    if (queued.length === 0) {
-      const ctx = this.collab.getContext(threadId, ownerId, botId);
-      return { submitted: 0, ...(ctx ? { conversationId: ctx.conversationId } : {}) };
-    }
-
+    const readTarget = () =>
+      withDemosAccess(this.piStorage, () => ({
+        queued: this.collab.listQueuedDispatches({ threadId, ownerId, botId }),
+        activeRun: this.collab.getActiveRunForTarget(threadId, ownerId, botId),
+        existingCtx: this.collab.getContext(threadId, ownerId, botId),
+      }));
+    const initial = await readTarget();
     let submitted = 0;
-    let lastConvId = this.collab.getContext(threadId, ownerId, botId)?.conversationId;
+    let lastConvId = initial.existingCtx?.conversationId;
 
-    for (const d of queued) {
+    for (const d of initial.queued) {
       if (d.triggerKind !== "approval_declined") continue;
       if (this.#closed) return { submitted, ...(lastConvId !== undefined ? { conversationId: lastConvId } : {}) };
       const { conversationId, conv } = await this.ensureBotContext({
@@ -1837,11 +1837,12 @@ export class DemosHarness {
       submitted += 1;
     }
 
-    queued = this.collab.listQueuedDispatches({ threadId, ownerId, botId }).filter((d) => d.triggerKind !== "approval_declined");
-    if (queued.length === 0) return { submitted, ...(lastConvId !== undefined ? { conversationId: lastConvId } : {}) };
+    const pending = submitted ? await readTarget() : initial;
+    let queued = pending.queued.filter((d) => d.triggerKind !== "approval_declined");
+    if (this.#closed || !queued.length) return { submitted, ...(lastConvId !== undefined ? { conversationId: lastConvId } : {}) };
 
-    let activeRun: DemosRunRecord | undefined = this.collab.getActiveRunForTarget(threadId, ownerId, botId);
-    const existingCtx = this.collab.getContext(threadId, ownerId, botId);
+    const { existingCtx } = pending;
+    let { activeRun } = pending;
     const live = existingCtx
       ? await this.harness.snapshot(LiveDoc, existingCtx.conversationId as ConversationId, BACKGROUND_CONTEXT)
       : undefined;
@@ -1863,9 +1864,9 @@ export class DemosHarness {
         lastConvId = matchedRun.conversationId;
       }
     } else if (!activeRun && live?.run !== undefined && existingCtx) {
-      const bot = this.collab.getBot(ownerId, botId);
-      activeRun = await this.collab.runSerializedWrite(() =>
-        this.collab.createRun({
+      activeRun = await this.collab.runSerializedWrite(() => {
+        const bot = this.collab.getBot(ownerId, botId);
+        return this.collab.createRun({
           conversationId: existingCtx.conversationId,
           threadId,
           ownerId,
@@ -1874,8 +1875,8 @@ export class DemosHarness {
           payerId: bot?.botOnly ? ownerId : existingCtx.askerId,
           triggerKind: "user",
           now: this.#now(),
-        }),
-      );
+        });
+      });
       lastConvId = existingCtx.conversationId;
     }
 
@@ -2140,7 +2141,7 @@ export class DemosHarness {
   async waitForThreadIdle(threadId: string): Promise<DemosThreadState> {
     for (let pass = 0; pass < 64; pass++) {
       if (this.#closed) break;
-      const contexts = this.collab.listContextsForThread(threadId);
+      const contexts = await withDemosAccess(this.piStorage, () => this.collab.listContextsForThread(threadId));
       for (const c of contexts) {
         const conv = await this.harness.conversation(c.conversationId as ConversationId, BACKGROUND_CONTEXT);
         await conv?.waitForIdle(BACKGROUND_CONTEXT);
@@ -2149,12 +2150,15 @@ export class DemosHarness {
       if (this.#pendingRunEnds.size > 0) {
         await Promise.allSettled([...this.#pendingRunEnds]);
       }
-      const pendingQ = this.artifactsAndQuestions.listPendingQuestions(threadId);
-      if (pendingQ.length > 0) break;
-      const queued = this.collab.listQueuedDispatches({ threadId });
-      if (queued.length === 0) {
+      const pending = await withDemosAccess(this.piStorage, () => {
+        if (this.artifactsAndQuestions.listPendingQuestions(threadId).length > 0) return;
+        const queued = this.collab.listQueuedDispatches({ threadId });
+        return { queued, contexts: queued.length ? [] : this.collab.listContextsForThread(threadId) };
+      });
+      if (!pending) break;
+      if (pending.queued.length === 0) {
         let anyStillRunning = false;
-        for (const c of this.collab.listContextsForThread(threadId)) {
+        for (const c of pending.contexts) {
           const live = await this.harness.snapshot(LiveDoc, c.conversationId as ConversationId, BACKGROUND_CONTEXT);
           if (live?.run !== undefined) {
             anyStillRunning = true;
@@ -2165,7 +2169,7 @@ export class DemosHarness {
         continue;
       }
       const targets = new Map<string, { ownerId: string; botId: string }>();
-      for (const d of queued) targets.set(JSON.stringify([d.ownerId, d.botId]), { ownerId: d.ownerId, botId: d.botId });
+      for (const d of pending.queued) targets.set(JSON.stringify([d.ownerId, d.botId]), { ownerId: d.ownerId, botId: d.botId });
       for (const t of targets.values()) {
         await this.#drainTarget(threadId, t.ownerId, t.botId);
       }

@@ -446,7 +446,6 @@ const markNew = `INSERT INTO demos_card_pending
 const markOld = `INSERT INTO demos_card_pending VALUES (OLD.thread_id, OLD.seq, -1) ON CONFLICT DO NOTHING;`;
 const advanceCards = "UPDATE demos_card_state SET revision = revision + 1 WHERE id = 1;";
 
-// REPLACE can delete a different row without invoking its DELETE trigger.
 function markDisplaced(event: "INSERT" | "UPDATE") {
   const conflicts = [
     "rowid = NEW.rowid",
@@ -546,7 +545,6 @@ class CardLocations {
     }
     const state = this.#state.get();
     if (!state || typeof state.revision !== "number") return;
-    // Pin the schema after all stores have initialized, before publishing the first position.
     if (state.cookie === null) {
       if (!initialize) {
         if (this.#db.prepare("SELECT 1 FROM main.demos_card_locations LIMIT 1").get()) return;
@@ -579,7 +577,6 @@ class CardLocations {
       if (last?.seq !== seq) return;
     }
     this.#start.run();
-    // A pre-existing mark has an older revision. Never clear it on a later state change.
     const clear = this.#db.prepare("DELETE FROM main.demos_card_pending WHERE thread_id = ? AND seq = ? AND revision = ?");
     requireAppendClose(clear);
     let cleared;
@@ -1418,7 +1415,6 @@ export class CollabStore {
           if (idx !== -1) return { seq, json, blocks, idx };
         }
       }
-      // A failed point read proves nothing about the rows between this message and the tail.
       this.#progress = undefined;
       search.prefix.oldest = undefined;
       search.prefix.exhausted = false;

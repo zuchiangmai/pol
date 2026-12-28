@@ -10,7 +10,7 @@ import { gzipSync } from "node:zlib";
 import { FileError } from "@earendil-works/pi-durable/env";
 import { packagedDaemon, type Transport, type TransportEvents } from "@earendil-works/pi-env";
 import { ExeAPIError, type ExedevClient, exedev, quote as shellQuote, type VM } from "@exedev/sdk";
-import { type DemosConnection } from "./connection.ts";
+import type { DemosConnection } from "./connection.ts";
 
 type StoreDatabase = DatabaseSync | DemosConnection;
 

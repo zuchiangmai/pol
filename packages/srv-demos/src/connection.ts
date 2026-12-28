@@ -1,7 +1,8 @@
 import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, EntryId, Storage } from "@earendil-works/pi-durable";
-import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
+import { type SqliteExecutor, SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import { NodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 import * as sqliteVec from "sqlite-vec";
 import { TransactionNotifications } from "./transaction-notifications.ts";
@@ -12,10 +13,9 @@ type AuthorizingDatabase = DatabaseSync & { setAuthorizer(callback: Authorizatio
 export type SqliteWriteGate = <T>(work: () => T) => Promise<T>;
 type Level = { name: string; start: number };
 const owners = new WeakMap<DemosConnection, SqliteWriteGate>();
-
 const accessByStorage = new WeakMap<Storage, SqliteWriteGate>();
+const connectionSettings = "PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;";
 
-// Run one synchronous access between transactions. Never hold the queue across a harness snapshot.
 export function withDemosAccess<T>(storage: Storage, work: () => T): Promise<T> {
   const access = accessByStorage.get(storage);
   if (!access) throw new Error("Unknown Demos storage");
@@ -66,9 +66,16 @@ export class DemosStatement {
   }
 }
 
-// Only package-internal factories create sessions. Neither this object nor its SQL surface is a package export.
+class StorageDatabase extends NodeSqliteDatabase {
+  override async transaction<T>(callback: (transaction: SqliteExecutor) => Promise<T>): Promise<T> {
+    await nextTurn();
+    return super.transaction(callback);
+  }
+}
+
 export class DemosConnection {
   readonly #native: DatabaseSync;
+  readonly #readOnly: boolean;
   readonly #levels: Level[] = [];
   readonly #notifications = new TransactionNotifications();
   #busy = false;
@@ -78,14 +85,14 @@ export class DemosConnection {
   #schemaGeneration = {};
   #admitted = false;
   #queue: Promise<void> = Promise.resolve();
-  #storage: Storage | undefined;
+  #driver: DatabaseSync | undefined;
   #close: Promise<void> | undefined;
 
   constructor(path: string, options?: { readOnly: boolean }) {
     if (typeof path !== "string") throw new Error("Expected Demos database path");
-    this.#native = new DatabaseSync(path, { readOnly: options?.readOnly ?? false });
+    this.#readOnly = options?.readOnly ?? false;
+    this.#native = new DatabaseSync(path, { readOnly: this.#readOnly });
     try {
-      // SQLITE_TRANSACTION and SQLITE_SAVEPOINT are permitted only on the private control path.
       (this.#native as AuthorizingDatabase).setAuthorizer((action) => (this.#busy && (action === 22 || action === 32) ? 1 : 0));
       owners.set(this, this.writeGate);
     } catch (error) {
@@ -122,7 +129,7 @@ export class DemosConnection {
   }
 
   requireAccess(inTransaction = false) {
-    if (!this.isOpen || this.#busy || (this.#closing && !this.#admitted && !this.#levels.length))
+    if (!this.isOpen || this.#busy || this.#driver?.isTransaction || (this.#closing && !this.#admitted && !this.#levels.length))
       throw new Error("Inactive or busy Demos connection");
     if (this.isTransaction !== (this.#levels.length !== 0) || (inTransaction && !this.isTransaction)) {
       throw new Error("Uncontrolled Demos transaction");
@@ -144,7 +151,7 @@ export class DemosConnection {
       return work();
     } finally {
       this.#busy = false;
-      if (this.isTransaction !== this.#levels.length > 0) this.#quarantine();
+      if (this.isTransaction !== !!this.#levels.length) this.#quarantine();
     }
   }
 
@@ -209,7 +216,6 @@ export class DemosConnection {
       this.#quarantine();
     }
     if (!this.isTransaction) this.#quarantine();
-    // ROLLBACK TO keeps the nearest matching savepoint and removes all its children.
     this.#levels.length = index + 1;
     this.#schemaGeneration = {};
     this.#notifications.discard(level.start);
@@ -272,7 +278,9 @@ export class DemosConnection {
   }
 
   #enqueue<T>(work: () => Promise<T> | T): Promise<T> {
-    if (this.#busy || this.#closing || !this.isOpen) return Promise.reject(new Error("Demos connection busy or closing"));
+    if (this.#busy || this.#closing || !this.isOpen || this.#levels.length || this.#driver?.isTransaction) {
+      return Promise.reject(new Error("Demos connection busy or closing"));
+    }
     const result = this.#queue.then(() => {
       this.#admitted = true;
       try {
@@ -292,22 +300,32 @@ export class DemosConnection {
 
   readonly writeGate: SqliteWriteGate = (work) => this.#enqueue(() => this.transaction(work));
 
-  // The driver owns its transaction until the operation settles. It never grants a Demos savepoint.
   #storageOperation<T>(work: () => Promise<T>): Promise<T> {
     return this.#enqueue(async () => {
       try {
         return await work();
       } finally {
-        if (!this.#native.isOpen || this.isTransaction) this.#quarantine();
+        if (!this.#driver?.isOpen || this.#driver.isTransaction) this.#quarantine();
       }
     });
   }
 
   async openStorage(): Promise<Storage> {
     this.requireAccess();
-    if (this.#storage) throw new Error("Demos storage already open");
-    const store = await SqliteStorage.open(new NodeSqliteDatabase(this.#native), { prefix: "pi_" });
-    this.#storage = store;
+    if (this.#driver) throw new Error("Demos storage already open");
+    if (this.isTransaction) throw new Error("Unexpected enclosing transaction");
+    let store: SqliteStorage;
+    try {
+      const driver = new DatabaseSync(this.#native.location() ?? ":memory:", { readOnly: this.#readOnly });
+      this.#driver = driver;
+      if (!this.#readOnly) driver.exec(connectionSettings);
+      const database = new StorageDatabase(driver, this.#readOnly ? "read-only" : "read-write");
+      store = await SqliteStorage.open(database, { prefix: "pi_" });
+    } catch (error) {
+      if (this.#driver?.isOpen) this.#driver.close();
+      this.#native.close();
+      throw error;
+    }
     const access = <T>(work: () => Promise<T>) => this.#storageOperation(work);
     const api: Storage = {
       commit: (...args) => access(() => store.commit(...args)),
@@ -329,7 +347,13 @@ export class DemosConnection {
       close: (context) => {
         if (this.#busy || this.#levels.length) return Promise.reject(new Error("Demos connection in use"));
         this.#closing = true;
-        return (this.#close ??= this.#queue.then(() => store.close(context)));
+        return (this.#close ??= this.#queue.then(async () => {
+          try {
+            await store.close(context);
+          } finally {
+            this.#native.close();
+          }
+        }));
       },
     };
     accessByStorage.set(api, (work) => this.#enqueue(() => sync(work())));
@@ -338,7 +362,7 @@ export class DemosConnection {
 
   close() {
     if (!this.#native.isOpen) return;
-    if (this.#storage || this.#busy || this.isTransaction) throw new Error("Demos connection has outstanding operations");
+    if (this.#driver || this.#busy || this.isTransaction) throw new Error("Demos connection has outstanding operations");
     this.#closing = true;
     this.#native.close();
   }
@@ -347,7 +371,7 @@ export class DemosConnection {
 export function openDatabase(path: string) {
   const db = new DemosConnection(path);
   try {
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
+    db.exec(`PRAGMA journal_mode = WAL; ${connectionSettings}`);
     return db;
   } catch (error) {
     db.close();
