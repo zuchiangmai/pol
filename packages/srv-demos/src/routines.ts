@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { loadSkillCatalog, manifest, parseSkill, type SkillManifestEntry } from "agents/skills";
 import { Cron } from "croner";
 import { buildSkillMd, parseSkillMd } from "rakazo-context/agent-skill";
 import type { DemosThreadState, DemosTriggerKind, SqliteWriteGate } from "./collab.ts";
+import { assertOwned, type DemosConnection } from "./connection.ts";
 import { formatSenderHeader } from "./senders.ts";
 import { wrapUntrustedDataFence } from "./tool-gate.ts";
 
@@ -78,7 +78,7 @@ export interface RoutineTurnSubmission {
 }
 
 export class RoutineAndSkillManager {
-  readonly #db: DatabaseSync;
+  readonly #db: DemosConnection;
   readonly #builtins = new Map<string, { name: string; summary: string; body: string; markdown: string; steps: string[] }>();
   readonly #crons = new Map<string, Cron>();
   readonly #onCustomSkillSaved: ((ownerId: string, botId: string, slug: string, markdown: string) => void) | undefined;
@@ -91,7 +91,7 @@ export class RoutineAndSkillManager {
   readonly #now: () => number;
 
   constructor(opts: {
-    db: DatabaseSync;
+    db: DemosConnection;
     skillsDir?: string;
     onCustomSkillSaved?: (ownerId: string, botId: string, slug: string, markdown: string) => void;
     submitRoutineTurn: (req: RoutineTurnSubmission) => Promise<{ threadId: string; state: DemosThreadState }>;
@@ -100,6 +100,7 @@ export class RoutineAndSkillManager {
     writeGate?: SqliteWriteGate;
     now?: () => number;
   }) {
+    assertOwned(opts.db, opts.writeGate);
     this.#db = opts.db;
     this.#onCustomSkillSaved = opts.onCustomSkillSaved;
     this.#submitRoutineTurn = opts.submitRoutineTurn;
@@ -399,13 +400,13 @@ export class RoutineAndSkillManager {
     if (this.#prepareWebhookTurn) {
       const prepareTurn = this.#prepareWebhookTurn;
       const runTx = () => {
-        this.#db.exec("SAVEPOINT demos_ingest_webhook");
+        this.#db.begin("demos_ingest_webhook");
         try {
           const existing = this.#db.prepare("SELECT event_id FROM demos_webhook_events WHERE event_id = ?").get(cleanId) as
             | { event_id: string }
             | undefined;
           if (existing) {
-            this.#db.exec("RELEASE SAVEPOINT demos_ingest_webhook");
+            this.#db.release("demos_ingest_webhook");
             return { accepted: false, matchedCount: 0, targets: [] as { threadId: string; ownerId: string; botId: string }[] };
           }
           const now = this.#now();
@@ -447,10 +448,10 @@ export class RoutineAndSkillManager {
               .run(now, prepared.threadId, r.id);
             targets.push({ threadId: prepared.threadId, ownerId: r.ownerId, botId: r.botId });
           }
-          this.#db.exec("RELEASE SAVEPOINT demos_ingest_webhook");
+          this.#db.release("demos_ingest_webhook");
           return { accepted: true, matchedCount, targets };
         } catch (err) {
-          this.#db.exec("ROLLBACK TO SAVEPOINT demos_ingest_webhook; RELEASE SAVEPOINT demos_ingest_webhook");
+          this.#db.cancel("demos_ingest_webhook");
           throw err;
         }
       };

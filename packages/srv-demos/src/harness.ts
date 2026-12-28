@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   type AssistantMessage,
@@ -35,8 +34,6 @@ import {
   UserEntry,
 } from "@earendil-works/pi-durable";
 import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
-import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
-import { NodeSqliteDatabase } from "@earendil-works/pi-durable/storage/sqlite/node";
 import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { SshTarget } from "@earendil-works/pi-env";
 import { callFailed, resultStatus } from "pi-roam-parts";
@@ -60,6 +57,7 @@ import {
   botKey,
   CollabStore,
   type ConversationScope,
+  cardPredicate,
   createRequestConflictError,
   type DemosDispatchRecord,
   type DemosRunRecord,
@@ -70,6 +68,7 @@ import {
   type MessageBlock,
   type SqliteWriteGate,
 } from "./collab.ts";
+import { assertOwned, type DemosConnection, openDatabase, withDemosAccess } from "./connection.ts";
 import { buildCompactionSettings, sumUsageTokens } from "./context-policy.ts";
 import { BotHistoryIndex } from "./history.ts";
 import type { HttpFetchNet } from "./http-fetch.ts";
@@ -333,7 +332,7 @@ interface BotContextRequest {
 
 export class DemosHarness {
   readonly dataDir: string;
-  readonly db: DatabaseSync;
+  readonly #db: DemosConnection;
   readonly piStorage: PiStorage;
   readonly harness: Harness;
   readonly registry: Registry;
@@ -358,7 +357,7 @@ export class DemosHarness {
 
   private constructor(opts: {
     dataDir: string;
-    db: DatabaseSync;
+    db: DemosConnection;
     piStorage: PiStorage;
     harness: Harness;
     registry: Registry;
@@ -375,7 +374,8 @@ export class DemosHarness {
     defaultModel?: ModelRef;
   }) {
     this.dataDir = opts.dataDir;
-    this.db = opts.db;
+    assertOwned(opts.db);
+    this.#db = opts.db;
     this.piStorage = opts.piStorage;
     this.harness = opts.harness;
     this.registry = opts.registry;
@@ -395,13 +395,19 @@ export class DemosHarness {
   static async open(opts: DemosHarnessOptions): Promise<DemosHarness> {
     mkdirSync(opts.dataDir, { recursive: true });
     const sqlitePath = join(opts.dataDir, "demos.sqlite");
-    const db = new DatabaseSync(sqlitePath);
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
-    const nodeDb = new NodeSqliteDatabase(db);
-    const piStorage = await SqliteStorage.open(nodeDb, { prefix: "pi_" });
-    const now = opts.now ?? Date.now;
-    const writeGate: SqliteWriteGate = (work) => nodeDb.transaction(async () => work());
+    const db = openDatabase(sqlitePath);
+    const piStorage = await db.openStorage();
+    try {
+      return await DemosHarness.#initialize(opts, db, piStorage);
+    } catch (error) {
+      await piStorage.close(BACKGROUND_CONTEXT);
+      throw error;
+    }
+  }
 
+  static async #initialize(opts: DemosHarnessOptions, db: DemosConnection, piStorage: PiStorage): Promise<DemosHarness> {
+    const now = opts.now ?? Date.now;
+    const writeGate: SqliteWriteGate = db.writeGate;
     const skillsRoot = opts.skillsDir ?? resolvePortableSkillsDir();
     const collab = new CollabStore(db, opts.actsFor, writeGate);
     const memory = new SqliteMarkdownMemoryStore(db);
@@ -432,7 +438,7 @@ export class DemosHarness {
 
     const updateThreadBlock = (threadId: string, predicate: (b: MessageBlock) => boolean, updater: (b: MessageBlock) => MessageBlock) => {
       if (!threadId) return;
-      collab.updateMessageBlock(threadId, predicate, updater);
+      collab.updateMessageBlock(threadId, cardPredicate(predicate), updater);
     };
 
     let instanceRef!: DemosHarness;
@@ -585,13 +591,13 @@ export class DemosHarness {
           hook(GenerationTask, {
             async onRunEnd(end, api, ctx) {
               const runEndWork = (async () => {
-                if (instanceRef.#closed || !instanceRef.db.isOpen) return;
+                if (instanceRef.#closed || !instanceRef.#db.isOpen) return;
                 const convNum = Number(api.conversationId);
                 const scope = resolveScope(convNum);
                 if (scope.isSubagent) return;
 
                 const settleOneRun = async () => {
-                  if (instanceRef.#closed || !instanceRef.db.isOpen) return;
+                  if (instanceRef.#closed || !instanceRef.#db.isOpen) return;
                   const endFirst = end.first !== undefined ? Number(end.first) : undefined;
                   const endLast = end.last !== undefined ? Number(end.last) : undefined;
                   const matchedRun = collab.findRunForEnd(convNum, Number(end.taskId), endFirst, endLast);
@@ -719,7 +725,7 @@ export class DemosHarness {
                       api.snapshot(LiveDoc, api.conversationId, ctx),
                     ]);
                     let shouldDrain = false;
-                    if (!instanceRef.#closed && instanceRef.db.isOpen) {
+                    if (!instanceRef.#closed && instanceRef.#db.isOpen) {
                       await collab.runSerializedWrite(() => {
                         const settledAt = now();
                         if (blocks.length > 0) {
@@ -863,6 +869,22 @@ export class DemosHarness {
     return instanceRef;
   }
 
+  pendingServiceCalls() {
+    return this.#db
+      .prepare("SELECT work_id, payload_json FROM demos_device_works WHERE status = 'pending' AND action = 'service_call'")
+      .all() as { work_id: string; payload_json: string }[];
+  }
+
+  declinePendingServiceCall(workId: string, payloadJson: string, now: number) {
+    return (
+      this.#db
+        .prepare(
+          "UPDATE demos_device_works SET status = 'declined', reported = 1, updated_at = ? WHERE work_id = ? AND status = 'pending' AND action = 'service_call' AND payload_json = ?",
+        )
+        .run(now, workId, payloadJson).changes === 1
+    );
+  }
+
   registeredToolNames(): string[] {
     return this.registry
       .snapshot()
@@ -877,7 +899,7 @@ export class DemosHarness {
 
   /** Expires pending approvals and questions past the 7-day TTL and unblocks any sleeping question runs. */
   async expireStaleWork(threadId?: string): Promise<{ expiredDeviceWorks: number; expiredQuestions: number }> {
-    if (this.#closed || !this.db.isOpen) return { expiredDeviceWorks: 0, expiredQuestions: 0 };
+    if (this.#closed || !this.#db.isOpen) return { expiredDeviceWorks: 0, expiredQuestions: 0 };
     const { expiredWorks, expiredQuestions, allExpiredQuestions } = await this.collab.runSerializedWrite(() => {
       const current = this.#now();
       const works = this.toolGate.expireStaleDeviceWork({ ...(threadId ? { threadId } : {}), now: current });
@@ -891,7 +913,7 @@ export class DemosHarness {
 
     const abortedConvs = new Set<number>();
     for (const q of candidates.values()) {
-      if (this.#closed || !this.db.isOpen) break;
+      if (this.#closed || !this.#db.isOpen) break;
       if (abortedConvs.has(q.conversationId)) continue;
       const task = await this.harness.getTask(Number(q.taskId) as TaskId, BACKGROUND_CONTEXT).catch(() => undefined);
       const taskAlive = task !== undefined && task.state.status !== "terminal" && task.state.status !== "completing";
@@ -907,7 +929,7 @@ export class DemosHarness {
       } finally {
         this.#expiringQuestionConvs.delete(q.conversationId);
       }
-      if (!this.#closed && this.db.isOpen) {
+      if (!this.#closed && this.#db.isOpen) {
         const liveAfter = await this.harness
           .snapshot(LiveDoc, q.conversationId as ConversationId, BACKGROUND_CONTEXT)
           .catch(() => undefined);
@@ -929,7 +951,7 @@ export class DemosHarness {
 
   /** Reconciles only persisted queued dispatches after startup or recovery, never scanning message history. */
   async reconcileDispatches(): Promise<number> {
-    if (this.#closed || !this.db.isOpen) return 0;
+    if (this.#closed || !this.#db.isOpen) return 0;
     const activeRuns = this.collab.listActiveRuns();
     for (const run of activeRuns) {
       if (this.#closed) return 0;
@@ -1494,7 +1516,7 @@ export class DemosHarness {
     }
 
     const state = await this.computeThreadState(persisted.thread.threadId);
-    if (!this.#closed && this.db.isOpen) {
+    if (!this.#closed && this.#db.isOpen) {
       await this.collab.runSerializedWrite(() => {
         this.collab.updateThreadMeta(persisted.thread.threadId, { state });
       });
@@ -1781,7 +1803,7 @@ export class DemosHarness {
   }
 
   async #drainTargetLocked(threadId: string, ownerId: string, botId: string): Promise<{ submitted: number; conversationId?: number }> {
-    if (this.#closed || !this.db.isOpen) return { submitted: 0 };
+    if (this.#closed || !this.#db.isOpen) return { submitted: 0 };
     let queued = this.collab.listQueuedDispatches({ threadId, ownerId, botId });
     if (queued.length === 0) {
       const ctx = this.collab.getContext(threadId, ownerId, botId);
@@ -2150,7 +2172,7 @@ export class DemosHarness {
     }
     const state = await this.computeThreadState(threadId);
     const tokens = await this.threadTokens(threadId);
-    if (!this.#closed && this.db.isOpen) {
+    if (!this.#closed && this.#db.isOpen) {
       await this.collab.runSerializedWrite(() => {
         this.collab.updateThreadMeta(threadId, { state, tokens });
       });
@@ -2159,14 +2181,21 @@ export class DemosHarness {
   }
 
   async computeThreadState(threadId: string): Promise<DemosThreadState> {
-    if (this.artifactsAndQuestions.hasStalePendingQuestions(threadId) || this.toolGate.hasStalePendingDeviceWork(threadId)) {
+    const stale = await withDemosAccess(
+      this.piStorage,
+      () => this.artifactsAndQuestions.hasStalePendingQuestions(threadId) || this.toolGate.hasStalePendingDeviceWork(threadId),
+    );
+    if (stale) {
       await this.expireStaleWork(threadId);
     }
-    const pendingQuestions = this.artifactsAndQuestions.listPendingQuestions(threadId);
-    if (pendingQuestions.length > 0) return "waiting_input";
-    if (this.collab.hasQueuedDispatches(threadId)) return "running";
+    const pending = await withDemosAccess<DemosThreadState | undefined>(this.piStorage, () => {
+      if (this.artifactsAndQuestions.listPendingQuestions(threadId).length > 0) return "waiting_input";
+      if (this.collab.hasQueuedDispatches(threadId)) return "running";
+      return undefined;
+    });
+    if (pending) return pending;
     const readLiveFlags = async () => {
-      const contexts = this.collab.listContextsForThread(threadId);
+      const contexts = await withDemosAccess(this.piStorage, () => this.collab.listContextsForThread(threadId));
       let anyRunning = false;
       let anyFailed = false;
       for (const c of contexts) {
@@ -2177,19 +2206,19 @@ export class DemosHarness {
       return { anyRunning, anyFailed };
     };
     let flags = await readLiveFlags();
-    if (flags.anyRunning && this.artifactsAndQuestions.hasExpiredQuestions(threadId)) {
+    if (flags.anyRunning && (await withDemosAccess(this.piStorage, () => this.artifactsAndQuestions.hasExpiredQuestions(threadId)))) {
       await this.expireStaleWork(threadId);
       flags = await readLiveFlags();
     }
     if (flags.anyRunning) return "running";
     if (flags.anyFailed) return "failed";
-    const cur = this.collab.getThread(threadId);
+    const cur = await withDemosAccess(this.piStorage, () => this.collab.getThread(threadId));
     if (cur?.state === "stopped") return "stopped";
     return "idle";
   }
 
   async threadTokens(threadId: string): Promise<number> {
-    const contexts = this.collab.listContextsForThread(threadId);
+    const contexts = await withDemosAccess(this.piStorage, () => this.collab.listContextsForThread(threadId));
     let total = 0;
     for (const c of contexts) {
       const usage = await this.harness.snapshot(UsageDoc, c.conversationId as ConversationId, BACKGROUND_CONTEXT);
@@ -2444,8 +2473,8 @@ export class DemosHarness {
     await this.piStorage.close(BACKGROUND_CONTEXT);
     await this.toolGate.close();
     await this.vmPool.close();
-    if (this.db.isOpen) {
-      this.db.close();
+    if (this.#db.isOpen) {
+      this.#db.close();
     }
   }
 }

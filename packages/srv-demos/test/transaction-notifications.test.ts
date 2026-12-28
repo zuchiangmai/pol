@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { TaskId } from "@earendil-works/pi-durable";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { DemosConnection } from "../src/connection.ts";
 import {
   CollabStore,
   createDemosSseStream,
@@ -13,6 +14,7 @@ import {
   QUESTION_TTL_MS,
   ToolGate,
 } from "../src/index.ts";
+import { dbFor, ownedFor } from "./connection-fixture.ts";
 import { closeServer, fakeConnector, makeDataDir, obey, openServer, until } from "./support.ts";
 
 const ownerId = "alice";
@@ -127,7 +129,8 @@ describe.each(["approval", "question"] as const)("%s rollback", (kind) => {
     }
     const server = startup ? await f.open() : f.server;
     const { engine } = server;
-    const { collab, db, toolGate, artifactsAndQuestions } = engine;
+    const db = dbFor(engine);
+    const { collab, toolGate, artifactsAndQuestions } = engine;
     const observer = listen(server, threadId, f.dataDir);
     const signal = vi.spyOn(engine.harness, "signal");
     const visiblePending = () =>
@@ -163,8 +166,14 @@ describe.each(["approval", "question"] as const)("%s rollback", (kind) => {
     const before = state();
     if (!startup) f.advance();
     let inside: ReturnType<typeof state> | undefined;
-    const injection = failInsert(db, () => {
-      inside = state();
+    const injection = failInsert(db);
+    const owned = ownedFor(engine);
+    const prepare = owned.prepare.bind(owned);
+    let matches = 0;
+    const observation = vi.spyOn(owned, "prepare").mockImplementation((sql) => {
+      const isUpdate = sql.includes("INSERT OR REPLACE INTO demos_thread_events") && sql.includes("'message.updated'");
+      if (isUpdate && ++matches === 2 && injection.count() === 1) inside = state();
+      return prepare(sql);
     });
     const expire = () =>
       approval ? toolGate.expireStaleDeviceWork({ threadId }) : artifactsAndQuestions.expireStaleQuestions({ threadId });
@@ -192,6 +201,7 @@ describe.each(["approval", "question"] as const)("%s rollback", (kind) => {
         await expect(action()).rejects.toBe(injection.fault);
       }
     } finally {
+      observation.mockRestore();
       injection.restore();
     }
     expect(injection.count()).toBe(2);
@@ -255,7 +265,8 @@ describe("savepoint boundaries", () => {
     async (kind) => {
       const f = await fixture(kind);
       const { server, threadId } = f;
-      const { db, collab, toolGate, artifactsAndQuestions } = server.engine;
+      const db = dbFor(server.engine);
+      const { collab, toolGate, artifactsAndQuestions } = server.engine;
       const monitor = listen(server, threadId, f.dataDir);
       const cursor = collab.latestEventSeq(threadId);
       f.advance();
@@ -282,7 +293,8 @@ describe("savepoint boundaries", () => {
   it("rolls back both kinds together and retries only the failed sibling inside the next write", async () => {
     const f = await fixture("both");
     const { server, threadId } = f;
-    const { collab, db, toolGate, artifactsAndQuestions: questions } = server.engine;
+    const db = dbFor(server.engine);
+    const { collab, toolGate, artifactsAndQuestions: questions } = server.engine;
     const cursor = collab.latestEventSeq(threadId);
     const monitor = listen(server, threadId, f.dataDir);
     f.advance();
@@ -329,9 +341,10 @@ describe("savepoint boundaries", () => {
   it("follows the ToolGate savepoint with no shared write gate", async () => {
     const f = await fixture("approval");
     const { server, threadId } = f;
-    const { db, collab, vault } = server.engine;
+    const db = dbFor(server.engine);
+    const { collab, vault } = server.engine;
     const gate = new ToolGate({
-      db,
+      db: ownedFor(server.engine),
       vault,
       now: () => 1_700_000_000_000 + DEVICE_WORK_TTL_MS + 1,
       appendThreadBlock: () => {
@@ -357,7 +370,7 @@ describe("savepoint boundaries", () => {
   });
 
   it("preserves both intermediate snapshots, isolates nested failures and drains reentrant writes last", async () => {
-    const db = new DatabaseSync(":memory:");
+    const db = new DemosConnection(":memory:");
     try {
       const store = new CollabStore(db);
       const { threadId } = store.createThread({ ownerId, botId: "demos" });
@@ -414,7 +427,8 @@ describe("write queue commit", () => {
   it.each(["collab", "gate"] as const)("discards %s callbacks on COMMIT failure even after successful RELEASE", async (source) => {
     const f = await fixture("approval");
     const { server, threadId } = f;
-    const { collab, db, toolGate } = server.engine;
+    const db = dbFor(server.engine);
+    const { collab, toolGate } = server.engine;
     const other = server.threads.create({ ownerId }).threadId;
     const here = listen(server, threadId, f.dataDir);
     const there = listen(server, other, f.dataDir);
@@ -468,7 +482,8 @@ describe("write queue commit", () => {
     const f = await fixture("approval");
     const other = await fixture("approval");
     const { server, threadId } = f;
-    const { collab, db } = server.engine;
+    const db = dbFor(server.engine);
+    const { collab } = server.engine;
     const cursor = collab.latestEventSeq(threadId);
     const a = listen(server, threadId, f.dataDir);
     const b = listen(other.server, other.threadId, other.dataDir);
@@ -514,7 +529,8 @@ it.each([false, true])(
   async (replace) => {
     const f = await fixture("approval");
     const { server, threadId } = f;
-    const { db, collab } = server.engine;
+    const db = dbFor(server.engine);
+    const { collab } = server.engine;
     const cursor = collab.latestEventSeq(threadId);
     const work = server.devices.pending({ ownerId, threadId })[0];
     if (!work) throw new Error("Expected pending work");
@@ -623,7 +639,8 @@ it("does not repeat a settled decision or the execution on retry or reopen", asy
 it("records the write queue wait and both notification channels relative to COMMIT", async () => {
   const f = await fixture("approval");
   const { server, threadId } = f;
-  const { db, collab } = server.engine;
+  const db = dbFor(server.engine);
+  const { collab } = server.engine;
   const other = server.threads.create({ ownerId }).threadId;
   const cursor = collab.latestEventSeq(threadId);
   const obs = listen(server, threadId, f.dataDir);

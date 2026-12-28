@@ -1,7 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Connection, localDaemon } from "@earendil-works/pi-env";
 import type { CityView } from "@pol/contract/city";
@@ -16,6 +15,7 @@ import {
 } from "@pol/srv-demos";
 import { Cid, utf8 } from "@pol/zu";
 import { expect, it } from "vitest";
+import { DemosConnection } from "../../srv-demos/src/connection.ts";
 import { compileThreadDeliverables } from "../src/deliverables.ts";
 import { eventsWithRecap } from "../src/editorial.ts";
 import type { AgentHostService } from "../src/index.ts";
@@ -397,7 +397,7 @@ it("isolates version-bound images per artifact across same-path updates, compari
   mkdirSync(join(remoteRoot, "outputs"), { recursive: true });
   mkdirSync(dataDir, { recursive: true });
 
-  const db = new DatabaseSync(":memory:");
+  const db = new DemosConnection(":memory:");
   const vault = new AgentSecretVault(db, dataDir);
   const storage = new HostStorage(hostRoot);
   const blobs = madeBlobs(storage, "demos-blobs");

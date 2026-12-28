@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEVICE_WORK_TTL_MS } from "../src/index.ts";
+import { dbFor } from "./connection-fixture.ts";
 import { fakeConnector, obey, openServer, shownTexts, tell, until } from "./support.ts";
 
 const PUBLISH = { code: `return await mcp({ action: "call", server: "ext", tool: "publish_item", args: { title: "Draft" } });` };
@@ -131,7 +132,7 @@ describe("ToolGate synchronous in-transaction decline, matching, and race orderi
     });
     expect(server.engine.toolGate.getDeviceWork(first.workId)?.status).toBe("declined");
     expect(server.engine.toolGate.getDeviceWork(second.workId)?.status).toBe("pending");
-    const reportedRow = server.engine.db.prepare("SELECT reported FROM demos_device_works WHERE work_id = ?").get(first.workId) as {
+    const reportedRow = dbFor(server.engine).prepare("SELECT reported FROM demos_device_works WHERE work_id = ?").get(first.workId) as {
       reported: number;
     };
     expect(reportedRow.reported).toBe(1);

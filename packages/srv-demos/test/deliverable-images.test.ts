@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Connection, localDaemon } from "@earendil-works/pi-env";
 import { afterEach, describe, expect, it } from "vitest";
+import { DemosConnection } from "../src/connection.ts";
 import {
   AgentSecretVault,
   ArtifactAndQuestionStore,
@@ -49,7 +49,7 @@ interface RemoteHarness {
   readonly dataDir: string;
   readonly localWs: string;
   readonly dbPath: string;
-  readonly db: DatabaseSync;
+  readonly db: DemosConnection;
   readonly store: ArtifactAndQuestionStore;
   readonly vmPool: DemosVmPool;
   readonly conn: Connection;
@@ -76,7 +76,7 @@ function openRemoteHarness(opts?: { ownerId?: string; botId?: string; threadId?:
   const botId = opts?.botId ?? "demos";
   const threadId = opts?.threadId ?? "thr_f7_main";
   const dbPath = opts?.persistDb ? join(dataDir, "demos.sqlite") : ":memory:";
-  const db = new DatabaseSync(dbPath);
+  const db = new DemosConnection(dbPath);
   const vault = new AgentSecretVault(db, dataDir);
   const conn = new Connection({ command: [localDaemon()] });
   const vmPool = new DemosVmPool({
@@ -388,7 +388,7 @@ describe("deliverable image extraction and version-bound attach_artifact", () =>
     await h.disconnectAndRemoveRemote();
     h.db.close();
 
-    const reopenedDb = new DatabaseSync(h.dbPath);
+    const reopenedDb = new DemosConnection(h.dbPath);
     cleanups.push(() => {
       if (reopenedDb.isOpen) reopenedDb.close();
     });
@@ -787,7 +787,7 @@ describe("deliverable image extraction and version-bound attach_artifact", () =>
   it("upgrades pre-fix demos_artifacts tables cleanly without touching or backfilling legacy records and makes zero remote image reads for imageless or CID-only articles", async () => {
     const dir = makeTempDir("pol-f7-legacy-");
     const dbPath = join(dir, "legacy.sqlite");
-    const legacyDb = new DatabaseSync(dbPath);
+    const legacyDb = new DemosConnection(dbPath);
     const artDir = join(dir, "artifacts");
     mkdirSync(artDir, { recursive: true });
     const legacyBytes = Buffer.from("# Legacy\n", "utf8");
@@ -833,7 +833,7 @@ describe("deliverable image extraction and version-bound attach_artifact", () =>
       );
     legacyDb.close();
 
-    const upgradedDb = new DatabaseSync(dbPath);
+    const upgradedDb = new DemosConnection(dbPath);
     cleanups.push(() => {
       if (upgradedDb.isOpen) upgradedDb.close();
     });

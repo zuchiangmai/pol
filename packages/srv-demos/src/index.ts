@@ -79,6 +79,7 @@ export {
   type HistoryScopeResolution,
 } from "./history.ts";
 export { type HttpFetchNet, httpFetch } from "./http-fetch.ts";
+export { importLegacyTarget, type LegacyTarget } from "./legacy-session.ts";
 export {
   createRakazoMemoryExtension,
   looksLikeCredential,

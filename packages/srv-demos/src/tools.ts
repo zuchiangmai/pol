@@ -12,7 +12,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import { defineExtension, defineSignal, defineTool, type Extension, type Registry, section, type TaskId } from "@earendil-works/pi-durable";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
@@ -28,6 +27,7 @@ import {
   createCollabExtension,
   type MessageBlock,
 } from "./collab.ts";
+import { assertOwned, type DemosConnection } from "./connection.ts";
 import { createContextPolicyExtension } from "./context-policy.ts";
 import {
   DELIVERABLE_IMAGE_MAX_BYTES,
@@ -45,8 +45,7 @@ import {
 import { type BotHistoryIndex, createBotHistoryExtension } from "./history.ts";
 import { createRakazoMemoryExtension, type SqliteMarkdownMemoryStore } from "./memory/index.ts";
 import { createSubagentsExtension } from "./subagents.ts";
-import type { ToolGate } from "./tool-gate.ts";
-import { withSavepointNotifications } from "./transaction-notifications.ts";
+import { cardBatches, type ToolGate, withCardTarget } from "./tool-gate.ts";
 import { pathInside } from "./workspace-files.ts";
 
 export const QUESTION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -154,7 +153,7 @@ function guessMime(fileName: string): string {
 }
 
 export class ArtifactAndQuestionStore {
-  readonly #db: DatabaseSync;
+  readonly #db: DemosConnection;
   readonly #artifactsDir: string;
   readonly #appendThreadBlock: (threadId: string, ownerId: string, botId: string, block: MessageBlock) => void;
   readonly #updateThreadBlock: (
@@ -165,12 +164,13 @@ export class ArtifactAndQuestionStore {
   readonly #now: () => number;
 
   constructor(opts: {
-    db: DatabaseSync;
+    db: DemosConnection;
     dataDir: string;
     appendThreadBlock: (threadId: string, ownerId: string, botId: string, block: MessageBlock) => void;
     updateThreadBlock: (threadId: string, predicate: (b: MessageBlock) => boolean, updater: (b: MessageBlock) => MessageBlock) => void;
     now?: () => number;
   }) {
+    assertOwned(opts.db);
     this.#db = opts.db;
     this.#artifactsDir = join(opts.dataDir, "artifacts");
     mkdirSync(this.#artifactsDir, { recursive: true });
@@ -316,7 +316,7 @@ export class ArtifactAndQuestionStore {
 
     let version = 1;
     let description = opts.description?.trim() || "";
-    this.#db.exec("SAVEPOINT demos_save_artifact");
+    this.#db.begin("demos_save_artifact");
     try {
       const maxRow = this.#db
         .prepare("SELECT COALESCE(MAX(version), 0) AS max_v FROM demos_artifacts WHERE thread_id = ? AND name = ?")
@@ -365,9 +365,9 @@ export class ArtifactAndQuestionStore {
           now,
         );
       }
-      this.#db.exec("RELEASE SAVEPOINT demos_save_artifact");
+      this.#db.release("demos_save_artifact");
     } catch (err) {
-      this.#db.exec("ROLLBACK TO SAVEPOINT demos_save_artifact; RELEASE SAVEPOINT demos_save_artifact");
+      this.#db.cancel("demos_save_artifact");
       throw err;
     }
 
@@ -793,30 +793,27 @@ export class ArtifactAndQuestionStore {
     ) as { question_id: string }[];
     if (rows.length === 0) return [];
     const expired: DemosQuestionRecord[] = [];
-    withSavepointNotifications(this.#db, () => {
-      this.#db.exec("SAVEPOINT demos_expire_questions");
-      try {
-        for (const row of rows) {
-          const q = this.getQuestion(String(row.question_id));
-          if (q?.status !== "pending") continue;
-          this.#db
-            .prepare("UPDATE demos_questions SET status = 'expired', updated_at = ? WHERE question_id = ? AND status = 'pending'")
-            .run(now, q.questionId);
-          if (q.threadId) {
-            this.#updateThreadBlock(
-              q.threadId,
-              (b) => b.kind === "question" && b.questionId === q.questionId,
-              (b) => (b.kind === "question" ? { ...b, status: "expired" } : b),
-            );
-          }
-          expired.push({ ...q, status: "expired" });
+    this.#db.begin("demos_expire_questions");
+    try {
+      for (const { row, batch } of cardBatches("question", rows, (item) => String(item.question_id))) {
+        const q = this.getQuestion(String(row.question_id));
+        if (q?.status !== "pending") continue;
+        this.#db
+          .prepare("UPDATE demos_questions SET status = 'expired', updated_at = ? WHERE question_id = ? AND status = 'pending'")
+          .run(now, q.questionId);
+        if (q.threadId) {
+          const threadId = q.threadId;
+          withCardTarget("question", q.questionId, batch, (test) => {
+            this.#updateThreadBlock(threadId, test, (b) => (b.kind === "question" ? { ...b, status: "expired" } : b));
+          });
         }
-        this.#db.exec("RELEASE SAVEPOINT demos_expire_questions");
-      } catch (err) {
-        this.#db.exec("ROLLBACK TO SAVEPOINT demos_expire_questions; RELEASE SAVEPOINT demos_expire_questions");
-        throw err;
+        expired.push({ ...q, status: "expired" });
       }
-    });
+      this.#db.release("demos_expire_questions");
+    } catch (err) {
+      this.#db.cancel("demos_expire_questions");
+      throw err;
+    }
     return expired;
   }
 
@@ -859,6 +856,7 @@ export class ArtifactAndQuestionStore {
   }
 
   markQuestionAnswered(questionId: string, answer: string): DemosQuestionRecord {
+    this.#db.requireAccess(true);
     const q = this.getQuestion(questionId);
     if (!q) throw new Error(`Question ${questionId} not found.`);
     const now = this.#now();
@@ -866,11 +864,10 @@ export class ArtifactAndQuestionStore {
       .prepare("UPDATE demos_questions SET status = 'answered', answer = ?, updated_at = ? WHERE question_id = ?")
       .run(answer, now, questionId);
     if (q.threadId) {
-      this.#updateThreadBlock(
-        q.threadId,
-        (b) => b.kind === "question" && b.questionId === questionId,
-        (b) => (b.kind === "question" ? { ...b, status: "answered", answer } : b),
-      );
+      const threadId = q.threadId;
+      withCardTarget("question", questionId, undefined, (test) => {
+        this.#updateThreadBlock(threadId, test, (b) => (b.kind === "question" ? { ...b, status: "answered", answer } : b));
+      });
     }
     const updated = this.getQuestion(questionId);
     if (!updated) throw new Error(`Question ${questionId} missing.`);
@@ -879,14 +876,16 @@ export class ArtifactAndQuestionStore {
 
   /** Closes the questions of a stopped thread, so it no longer waits for an answer. */
   withdrawPendingQuestions(threadId: string): void {
+    this.#db.requireAccess(true);
     const now = this.#now();
-    for (const { questionId } of this.listPendingQuestions(threadId)) {
+    for (const {
+      row: { questionId },
+      batch,
+    } of cardBatches("question", this.listPendingQuestions(threadId), (q) => q.questionId)) {
       this.#db.prepare("UPDATE demos_questions SET status = 'withdrawn', updated_at = ? WHERE question_id = ?").run(now, questionId);
-      this.#updateThreadBlock(
-        threadId,
-        (b) => b.kind === "question" && b.questionId === questionId,
-        (b) => (b.kind === "question" ? { ...b, status: "answered" } : b),
-      );
+      withCardTarget("question", questionId, batch, (test) => {
+        this.#updateThreadBlock(threadId, test, (b) => (b.kind === "question" ? { ...b, status: "answered" } : b));
+      });
     }
   }
 }

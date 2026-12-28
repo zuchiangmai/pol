@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { DEVICE_WORK_TTL_MS, QUESTION_TTL_MS } from "../src/index.ts";
 import { stripSenderEnvelope } from "../src/senders.ts";
+import { dbFor } from "./connection-fixture.ts";
 import { call, closeServer, failed, fakeConnector, makeDataDir, type obey, openServer, say, shownTexts, until } from "./support.ts";
 
 describe("DemosHarness crash-safe dispatch ledger and recovery", () => {
@@ -409,7 +410,7 @@ describe("DemosHarness cross-user queuing, bare stop words, errors and question 
     expect(delivered[1]?.text).toContain("From Bob.");
 
     const beforeRetryMessages = (await server.threads.get({ threadId })).messages.length;
-    const beforeRetryDispatches = server.engine.db
+    const beforeRetryDispatches = dbFor(server.engine)
       .prepare("SELECT COUNT(*) AS cnt FROM demos_dispatches WHERE thread_id = ?")
       .get(threadId) as { cnt: number };
 
@@ -464,7 +465,7 @@ describe("DemosHarness cross-user queuing, bare stop words, errors and question 
 
     expect(delivered).toHaveLength(2);
     expect((await server.threads.get({ threadId })).messages).toHaveLength(beforeRetryMessages);
-    const afterConflictDispatches = server.engine.db
+    const afterConflictDispatches = dbFor(server.engine)
       .prepare("SELECT COUNT(*) AS cnt FROM demos_dispatches WHERE thread_id = ?")
       .get(threadId) as { cnt: number };
     expect(Number(afterConflictDispatches.cnt)).toBe(Number(beforeRetryDispatches.cnt));
@@ -921,7 +922,9 @@ describe("F8 approval revision rules in DemosHarness.sendToThread", () => {
     const onlyPending = pending[0];
     if (!onlyPending) throw new Error("Expected Saturday card");
     expect(JSON.parse(onlyPending.payloadJson)).toEqual({ day: "周六" });
-    const allWorks = server.engine.db.prepare("SELECT payload_json, status FROM demos_device_works WHERE thread_id = ?").all(threadId) as {
+    const allWorks = dbFor(server.engine)
+      .prepare("SELECT payload_json, status FROM demos_device_works WHERE thread_id = ?")
+      .all(threadId) as {
       payload_json: string;
       status: string;
     }[];

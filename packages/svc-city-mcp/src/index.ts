@@ -431,18 +431,16 @@ export async function apply(ctx: Context, config: LiveFields<Config>): Promise<v
     artifacts: demos.engine.artifactsAndQuestions,
   });
 
-  const staleRows = demos.engine.db
-    .prepare("SELECT work_id, payload_json FROM demos_device_works WHERE status = 'pending' AND action = 'service_call'")
-    .all() as { work_id: string; payload_json: string }[];
-  for (const row of staleRows) {
+  for (const row of demos.engine.pendingServiceCalls()) {
+    let service: unknown;
     try {
-      const parsed = JSON.parse(row.payload_json) as { service?: unknown };
-      if (typeof parsed.service === "string" && INTERNAL_UI_SERVICES.has(parsed.service)) {
-        demos.engine.db
-          .prepare("UPDATE demos_device_works SET status = 'declined', reported = 1, updated_at = ? WHERE work_id = ?")
-          .run(Date.now(), row.work_id);
-      }
-    } catch {}
+      service = JSON.parse(row.payload_json)?.service;
+    } catch {
+      continue;
+    }
+    if (typeof service === "string" && INTERNAL_UI_SERVICES.has(service)) {
+      demos.engine.declinePendingServiceCall(row.work_id, row.payload_json, Date.now());
+    }
   }
 
   new AgentToolsService(ctx, pluginTools, city);

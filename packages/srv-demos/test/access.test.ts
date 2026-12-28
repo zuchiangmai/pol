@@ -20,6 +20,7 @@ import { ToolResultEntry } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { DemosServer, MAX_COMPACTION_SOURCE_CHARS } from "../src/index.ts";
 import { SqliteMarkdownMemoryStore } from "../src/memory/index.ts";
+import { dbFor } from "./connection-fixture.ts";
 import { makeDataDir, obey, openServer, say, tell } from "./support.ts";
 
 function roomWithBob(server: DemosServer): string {
@@ -1892,18 +1893,18 @@ describe("someone else asks a Bot", () => {
       expect(logs1.compactions.length).toBeGreaterThanOrEqual(1);
 
       server1.threads.members({ threadId, add: [{ memberKind: "user", ownerId: "bob" }] });
-      const ctxRow = server1.engine.db.prepare("SELECT conversation_id FROM demos_contexts WHERE thread_id = ? LIMIT 1").get(threadId) as
-        | { conversation_id: number }
-        | undefined;
+      const ctxRow = dbFor(server1.engine)
+        .prepare("SELECT conversation_id FROM demos_contexts WHERE thread_id = ? LIMIT 1")
+        .get(threadId) as { conversation_id: number } | undefined;
       expect(ctxRow?.conversation_id).toBeGreaterThan(0);
       convId = ctxRow?.conversation_id ?? 0;
 
       const legacyV1Hex = createHash("sha256").update(legacySummaryText).digest("hex");
-      server1.engine.db
+      dbFor(server1.engine)
         .prepare("INSERT OR REPLACE INTO demos_memory_safe_compactions (conversation_id, summary_sha256, created_at) VALUES (?, ?, ?)")
         .run(convId, legacyV1Hex, Date.now());
       const beforeCloseLegacyCount = (
-        server1.engine.db
+        dbFor(server1.engine)
           .prepare("SELECT COUNT(*) AS n FROM demos_memory_safe_compactions WHERE conversation_id = ? AND summary_sha256 = ?")
           .get(convId, legacyV1Hex) as { n: number }
       ).n;
@@ -1923,7 +1924,9 @@ describe("someone else asks a Bot", () => {
     });
     try {
       const remainingLegacyCount = (
-        server2.engine.db.prepare("SELECT COUNT(*) AS n FROM demos_memory_safe_compactions WHERE summary_sha256 NOT LIKE 'v2:%'").get() as {
+        dbFor(server2.engine)
+          .prepare("SELECT COUNT(*) AS n FROM demos_memory_safe_compactions WHERE summary_sha256 NOT LIKE 'v2:%'")
+          .get() as {
           n: number;
         }
       ).n;
@@ -2336,13 +2339,13 @@ describe("someone else asks a Bot", () => {
           expect(t2Evts).not.toContain(secret);
         }
 
-        const ctxRow = server1.engine.db.prepare("SELECT conversation_id FROM demos_contexts WHERE thread_id = ? LIMIT 1").get(t2) as
+        const ctxRow = dbFor(server1.engine).prepare("SELECT conversation_id FROM demos_contexts WHERE thread_id = ? LIMIT 1").get(t2) as
           | { conversation_id: number }
           | undefined;
         t2ConvId = ctxRow?.conversation_id ?? 0;
         expect(t2ConvId).toBeGreaterThan(0);
         const legacyV2Digest = `v2:${createHash("sha256").update(legacyV2Marker).digest("hex")}`;
-        server1.engine.db
+        dbFor(server1.engine)
           .prepare("INSERT OR REPLACE INTO demos_memory_safe_compactions (conversation_id, summary_sha256, created_at) VALUES (?, ?, ?)")
           .run(t2ConvId, legacyV2Digest, clock);
       } finally {
@@ -2372,7 +2375,7 @@ describe("someone else asks a Bot", () => {
       });
       try {
         const staleV2Rows = (
-          server2.engine.db
+          dbFor(server2.engine)
             .prepare("SELECT COUNT(*) AS n FROM demos_memory_safe_compactions WHERE summary_sha256 NOT LIKE 'v2:cm:%'")
             .get() as { n: number }
         ).n;
@@ -2710,9 +2713,9 @@ describe("someone else asks a Bot", () => {
       expect(aliceReadGroup.text).not.toContain(initArchMarker);
       expect(aliceReadGroup.text).not.toContain(shortPin);
 
-      const legacyCtx = server1.engine.db.prepare("SELECT conversation_id FROM demos_contexts WHERE thread_id = ? LIMIT 1").get(tLegacy) as
-        | { conversation_id: number }
-        | undefined;
+      const legacyCtx = dbFor(server1.engine)
+        .prepare("SELECT conversation_id FROM demos_contexts WHERE thread_id = ? LIMIT 1")
+        .get(tLegacy) as { conversation_id: number } | undefined;
       legacyConvId = legacyCtx?.conversation_id ?? 0;
       expect(legacyConvId).toBeGreaterThan(0);
     } finally {
