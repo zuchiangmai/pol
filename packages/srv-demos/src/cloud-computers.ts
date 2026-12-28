@@ -10,6 +10,9 @@ import { gzipSync } from "node:zlib";
 import { FileError } from "@earendil-works/pi-durable/env";
 import { packagedDaemon, type Transport, type TransportEvents } from "@earendil-works/pi-env";
 import { ExeAPIError, type ExedevClient, exedev, quote as shellQuote, type VM } from "@exedev/sdk";
+import { type DemosConnection } from "./connection.ts";
+
+type StoreDatabase = DatabaseSync | DemosConnection;
 
 const IDLE_MS = 5 * 60_000;
 const PI_ENV_GATE_PORT = 19442;
@@ -1073,7 +1076,7 @@ type BeforePauseHook = (ownerId: string, vm: VM, workspaceRoot: string) => Promi
 type OnPauseHook = (ownerId: string) => void;
 
 export class CloudComputers {
-  readonly #db: DatabaseSync;
+  readonly #db: StoreDatabase;
   readonly #client: ExedevClient;
   readonly #options: CloudComputersOptions;
   readonly #egressMode: CloudEgressMode;
@@ -1082,7 +1085,7 @@ export class CloudComputers {
   readonly #onPauseHooks = new Set<OnPauseHook>();
   #closed = false;
 
-  constructor(db: DatabaseSync, options: CloudComputersOptions) {
+  constructor(db: StoreDatabase, options: CloudComputersOptions) {
     this.#db = db;
     this.#options = options;
     this.#egressMode = options.egressMode ?? "restricted";

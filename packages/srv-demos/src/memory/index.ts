@@ -27,6 +27,7 @@ import {
   type MemoryPromptDocument,
   stampMemoryEntry,
 } from "rakazo-memory";
+import { DemosConnection } from "../connection.ts";
 import {
   capCompactionSource,
   clampCompactedSummary,
@@ -36,6 +37,8 @@ import {
   serializeMessagesForCompaction,
   TOOL_RESULT_URI_PREFIX,
 } from "../context-policy.ts";
+
+type StoreDatabase = DatabaseSync | DemosConnection;
 
 export type MemoryScope = "bot" | "user";
 
@@ -713,9 +716,9 @@ function isMissingTableSqliteError(err: unknown): boolean {
 }
 
 export class SqliteMarkdownMemoryStore {
-  readonly #db: DatabaseSync;
+  readonly #db: StoreDatabase;
 
-  constructor(db: DatabaseSync) {
+  constructor(db: StoreDatabase) {
     this.#db = db;
     try {
       this.#db.exec(`
@@ -1046,7 +1049,8 @@ export class SqliteMarkdownMemoryStore {
     const path = input.path ?? "MEMORY.md";
     const targetBot = input.scope === "user" ? "__shared__" : input.botId;
     const now = input.now ?? Date.now();
-    this.#db.exec("SAVEPOINT demos_commit_doc");
+    if (this.#db instanceof DemosConnection) this.#db.begin("demos_commit_doc");
+    else this.#db.exec("SAVEPOINT demos_commit_doc");
     try {
       const existing = this.readDoc(input.ownerId, input.scope, targetBot, path);
       if (input.expectedRevision !== undefined) {
@@ -1072,7 +1076,8 @@ export class SqliteMarkdownMemoryStore {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(input.ownerId, input.scope, targetBot, path, nextRev, input.content, input.actorId, now);
-      this.#db.exec("RELEASE SAVEPOINT demos_commit_doc");
+      if (this.#db instanceof DemosConnection) this.#db.release("demos_commit_doc");
+      else this.#db.exec("RELEASE SAVEPOINT demos_commit_doc");
       return {
         ownerId: input.ownerId,
         scope: input.scope,
@@ -1083,7 +1088,8 @@ export class SqliteMarkdownMemoryStore {
         updatedAt: now,
       };
     } catch (err) {
-      this.#db.exec("ROLLBACK TO SAVEPOINT demos_commit_doc; RELEASE SAVEPOINT demos_commit_doc");
+      if (this.#db instanceof DemosConnection) this.#db.cancel("demos_commit_doc");
+      else this.#db.exec("ROLLBACK TO SAVEPOINT demos_commit_doc; RELEASE SAVEPOINT demos_commit_doc");
       throw err;
     }
   }

@@ -4,6 +4,7 @@ import {
   automaticArticle,
   cell,
   cityArticle,
+  classifyServiceFailure,
   createReliableOutbox,
   createServiceClient,
   deriveKept,
@@ -2086,7 +2087,97 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
     updatedAt: task.updatedAt,
   });
 
-  const followParent = (child: DemosTaskDetail) => {
+  interface IdleReport {
+    readonly child: DemosTaskDetail;
+    readonly seq: number;
+    readonly city: string;
+    readonly room: string | undefined;
+    readonly revision: number;
+    readonly check: number;
+    readonly agent: NonNullable<DemosCtx["svc.demos"]>;
+    checking?: DemosTaskDetail;
+  }
+
+  const unchangedIdlePage = (page: RemoteThreadSnapshot, child: DemosTaskDetail) => {
+    const { thread, cursor } = page;
+    const validInteger = (n: unknown) => (typeof n === "number" || typeof n === "bigint") && Number.isSafeInteger(Number(n));
+    return (
+      validInteger(cursor) &&
+      Number(cursor) === child.eventCursor &&
+      thread.state === "idle" &&
+      !thread.error &&
+      !thread.errorKind &&
+      typeof thread.title === "string" &&
+      validInteger(thread.tokens) &&
+      validInteger(thread.createdAt) &&
+      validInteger(thread.updatedAt) &&
+      validInteger(thread.artifactCount) &&
+      Number(thread.artifactCount) === child.deliverables.length &&
+      !page.live &&
+      page.hasMoreAfter !== true &&
+      typeof page.hasMoreBefore === "boolean" &&
+      page.messages.length === 0 &&
+      Array.isArray(page.queued) &&
+      page.queued.length === 0
+    );
+  };
+
+  const checkReportedChild = async (report: IdleReport, parent: DemosTaskDetail) => {
+    const { child, agent } = report;
+    const sameScope = (task?: DemosTaskDetail): task is DemosTaskDetail =>
+      !!task &&
+      !task.accessError &&
+      task.scope === "self" &&
+      task.owner === child.owner &&
+      task.bot === child.bot &&
+      resolveTaskRoomId(task) === report.room;
+    const current = () => {
+      const auth = requireMember();
+      if (
+        disposed ||
+        !auth.ok ||
+        auth.closed ||
+        auth.me !== child.owner ||
+        auth.cityDid !== report.city ||
+        revisionId !== report.revision ||
+        agentCheck !== report.check ||
+        ctx["svc.demos"] !== agent ||
+        subscriptions.has(child.job)
+      )
+        return;
+      const local = localState.getSnapshot();
+      const latest = local.byJob.get(child.job);
+      const chat = local.byJob.get(parent.job);
+      if (
+        local.deletedJobs.has(parent.job) ||
+        local.deletedJobs.has(child.job) ||
+        !sameScope(latest) ||
+        !sameScope(chat) ||
+        !needsWatch(latest)
+      )
+        return;
+      return { unchanged: latest === child && chat === parent };
+    };
+    const before = current();
+    if (!before || report.checking === parent) return;
+    if (!before.unchanged) return void followJob(child.job);
+    report.checking = parent;
+    try {
+      const { snapshot } = await callThreadGet(agent, { threadId: child.job, limit: 0 });
+      const { thread } = snapshot;
+      if (thread.threadId !== child.job || thread.ownerDid !== child.owner || thread.botId !== child.bot) return;
+      const after = current();
+      if (!after || report.checking !== parent || (after.unchanged && unchangedIdlePage(snapshot, child))) return;
+      void followJob(child.job);
+    } catch (error) {
+      if (classifyServiceFailure(error, { dispatched: true }).retryable && report.checking === parent && current())
+        void followJob(child.job);
+    } finally {
+      if (report.checking === parent) delete report.checking;
+    }
+  };
+
+  const followParent = (child: DemosTaskDetail, subscription?: RemoteThreadSnapshot) => {
     if (child.scope !== "self") return;
     const childEntries = child.entries ?? [];
     const trigger = childEntries.findLast((entry) => entry.kind === "routine");
@@ -2124,19 +2215,43 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       })
     )
       return;
-    void followJob(parent.job, { parent });
+    const agent = ctx["svc.demos"];
+    const room = resolveTaskRoomId(child);
+    const report =
+      agent?.watch &&
+      subscription?.thread.state === "idle" &&
+      !subscription.live &&
+      child.state === "waiting_approval" &&
+      !child.summaryOnly &&
+      !child.accessError &&
+      !child.hasMoreBefore &&
+      !child.hasMoreAfter &&
+      !child.queued?.length &&
+      child.pending &&
+      child.pending.tool !== "ask_owner" &&
+      !child.question &&
+      !childEntries.some((e) => e.kind === "question") &&
+      Number.isSafeInteger(child.eventCursor) &&
+      (child.eventCursor ?? 0) > 0 &&
+      Number(subscription.cursor) === child.eventCursor &&
+      resolveTaskRoomId(parent) === room
+        ? { child, seq, agent, room, city: ctx.city.source.getSnapshot().did, revision: revisionId, check: agentCheck }
+        : undefined;
+    void followJob(parent.job, { parent, report });
   };
 
   const applyRemoteSnapshot = async (
     jobId: string,
     remoteSnap: RemoteThreadSnapshot,
     replaceEntries: boolean,
+    subscription?: { report: IdleReport | undefined },
   ): Promise<DemosTaskDetail> => {
     const view = ctx.city.source.getSnapshot();
     const thread = remoteSnap.thread;
     if (!requireMember().ok || !thread.ownerDid || thread.ownerDid !== view.me || thread.threadId !== jobId)
       throw Object.assign(new Error("This conversation is unavailable."), { word: "deny" });
     const existing = localState.getSnapshot().byJob.get(jobId);
+    const previousSeq = entryCursor(existing);
     const mappedState = mapThreadState(thread.state);
     const incomingEntries = messagesToTurnEntries(remoteSnap.messages);
     const timing = pendingTurns.get(jobId);
@@ -2216,7 +2331,8 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
         : withEntries;
 
     const revision = revisionId;
-    const children = directChat(detail) ? delegatedJobs(detail) : childDrafts(detail);
+    const chat = directChat(detail);
+    const children = chat ? delegatedJobs(detail) : childDrafts(detail);
     await upsertTask(detail, true);
     if (turnCache && applied.addedEntries.length > 0) {
       void turnCache.appendEntries(view.did, jobId, detail.conversationId, applied.addedEntries).catch(() => undefined);
@@ -2225,7 +2341,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       void turnCache.putJob(toCachedJobMeta(view.did, detail)).catch(() => undefined);
     }
     if (revision !== revisionId || disposed) return detail;
-    followParent(detail);
+    followParent(detail, subscription ? remoteSnap : undefined);
     if (detail.profile === "writing") void receiveInPost(detail);
     if (detail.state === "waiting_approval") {
       void resumeConnectedTask(detail);
@@ -2235,7 +2351,19 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
       const known = localState.getSnapshot().byJob.get(job);
       if (subscriptions.has(job)) continue;
       if (known && !known.summaryOnly) {
-        if (needsWatch(known)) void followJob(job);
+        if (!needsWatch(known)) continue;
+        const report = subscription?.report;
+        if (
+          report?.child.job === job &&
+          chat &&
+          applied.addedEntries.some((entry) => {
+            if (entry.entryId <= previousSeq || entry.kind !== "delegation" || !entry.data) return false;
+            const ref = parseEventJson(entry.data)?.delegation;
+            return isPlainRecord(ref) && ref.job === job && ref.seq === report.seq;
+          })
+        )
+          void checkReportedChild(report, detail);
+        else void followJob(job);
         continue;
       }
       void openTask(job, false, () => !disposed && revision === revisionId);
@@ -2273,7 +2401,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
   const { needsWatch } = subscriptions;
   const followJob = async (
     jobId: string,
-    { parent, queued = false }: { parent?: DemosTaskDetail; queued?: boolean } = {},
+    { parent, queued = false, report }: { parent?: DemosTaskDetail; queued?: boolean; report?: IdleReport | undefined } = {},
   ): Promise<void> => {
     if (disposed || !requireMember().ok || localState.getSnapshot().deletedJobs.has(jobId)) return;
     if (subscriptions.has(jobId) && (!parent || needsWatch(parent))) return subscriptions.wakeJob(jobId, queued);
@@ -2339,7 +2467,7 @@ export function demosStudio(ctx: DemosCtx): DemosModel {
             )
               return;
             const memoryAfterSeq = afterSeq > 0 ? afterSeq : entryCursor(cached);
-            const detail = await applyRemoteSnapshot(jobId, snap, replaceEntries);
+            const detail = await applyRemoteSnapshot(jobId, snap, replaceEntries, frame.kind === "subscribe" ? { report } : undefined);
             if (disposed || localState.getSnapshot().byJob.get(jobId) !== detail) return;
             const sawArtifact = incomingMsgs.some((m) => normalizeDemosMessageBlocks(m.blocksJson).some((b) => b.kind === "artifact"));
             const agent = ctx["svc.demos"];

@@ -48,17 +48,20 @@ import {
   openPiEnvWebSocketTransport,
   SyncGatewayFileClient,
 } from "./cloud-computers.ts";
+import { type DemosConnection } from "./connection.ts";
 import { confineFiles, pathInside } from "./workspace-files.ts";
+
+type StoreDatabase = DatabaseSync | DemosConnection;
 
 const MAX_SNAPSHOT_INPUT_FILE_BYTES = 16 * 1024 * 1024;
 const MAX_LOCAL_MIRROR_BYTES = 32 * 1024 * 1024;
 export const REMOTE_EXEC_ABORT_FALLBACK_MS = 2_000;
 
 export class AgentSecretVault {
-  readonly #db: DatabaseSync;
+  readonly #db: StoreDatabase;
   readonly #masterKey: Buffer;
 
-  constructor(db: DatabaseSync, dataDir: string) {
+  constructor(db: StoreDatabase, dataDir: string) {
     this.#db = db;
     this.#masterKey = AgentSecretVault.#loadOrCreateMasterKey(join(dataDir, "vault.key"));
     this.#db.exec(`

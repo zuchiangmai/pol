@@ -1,6 +1,7 @@
 import { basename, join } from "node:path";
 import { latestEndedDate } from "rakazo-memory";
 import type { ActsFor, DemosThreadEvent, DemosThreadMember, DemosThreadMessage, DemosThreadState, DemosThreadSummary } from "./collab.ts";
+import { withDemosAccess } from "./connection.ts";
 import { DemosHarness, type DemosHarnessOptions, type DemosInlineAttachment } from "./harness.ts";
 import { openLiveView, readLiveEntries } from "./live-view.ts";
 import type { MemoryListItem } from "./memory/index.ts";
@@ -405,38 +406,41 @@ export class DemosServer {
       return buildBotView(opts.ownerId, opts.botId);
     };
 
+    const access = <T>(work: () => T) => withDemosAccess(engine.piStorage, work);
     this.threads = {
       list: async ({ ownerId, botId, limit }) => {
-        const items = engine.collab.listThreads(ownerId, botId, limit);
+        const items = await access(() => engine.collab.listThreads(ownerId, botId, limit));
         const refreshed: DemosThreadSummary[] = [];
         for (const t of items) {
           const state = await engine.computeThreadState(t.threadId);
           const tokens = await engine.threadTokens(t.threadId);
           if (state !== t.state || tokens !== t.tokens) {
-            engine.collab.updateThreadMeta(t.threadId, { state, tokens });
+            await access(() => engine.collab.updateThreadMeta(t.threadId, { state, tokens }));
           }
           refreshed.push({ ...t, state, tokens });
         }
         return refreshed;
       },
       get: async ({ threadId, afterSeq, beforeSeq, limit }) => {
-        const base = engine.collab.getThread(threadId);
+        const base = await access(() => engine.collab.getThread(threadId));
         if (!base) throw new Error(`Thread ${threadId} not found.`);
         const state = await engine.computeThreadState(threadId);
         const tokens = await engine.threadTokens(threadId);
-        if (state !== base.state || tokens !== base.tokens) {
-          engine.collab.updateThreadMeta(threadId, { state, tokens });
-        }
-        const page = engine.collab.listMessages(threadId, afterSeq, limit, beforeSeq !== undefined ? { beforeSeq } : undefined);
-        return {
-          thread: { ...base, state, tokens },
-          messages: page.messages.map((m) => sanitizePrivateMemoryMessage(m, shouldRedactMessagePrivateMemory(this, threadId, m))),
-          cursor: page.cursor,
-          eventCursor: page.eventCursor,
-          ...(page.beforeSeq !== undefined ? { beforeSeq: page.beforeSeq } : {}),
-          hasMoreBefore: page.hasMoreBefore,
-          hasMoreAfter: page.hasMoreAfter,
-        };
+        return access(() => {
+          if (state !== base.state || tokens !== base.tokens) {
+            engine.collab.updateThreadMeta(threadId, { state, tokens });
+          }
+          const page = engine.collab.listMessages(threadId, afterSeq, limit, beforeSeq !== undefined ? { beforeSeq } : undefined);
+          return {
+            thread: { ...base, state, tokens },
+            messages: page.messages.map((m) => sanitizePrivateMemoryMessage(m, shouldRedactMessagePrivateMemory(this, threadId, m))),
+            cursor: page.cursor,
+            eventCursor: page.eventCursor,
+            ...(page.beforeSeq !== undefined ? { beforeSeq: page.beforeSeq } : {}),
+            hasMoreBefore: page.hasMoreBefore,
+            hasMoreAfter: page.hasMoreAfter,
+          };
+        });
       },
       create: (opts) =>
         engine.collab.createThread({
@@ -487,30 +491,32 @@ export class DemosServer {
       stop: ({ threadId }) => engine.stopThread(threadId),
       answer: (opts) => engine.answerQuestion(opts),
       subscribe: async ({ threadId, afterSeq, afterEventSeq, limit }) => {
-        const base = engine.collab.getThread(threadId);
+        const base = await access(() => engine.collab.getThread(threadId));
         if (!base) throw new Error(`Thread ${threadId} not found.`);
         const state = await engine.computeThreadState(threadId);
         const tokens = await engine.threadTokens(threadId);
-        if (state !== base.state || tokens !== base.tokens) {
-          engine.collab.updateThreadMeta(threadId, { state, tokens });
-        }
-        const effectiveLimit = limit ?? 200;
-        const page =
-          afterEventSeq !== undefined
-            ? engine.collab.listMessages(threadId, undefined, effectiveLimit, { afterEventSeq })
-            : engine.collab.listMessages(threadId, afterSeq, effectiveLimit);
-        const events = engine.collab.listThreadEvents(threadId, afterEventSeq ?? afterSeq ?? 0, effectiveLimit);
-        let cursor = page.eventCursor;
-        for (const ev of events) {
-          if (ev.eventSeq > cursor) cursor = ev.eventSeq;
-        }
-        return {
-          threadId: base.threadId,
-          state,
-          cursor,
-          messages: page.messages.map((m) => sanitizePrivateMemoryMessage(m, shouldRedactMessagePrivateMemory(this, threadId, m))),
-          events: events.map((ev) => sanitizePrivateMemoryEvent(ev, shouldRedactMessagePrivateMemory(this, threadId, ev.message))),
-        };
+        return access(() => {
+          if (state !== base.state || tokens !== base.tokens) {
+            engine.collab.updateThreadMeta(threadId, { state, tokens });
+          }
+          const effectiveLimit = limit ?? 200;
+          const page =
+            afterEventSeq !== undefined
+              ? engine.collab.listMessages(threadId, undefined, effectiveLimit, { afterEventSeq })
+              : engine.collab.listMessages(threadId, afterSeq, effectiveLimit);
+          const events = engine.collab.listThreadEvents(threadId, afterEventSeq ?? afterSeq ?? 0, effectiveLimit);
+          let cursor = page.eventCursor;
+          for (const ev of events) {
+            if (ev.eventSeq > cursor) cursor = ev.eventSeq;
+          }
+          return {
+            threadId: base.threadId,
+            state,
+            cursor,
+            messages: page.messages.map((m) => sanitizePrivateMemoryMessage(m, shouldRedactMessagePrivateMemory(this, threadId, m))),
+            events: events.map((ev) => sanitizePrivateMemoryEvent(ev, shouldRedactMessagePrivateMemory(this, threadId, ev.message))),
+          };
+        });
       },
     };
 

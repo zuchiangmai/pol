@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
 import { defineDoc, defineExtension, defineTool, type Extension } from "@earendil-works/pi-durable";
 import { arr, bool, num, obj, opt, str } from "@earendil-works/pi-schema";
 import { decide, refusalText } from "pi-roam-parts";
+import { assertOwned, type DemosConnection, type DemosStatement, type SqliteWriteGate } from "./connection.ts";
 import { formatChatDigest } from "./senders.ts";
-import { wrapUntrustedDataFence } from "./tool-gate.ts";
+import { type CardBatch, cardTarget, wrapUntrustedDataFence } from "./tool-gate.ts";
+
+export type { SqliteWriteGate } from "./connection.ts";
 
 export type DemosThreadState = "idle" | "running" | "waiting_input" | "failed" | "stopped";
 
@@ -13,8 +15,6 @@ export type DemosTriggerKind = "user" | "bot_message" | "routine" | "webhook" | 
 export type DemosDispatchStatus = "queued" | "submitted" | "completed" | "cancelled" | "failed";
 
 export type DemosRunStatus = "active" | "completed" | "failed" | "stopped";
-
-export type SqliteWriteGate = <T>(work: () => T) => Promise<T>;
 
 export const ROOM_DIGEST_MAX_CHARS = 24_000;
 
@@ -357,17 +357,295 @@ export function botKey(bot: BotRef): string {
   return `${bot.ownerId}:${bot.botId}`;
 }
 
+type BlockTest = (block: MessageBlock) => boolean;
+const cardPredicates = new WeakMap<BlockTest, BlockTest>();
+const isCard = (block: MessageBlock) => block.kind === "device_work" || block.kind === "question";
+
+export function cardPredicate(predicate: (block: MessageBlock) => boolean): (block: MessageBlock) => boolean {
+  const wrapped = (block: MessageBlock) => isCard(block) && predicate(block);
+  cardPredicates.set(wrapped, predicate);
+  return wrapped;
+}
+
+type ThreadVersion = { next_seq: number; next_event_seq: number };
+
+type CardPrefix = {
+  threadId: string;
+  oldest: number | undefined;
+  exhausted: boolean;
+  version: ThreadVersion | undefined;
+} & ({ batch: CardBatch; positions: Map<string, number> } | { batch: undefined; candidates: number[] });
+
+function cardId(block: MessageBlock | undefined) {
+  if (block?.kind === "device_work") return block.workId;
+  if (block?.kind === "question") return block.questionId;
+  return undefined;
+}
+
+function requireAppendClose(statement: DemosStatement): asserts statement is DemosStatement & { close(): void } {
+  if (!("close" in statement) || typeof statement.close !== "function") throw new Error("StatementSync.close required");
+}
+
+function closeFailedAppend(statement: { close(): void }, error: unknown): never {
+  try {
+    statement.close();
+  } catch (closeError) {
+    throw new AggregateError([error, closeError], "Append and statement close failed", { cause: error });
+  }
+  throw error;
+}
+
+type CardKey = { kind: CardBatch["kind"]; id: string };
+
+function blockKeys(blocks: readonly MessageBlock[]): CardKey[] | undefined {
+  const keys: CardKey[] = [];
+  for (const block of blocks) {
+    if (!block || typeof block !== "object" || typeof block.kind !== "string") return;
+    if (block.kind !== "question" && block.kind !== "device_work") continue;
+    const id = cardId(block);
+    if (typeof id !== "string" || !id || id.includes("\0") || Buffer.from(id).toString() !== id) return;
+    keys.push({ kind: block.kind, id });
+  }
+  return keys;
+}
+
+function encodedKeys(json: string) {
+  let blocks;
+  try {
+    blocks = JSON.parse(json);
+  } catch {
+    return;
+  }
+  return Array.isArray(blocks) ? blockKeys(blocks) : undefined;
+}
+
+function sameKeys(before: CardKey[] | undefined, after: CardKey[] | undefined) {
+  return (
+    !!before && !!after && before.length === after.length && before.every((k, i) => k.kind === after[i]?.kind && k.id === after[i]?.id)
+  );
+}
+
+const cardTables = [
+  `CREATE TABLE demos_card_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, cookie INTEGER,
+    revision INTEGER NOT NULL, writing INTEGER NOT NULL
+  ) STRICT`,
+  `CREATE TABLE demos_card_locations (
+    thread_id TEXT NOT NULL, kind TEXT NOT NULL, card_id TEXT NOT NULL, seq INTEGER NOT NULL,
+    PRIMARY KEY(thread_id, kind, card_id)
+  ) STRICT, WITHOUT ROWID`,
+  `CREATE TABLE demos_card_pending (
+    thread_id TEXT NOT NULL, seq INTEGER NOT NULL, revision INTEGER NOT NULL,
+    PRIMARY KEY(thread_id, seq)
+  ) STRICT, WITHOUT ROWID`,
+];
+
+const markNew = `INSERT INTO demos_card_pending
+  SELECT NEW.thread_id, NEW.seq, revision FROM demos_card_state WHERE id = 1
+  ON CONFLICT DO NOTHING;`;
+const markOld = `INSERT INTO demos_card_pending VALUES (OLD.thread_id, OLD.seq, -1) ON CONFLICT DO NOTHING;`;
+const advanceCards = "UPDATE demos_card_state SET revision = revision + 1 WHERE id = 1;";
+
+// REPLACE can delete a different row without invoking its DELETE trigger.
+function markDisplaced(event: "INSERT" | "UPDATE") {
+  const conflicts = [
+    "rowid = NEW.rowid",
+    "message_id = NEW.message_id",
+    "thread_id = NEW.thread_id AND sender_key = NEW.sender_key AND request_id = NEW.request_id",
+  ];
+  return `CREATE TRIGGER demos_card_before_${event.toLowerCase()} BEFORE ${event} ON demos_messages BEGIN
+    ${conflicts
+      .map(
+        (condition) => `INSERT INTO demos_card_pending
+      SELECT thread_id, seq, -1 FROM demos_messages WHERE ${condition}
+      AND (thread_id <> NEW.thread_id OR seq <> NEW.seq) ON CONFLICT DO NOTHING;`,
+      )
+      .join("\n")}
+  END`;
+}
+
+const cardSchema = [
+  ...cardTables,
+  `CREATE TRIGGER demos_card_metadata BEFORE UPDATE OF version, cookie ON demos_card_state
+    WHEN OLD.cookie IS NOT NULL OR NEW.version <> OLD.version BEGIN DELETE FROM demos_card_state; END`,
+  markDisplaced("INSERT"),
+  markDisplaced("UPDATE"),
+  `CREATE TRIGGER demos_card_insert AFTER INSERT ON demos_messages BEGIN ${advanceCards} ${markNew} END`,
+  `CREATE TRIGGER demos_card_delete AFTER DELETE ON demos_messages BEGIN ${advanceCards} ${markOld} END`,
+  `CREATE TRIGGER demos_card_update AFTER UPDATE ON demos_messages BEGIN
+    ${advanceCards}
+    INSERT INTO demos_card_pending SELECT OLD.thread_id, OLD.seq, -1
+      WHERE OLD.thread_id <> NEW.thread_id OR OLD.seq <> NEW.seq ON CONFLICT DO NOTHING;
+    ${markNew}
+  END`,
+  ...["INSERT", "UPDATE"].map(
+    (event) => `CREATE TRIGGER demos_card_location_${event.toLowerCase()} BEFORE ${event} ON demos_card_locations
+    WHEN (SELECT writing FROM demos_card_state WHERE id = 1) = 0 BEGIN DELETE FROM demos_card_state; END`,
+  ),
+  ...["DELETE", "UPDATE"].map(
+    (event) => `CREATE TRIGGER demos_card_pending_${event.toLowerCase()} BEFORE ${event} ON demos_card_pending
+    WHEN (SELECT writing FROM demos_card_state WHERE id = 1) = 0 BEGIN DELETE FROM demos_card_state; END`,
+  ),
+];
+
+class CardLocations {
+  readonly #db: DemosConnection;
+  readonly #schema: DemosStatement;
+  readonly #tempSchema: DemosStatement;
+  readonly #state: DemosStatement;
+  readonly #start: DemosStatement;
+  readonly #finish: DemosStatement;
+
+  #validatedCookie: number | undefined;
+  #validatedGeneration: object | undefined;
+
+  static open(db: DemosConnection) {
+    const objects = db.prepare("SELECT sql FROM main.sqlite_schema WHERE name GLOB 'demos_card_*'").all();
+    if (objects.length) {
+      const definitions = new Set(objects.map((row) => row.sql));
+      if (objects.length !== cardSchema.length || !cardSchema.every((sql) => definitions.has(sql))) return;
+    } else {
+      db.begin("demos_card_schema");
+      try {
+        for (const sql of cardSchema) db.exec(sql);
+        db.exec("INSERT INTO demos_card_state VALUES (1, 1, NULL, 0, 0);");
+        db.release("demos_card_schema");
+      } catch (error) {
+        db.cancel("demos_card_schema");
+        throw error;
+      }
+    }
+    return new CardLocations(db);
+  }
+
+  private constructor(db: DemosConnection) {
+    this.#db = db;
+    this.#schema = db.prepare("PRAGMA main.schema_version");
+    this.#tempSchema = db.prepare("PRAGMA temp.schema_version");
+    this.#state = db.prepare("SELECT cookie, revision FROM main.demos_card_state WHERE id = 1 AND version = 1 AND writing = 0");
+    this.#start = db.prepare("UPDATE main.demos_card_state SET writing = 1 WHERE id = 1");
+    this.#finish = db.prepare("UPDATE main.demos_card_state SET writing = 0 WHERE id = 1");
+  }
+
+  revision(initialize = false) {
+    if (!this.#db.isTransaction || this.#tempSchema.get()?.schema_version !== 0) return;
+    const cookie = this.#schema.get()?.schema_version;
+    if (typeof cookie !== "number") return;
+    if (cookie !== this.#validatedCookie || this.#validatedGeneration !== this.#db.schemaGeneration) {
+      const definitions = new Set(
+        this.#db
+          .prepare(
+            "SELECT sql FROM main.sqlite_schema WHERE name GLOB 'demos_card_*' OR (type = 'trigger' AND tbl_name = 'demos_messages')",
+          )
+          .all()
+          .map((row) => row.sql),
+      );
+      if (definitions.size !== cardSchema.length || !cardSchema.every((sql) => definitions.has(sql))) return;
+      this.#validatedCookie = cookie;
+      this.#validatedGeneration = this.#db.schemaGeneration;
+    }
+    const state = this.#state.get();
+    if (!state || typeof state.revision !== "number") return;
+    // Pin the schema after all stores have initialized, before publishing the first position.
+    if (state.cookie === null) {
+      if (!initialize) {
+        if (this.#db.prepare("SELECT 1 FROM main.demos_card_locations LIMIT 1").get()) return;
+        return state.revision;
+      }
+      const pinned = this.#db
+        .prepare(
+          "UPDATE main.demos_card_state SET cookie = ? WHERE id = 1 AND cookie IS NULL AND NOT EXISTS (SELECT 1 FROM main.demos_card_locations LIMIT 1)",
+        )
+        .run(cookie);
+      if (pinned.changes !== 1) return;
+    } else if (state.cookie !== cookie) return;
+    return state.revision;
+  }
+
+  find(threadId: string, key: CardKey) {
+    const row = this.#db
+      .prepare(`SELECT l.seq FROM main.demos_card_locations l
+      WHERE l.thread_id = ? AND l.kind = ? AND l.card_id = ?
+        AND NOT EXISTS (SELECT 1 FROM main.demos_card_pending p WHERE p.thread_id = l.thread_id AND p.seq >= l.seq)`)
+      .get(threadId, key.kind, key.id);
+    return typeof row?.seq === "number" ? row.seq : undefined;
+  }
+
+  verify(threadId: string, seq: number, appendKeys?: CardKey[]) {
+    const revision = this.revision(appendKeys !== undefined);
+    if (revision === undefined) return;
+    if (appendKeys?.length) {
+      const last = this.#db.prepare("SELECT seq FROM demos_messages WHERE thread_id = ? ORDER BY seq DESC LIMIT 1").get(threadId);
+      if (last?.seq !== seq) return;
+    }
+    this.#start.run();
+    // A pre-existing mark has an older revision. Never clear it on a later state change.
+    const clear = this.#db.prepare("DELETE FROM main.demos_card_pending WHERE thread_id = ? AND seq = ? AND revision = ?");
+    requireAppendClose(clear);
+    let cleared;
+    try {
+      cleared = clear.run(threadId, seq, revision);
+    } catch (error) {
+      closeFailedAppend(clear, error);
+    }
+    clear.close();
+    if (cleared.changes === 1 && appendKeys?.length) {
+      const put = this.#db.prepare(`INSERT INTO main.demos_card_locations VALUES (?, ?, ?, ?)
+        ON CONFLICT(thread_id, kind, card_id) DO UPDATE SET seq = excluded.seq`);
+      requireAppendClose(put);
+      try {
+        for (const key of appendKeys) put.run(threadId, key.kind, key.id, seq);
+      } catch (error) {
+        closeFailedAppend(put, error);
+      }
+      put.close();
+    }
+    this.#finish.run();
+    return revision;
+  }
+}
+
+type CardProgress = {
+  readonly generation: object;
+  batch: CardBatch | undefined;
+  threads: Map<string, CardPrefix>;
+  count: number;
+  revision: number;
+};
+
+function rememberCard(group: CardProgress, prefix: CardPrefix & { batch: CardBatch }, key: string, seq: number) {
+  if (prefix.positions.has(key)) return;
+  if (group.count === 50) {
+    group.threads.clear();
+    group.threads.set(prefix.threadId, prefix);
+    group.count = prefix.positions.size;
+  }
+  if (group.count === 50) throw new Error("Invalid card batch size");
+  prefix.positions.set(key, seq);
+  group.count++;
+}
+
+type CardSearch = {
+  prefix: CardPrefix;
+  group: CardProgress;
+  before: ThreadVersion;
+  id: string | undefined;
+  direct: number | undefined;
+};
+
 export class CollabStore {
-  readonly #db: DatabaseSync;
+  readonly #db: DemosConnection;
   readonly #actsFor: ActsFor;
   readonly #writeGate: SqliteWriteGate | undefined;
   readonly #listeners = new Map<string, Set<(msg: DemosThreadMessage) => void>>();
   readonly #eventListeners = new Map<string, Set<(event: DemosThreadEvent) => void>>();
   #txDepth = 0;
-  readonly #deferredNotifications: { threadId: string; msg: DemosThreadMessage }[] = [];
-  readonly #deferredEvents: DemosThreadEvent[] = [];
+  readonly #locations: CardLocations | undefined;
+  #progress: CardProgress | undefined;
+  #searching = false;
 
-  constructor(db: DatabaseSync, actsFor: ActsFor = () => false, writeGate?: SqliteWriteGate) {
+  constructor(db: DemosConnection, actsFor: ActsFor = () => false, writeGate?: SqliteWriteGate) {
+    assertOwned(db, writeGate);
     this.#db = db;
     this.#actsFor = actsFor;
     this.#writeGate = writeGate;
@@ -516,6 +794,7 @@ export class CollabStore {
       ) STRICT;
     `);
     this.#upgradeSchema();
+    this.#locations = CardLocations.open(db);
   }
 
   #upgradeSchema(): void {
@@ -551,48 +830,36 @@ export class CollabStore {
 
   async runSerializedWrite<T>(work: () => T): Promise<T> {
     const execute = () => {
+      this.#progress = undefined;
       this.#txDepth += 1;
       const sp = `demos_collab_tx_${this.#txDepth}`;
-      this.#db.exec(`SAVEPOINT ${sp}`);
       try {
-        const result = work();
-        this.#db.exec(`RELEASE SAVEPOINT ${sp}`);
-        this.#txDepth -= 1;
-        return result;
-      } catch (err) {
-        this.#db.exec(`ROLLBACK TO SAVEPOINT ${sp}; RELEASE SAVEPOINT ${sp}`);
-        this.#txDepth -= 1;
-        if (this.#txDepth === 0) {
-          this.#deferredNotifications.length = 0;
-          this.#deferredEvents.length = 0;
+        this.#db.begin(sp);
+        try {
+          const result = this.#db.runSync(work);
+          this.#db.release(sp);
+          return result;
+        } catch (err) {
+          this.#db.cancel(sp);
+          throw err;
         }
-        throw err;
+      } finally {
+        this.#txDepth -= 1;
+        this.#progress = undefined;
       }
     };
-    const result = this.#writeGate ? await this.#writeGate(execute) : execute();
-    if (this.#txDepth === 0) this.#flushNotifications();
-    return result;
+    return this.#writeGate ? this.#writeGate(execute) : execute();
   }
 
   #emitNotification(threadId: string, msg: DemosThreadMessage, event?: DemosThreadEvent): void {
-    if (this.#txDepth > 0) {
-      this.#deferredNotifications.push({ threadId, msg });
-      if (event) this.#deferredEvents.push(event);
-      return;
-    }
-    this.#notifyListeners(threadId, msg);
-    if (event) this.#notifyEventListeners(event);
-  }
-
-  #flushNotifications(): void {
-    if (this.#deferredNotifications.length > 0) {
-      const pending = this.#deferredNotifications.splice(0, this.#deferredNotifications.length);
-      for (const item of pending) this.#notifyListeners(item.threadId, item.msg);
-    }
-    if (this.#deferredEvents.length > 0) {
-      const pendingEvents = this.#deferredEvents.splice(0, this.#deferredEvents.length);
-      for (const ev of pendingEvents) this.#notifyEventListeners(ev);
-    }
+    this.#db.notify({
+      message: () => {
+        if (this.#listeners.has(threadId)) this.#notifyListeners(threadId, event ? JSON.parse(event.payloadJson) : msg);
+      },
+      event: () => {
+        if (event && this.#eventListeners.has(threadId)) this.#notifyEventListeners({ ...event, message: JSON.parse(event.payloadJson) });
+      },
+    });
   }
 
   ensureBot(opts: {
@@ -986,23 +1253,29 @@ export class CollabStore {
       }
     }
     const now = opts.now ?? Date.now();
-    this.#db.exec("SAVEPOINT demos_append_msg");
+    this.#db.begin("demos_append_msg");
     let created: DemosThreadMessage;
     try {
-      const threadRow = this.#db
-        .prepare("SELECT next_seq, next_event_seq, title FROM demos_threads WHERE thread_id = ?")
-        .get(opts.threadId) as { next_seq: number; next_event_seq: number; title: string } | undefined;
+      let threadRow;
+      const readThread = this.#db.prepare("SELECT next_seq, next_event_seq, title FROM demos_threads WHERE thread_id = ?");
+      requireAppendClose(readThread);
+      try {
+        threadRow = readThread.get(opts.threadId) as { next_seq: number; next_event_seq: number; title: string } | undefined;
+      } catch (error) {
+        closeFailedAppend(readThread, error);
+      }
+      readThread.close();
       if (!threadRow) throw new Error(`Thread ${opts.threadId} not found.`);
       const seq = Number(threadRow.next_seq);
       const eventSeq = Math.max(seq, Number(threadRow.next_event_seq || seq));
       const messageId = `msg_${opts.threadId}_${seq}`;
-      const blocksJson = JSON.stringify(opts.blocks);
-      this.#db
-        .prepare(
-          `INSERT INTO demos_messages (thread_id, seq, event_seq, message_id, role, author_id, author_bot_id, sender_key, request_id, request_fingerprint, blocks_json, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
+      const blocksJson = this.#db.execute(() => JSON.stringify(opts.blocks));
+      const insertMessage =
+        this.#db.prepare(`INSERT INTO demos_messages (thread_id, seq, event_seq, message_id, role, author_id, author_bot_id, sender_key, request_id, request_fingerprint, blocks_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      requireAppendClose(insertMessage);
+      try {
+        insertMessage.run(
           opts.threadId,
           seq,
           eventSeq,
@@ -1016,6 +1289,12 @@ export class CollabStore {
           blocksJson,
           now,
         );
+      } catch (error) {
+        closeFailedAppend(insertMessage, error);
+      }
+      insertMessage.close();
+      const keys = encodedKeys(blocksJson);
+      if (keys) this.#locations?.verify(opts.threadId, seq, keys);
       let nextTitle = threadRow.title;
       if (seq === 1 && opts.role === "user") {
         const firstText = opts.blocks.find((b): b is Extract<MessageBlock, { kind: "text" }> => b.kind === "text")?.text;
@@ -1023,9 +1302,16 @@ export class CollabStore {
           nextTitle = firstText.trim().slice(0, 64);
         }
       }
-      this.#db
-        .prepare("UPDATE demos_threads SET next_seq = ?, next_event_seq = ?, title = ?, updated_at = ? WHERE thread_id = ?")
-        .run(seq + 1, eventSeq + 1, nextTitle, now, opts.threadId);
+      const advanceThread = this.#db.prepare(
+        "UPDATE demos_threads SET next_seq = ?, next_event_seq = ?, title = ?, updated_at = ? WHERE thread_id = ?",
+      );
+      requireAppendClose(advanceThread);
+      try {
+        advanceThread.run(seq + 1, eventSeq + 1, nextTitle, now, opts.threadId);
+      } catch (error) {
+        closeFailedAppend(advanceThread, error);
+      }
+      advanceThread.close();
       created = {
         seq,
         eventSeq,
@@ -1036,16 +1322,20 @@ export class CollabStore {
         ...(opts.authorBotId !== undefined ? { authorBotId: opts.authorBotId } : {}),
         ...(reqId ? { requestId: reqId } : {}),
         createdAt: now,
-        blocks: opts.blocks,
+        blocks: JSON.parse(blocksJson),
       };
-      const payloadJson = JSON.stringify(created);
-      this.#db
-        .prepare(
-          `INSERT OR REPLACE INTO demos_thread_events (thread_id, event_seq, event_type, message_seq, message_id, payload_json, created_at)
-           VALUES (?, ?, 'message.created', ?, ?, ?, ?)`,
-        )
-        .run(opts.threadId, eventSeq, seq, messageId, payloadJson, now);
-      this.#db.exec("RELEASE SAVEPOINT demos_append_msg");
+      const payloadJson = this.#db.execute(() => JSON.stringify(created));
+      const insertEvent =
+        this.#db.prepare(`INSERT OR REPLACE INTO demos_thread_events (thread_id, event_seq, event_type, message_seq, message_id, payload_json, created_at)
+           VALUES (?, ?, 'message.created', ?, ?, ?, ?)`);
+      requireAppendClose(insertEvent);
+      try {
+        insertEvent.run(opts.threadId, eventSeq, seq, messageId, payloadJson, now);
+      } catch (error) {
+        closeFailedAppend(insertEvent, error);
+      }
+      insertEvent.close();
+      this.#db.release("demos_append_msg");
       const createdEvent: DemosThreadEvent = {
         threadId: opts.threadId,
         eventSeq,
@@ -1059,8 +1349,153 @@ export class CollabStore {
       this.#emitNotification(opts.threadId, created, createdEvent);
       return { message: created, duplicate: false };
     } catch (err) {
-      this.#db.exec("ROLLBACK TO SAVEPOINT demos_append_msg; RELEASE SAVEPOINT demos_append_msg");
+      this.#db.cancel("demos_append_msg");
       throw err;
+    }
+  }
+
+  #threadVersion(threadId: string): ThreadVersion | undefined {
+    return this.#db.prepare("SELECT next_seq, next_event_seq FROM demos_threads WHERE thread_id = ?").get(threadId) as
+      | ThreadVersion
+      | undefined;
+  }
+
+  #beginCardSearch(threadId: string, predicate: BlockTest, nested: boolean) {
+    this.#db.requireAccess();
+    const last = this.#progress;
+    this.#progress = undefined;
+    const source = cardPredicates.get(predicate);
+    if (!source || nested || this.#txDepth > 1 || !this.#db.isTransaction) return;
+    const target = cardTarget(source);
+    if (!target && this.#txDepth !== 1) return;
+    const batch = target?.batch;
+    const before = this.#threadVersion(threadId);
+    if (!before) return;
+    const revision = this.#locations?.revision();
+    const reusable = this.#txDepth === 1 && revision !== undefined && (!target || !!batch);
+    const group: CardProgress =
+      reusable && last && last.generation === this.#db.generation && last.batch === batch && last.revision === revision
+        ? last
+        : { generation: this.#db.generation, batch, threads: new Map(), count: 0, revision: revision ?? -1 };
+    let prefix = group.threads.get(threadId);
+    if (!prefix || prefix.version?.next_seq !== before.next_seq || prefix.version.next_event_seq !== before.next_event_seq) {
+      if (prefix?.batch) group.count -= prefix.positions.size;
+      if ((!prefix && group.threads.size === 50) || !batch) {
+        group.threads.clear();
+        group.count = 0;
+      }
+      prefix = {
+        threadId,
+        oldest: undefined,
+        exhausted: false,
+        version: undefined,
+        ...(batch ? { batch, positions: new Map<string, number>() } : { batch, candidates: [] }),
+      };
+      group.threads.set(threadId, prefix);
+    }
+    prefix.version = undefined;
+    if (reusable) this.#progress = group;
+    const direct = target && revision !== undefined ? this.#locations?.find(threadId, target) : undefined;
+    return { prefix, group, before, id: target?.id, direct };
+  }
+
+  #findBlock(
+    threadId: string,
+    predicate: BlockTest,
+    search?: CardSearch,
+  ): { seq: number; json: string; blocks: MessageBlock[]; idx: number } | undefined {
+    const prefix = search?.prefix;
+    const id = search?.id;
+    if (search && search.direct !== undefined) {
+      const seq = search.direct;
+      const json = this.#db
+        .prepare("SELECT blocks_json FROM demos_messages WHERE thread_id = ? AND seq = ?")
+        .get(threadId, seq)?.blocks_json;
+      if (typeof json === "string") {
+        const blocks = parseMessageBlocks(json);
+        if (blockKeys(blocks)) {
+          const idx = blocks.findIndex(predicate);
+          if (idx !== -1) return { seq, json, blocks, idx };
+        }
+      }
+      // A failed point read proves nothing about the rows between this message and the tail.
+      this.#progress = undefined;
+      search.prefix.oldest = undefined;
+      search.prefix.exhausted = false;
+      if (search.prefix.batch) search.prefix.positions.clear();
+      else search.prefix.candidates.length = 0;
+      search.group.threads.clear();
+      search.group.count = 0;
+    }
+    const batchSize = 50;
+    const known = prefix?.batch && id !== undefined ? prefix.positions.get(id) : undefined;
+    const candidates = prefix?.batch ? (known === undefined ? [] : [known]) : prefix?.candidates;
+    if (candidates?.length) {
+      const read = this.#db.prepare("SELECT blocks_json FROM demos_messages WHERE thread_id = ? AND seq = ?");
+      for (const seq of candidates) {
+        const json = read.get(threadId, seq)?.blocks_json;
+        if (typeof json !== "string") throw new Error("Missing card message during update");
+        const blocks = parseMessageBlocks(json);
+        const batch = prefix?.batch;
+        const idx = batch
+          ? blocks.findIndex((block) => {
+              if (!block || block.kind !== batch.kind) return false;
+              const key = cardId(block);
+              return key !== undefined && batch.ids.has(key) && key === id && predicate(block);
+            })
+          : blocks.findIndex(predicate);
+        if (idx !== -1) return { seq, json, blocks, idx };
+        if (prefix?.batch) throw new Error("Card changed during update");
+      }
+    }
+    if (prefix?.exhausted) return;
+
+    let before = prefix?.oldest;
+    let earlier: ReturnType<DemosConnection["prepare"]> | undefined;
+    for (;;) {
+      const page =
+        before === undefined
+          ? this.#db.prepare("SELECT seq, blocks_json FROM demos_messages WHERE thread_id = ? ORDER BY seq DESC LIMIT ?")
+          : (earlier ??= this.#db.prepare(
+              "SELECT seq, blocks_json FROM demos_messages WHERE thread_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
+            ));
+      page.setReturnArrays(true);
+      const rows = before === undefined ? page.all(threadId, batchSize) : page.all(threadId, before, batchSize);
+      for (const row of rows) {
+        if (!Array.isArray(row)) throw new Error("Invalid message row");
+        const [seq, json]: unknown[] = row;
+        if (typeof seq !== "number" || typeof json !== "string") throw new Error("Invalid message columns");
+        const blocks = parseMessageBlocks(json);
+        let idx = -1;
+        if (prefix?.batch) {
+          for (let i = 0; i < blocks.length; i++) {
+            const block = blocks[i];
+            if (!block || block.kind !== prefix.batch.kind) continue;
+            const key = cardId(block);
+            if (key === undefined || !prefix.batch.ids.has(key)) continue;
+            if (search) rememberCard(search.group, prefix, key, seq);
+            if (idx === -1 && key === id && predicate(block)) idx = i;
+          }
+          if (idx === -1) {
+            before = seq;
+            continue;
+          }
+          prefix.oldest = seq;
+        } else {
+          idx = blocks.findIndex(predicate);
+          if (prefix && prefix.candidates.length < batchSize) {
+            if (blocks.some(isCard)) prefix.candidates.push(seq);
+            prefix.oldest = seq;
+          }
+        }
+        if (prefix && prefix.oldest === seq) prefix.exhausted = rows.length < batchSize && row === rows.at(-1);
+        if (idx !== -1) return { seq, json, blocks, idx };
+        before = seq;
+      }
+      if (rows.length < batchSize) {
+        if (prefix?.batch && before !== undefined) prefix.oldest = before;
+        return;
+      }
     }
   }
 
@@ -1069,44 +1504,78 @@ export class CollabStore {
     predicate: (block: MessageBlock) => boolean,
     updater: (block: MessageBlock) => MessageBlock,
   ): DemosThreadMessage | undefined {
-    const rows = this.#db.prepare("SELECT * FROM demos_messages WHERE thread_id = ? ORDER BY seq DESC LIMIT 50").all(threadId) as Record<
-      string,
-      unknown
-    >[];
-    for (const row of rows) {
-      const msg = mapMessageRow(row);
-      const idx = msg.blocks.findIndex(predicate);
-      if (idx === -1) continue;
-      const nextBlocks = msg.blocks.map((b, i) => (i === idx ? updater(b) : b));
+    this.#db.requireAccess();
+    const generation = this.#db.generation;
+    const version = this.#db.isTransaction ? undefined : this.#db.dataVersion();
+    const unchanged = () => {
+      this.#db.requireAccess();
+      if (generation !== this.#db.generation || (version !== undefined && version !== this.#db.dataVersion())) {
+        throw new Error("Card lookup changed during update");
+      }
+    };
+    const nested = this.#searching;
+    this.#searching = true;
+    let search: CardSearch | undefined;
+    try {
+      search = this.#beginCardSearch(threadId, predicate, nested);
+      const match = this.#findBlock(threadId, (block) => this.#db.execute(() => predicate(block)), search);
+      unchanged();
+      if (!match) {
+        if (search?.prefix.batch) {
+          search.prefix.exhausted = true;
+          search.prefix.version = search.before;
+        }
+        return undefined;
+      }
+      const { seq, json, blocks, idx } = match;
+      const originalKeys = blockKeys(blocks);
+      const nextBlocks = blocks.map((b, i) => (i === idx ? this.#db.execute(() => updater(b)) : b));
+      unchanged();
+      const row = this.#db.prepare("SELECT * FROM demos_messages WHERE thread_id = ? AND seq = ?").get(threadId, seq);
+      if (row?.blocks_json !== json) throw new Error("Message changed during block update");
+      const msg = messageWithBlocks(row, blocks);
       let eventSeq = msg.eventSeq;
       const now = Date.now();
       let updated: DemosThreadMessage;
       let updatedEvent: DemosThreadEvent;
-      this.#db.exec("SAVEPOINT demos_update_msg_block");
+      this.#db.begin("demos_update_msg_block");
       try {
-        const threadRow = this.#db.prepare("SELECT next_seq, next_event_seq FROM demos_threads WHERE thread_id = ?").get(threadId) as
-          | { next_seq: number; next_event_seq: number }
-          | undefined;
+        const threadRow = this.#threadVersion(threadId);
         eventSeq = threadRow
           ? Math.max(Number(threadRow.next_event_seq || 1), Number(threadRow.next_seq || 1), msg.eventSeq + 1)
           : msg.eventSeq + 1;
+        const nextJson = this.#db.execute(() => JSON.stringify(nextBlocks));
+        unchanged();
         this.#db
           .prepare("UPDATE demos_messages SET blocks_json = ?, event_seq = ? WHERE thread_id = ? AND seq = ?")
-          .run(JSON.stringify(nextBlocks), eventSeq, threadId, msg.seq);
+          .run(nextJson, eventSeq, threadId, msg.seq);
+        const revision = sameKeys(originalKeys, encodedKeys(nextJson)) ? this.#locations?.verify(threadId, msg.seq) : undefined;
         if (threadRow) {
           this.#db
             .prepare("UPDATE demos_threads SET next_event_seq = ?, updated_at = ? WHERE thread_id = ?")
             .run(eventSeq + 1, now, threadId);
         }
-        updated = { ...msg, eventSeq, blocks: nextBlocks };
-        const payloadJson = JSON.stringify(updated);
+        updated = { ...msg, eventSeq, blocks: JSON.parse(nextJson) };
+        const payloadJson = this.#db.execute(() => JSON.stringify(updated));
+        unchanged();
         this.#db
           .prepare(
             `INSERT OR REPLACE INTO demos_thread_events (thread_id, event_seq, event_type, message_seq, message_id, payload_json, created_at)
              VALUES (?, ?, 'message.updated', ?, ?, ?, ?)`,
           )
           .run(threadId, eventSeq, msg.seq, msg.messageId, payloadJson, now);
-        this.#db.exec("RELEASE SAVEPOINT demos_update_msg_block");
+        this.#db.release("demos_update_msg_block");
+        if (
+          search &&
+          this.#progress === search.group &&
+          search.group.generation === this.#db.generation &&
+          revision === search.group.revision + 1 &&
+          threadRow?.next_seq === search.before.next_seq &&
+          threadRow.next_event_seq === search.before.next_event_seq
+        ) {
+          search.group.revision = revision;
+          search.prefix.version = { next_seq: threadRow.next_seq, next_event_seq: eventSeq + 1 };
+        }
         updatedEvent = {
           threadId,
           eventSeq,
@@ -1118,13 +1587,16 @@ export class CollabStore {
           createdAt: now,
         };
       } catch (err) {
-        this.#db.exec("ROLLBACK TO SAVEPOINT demos_update_msg_block; RELEASE SAVEPOINT demos_update_msg_block");
+        this.#db.cancel("demos_update_msg_block");
         throw err;
       }
       this.#emitNotification(threadId, updated, updatedEvent);
       return updated;
+    } finally {
+      this.#searching = nested;
+      if (!search?.prefix.version || this.#progress !== search.group || search.group.generation !== this.#db.generation)
+        this.#progress = undefined;
     }
-    return undefined;
   }
 
   listMessages(
@@ -1940,14 +2412,20 @@ function mapThreadRow(r: Record<string, unknown>): DemosThreadSummary {
   };
 }
 
-function mapMessageRow(r: Record<string, unknown>): DemosThreadMessage {
-  let blocks: MessageBlock[] = [];
+function parseMessageBlocks(json: unknown): MessageBlock[] {
   try {
-    const parsed = JSON.parse(String(r.blocks_json || "[]"));
-    if (Array.isArray(parsed)) blocks = parsed as MessageBlock[];
+    const parsed = JSON.parse(String(json || "[]"));
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    blocks = [];
+    return [];
   }
+}
+
+function mapMessageRow(r: Record<string, unknown>): DemosThreadMessage {
+  return messageWithBlocks(r, parseMessageBlocks(r.blocks_json));
+}
+
+function messageWithBlocks(r: Record<string, unknown>, blocks: MessageBlock[]): DemosThreadMessage {
   const roleRaw = String(r.role);
   const role: "user" | "bot" | "system" = roleRaw === "bot" || roleRaw === "system" ? roleRaw : "user";
   const seq = Number(r.seq);

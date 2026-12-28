@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type AssistantRoster, parseAssistantRoster } from "@pol/app-kit";
-import { BotHistoryIndex, CollabStore, looksLikeCredential, SqliteMarkdownMemoryStore } from "@pol/srv-demos";
+import { importLegacyTarget, type LegacyTarget, looksLikeCredential } from "@pol/srv-demos";
 import type { BotLists, CityAgentEntry } from "./bot-lists.ts";
 
 export const LEGACY_HOST_IMPORT_MIGRATION = "legacy_host_sqlite_import_v1";
@@ -383,27 +383,9 @@ export function importLegacyHostAssets(options: LegacyImportOptions): LegacyImpo
     return makeReport("skipped_no_sources", counters, warnings);
   }
 
-  let demosDb: DatabaseSync | undefined;
   let hostDb: DatabaseSync | undefined;
-  let inTx = false;
-
-  try {
-    mkdirSync(options.demosDir, { recursive: true });
-    demosDb = new DatabaseSync(join(options.demosDir, "demos.sqlite"));
-    demosDb.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
-    demosDb.exec(`
-      CREATE TABLE IF NOT EXISTS demos_migrations (
-        name TEXT PRIMARY KEY,
-        completed_at INTEGER NOT NULL
-      ) STRICT;
-    `);
-
-    const migrated = demosDb.prepare("SELECT 1 FROM demos_migrations WHERE name = ?").get(LEGACY_HOST_IMPORT_MIGRATION);
-    if (migrated) {
-      return makeReport("already_migrated", counters, warnings);
-    }
-
-    const legacyTables = new Set<string>();
+  const legacyTables = new Set<string>();
+  function prepare() {
     if (hasHostSqlite) {
       hostDb = new DatabaseSync(hostSqlitePath, { readOnly: true });
       const rows = hostDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'agent_%'").all() as {
@@ -413,14 +395,9 @@ export function importLegacyHostAssets(options: LegacyImportOptions): LegacyImpo
         if (typeof row.name === "string") legacyTables.add(row.name);
       }
     }
+  }
 
-    const collab = new CollabStore(demosDb);
-    const memory = new SqliteMarkdownMemoryStore(demosDb);
-    const history = new BotHistoryIndex(demosDb);
-
-    demosDb.exec("BEGIN IMMEDIATE");
-    inTx = true;
-
+  function transfer({ collab, history, memory, updateThread, hasEntry }: LegacyTarget) {
     const nowMs = Date.now();
     const today = latestEndedDate(new Date(nowMs));
     const currentLists = options.lists.current;
@@ -817,11 +794,6 @@ export function importLegacyHostAssets(options: LegacyImportOptions): LegacyImpo
           parsedRows.push({ row, threadId, ownerId, askerId, botId, meta });
         }
 
-        const updateThreadStmt = demosDb.prepare(
-          "UPDATE demos_threads SET state = ?, tokens = 0, is_home = 0, created_at = ?, updated_at = ? WHERE thread_id = ?",
-        );
-        const hasHistoryEntryStmt = demosDb.prepare("SELECT 1 FROM demos_bot_history WHERE conversation_id = ? AND entry_id = ?");
-
         for (const { row, threadId, ownerId, askerId, botId, meta } of parsedRows) {
           if (collab.getThread(threadId)) continue;
 
@@ -856,7 +828,7 @@ export function importLegacyHostAssets(options: LegacyImportOptions): LegacyImpo
           const indexHistory = (role: "user" | "assistant", author: string, text: string, at: number): void => {
             const entryId = nextEntryId;
             nextEntryId += 1;
-            const existed = hasHistoryEntryStmt.get(convId, entryId) !== undefined;
+            const existed = hasEntry(convId, entryId);
             history.indexEntry({
               ownerId,
               botId,
@@ -925,7 +897,7 @@ export function importLegacyHostAssets(options: LegacyImportOptions): LegacyImpo
             indexHistory("assistant", botId, replyText, updatedAt);
           }
 
-          updateThreadStmt.run(targetState, createdAt, updatedAt, threadId);
+          updateThread(targetState, createdAt, updatedAt, threadId);
         }
       }
     }
@@ -936,32 +908,14 @@ export function importLegacyHostAssets(options: LegacyImportOptions): LegacyImpo
         ...(nextCityAgents !== undefined ? { cityAgents: nextCityAgents } : {}),
       });
     }
+  }
 
-    demosDb
-      .prepare("INSERT OR REPLACE INTO demos_migrations (name, completed_at) VALUES (?, ?)")
-      .run(LEGACY_HOST_IMPORT_MIGRATION, Date.now());
-    demosDb.exec("COMMIT");
-    inTx = false;
-
-    return makeReport("completed", counters, warnings);
+  try {
+    mkdirSync(options.demosDir, { recursive: true });
+    const imported = importLegacyTarget(options.demosDir, prepare, transfer, () => hostDb?.close());
+    return makeReport(imported ? "completed" : "already_migrated", counters, warnings);
   } catch (err) {
-    if (inTx && demosDb) {
-      try {
-        demosDb.exec("ROLLBACK");
-      } catch {}
-    }
     warn(`Legacy host.sqlite import failed: ${err instanceof Error ? err.message : String(err)}`, err);
     return makeReport("failed", counters, warnings);
-  } finally {
-    if (hostDb) {
-      try {
-        hostDb.close();
-      } catch {}
-    }
-    if (demosDb) {
-      try {
-        demosDb.close();
-      } catch {}
-    }
   }
 }

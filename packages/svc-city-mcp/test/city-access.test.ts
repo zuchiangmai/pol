@@ -9,6 +9,7 @@ import { createDemosHttpHandler, createDemosSseStream } from "@pol/srv-demos";
 import { provider } from "@pol/svc-kit";
 import { CAP_GRANT_TYPE, service, utf8 } from "@pol/zu";
 import { describe, expect, it } from "vitest";
+import { dbFor } from "../../srv-demos/test/connection-fixture.ts";
 import { call, say, shownTexts, tell, until } from "../../srv-demos/test/support.ts";
 import type { AgentHostService, AgentToolsService } from "../src/index.ts";
 import { LEGACY_HOST_IMPORT_MIGRATION } from "../src/legacy-import.ts";
@@ -568,7 +569,7 @@ describe("chunked >4 MiB uploads, attachments in threads-send, HTTP limits, pagi
     const staleWork = (await alice2("devices-pending", { threadId: staleThread })).items[0];
     if (!staleWork) throw new Error("Missing stale work");
     const eightDaysAgo = Date.now() - 8 * 24 * 60 * 60 * 1000;
-    city2.demos.engine.db.prepare("UPDATE demos_device_works SET created_at = ? WHERE work_id = ?").run(eightDaysAgo, staleWork.workId);
+    dbFor(city2.demos.engine).prepare("UPDATE demos_device_works SET created_at = ? WHERE work_id = ?").run(eightDaysAgo, staleWork.workId);
     expect((await alice2("devices-pending", { threadId: staleThread })).items).toEqual([]);
     await expect(alice2("devices-submit", { workId: staleWork.workId, approve: true })).rejects.toThrow(/expired/i);
   });
@@ -620,7 +621,7 @@ describe("chunked >4 MiB uploads, attachments in threads-send, HTTP limits, pagi
       emitBlock: false,
     });
     expect((await carol("threads-get", { threadId, limit: 0 })).thread.origin?.verified).toBe(false);
-    city.demos.engine.db.prepare("DELETE FROM demos_artifacts WHERE artifact_id = ?").run(wrongArt.artifactId);
+    dbFor(city.demos.engine).prepare("DELETE FROM demos_artifacts WHERE artifact_id = ?").run(wrongArt.artifactId);
 
     const validEn = `---\nkind: post_article\nworkKind: recap\nevent: ${eventRef}\ntitle: River Summit Recap\nlang: en\n---\n\nFull verified recap of the summit covering river sensor measurements and community decisions.\n`;
     city.demos.engine.artifactsAndQuestions.saveArtifact({
@@ -787,7 +788,7 @@ describe("F5 privacy, F4 conflict, uploads TTL/concurrency, bot preservation, an
       expect(req.serialized).not.toContain(SYNTH_MARKER);
     }
 
-    city.demos.engine.db
+    dbFor(city.demos.engine)
       .prepare(
         `INSERT INTO demos_messages (thread_id, seq, event_seq, message_id, role, author_id, author_bot_id, sender_key, request_id, blocks_json, created_at)
          VALUES (?, ?, ?, ?, 'bot', ?, 'demos', ?, ?, ?, ?)`,
@@ -1239,7 +1240,7 @@ describe("F5 privacy, F4 conflict, uploads TTL/concurrency, bot preservation, an
     hostDb.close();
 
     const first = await openCity(root, () => say("OK"));
-    const migrationRow = first.demos.engine.db
+    const migrationRow = dbFor(first.demos.engine)
       .prepare("SELECT name FROM demos_migrations WHERE name = ?")
       .get(LEGACY_HOST_IMPORT_MIGRATION) as { name?: string } | undefined;
     expect(migrationRow?.name).toBe(LEGACY_HOST_IMPORT_MIGRATION);
@@ -1454,13 +1455,13 @@ describe("F5 privacy, F4 conflict, uploads TTL/concurrency, bot preservation, an
       { kind: "tool", callId: "tc_cm", tool: "codemode", summary: legSum, detail: legDet, status: "done" },
     ];
     const now = Date.now();
-    city.demos.engine.db
+    dbFor(city.demos.engine)
       .prepare(
         `INSERT INTO demos_messages (thread_id, seq, event_seq, message_id, role, author_id, author_bot_id, sender_key, request_id, blocks_json, created_at)
          VALUES (?, ?, ?, ?, 'bot', ?, 'demos', ?, ?, ?, ?)`,
       )
       .run(threadId, 888, 888, "msg_legacy_cm", ALICE, `bot:${ALICE}:demos`, "legacy-cm-row", JSON.stringify(legacyBlocks), now);
-    city.demos.engine.db
+    dbFor(city.demos.engine)
       .prepare(
         `INSERT INTO demos_thread_events (thread_id, event_seq, event_type, message_seq, payload_json, created_at)
          VALUES (?, ?, 'message.created', ?, ?, ?)`,
@@ -1482,7 +1483,7 @@ describe("F5 privacy, F4 conflict, uploads TTL/concurrency, bot preservation, an
         }),
         now,
       );
-    city.demos.engine.db.prepare("UPDATE demos_threads SET next_seq = 889, next_event_seq = 889 WHERE thread_id = ?").run(threadId);
+    dbFor(city.demos.engine).prepare("UPDATE demos_threads SET next_seq = 889, next_event_seq = 889 WHERE thread_id = ?").run(threadId);
 
     const secrets = [legObf, legSum, legDet, legTrId];
     const directGet = JSON.stringify(await city.demos.threads.get({ threadId, limit: 50 }));

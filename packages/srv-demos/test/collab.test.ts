@@ -1,10 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
+import { join } from "node:path";
+import type { SQLInputValue } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { CollabStore, ROOM_DIGEST_MAX_CHARS } from "../src/index.ts";
+import { cardPredicate, type DemosThreadMessage } from "../src/collab.ts";
+import { DemosConnection } from "../src/connection.ts";
+import { CollabStore, type MessageBlock, ROOM_DIGEST_MAX_CHARS } from "../src/index.ts";
+import { type CardBatch, withCardTarget } from "../src/tool-gate.ts";
+import { makeDataDir } from "./support.ts";
 
 describe("CollabStore schema upgrade, pagination, events and room digest", () => {
   it("upgrades existing demos_threads and demos_messages tables with origin_* and event_seq columns", () => {
-    const db = new DatabaseSync(":memory:");
+    const db = new DemosConnection(":memory:");
     db.exec(`
       CREATE TABLE demos_threads (
         thread_id TEXT PRIMARY KEY,
@@ -61,7 +66,7 @@ describe("CollabStore schema upgrade, pagination, events and room digest", () =>
   });
 
   it("tracks monotonic eventSeq across in-place card updates and paginates with limit 0 and beforeSeq", () => {
-    const db = new DatabaseSync(":memory:");
+    const db = new DemosConnection(":memory:");
     const collab = new CollabStore(db);
     const { threadId } = collab.createThread({ ownerId: "alice", botId: "demos", title: "Paging" });
     const events: number[] = [];
@@ -125,7 +130,7 @@ describe("CollabStore schema upgrade, pagination, events and room digest", () =>
   });
 
   it("builds newest-first room digest capped at 24,000 chars and wrapped in untrusted data fence", () => {
-    const db = new DatabaseSync(":memory:");
+    const db = new DemosConnection(":memory:");
     const collab = new CollabStore(db);
     const { threadId } = collab.createThread({
       ownerId: "alice",
@@ -157,7 +162,7 @@ describe("CollabStore schema upgrade, pagination, events and room digest", () =>
   });
 
   it("upgrades demos_runs with pi_task_id and first_entry_id and matches only the ending run without settling a newer active run", () => {
-    const db = new DatabaseSync(":memory:");
+    const db = new DemosConnection(":memory:");
     db.exec(`
       CREATE TABLE demos_runs (
         run_id TEXT PRIMARY KEY,
@@ -213,7 +218,7 @@ describe("CollabStore schema upgrade, pagination, events and room digest", () =>
   });
 
   it("enforces same-sender requestId conflict while isolating senders, and strips legacy memory tool summaries on group threads", () => {
-    const db = new DatabaseSync(":memory:");
+    const db = new DemosConnection(":memory:");
     const collab = new CollabStore(db);
     const { threadId } = collab.createThread({ ownerId: "alice", botId: "demos", title: "Private First" });
 
@@ -303,7 +308,7 @@ describe("CollabStore schema upgrade, pagination, events and room digest", () =>
   });
 
   it("sanitizes legacy persisted codemode and tool-result:// read summaries in group messages and event payloadJson while keeping normal workspace paths", () => {
-    const db = new DatabaseSync(":memory:");
+    const db = new DemosConnection(":memory:");
     const collab = new CollabStore(db);
     const { threadId } = collab.createThread({ ownerId: "alice", botId: "demos", title: "Legacy Codemode Sanitize" });
 
@@ -370,4 +375,559 @@ describe("CollabStore schema upgrade, pagination, events and room digest", () =>
     ]);
     db.close();
   });
+});
+
+describe("updating earlier message blocks", () => {
+  const question = { kind: "question", questionId: "q", prompt: "Choose", status: "pending" } as const;
+  const approval = {
+    kind: "device_work",
+    workId: "w",
+    connector: "ext",
+    action: "publish",
+    summary: "Publish",
+    payloadJson: "{}",
+    status: "pending",
+  } as const;
+  const text = { kind: "text", text: "More" } as const;
+
+  function setup() {
+    const db = new DemosConnection(":memory:");
+    const store = new CollabStore(db);
+    const { threadId } = store.createThread({ ownerId: "alice", botId: "demos" });
+    const append = (blocks: MessageBlock[], id = threadId) =>
+      store.appendMessage({ threadId: id, role: "bot", authorId: "alice", blocks }).message;
+    const pad = (count: number) => {
+      for (let i = 0; i < count; i++) append([text]);
+    };
+    const answer = () =>
+      store.updateMessageBlock(
+        threadId,
+        (b) => b.kind === "question" && b.questionId === question.questionId,
+        (b) => (b.kind === "question" ? { ...b, status: "answered", answer: "A" } : b),
+      );
+    return { db, store, threadId, append, pad, answer };
+  }
+
+  for (const card of [question, approval]) {
+    it.each([50, 51, 151])(`updates the original ${card.kind} at position %i from the end once`, (position) => {
+      const { db, store, threadId, append, pad, answer } = setup();
+      append([text]);
+      const original = append([card]);
+      pad(position - 1);
+      const cursor = store.latestEventSeq(threadId);
+      const notifications: number[] = [];
+      const off = store.onThreadEvent(threadId, (event) => notifications.push(event.eventSeq));
+      const updated =
+        card.kind === "question"
+          ? answer()
+          : store.updateMessageBlock(
+              threadId,
+              (b) => b.kind === "device_work" && b.workId === card.workId,
+              (b) => (b.kind === "device_work" ? { ...b, status: "declined" } : b),
+            );
+      off();
+      const block = card.kind === "question" ? { ...card, status: "answered", answer: "A" } : { ...card, status: "declined" };
+      const expected = { ...original, eventSeq: cursor + 1, blocks: [block] };
+      expect.soft(updated).toEqual(expected);
+      expect.soft(store.listMessages(threadId, 1, 1).messages).toEqual([expected]);
+      expect
+        .soft(store.listThreadEvents(threadId, cursor))
+        .toMatchObject([
+          { eventType: "message.updated", eventSeq: cursor + 1, messageSeq: 2, messageId: original.messageId, message: expected },
+        ]);
+      expect.soft(notifications).toEqual([cursor + 1]);
+      db.close();
+    });
+  }
+
+  it("finds the newest match across gaps and updates only the first matching block in that thread", () => {
+    const { db, store, threadId, append, pad, answer } = setup();
+    const older = append([question]);
+    pad(50);
+    const target = append([text, question, approval, question]);
+    db.prepare("UPDATE demos_threads SET next_seq = 500 WHERE thread_id = ?").run(threadId);
+    pad(50);
+    const other = store.createThread({ ownerId: "bob", botId: "demos" });
+    const bait = append([question], other.threadId);
+    expect(answer()).toMatchObject({
+      messageId: target.messageId,
+      blocks: [text, { ...question, status: "answered", answer: "A" }, approval, question],
+    });
+    expect(store.listMessages(threadId, 0, 1).messages).toEqual([older]);
+    expect(store.listMessages(other.threadId).messages).toEqual([bait]);
+    expect(store.listThreadEvents(other.threadId, bait.eventSeq)).toEqual([]);
+    db.close();
+  });
+
+  it.each([0, 100, 117])("leaves %i messages untouched when only another thread matches", (count) => {
+    const { db, store, threadId, append, pad, answer } = setup();
+    pad(count);
+    const other = store.createThread({ ownerId: "bob", botId: "demos" });
+    const bait = append([question], other.threadId);
+    const cursor = store.latestEventSeq(threadId);
+    const changes = () => db.prepare("SELECT total_changes() AS n").get()?.n;
+    const before = changes();
+    const notifications: number[] = [];
+    const off = store.onThreadEvent(threadId, (e) => notifications.push(e.eventSeq));
+    expect(answer()).toBeUndefined();
+    off();
+    expect(changes()).toBe(before);
+    expect(notifications).toEqual([]);
+    expect(store.latestEventSeq(threadId)).toBe(cursor);
+    expect(store.listThreadEvents(threadId, cursor)).toEqual([]);
+    expect(store.listMessages(other.threadId).messages).toEqual([bait]);
+    db.close();
+  });
+
+  it("rolls back the card, event and deferred notification together before a successful retry", async () => {
+    const { db, store, threadId, append, pad, answer } = setup();
+    const original = append([question]);
+    pad(150);
+    const cursor = store.latestEventSeq(threadId);
+    const notifications: number[] = [];
+    const off = store.onThreadEvent(threadId, (e) => notifications.push(e.eventSeq));
+    await expect(
+      store.runSerializedWrite(() => {
+        expect(answer()?.eventSeq).toBe(cursor + 1);
+        expect(notifications).toEqual([]);
+        throw new Error("abort");
+      }),
+    ).rejects.toThrow("abort");
+    expect(store.listMessages(threadId, 0, 1).messages).toEqual([original]);
+    expect(store.latestEventSeq(threadId)).toBe(cursor);
+    expect(store.listThreadEvents(threadId, cursor)).toEqual([]);
+    expect(notifications).toEqual([]);
+    await store.runSerializedWrite(answer);
+    off();
+    expect(notifications).toEqual([cursor + 1]);
+    expect(store.listThreadEvents(threadId, cursor)).toHaveLength(1);
+    db.close();
+  });
+
+  it("keeps private sibling data in storage but redacts it from group history and update events", () => {
+    const { db, store, threadId, append, pad, answer } = setup();
+    const detail = "tool-result://private-item";
+    append([question, { kind: "tool", tool: "read", callId: "read", status: "done", detail }]);
+    pad(51);
+    store.addThreadMember({ threadId, memberKind: "user", ownerId: "bob" });
+    const cursor = store.latestEventSeq(threadId);
+    expect(answer()?.blocks[1]).toMatchObject({ detail });
+    const history = store.listMessages(threadId, 0, 1).messages;
+    const events = store.listThreadEvents(threadId, cursor);
+    expect(events).toMatchObject([{ eventType: "message.updated", message: history[0] }]);
+    expect(JSON.stringify([history, events])).not.toContain(detail);
+    db.close();
+  });
+});
+
+describe("append statement lifetime", () => {
+  const targets = [
+    "SELECT next_seq, next_event_seq, title FROM demos_threads",
+    "INSERT INTO demos_messages (",
+    "UPDATE demos_threads SET next_seq =",
+    "INSERT OR REPLACE INTO demos_thread_events (",
+  ];
+
+  function fixture(failure?: { at: number; during: string }) {
+    const db = new DemosConnection(":memory:");
+    const store = new CollabStore(db);
+    const { threadId } = store.createThread({ ownerId: "alice", botId: "demos", title: "Conversation" });
+    const append = (text = "First", id = threadId) =>
+      store.appendMessage({ threadId: id, role: "user", authorId: "alice", requestId: "r1", blocks: [{ kind: "text", text }] });
+    const notifications: number[] = [];
+    const messages: number[] = [];
+    store.onThreadEvent(threadId, (e) => notifications.push(e.eventSeq));
+    store.onThreadMessage(threadId, (msg) => messages.push(msg.seq));
+    const trace: string[] = [];
+    const prepare = db.prepare.bind(db);
+    const primary = new Error("append operation failed");
+    const secondary = new Error("statement close failed");
+    const fault = (pos: number, phase: string) => {
+      trace.push(phase + pos);
+      if (failure?.at === pos && (failure.during === phase || (failure.during === "both" && phase !== "prepare"))) {
+        throw phase === "close" ? secondary : primary;
+      }
+    };
+    db.prepare = (sql) => {
+      const pos = targets.findIndex((prefix) => sql.startsWith(prefix)) + 1;
+      if (!pos) return prepare(sql);
+      fault(pos, "prepare");
+      const statement = prepare(sql);
+      if (!("close" in statement) || typeof statement.close !== "function") throw new Error("StatementSync.close required");
+      const close = statement.close.bind(statement);
+      const operation = pos === 1 ? "get" : "run";
+      const execute = statement[operation].bind(statement);
+      Object.defineProperty(statement, operation, {
+        value: (...params: SQLInputValue[]) => {
+          const result = execute(...params);
+          fault(pos, "execute");
+          return result;
+        },
+      });
+      Object.defineProperty(statement, "close", {
+        value: () => {
+          close();
+          fault(pos, "close");
+        },
+      });
+      return statement;
+    };
+    const state = () => prepare("SELECT next_seq, next_event_seq, title FROM demos_threads WHERE thread_id = ?").get(threadId);
+    return {
+      db,
+      store,
+      threadId,
+      append,
+      notifications,
+      messages,
+      trace,
+      state,
+      primary,
+      secondary,
+      retry: () => {
+        failure = undefined;
+      },
+    };
+  }
+
+  const success = [1, 2, 3, 4].flatMap((n) => ["prepare" + n, "execute" + n, "close" + n]);
+
+  it("closes each before the next statement or listener, preserving titles and request identity", () => {
+    const { db, store, threadId, append, messages, notifications, trace, state } = fixture();
+    try {
+      const observed: string[][] = [];
+      store.onThreadEvent(threadId, () => observed.push(trace.slice()));
+      const result = append();
+      expect(trace).toEqual(success);
+      expect(observed).toEqual([success]);
+      expect(state()).toEqual({ next_seq: 2, next_event_seq: 2, title: "First" });
+      expect(append()).toEqual({ ...result, duplicate: true });
+      expect(() => append("Changed")).toThrow(/requestId/);
+      expect(trace).toEqual(success);
+      expect(messages).toEqual([1]);
+      expect(notifications).toEqual([1]);
+      trace.length = 0;
+      expect(() => append("First", "missing")).toThrow("not found");
+      expect(trace).toEqual(success.slice(0, 3));
+    } finally {
+      db.close();
+    }
+  });
+
+  for (const during of ["prepare", "execute", "close", "both"]) {
+    it.each([1, 2, 3, 4])(`rolls back a ${during} failure at statement %i before one successful retry`, (at) => {
+      const { db, store, threadId, append, messages, notifications, trace, state, retry, primary, secondary } = fixture({ at, during });
+      try {
+        let error: unknown;
+        try {
+          append();
+        } catch (err) {
+          error = err;
+        }
+        if (during === "both") {
+          expect(error).toBeInstanceOf(AggregateError);
+          expect(error).toMatchObject({ cause: primary, errors: [primary, secondary] });
+        } else {
+          expect(error).toBe(during === "close" ? secondary : primary);
+        }
+        expect(trace).toEqual(success.slice(0, at * 3 - (during === "prepare" ? 2 : 0)));
+        expect(state()).toEqual({ next_seq: 1, next_event_seq: 1, title: "Conversation" });
+        expect(store.listMessages(threadId).messages).toEqual([]);
+        expect(store.listThreadEvents(threadId, 0)).toEqual([]);
+        expect(messages).toEqual([]);
+        expect(notifications).toEqual([]);
+        retry();
+        trace.length = 0;
+        expect(db.prepare("SELECT * FROM demos_card_pending").all()).toEqual([]);
+        expect(db.prepare("SELECT * FROM demos_card_locations").all()).toEqual([]);
+        expect(append().message).toMatchObject({ seq: 1, eventSeq: 1 });
+        expect(append().duplicate).toBe(true);
+        expect(trace).toEqual(success);
+        expect(messages).toEqual([1]);
+        expect(notifications).toEqual([1]);
+        expect(store.listThreadEvents(threadId, 0)).toHaveLength(1);
+      } finally {
+        db.close();
+      }
+    });
+  }
+});
+
+describe("verified card locations", () => {
+  const question = (questionId: string): MessageBlock => ({ kind: "question", questionId, status: "pending", prompt: "Choose" });
+  const text: MessageBlock = { kind: "text", text: "Other" };
+  const keep = (b: MessageBlock) => b;
+  function fixture(db: DemosConnection) {
+    const store = new CollabStore(db);
+    const make = () => store.createThread({ ownerId: "alice", botId: "demos" }).threadId;
+    const append = (threadId: string, blocks: MessageBlock[], requestId?: string) =>
+      store.appendMessage({ threadId, role: "bot", blocks, ...(requestId ? { requestId } : {}) }).message;
+    const find = (threadId: string, id: string, group?: CardBatch, update: (block: MessageBlock) => MessageBlock = keep) => {
+      let result: DemosThreadMessage | undefined;
+      withCardTarget("question", id, group, (test) => {
+        result = store.updateMessageBlock(threadId, cardPredicate(test), update);
+      });
+      return result;
+    };
+    return { store, make, append, find };
+  }
+
+  it("retains the latest verified row across replay, reopen and a second writer, and blocks it on an unverified edit", async () => {
+    const path = join(makeDataDir(), "probe.sqlite");
+    const first = new DemosConnection(path);
+    const original = fixture(first);
+    const a = original.make(),
+      b = original.make();
+    original.append(a, [question("q")], "old");
+    original.append(b, [question("q")]);
+    original.append(a, [text, question("q"), question("q")]);
+    original.append(a, [text]);
+    expect(original.append(a, [question("q")], "old").seq).toBe(1);
+    first.close();
+    const db = new DemosConnection(path);
+    const second = new DemosConnection(path);
+    try {
+      const { store, find } = fixture(db);
+      const position = () =>
+        db.prepare("SELECT seq FROM demos_card_locations WHERE thread_id=? AND kind='question' AND card_id='q'").get(a)?.seq;
+      expect(position()).toBe(2);
+      const changed = await store.runSerializedWrite(() =>
+        find(a, "q", undefined, (b) => (b.kind === "question" ? { ...b, status: "answered", answer: "B" } : b)),
+      );
+      expect(changed).toMatchObject({ seq: 2, blocks: [text, { answer: "B" }, question("q")] });
+      expect(db.prepare("SELECT * FROM demos_card_pending").all()).toEqual([]);
+      second.prepare("UPDATE demos_messages SET blocks_json=? WHERE thread_id=? AND seq=3").run(JSON.stringify([question("q")]), a);
+      for (let i = 0; i < 2; i++) expect((await store.runSerializedWrite(() => find(a, "q")))?.seq).toBe(3);
+      expect(position()).toBe(2);
+      expect(db.prepare("SELECT seq FROM demos_card_pending").all()).toEqual([{ seq: 3 }]);
+      expect((await store.runSerializedWrite(() => find(b, "q")))?.seq).toBe(1);
+      expect(
+        store.updateMessageBlock(
+          a,
+          (b) => b.kind === "question",
+          () => question("z"),
+        )?.seq,
+      ).toBe(3);
+      expect((await store.runSerializedWrite(() => find(a, "q")))?.seq).toBe(2);
+      expect((await store.runSerializedWrite(() => find(a, "z")))?.seq).toBe(3);
+      expect(db.prepare("SELECT 1 FROM demos_card_locations WHERE card_id='z'").get()).toBeUndefined();
+    } finally {
+      second.close();
+      db.close();
+    }
+  });
+
+  it("marks both ends of a move and both identities of a replacement with recursive triggers off", async () => {
+    const db = new DemosConnection(":memory:");
+    try {
+      const { make, append, find, store } = fixture(db);
+      const a = make(),
+        b = make();
+      const displaced = append(a, [question("q")]);
+      append(b, [question("q")]);
+      append(b, [text]);
+      db.exec("PRAGMA recursive_triggers=OFF");
+      db.prepare(`INSERT OR REPLACE INTO demos_messages(thread_id,seq,message_id,role,sender_key,blocks_json,created_at)
+          VALUES(?,2,?,'bot','s',?,0)`).run(b, displaced.messageId, JSON.stringify([question("q")]));
+      const marks = () => db.prepare("SELECT thread_id,seq FROM demos_card_pending").all();
+      expect(marks()).toEqual(
+        expect.arrayContaining([
+          { thread_id: a, seq: 1 },
+          { thread_id: b, seq: 2 },
+        ]),
+      );
+      expect(await store.runSerializedWrite(() => find(a, "q"))).toBeUndefined();
+      expect((await store.runSerializedWrite(() => find(b, "q")))?.seq).toBe(2);
+      db.prepare("UPDATE demos_messages SET thread_id=?,seq=4 WHERE thread_id=? AND seq=1").run(a, b);
+      expect(marks()).toEqual(
+        expect.arrayContaining([
+          { thread_id: b, seq: 1 },
+          { thread_id: a, seq: 4 },
+        ]),
+      );
+      expect((await store.runSerializedWrite(() => find(a, "q")))?.seq).toBe(4);
+      db.prepare("DELETE FROM demos_messages WHERE thread_id=? AND seq=4").run(a);
+      expect(await store.runSerializedWrite(() => find(a, "q"))).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+
+  it.each(["older pointer", "missing metadata", "unsupported version", "recreated trigger", "dirty mark removed"])(
+    "starts at the tail after %s",
+    async (damage) => {
+      const db = new DemosConnection(":memory:");
+      try {
+        const init = fixture(db);
+        const a = init.make();
+        init.append(a, [question("q")]);
+        init.append(a, [question("q")]);
+        init.append(a, [text]);
+        let expected = 2;
+        if (damage === "older pointer") db.exec("UPDATE demos_card_locations SET seq=1");
+        else if (damage === "missing metadata") db.exec("DELETE FROM demos_card_state");
+        else if (damage === "unsupported version") db.exec("UPDATE demos_card_state SET version=2");
+        else {
+          if (damage === "recreated trigger") {
+            const sql = db.prepare("SELECT sql FROM sqlite_schema WHERE name='demos_card_update'").get()?.sql;
+            if (typeof sql !== "string") throw new Error("missing trigger");
+            db.exec("DROP TRIGGER demos_card_update");
+            db.prepare("UPDATE demos_messages SET blocks_json=? WHERE seq=3").run(JSON.stringify([question("q")]));
+            db.exec(sql);
+          } else {
+            db.prepare("UPDATE demos_messages SET blocks_json=? WHERE seq=3").run(JSON.stringify([question("q")]));
+            db.exec("DELETE FROM demos_card_pending");
+          }
+          expected = 3;
+        }
+        const { store, find } = fixture(db);
+        let calls = 0;
+        const msg = await store.runSerializedWrite(() =>
+          find(a, "q", undefined, (b) => {
+            calls++;
+            return b;
+          }),
+        );
+        expect(msg?.seq).toBe(expected);
+        expect(calls).toBe(1);
+        expect(store.listThreadEvents(a, 3).map((e) => e.messageSeq)).toEqual([expected]);
+      } finally {
+        db.close();
+      }
+    },
+  );
+
+  it("rolls back positions, uncertainty, messages and both notification streams before retry", async () => {
+    const path = join(makeDataDir(), "rollback.sqlite");
+    const db = new DemosConnection(path);
+    const other = new DemosConnection(path);
+    try {
+      const { make, store, find, append } = fixture(db);
+      const a = make();
+      append(a, [question("a")]);
+      const seen: number[] = [],
+        events: number[] = [];
+      store.onThreadMessage(a, (m) => seen.push(m.eventSeq));
+      store.onThreadEvent(a, (e) => events.push(e.eventSeq));
+      const locations = () => other.prepare("SELECT card_id,seq FROM demos_card_locations ORDER BY card_id").all();
+      await expect(
+        store.runSerializedWrite(() => {
+          append(a, [question("a")]);
+          find(a, "a", undefined, () => question("b"));
+          throw new Error("abort");
+        }),
+      ).rejects.toThrow("abort");
+      expect(locations()).toEqual([{ card_id: "a", seq: 1 }]);
+      expect(other.prepare("SELECT * FROM demos_card_pending").all()).toEqual([]);
+      expect([seen, events]).toEqual([[], []]);
+      let inner: Promise<void> | undefined;
+      await store.runSerializedWrite(() => {
+        append(a, [question("b")]);
+        inner = store.runSerializedWrite<void>(() => {
+          append(a, [question("a")]);
+          throw new Error("inner");
+        });
+        expect(find(a, "a")?.seq).toBe(1);
+        expect(append(a, [question("a")]).seq).toBe(3);
+        expect(locations()).toEqual([{ card_id: "a", seq: 1 }]);
+      });
+      await expect(inner).rejects.toThrow("inner");
+      expect(locations()).toEqual([
+        { card_id: "a", seq: 3 },
+        { card_id: "b", seq: 2 },
+      ]);
+      expect(seen).toEqual([2, 3, 4]);
+      expect(events).toEqual(seen);
+    } finally {
+      other.close();
+      db.close();
+    }
+  });
+
+  it.each([3, 50])("does not share progress across %i threads, even when all ids repeat", async (n) => {
+    const db = new DemosConnection(":memory:");
+    try {
+      const { make, append, find, store } = fixture(db);
+      const ids = Array.from({ length: n }, (_, i) => String(i));
+      const threads = ids.map(() => make());
+      const group = { kind: "question", ids: new Set(ids) } as const;
+      for (const t of threads) {
+        append(t, ids.map(question));
+        append(t, [text]);
+      }
+      db.exec("DELETE FROM demos_card_locations");
+      await store.runSerializedWrite(() => {
+        for (let round = 0; round < 2; round++) {
+          for (const [i, t] of threads.entries()) {
+            const msg = find(t, String((i + round) % n), group);
+            expect(msg).toMatchObject({ threadId: t, seq: 1 });
+          }
+        }
+      });
+      for (const t of threads) expect(store.listThreadEvents(t, 2).map((e) => e.messageSeq)).toEqual([1, 1]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("invalidates an exhausted thread and remembered ids after an out-of-band write without cursor changes", async () => {
+    const db = new DemosConnection(":memory:");
+    try {
+      const { store, find, append, make } = fixture(db);
+      const a = make(),
+        b = make();
+      const g = { kind: "question", ids: new Set(["a", "b", "c"]) } as const;
+      append(a, [question("a"), question("b")]);
+      append(a, [text]);
+      append(b, [question("c")]);
+      db.exec("DELETE FROM demos_card_locations");
+      const edit = db.prepare("UPDATE demos_messages SET blocks_json=? WHERE thread_id=? AND seq=2");
+      await store.runSerializedWrite(() => {
+        expect(find(a, "c", g)).toBeUndefined();
+        expect(find(b, "c", g)?.seq).toBe(1);
+        edit.run(JSON.stringify([question("c"), question("b")]), a);
+        expect(find(a, "c", g)?.seq).toBe(2);
+        expect(find(a, "b", g)?.seq).toBe(2);
+        edit.run(JSON.stringify([text]), a);
+        expect(find(a, "b", g)?.seq).toBe(1);
+        expect(find(a, "c", g)).toBeUndefined();
+      });
+    } finally {
+      db.close();
+    }
+  });
+});
+
+it("does not index existing messages on open or when an old card changes state", async () => {
+  const db = new DemosConnection(":memory:");
+  const origin = new DemosConnection(":memory:");
+  try {
+    new CollabStore(origin);
+    for (const { sql } of origin
+      .prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name IN ('demos_messages','demos_threads')")
+      .all()) {
+      if (typeof sql !== "string") throw new Error("missing table");
+      db.exec(sql);
+    }
+    db.exec(`INSERT INTO demos_threads(thread_id,owner_id,primary_bot_id,title,next_seq,next_event_seq,created_at,updated_at)
+      VALUES('legacy','alice','demos','Conversation',2,2,0,0)`);
+    db.prepare(`INSERT INTO demos_messages(thread_id,seq,event_seq,message_id,role,sender_key,blocks_json,created_at)
+      VALUES('legacy',1,1,'old','bot','bot',?,0)`).run(
+      JSON.stringify([{ kind: "question", questionId: "old", prompt: "Pick", status: "pending" }]),
+    );
+    const store = new CollabStore(db);
+    expect(db.prepare("SELECT * FROM demos_card_locations").all()).toEqual([]);
+    await store.runSerializedWrite(() =>
+      withCardTarget("question", "old", undefined, (test) => {
+        expect(
+          store.updateMessageBlock("legacy", cardPredicate(test), (b) => (b.kind === "question" ? { ...b, status: "answered" } : b))?.seq,
+        ).toBe(1);
+      }),
+    );
+    expect(store.listThreadEvents("legacy", 1).map((e) => e.messageSeq)).toEqual([1]);
+    expect(db.prepare("SELECT * FROM demos_card_locations").all()).toEqual([]);
+  } finally {
+    origin.close();
+    db.close();
+  }
 });

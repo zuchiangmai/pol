@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { type AssistantRoster, parseAssistantRoster } from "@pol/app-kit";
 import { BotHistoryIndex, CollabStore, DemosServer, SqliteMarkdownMemoryStore } from "@pol/srv-demos";
 import { afterEach, describe, expect, it } from "vitest";
+import { DemosConnection } from "../../srv-demos/src/connection.ts";
 import { obey, scripted } from "../../srv-demos/test/support.ts";
 import { BotLists } from "../src/bot-lists.ts";
 import { importLegacyHostAssets, LEGACY_HOST_IMPORT_MIGRATION } from "../src/legacy-import.ts";
@@ -174,7 +175,7 @@ describe("importLegacyHostAssets", () => {
     expect(report.rostersMerged).toBe(0);
     expect(report.warnings).toEqual([]);
 
-    const demosDb = new DatabaseSync(join(demosDir, "demos.sqlite"), { readOnly: true });
+    const demosDb = new DemosConnection(join(demosDir, "demos.sqlite"), { readOnly: true });
     try {
       const collab = new CollabStore(demosDb);
       expect(collab.getBot(OWNER, "demos")?.displayName).toBe("主助手");
@@ -479,7 +480,7 @@ describe("importLegacyHostAssets", () => {
     expect(mergedOwnerRoster?.groups).toEqual({ g1: "Editorial", g2: "Community" });
     expect(lists.current.cityAgents?.map((a) => a.id)).toEqual(["city-recap", "custom-city", "revoked-city"]);
 
-    const demosDb = new DatabaseSync(join(demosDir, "demos.sqlite"), { readOnly: true });
+    const demosDb = new DemosConnection(join(demosDir, "demos.sqlite"), { readOnly: true });
     try {
       const collab = new CollabStore(demosDb);
       const memory = new SqliteMarkdownMemoryStore(demosDb);
@@ -610,7 +611,7 @@ describe("importLegacyHostAssets", () => {
     hostDb.close();
 
     mkdirSync(demosDir, { recursive: true });
-    const seedDemos = new DatabaseSync(join(demosDir, "demos.sqlite"));
+    const seedDemos = new DemosConnection(join(demosDir, "demos.sqlite"));
     const seedCollab = new CollabStore(seedDemos);
     const seedMemory = new SqliteMarkdownMemoryStore(seedDemos);
     seedCollab.ensureBot({ ownerId: OWNER, botId: "content-ops", displayName: "Custom Name", soul: "Custom existing soul" });
@@ -667,7 +668,7 @@ describe("importLegacyHostAssets", () => {
     expect(forced.messagesImported).toBe(0);
     expect(forced.historyEntriesIndexed).toBe(0);
 
-    const verifyDb = new DatabaseSync(join(demosDir, "demos.sqlite"), { readOnly: true });
+    const verifyDb = new DemosConnection(join(demosDir, "demos.sqlite"), { readOnly: true });
     try {
       const collab = new CollabStore(verifyDb);
       const memory = new SqliteMarkdownMemoryStore(verifyDb);

@@ -1,15 +1,58 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { CodemodeGlobal } from "@earendil-works/pi-durable/codemode";
 import { McpClient, type Tool as McpTool, type McpTransport, StdioTransport, StreamableHttpTransport } from "@earendil-works/pi-mcp";
 import { fromHex, multikeyToDidKey, randomSecretKey, secretKeySigner, toHex, utf8 } from "@pol/zu";
 import { redactKeptToolText } from "rakazo-context";
 import type { ConversationScope, MessageBlock, SqliteWriteGate } from "./collab.ts";
+import { assertOwned, type DemosConnection } from "./connection.ts";
 import { type HttpFetchNet, httpFetch } from "./http-fetch.ts";
 import type { AgentSecretVault } from "./vm-pool.ts";
 
 export const DEVICE_WORK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+type CardKind = "device_work" | "question";
+type CardPredicate = (block: MessageBlock) => boolean;
+export interface CardBatch {
+  readonly kind: CardKind;
+  readonly ids: ReadonlySet<string>;
+}
+
+const targets = new WeakMap<CardPredicate, { kind: CardKind; batch: CardBatch | undefined; id: string }>();
+
+export function* cardBatches<T>(kind: CardKind, rows: readonly T[], key: (row: T) => string) {
+  const limit = 50;
+  let batch: CardBatch | undefined;
+  for (const [index, row] of rows.entries()) {
+    if (!batch || index % limit === 0) {
+      const ids = new Set<string>();
+      for (let i = index; i < index + limit && i < rows.length; i++) {
+        const item = rows[i];
+        if (item !== undefined) ids.add(key(item));
+      }
+      batch = { kind, ids };
+    }
+    yield { row, batch };
+  }
+}
+
+export function withCardTarget(kind: CardKind, id: string, batch: CardBatch | undefined, update: (test: CardPredicate) => void): void {
+  const test: CardPredicate =
+    kind === "device_work"
+      ? (block) => block.kind === "device_work" && block.workId === id
+      : (block) => block.kind === "question" && block.questionId === id;
+  if (batch && (batch.kind !== kind || !batch.ids.has(id))) return update(test);
+  targets.set(test, { kind, batch, id });
+  try {
+    update(test);
+  } finally {
+    targets.delete(test);
+  }
+}
+
+export function cardTarget(test: CardPredicate) {
+  return targets.get(test);
+}
 
 export interface AgentIdentity {
   readonly agentDid: string;
@@ -148,7 +191,7 @@ interface ConnectedServer {
 }
 
 export class ToolGate {
-  readonly #db: DatabaseSync;
+  readonly #db: DemosConnection;
   readonly #vault: AgentSecretVault;
   readonly #servers = new Map<string, ConnectedServer>();
   readonly #appendThreadBlock: (threadId: string, ownerId: string, botId: string, block: MessageBlock) => void;
@@ -168,7 +211,7 @@ export class ToolGate {
   readonly #now: () => number;
 
   constructor(opts: {
-    db: DatabaseSync;
+    db: DemosConnection;
     vault: AgentSecretVault;
     appendThreadBlock: (threadId: string, ownerId: string, botId: string, block: MessageBlock) => void;
     updateThreadBlock: (threadId: string, predicate: (b: MessageBlock) => boolean, updater: (b: MessageBlock) => MessageBlock) => void;
@@ -182,6 +225,7 @@ export class ToolGate {
     writeGate?: SqliteWriteGate;
     now?: () => number;
   }) {
+    assertOwned(opts.db, opts.writeGate);
     this.#db = opts.db;
     this.#vault = opts.vault;
     this.#appendThreadBlock = opts.appendThreadBlock;
@@ -545,14 +589,14 @@ export class ToolGate {
   }
 
   async #runWrite<T>(work: () => T): Promise<T> {
-    if (this.#writeGate) return await this.#writeGate(work);
-    this.#db.exec("SAVEPOINT demos_tool_gate_tx");
+    if (this.#writeGate) return this.#writeGate(work);
+    this.#db.begin("demos_tool_gate_tx");
     try {
-      const result = work();
-      this.#db.exec("RELEASE SAVEPOINT demos_tool_gate_tx");
+      const result = this.#db.runSync(work);
+      this.#db.release("demos_tool_gate_tx");
       return result;
     } catch (err) {
-      this.#db.exec("ROLLBACK TO SAVEPOINT demos_tool_gate_tx; RELEASE SAVEPOINT demos_tool_gate_tx");
+      this.#db.cancel("demos_tool_gate_tx");
       throw err;
     }
   }
@@ -569,19 +613,19 @@ export class ToolGate {
     ) as Record<string, unknown>[];
     if (rows.length === 0) return [];
     const expired = rows.map(mapDeviceWorkRow);
-    this.#db.exec("SAVEPOINT demos_expire_dw");
+    this.#db.begin("demos_expire_dw");
     try {
-      for (const work of expired) {
+      for (const { row: work, batch } of cardBatches("device_work", expired, (item) => item.workId)) {
         this.#db
           .prepare(
             "UPDATE demos_device_works SET status = 'expired', reported = 1, updated_at = ? WHERE work_id = ? AND status = 'pending'",
           )
           .run(now, work.workId);
-        this.#showDecision(work, "expired");
+        this.#showDecision(work, "expired", undefined, batch);
       }
-      this.#db.exec("RELEASE SAVEPOINT demos_expire_dw");
+      this.#db.release("demos_expire_dw");
     } catch (err) {
-      this.#db.exec("ROLLBACK TO SAVEPOINT demos_expire_dw; RELEASE SAVEPOINT demos_expire_dw");
+      this.#db.cancel("demos_expire_dw");
       throw err;
     }
     return expired.map((w) => ({ ...w, status: "expired", updatedAt: now }));
@@ -654,6 +698,7 @@ export class ToolGate {
   }
 
   #applyDeclineInTx(asked: DemosDeviceWorkRecord, now: number): DemosDeviceWorkRecord | undefined {
+    this.#db.requireAccess(true);
     const claimed = this.#db
       .prepare(
         "UPDATE demos_device_works SET status = 'declined', signed_payload_json = NULL, updated_at = ? WHERE work_id = ? AND status = 'pending'",
@@ -682,6 +727,7 @@ export class ToolGate {
   }
 
   expireThreadPendingDeviceWork(threadId: string): number {
+    this.#db.requireAccess(true);
     const rows = this.#db.prepare("SELECT * FROM demos_device_works WHERE thread_id = ? AND status = 'pending'").all(threadId) as Record<
       string,
       unknown
@@ -691,8 +737,8 @@ export class ToolGate {
     this.#db
       .prepare("UPDATE demos_device_works SET status = 'declined', reported = 1, updated_at = ? WHERE thread_id = ? AND status = 'pending'")
       .run(now, threadId);
-    for (const row of rows) {
-      this.#showDecision(mapDeviceWorkRow(row), "declined");
+    for (const { row, batch } of cardBatches("device_work", rows, (item) => String(item.work_id))) {
+      this.#showDecision(mapDeviceWorkRow(row), "declined", undefined, batch);
     }
     return rows.length;
   }
@@ -824,12 +870,17 @@ export class ToolGate {
     return this.#work(opts.workId);
   }
 
-  #showDecision(work: DemosDeviceWorkRecord, status: "submitted" | "declined" | "expired" | "sign_failed", errorReason?: string): void {
-    this.#updateThreadBlock(
-      work.threadId,
-      (b) => b.kind === "device_work" && b.workId === work.workId,
-      (b) => (b.kind === "device_work" ? { ...b, status, ...(errorReason !== undefined ? { errorReason } : {}) } : b),
-    );
+  #showDecision(
+    work: DemosDeviceWorkRecord,
+    status: "submitted" | "declined" | "expired" | "sign_failed",
+    errorReason?: string,
+    batch?: CardBatch,
+  ): void {
+    withCardTarget("device_work", work.workId, batch, (test) => {
+      this.#updateThreadBlock(work.threadId, test, (b) =>
+        b.kind === "device_work" ? { ...b, status, ...(errorReason !== undefined ? { errorReason } : {}) } : b,
+      );
+    });
   }
 
   async #runApproved(work: DemosDeviceWorkRecord, actorId: string, signedPayloadJson?: string): Promise<DeviceWorkResult> {
