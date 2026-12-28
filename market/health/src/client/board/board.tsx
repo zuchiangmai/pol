@@ -1,6 +1,6 @@
 import { domain } from "@pol/locale/words";
 import { HeartPulse } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { localToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
 import { Failed, RowButton } from "../parts.tsx";
@@ -19,6 +19,7 @@ export function Board({
   stamp,
   on,
   reload,
+  last,
   children,
 }: {
   deps: Pick<Deps, "db" | "profile">;
@@ -26,9 +27,10 @@ export function Board({
   stamp: number;
   on: boolean;
   reload: () => void;
+  last?: RefObject<SleepBoard | null>;
   children: (cards?: BoardCard[], heart?: CvdView | null, sleep?: SleepBoard | null) => ReactNode;
 }) {
-  const sleep = useSleepBoard(deps, stamp, on);
+  const sleep = useSleepBoard(deps, stamp, on, last);
   const cvd = useCvd(deps, stamp, on);
   if (!on) return children();
   const noSleep = sleep.failed && !sleep.board;

@@ -10,6 +10,7 @@ import { dueStamps } from "./board/check-ins.tsx";
 import { riderOf } from "./board/cvd-data.ts";
 import { CvdPage, hasBoardCard } from "./board/cvd-page.tsx";
 import { CvdSurvey } from "./board/cvd-survey.tsx";
+import type { SleepBoard } from "./board/sleep-card.tsx";
 import { SleepHero } from "./board/sleep-hero.tsx";
 import { SleepDetail } from "./board/sleep-page.tsx";
 import { TODAY_CODES } from "./board/today.tsx";
@@ -97,6 +98,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [rows, setRows] = useState<LatestRow[] | null>(null);
   const [readFailed, setReadFailed] = useState(false);
+  const lastSleep = useRef<SleepBoard | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [scans, setScans] = useState<BodyScan[] | null>(null);
   const [fd, setFd] = useState<FdSession[] | null>(null);
@@ -598,7 +600,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   } else {
     at = "home";
     page = (
-      <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh}>
+      <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh} last={lastSleep}>
         {(board, heart, sleep) => (
           <Home
             view={view}

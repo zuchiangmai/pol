@@ -1,6 +1,6 @@
 import { domain, fmt } from "@pol/locale/words";
 import { ChevronRight, Moon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
 import { Bar, Placeholder } from "../bones.tsx";
 import { localToday, useToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
@@ -16,6 +16,7 @@ import { NIGHT_TRENDS } from "./sleep-page.tsx";
 import { bandLabel, SleepSources } from "./sleep-words.tsx";
 
 const t = domain("health");
+const PROFILE_MS = 3_000;
 
 export interface SleepBoard {
   summary: Summary;
@@ -108,8 +109,9 @@ export function useSleepBoard(
   deps: Pick<Deps, "db" | "profile">,
   stamp: number,
   on: boolean,
+  last?: RefObject<SleepBoard | null>,
 ): { board: SleepBoard | null | undefined; failed: boolean; now: number } {
-  const [board, setBoard] = useState<SleepBoard | null | undefined>(undefined);
+  const [board, setBoard] = useState<SleepBoard | null | undefined>(last?.current ?? undefined);
   const [failed, setFailed] = useState(false);
   const now = useToday();
   const [birth, setBirth] = useState<{ birth: string | undefined } | null>(null);
@@ -125,11 +127,17 @@ export function useSleepBoard(
     };
   }, [deps, stamp]);
   useEffect(() => {
+    if (birth || failed) return;
+    const timer = setTimeout(() => setBirth({ birth: undefined }), PROFILE_MS);
+    return () => clearTimeout(timer);
+  }, [birth, failed]);
+  useEffect(() => {
     if (!on || !birth) return;
     let live = true;
     void deps.db.rpc.sleepSummary({ today: localToday(now), age: birth.birth ? ageOf(birth.birth, now) : null }).then(
       (b) => {
         if (!live) return;
+        if (last) last.current = b;
         setBoard(b);
         setFailed(false);
       },
@@ -142,7 +150,7 @@ export function useSleepBoard(
     return () => {
       live = false;
     };
-  }, [deps, now, on, birth]);
+  }, [deps, now, on, birth, last]);
   return { board, failed, now };
 }
 
