@@ -410,7 +410,7 @@ function blockKeys(blocks: readonly MessageBlock[]): CardKey[] | undefined {
 }
 
 function encodedKeys(json: string) {
-  let blocks;
+  let blocks: unknown;
   try {
     blocks = JSON.parse(json);
   } catch {
@@ -579,7 +579,7 @@ class CardLocations {
     this.#start.run();
     const clear = this.#db.prepare("DELETE FROM main.demos_card_pending WHERE thread_id = ? AND seq = ? AND revision = ?");
     requireAppendClose(clear);
-    let cleared;
+    let cleared: ReturnType<typeof clear.run>;
     try {
       cleared = clear.run(threadId, seq, revision);
     } catch (error) {
@@ -1253,11 +1253,12 @@ export class CollabStore {
     this.#db.begin("demos_append_msg");
     let created: DemosThreadMessage;
     try {
-      let threadRow;
+      type ThreadRow = { next_seq: number; next_event_seq: number; title: string };
+      let threadRow: ThreadRow | undefined;
       const readThread = this.#db.prepare("SELECT next_seq, next_event_seq, title FROM demos_threads WHERE thread_id = ?");
       requireAppendClose(readThread);
       try {
-        threadRow = readThread.get(opts.threadId) as { next_seq: number; next_event_seq: number; title: string } | undefined;
+        threadRow = readThread.get(opts.threadId) as ThreadRow | undefined;
       } catch (error) {
         closeFailedAppend(readThread, error);
       }
@@ -1449,12 +1450,15 @@ export class CollabStore {
     let before = prefix?.oldest;
     let earlier: ReturnType<DemosConnection["prepare"]> | undefined;
     for (;;) {
-      const page =
-        before === undefined
-          ? this.#db.prepare("SELECT seq, blocks_json FROM demos_messages WHERE thread_id = ? ORDER BY seq DESC LIMIT ?")
-          : (earlier ??= this.#db.prepare(
-              "SELECT seq, blocks_json FROM demos_messages WHERE thread_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
-            ));
+      let page: DemosStatement;
+      if (before === undefined) {
+        page = this.#db.prepare("SELECT seq, blocks_json FROM demos_messages WHERE thread_id = ? ORDER BY seq DESC LIMIT ?");
+      } else {
+        earlier ??= this.#db.prepare(
+          "SELECT seq, blocks_json FROM demos_messages WHERE thread_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?",
+        );
+        page = earlier;
+      }
       page.setReturnArrays(true);
       const rows = before === undefined ? page.all(threadId, batchSize) : page.all(threadId, before, batchSize);
       for (const row of rows) {

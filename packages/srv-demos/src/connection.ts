@@ -347,13 +347,14 @@ export class DemosConnection {
       close: (context) => {
         if (this.#busy || this.#levels.length) return Promise.reject(new Error("Demos connection in use"));
         this.#closing = true;
-        return (this.#close ??= this.#queue.then(async () => {
+        this.#close ??= this.#queue.then(async () => {
           try {
             await store.close(context);
           } finally {
             this.#native.close();
           }
-        }));
+        });
+        return this.#close;
       },
     };
     accessByStorage.set(api, (work) => this.#enqueue(() => sync(work())));

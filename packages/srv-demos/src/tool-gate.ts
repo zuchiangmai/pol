@@ -41,7 +41,10 @@ export function withCardTarget(kind: CardKind, id: string, batch: CardBatch | un
     kind === "device_work"
       ? (block) => block.kind === "device_work" && block.workId === id
       : (block) => block.kind === "question" && block.questionId === id;
-  if (batch && (batch.kind !== kind || !batch.ids.has(id))) return update(test);
+  if (batch && (batch.kind !== kind || !batch.ids.has(id))) {
+    update(test);
+    return;
+  }
   targets.set(test, { kind, batch, id });
   try {
     update(test);
