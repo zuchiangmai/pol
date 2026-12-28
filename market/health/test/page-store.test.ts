@@ -44,6 +44,7 @@ function slowKv(): Kv & { raw: Map<string, unknown> } {
 
 function fakeIdb() {
   const silent = { left: 0, stopped: 0 };
+  const page = { frozen: false, holding: 0 };
   const rows = new Map<string, unknown>();
   const opened: { db: Record<string, unknown>; open: boolean }[] = [];
   const later = (r: Record<string, unknown>, key: string) => setTimeout(() => (r[key] as (() => void) | undefined)?.(), 0);
@@ -59,11 +60,14 @@ function fakeIdb() {
           if (!it.open) throw new DOMException("The database connection is closing.", "InvalidStateError");
           const t: Record<string, unknown> = {
             abort: () => silent.stopped++,
+            commit: () => page.holding--,
             objectStore: () => ({
               get: (k: string) => request(rows.get(k)),
               put: (v: unknown, k: string) => request(rows.set(k, v) && k),
             }),
           };
+          page.holding++;
+          if (page.frozen) return t;
           if (silent.left > 0) silent.left--;
           else later(t, "oncomplete");
           return t;
@@ -80,7 +84,7 @@ function fakeIdb() {
     if (typeof f !== "function") throw new Error(`no ${on}`);
     f();
   };
-  return { idb: factory as object as IDBFactory, opened, fire, silent };
+  return { idb: factory as object as IDBFactory, opened, fire, silent, page };
 }
 
 describe("the page's own store", () => {
@@ -103,6 +107,17 @@ describe("the page's own store", () => {
     expect(opened[2]?.open).toBe(false);
     expect(await kv.get("a")).toBe(1);
     expect(opened).toHaveLength(4);
+  });
+
+  it("holds nothing in the browser's database once a page is frozen, so the page after it isn't kept waiting", async () => {
+    const { idb, page } = fakeIdb();
+    const kv = idbKv(idb);
+    await kv.put("a", 1);
+    page.frozen = true;
+    void kv.get("a").catch(() => {});
+    void kv.put("a", 2).catch(() => {});
+    await new Promise((r) => setTimeout(r, 5));
+    expect(page.holding).toBe(0);
   });
 
   it("opens the browser's database again when it stops answering, and gives up rather than wait for ever", async () => {

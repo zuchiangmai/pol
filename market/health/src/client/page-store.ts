@@ -164,6 +164,7 @@ export function idbKv(idb: IDBFactory = indexedDB, name = "zu-health"): Kv {
     new Promise<T>((resolve, reject) => {
       const t = d.transaction("kv", mode);
       const r = fn(t.objectStore("kv"));
+      t.commit?.();
       const timer = late(reject, () => t.abort());
       const over = (end: () => void) => () => {
         clearTimeout(timer);
