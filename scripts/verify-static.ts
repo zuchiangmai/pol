@@ -64,7 +64,7 @@ function spawnGate(root: string, name: string, bin: string, args: readonly strin
 export async function runBuiltinGate(root: string, name: string): Promise<GateResult> {
   switch (name) {
     case "check":
-      return runSpawnedGate(root, name, join(root, "node_modules", ".bin", "biome"), ["check", "."]);
+      return runSpawnedGate(root, name, join(root, "node_modules", ".bin", "biome"), ["check", "--diagnostic-level=error", "."]);
     case "typecheck":
       return runSpawnedGate(root, name, join(root, "node_modules", ".bin", "tsc"), ["-p", "tsconfig.json"]);
     case "check:entrypoints": {
