@@ -102,7 +102,7 @@ export function cityWork(opts: {
   };
   return {
     async persist() {
-      await Promise.all(submissions.values());
+      await Promise.all<Submission>(submissions.values());
     },
     primary: () => "demos",
     primaryBinding: () => ({ bot: "demos", revision: "1" }),
