@@ -106,6 +106,32 @@ function readLog(
       continue;
     }
 
+    if (entry.kind === "assistant" && Array.isArray(payload?.tools)) {
+      for (const item of payload.tools) {
+        if (!isPlainRecord(item)) continue;
+        const cid = typeof item.callId === "string" ? item.callId.trim() : "";
+        const tName = typeof item.tool === "string" ? item.tool.trim() : "";
+        if (!tName || QUIET_TOOLS.has(tName) || isMessageTool(tName)) continue;
+        const activity = toolActivity(tName, item, knownApps);
+        const command = COMMAND_TOOLS.has(tName);
+        const labelKey = command ? "Run a command" : tName === "subagents" ? "Ask other Bots" : (activity?.labelKey ?? "Working on it");
+        const kind = command ? "command" : (KINDS[labelKey] ?? "other");
+        const detail = details && kind !== "app" && !isMailTool(tName) ? stepDetail(item) : undefined;
+        const failed = item.failed === true || item.status === "error";
+        if (cid) calls.set(cid, steps.length);
+        steps.push({
+          seq,
+          at,
+          kind,
+          labelKey,
+          ...(activity?.app ? { app: activity.app } : {}),
+          ...(detail ? { detail } : {}),
+          state: failed ? "failed" : "done",
+        });
+      }
+      continue;
+    }
+
     if (entry.kind !== "tool_call") continue;
     const thoughtText = entry.text?.trim();
     if (details && thoughtText) {

@@ -1,42 +1,66 @@
+import type { DemosThreadState } from "@pol/contract/svc/demos";
 import { expect, test, vi } from "vitest";
 import type { DemosCtx } from "../src/bus.ts";
-import type { RemoteAgentViewPayload } from "../src/remote.ts";
-import { taskSubscriptions } from "../src/watch.ts";
+import type { RemoteThreadSubscribeSnapshot, WireMessageLike } from "../src/remote.ts";
+import { taskSubscriptions, type WatchFrame } from "../src/watch.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const me = "did:zu:me";
-let rev = 0;
-const frame = (
-  fields: Partial<{
-    readonly state: string;
-    readonly text: string;
-    readonly draftText: string;
-    readonly entries: RemoteAgentViewPayload["entries"];
-  }>,
-): RemoteAgentViewPayload => ({
-  job: "chat",
-  revision: ++rev,
-  meta: {
-    owner: me,
-    bot: "pol",
-    role: "general",
-    state: fields.state ?? "running",
-    steps: 1,
-    tokens: 1,
-    createdAt: 0,
-    updatedAt: 0,
-    ...(fields.text !== undefined ? { text: fields.text } : {}),
-  },
-  entries: fields.entries ?? [],
-  hasMoreBefore: false,
-  ...(fields.draftText !== undefined ? { live: { phase: "streaming", text: fields.draftText } } : {}),
+const reply = makeWireMessage({
+  threadId: "chat",
+  seq: 1,
+  eventSeq: 1,
+  role: "bot",
+  at: 1,
+  blocks: [{ kind: "text", text: "abc" }],
 });
-const reply = { entryId: 1, kind: "assistant", at: 1, text: "abc", mode: "final" };
 
 function follow() {
-  let send: ((snapshot: RemoteAgentViewPayload) => unknown) | undefined;
-  let cursor = 0;
+  let send: ((snapshot: RemoteThreadSubscribeSnapshot) => unknown) | undefined;
+  let seq = 0;
+  let curEventSeq = 0;
+  let frameEventSeq = 0;
   const pauses: (() => void)[] = [];
   const seen: string[] = [];
+
+  const frame = (
+    fields: Partial<{
+      readonly state: DemosThreadState;
+      readonly draftText: string;
+      readonly messages: readonly WireMessageLike[];
+      readonly bumpEvent: boolean;
+    }>,
+  ): RemoteThreadSubscribeSnapshot => {
+    const state = fields.state ?? "running";
+    const messages = fields.messages ?? [];
+    const maxMsgEvent = messages.reduce((acc, m) => Math.max(acc, Number(m.eventSeq ?? 0)), 0);
+    if (maxMsgEvent > frameEventSeq) frameEventSeq = maxMsgEvent;
+    else if (fields.bumpEvent) frameEventSeq += 1;
+    const events: RemoteThreadSubscribeSnapshot["events"] =
+      fields.bumpEvent && messages.length === 0
+        ? [{ eventSeq: frameEventSeq, type: "thread.state", threadId: "chat", state, at: frameEventSeq }]
+        : [];
+    return {
+      threadId: "chat",
+      state,
+      cursor: frameEventSeq,
+      messages,
+      events,
+      thread: {
+        threadId: "chat",
+        botId: "demos",
+        ownerDid: me,
+        title: "chat",
+        state,
+        tokens: 1,
+        artifactCount: 0,
+        createdAt: 0,
+        updatedAt: frameEventSeq,
+      },
+      ...(fields.draftText !== undefined ? { live: { phase: "streaming", text: fields.draftText } } : {}),
+    };
+  };
+
   const subscriptions = taskSubscriptions({
     "svc.demos": {
       call: vi.fn(),
@@ -51,17 +75,27 @@ function follow() {
   } as unknown as DemosCtx);
   const finished = subscriptions.follow(
     "chat",
-    () => cursor,
-    (snapshot) => {
-      cursor = Number(snapshot.entries.at(-1)?.entryId ?? cursor);
-      seen.push(snapshot.live?.text ?? snapshot.meta.state);
+    () => ({ seq, eventSeq: curEventSeq }),
+    (watchFrame: WatchFrame) => {
+      if (watchFrame.kind === "subscribe") {
+        seq = Number(watchFrame.snapshot.messages.at(-1)?.seq ?? seq);
+        curEventSeq = Math.max(curEventSeq, Number(watchFrame.snapshot.cursor));
+        seen.push(watchFrame.snapshot.live?.text ?? watchFrame.snapshot.state);
+      } else {
+        seq = Number(watchFrame.snapshot.messages.at(-1)?.seq ?? seq);
+        curEventSeq = Math.max(curEventSeq, Number(watchFrame.snapshot.cursor));
+        seen.push(watchFrame.snapshot.live?.text ?? watchFrame.snapshot.thread.state);
+      }
     },
   );
   return {
     seen,
     finished,
     subscriptions,
-    send: (fields: Parameters<typeof frame>[0]) => send?.(frame(fields)),
+    send: async (fields: Parameters<typeof frame>[0]) => {
+      send?.(frame(fields));
+      await new Promise((resolve) => setTimeout(resolve));
+    },
     rest: async () => {
       pauses.shift()?.();
       await new Promise((resolve) => setTimeout(resolve));
@@ -84,13 +118,13 @@ test("events and the end of a reply never wait, and held text cannot return afte
   const { seen, send, rest, finished } = follow();
   await send({ draftText: "a" });
   await send({ draftText: "ab" });
-  await send({ entries: [reply] });
+  await send({ messages: [reply] });
   expect(seen).toEqual(["a", "running"]);
   await rest();
   expect(seen).toEqual(["a", "running"]);
-  await send({ state: "done", entries: [{ entryId: 2, kind: "status", at: 2, mode: "done", data: "{}" }] });
-  expect(seen.at(-1)).toBe("done");
-  await expect(finished).resolves.toMatchObject({ meta: { state: "done" } });
+  await send({ state: "idle", bumpEvent: true });
+  expect(seen.at(-1)).toBe("idle");
+  await expect(finished).resolves.toMatchObject({ kind: "subscribe", snapshot: { state: "idle" } });
 });
 
 test("held text is dropped when the conversation is closed", async () => {

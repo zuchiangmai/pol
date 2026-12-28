@@ -34,6 +34,7 @@ import {
   valueProblem,
 } from "@pol/zu";
 import type { Context } from "cordis";
+import { payerOf } from "./usage.ts";
 
 export interface DemosWireContext {
   readonly ownerId: string;
@@ -78,7 +79,7 @@ const SOCIAL_READS = ["queue", "replies", "keys"];
 const READING_CALLS_OF: Readonly<Record<string, readonly string[]>> = {
   agent: ["bot-home", "checkpoints"],
   bsky: SOCIAL_READS,
-  demos: ["artifacts-content", "devices-pending", "threads-subscribe"],
+  demos: ["artifacts-content", "devices-grants", "devices-pending", "threads-members", "threads-subscribe"],
   echo: ["job"],
   farcaster: SOCIAL_READS,
   fb: SOCIAL_READS,
@@ -90,7 +91,16 @@ const READING_CALLS_OF: Readonly<Record<string, readonly string[]>> = {
   threads: SOCIAL_READS,
   x: SOCIAL_READS,
 };
-const PERSON_ONLY_CALLS = new Set(["agent/approve", "agent/pass-grant", "demos/approve", "demos/pass-grant", "demos/devices-submit"]);
+const PERSON_ONLY_CALLS = new Set([
+  "agent/approve",
+  "agent/pass-grant",
+  "demos/approve",
+  "demos/pass-grant",
+  "demos/devices-submit",
+  "demos/devices-revoke",
+  "demos/bots-save",
+  "demos/settings-save",
+]);
 
 export const INTERNAL_UI_SERVICES = new Set(["agent", "demos"]);
 
@@ -171,24 +181,6 @@ function passAuthorizesRecordType(grant: PassGrant, recordType: string): boolean
     const prefix = recordType.slice(0, slash);
     const suffix = recordType.slice(slash + 1);
     if (passAllowsCall(grant, prefix, suffix)) return true;
-  }
-  if (
-    recordType === "arc/article" &&
-    (passAllowsCall(grant, "agent", "publish-article") || passAllowsCall(grant, "demos", "publish-article"))
-  ) {
-    return true;
-  }
-  if (
-    recordType === "arc/item" &&
-    (passAllowsCall(grant, "agent", "publish-archive") || passAllowsCall(grant, "demos", "publish-archive"))
-  ) {
-    return true;
-  }
-  if (
-    recordType === "notice/post" &&
-    (passAllowsCall(grant, "agent", "publish-notice") || passAllowsCall(grant, "demos", "publish-notice"))
-  ) {
-    return true;
   }
   return passAllowsCall(grant, "records", "publish") || passAllowsCall(grant, "city", "records-publish");
 }
@@ -749,7 +741,7 @@ export function createPolMcpConnector(opts: {
         });
       }
 
-      const asker = wireCtx.forOwner ? wireCtx.askerId : undefined;
+      const asker = wireCtx.forOwner ? payerOf(targetCity, wireCtx) : undefined;
       if (target.allows && !target.allows(asker)) return { isError: true, text: `${service}/${call}: this caller is not allowed` };
       const data = await target.call(call, callArgs, { ...(asker !== undefined ? { asker } : {}), to: targetCity });
       const out = { ok: true, result: toJsonValue(data) };

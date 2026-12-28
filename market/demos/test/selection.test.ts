@@ -1,11 +1,12 @@
 import { hashCommandInput } from "@pol/app-kit";
-import { type FakeService, start } from "@pol/app-kit/testing";
+import { type FakeService, failure, start } from "@pol/app-kit/testing";
+import type { DemosThreadState } from "@pol/contract/svc/demos";
 import type { ValueMap } from "@pol/zu";
 import { expect, test, vi } from "vitest";
 import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import { seedContent } from "./legacy-bot.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage, wireStateFromTest } from "./test-entries.ts";
 
 const CITY = "did:zu:city";
 const ME = "did:zu:alex";
@@ -18,30 +19,131 @@ function deferred() {
   return { send, value };
 }
 
-test("only coordinators can connect and they always start in their own roster", async () => {
+function botSummary(botId: string, extra: Record<string, unknown> = {}): ValueMap {
+  return {
+    botId,
+    ownerDid: ME,
+    agentDid: "did:zu:agent",
+    memoryCount: 0,
+    routineCount: 0,
+    skillCount: 0,
+    unread: 0,
+    updatedAt: 500,
+    ...extra,
+  };
+}
+
+function botGetReply(botId: string, extra: Record<string, unknown> = {}): ValueMap {
+  return {
+    bot: botSummary(botId, extra),
+    soul: "",
+    memoriesJson: "[]",
+    skillsJson: "[]",
+  };
+}
+
+function finished(
+  threadId: string,
+  botId: string,
+  opts: {
+    readonly ownerDid?: string;
+    readonly state?: DemosThreadState;
+    readonly title?: string;
+    readonly origin?: { readonly kind: "chat" | "routine" | "event"; readonly triggerJson?: string; readonly verified: boolean };
+    readonly messages?: readonly ReturnType<typeof makeWireMessage>[];
+    readonly createdAt?: number;
+    readonly updatedAt?: number;
+  } = {},
+): ValueMap {
+  const createdAt = opts.createdAt ?? 500;
+  const updatedAt = opts.updatedAt ?? 500;
+  const messages = opts.messages ?? [
+    makeWireMessage({ threadId, seq: 1, role: "user", at: createdAt, blocks: [{ kind: "text", text: threadId }] }),
+    makeWireMessage({ threadId, seq: 2, role: "bot", at: updatedAt, blocks: [{ kind: "text", text: threadId }] }),
+  ];
+  return {
+    thread: {
+      threadId,
+      botId,
+      ownerDid: opts.ownerDid ?? ME,
+      title: opts.title ?? threadId,
+      state: opts.state ?? "idle",
+      tokens: 11,
+      artifactCount: 0,
+      ...(opts.origin ? { origin: opts.origin } : {}),
+      createdAt,
+      updatedAt,
+    },
+    messages,
+    cursor: Number(messages.at(-1)?.eventSeq ?? 0),
+    hasMoreBefore: false,
+    queued: [],
+  } as unknown as ValueMap;
+}
+
+function threadSummary(
+  threadId: string,
+  botId: string,
+  extra: Partial<{
+    ownerDid: string;
+    title: string;
+    state: DemosThreadState;
+    tokens: number;
+    artifactCount: number;
+    createdAt: number;
+    updatedAt: number;
+  }> = {},
+): ValueMap {
+  return {
+    threadId,
+    botId,
+    ownerDid: extra.ownerDid ?? ME,
+    title: extra.title ?? threadId,
+    state: extra.state ?? "idle",
+    tokens: extra.tokens ?? 11,
+    artifactCount: extra.artifactCount ?? 0,
+    createdAt: extra.createdAt ?? 500,
+    updatedAt: extra.updatedAt ?? 500,
+  };
+}
+
+test("only authorized members can connect and they always start in their own roster", async () => {
+  let authorized = false;
   const device = start(demosApp, {
     me: "",
     city: CITY,
-    services: { demos: adaptAgentView(async (call) => (call === "state" ? { key: "ok" } : { jobs: [] })) },
+    services: {
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") {
+          if (!authorized) throw failure("deny");
+          return { key: "ok" };
+        }
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        return {};
+      },
+    },
   });
   try {
     await device.settle();
     const state = device.model<DemosModel>("demos").sources.state;
     expect(state.getSnapshot().me).toBe("");
     expect(state.getSnapshot().canManageCity).toBe(false);
-    expect(device.calls.some(({ call }) => call === "state")).toBe(false);
+    expect(device.calls.some(({ call }) => call === "settings-get")).toBe(false);
     device.as(ME, []);
     await device.settle();
     expect(state.getSnapshot().canManageCity).toBe(false);
     expect(state.getSnapshot().scope).toBe("self");
     expect(state.getSnapshot().mode).toBe("none");
     expect(state.getSnapshot().bots).toHaveLength(0);
-    expect(device.calls.filter(({ call }) => call === "state")).toHaveLength(0);
+    authorized = true;
     device.as(ME, ["coordinator"]);
     await device.settle();
     expect(state.getSnapshot().canManageCity).toBe(true);
     expect(state.getSnapshot().scope).toBe("self");
     expect(state.getSnapshot().mode).toBe("agent");
+    authorized = false;
     device.as(ME, []);
     await device.settle();
     expect(state.getSnapshot().bots).toHaveLength(0);
@@ -79,36 +181,30 @@ test("personal bots, stars, and prefs reload across account switches without wri
     expect(
       (await model.commands.saveRoutine.run({ id: "daily", bot: "demos", name: "Daily", prompt: "Hello", schedule: "daily:08:00" })).ok,
     ).toBe(true);
-    device.serve(
-      "demos",
-      adaptAgentView(async (call) =>
-        call === "state"
-          ? { key: "ok" }
-          : call === "get"
-            ? finished("fresh", "demos")
-            : call === "list"
-              ? { jobs: [{ ...finished("fresh", "demos"), ask: "fresh", createdAt: 500, updatedAt: 500 }] }
-              : call === "routine-list"
-                ? {
-                    routines: [
-                      {
-                        id: "daily",
-                        bot: "demos",
-                        owner: ME,
-                        role: "general",
-                        name: "Daily",
-                        prompt: "Hello",
-                        schedule: "daily:08:00",
-                        triggerKind: "schedule",
-                        enabled: true,
-                        createdAt: 1,
-                        updatedAt: 1,
-                      },
-                    ],
-                  }
-                : { jobs: [] },
-      ),
-    );
+    device.serve("demos", async (call): Promise<ValueMap> => {
+      if (call === "settings-get") return { key: "ok" };
+      if (call === "threads-get") return finished("fresh", "demos");
+      if (call === "threads-list") return { threads: [threadSummary("fresh", "demos", { title: "fresh" })] };
+      if (call === "bots-list") return { bots: [] };
+      if (call === "routines-list") {
+        return {
+          routines: [
+            {
+              id: "daily",
+              botId: "demos",
+              ownerDid: ME,
+              name: "Daily",
+              prompt: "Hello",
+              schedule: "daily:08:00",
+              enabled: true,
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        };
+      }
+      return {};
+    });
     expect((await model.commands.open.run({ job: "fresh" })).ok).toBe(true);
     for (const type of ["demos/tasks", "demos/routines", "demos/deleted-tasks", "demos/memories"]) {
       expect(await keys(type)).toEqual([]);
@@ -135,7 +231,9 @@ test("a registered service must answer before sending, even when its first reply
     city: CITY,
     roles: ["coordinator"],
     hangHost: true,
-    services: { demos: adaptAgentView(async (call) => (call === "state" ? slow.value : new Promise<ValueMap>(() => {}))) },
+    services: {
+      demos: async (call) => (call === "settings-get" ? slow.value : new Promise<ValueMap>(() => {})),
+    },
   });
   try {
     await device.settle();
@@ -145,7 +243,7 @@ test("a registered service must answer before sending, even when its first reply
     slow.send({ key: "ok" });
     await device.settle();
     expect(state.getSnapshot().mode).toBe("agent");
-    expect(device.calls.some(({ call }) => call === "start" || call === "say")).toBe(false);
+    expect(device.calls.some(({ call }) => call === "threads-send")).toBe(false);
   } finally {
     device.dispose();
   }
@@ -157,16 +255,10 @@ test("a late setup reply from a disconnected service cannot disable the current 
     await device.settle();
     const state = device.model<DemosModel>("demos").sources.state;
     const late = deferred();
-    device.serve(
-      "demos",
-      adaptAgentView(async (call) => (call === "state" ? late.value : {})),
-    );
+    device.serve("demos", async (call) => (call === "settings-get" ? late.value : {}));
     device.serve("demos", undefined);
-    device.serve(
-      "demos",
-      adaptAgentView(async (call) => (call === "state" ? { key: "ok" } : {})),
-    );
-    expect(device.calls.filter(({ call }) => call === "state")).toHaveLength(2);
+    device.serve("demos", async (call) => (call === "settings-get" ? { key: "ok" } : {}));
+    expect(device.calls.filter(({ call }) => call === "settings-get")).toHaveLength(2);
     await Promise.resolve();
     late.send({ key: "missing" });
     await device.settle();
@@ -176,35 +268,21 @@ test("a late setup reply from a disconnected service cannot disable the current 
   }
 });
 
-function finished(job: string, bot: string): ValueMap {
-  return {
-    job,
-    bot,
-    owner: ME,
-    state: "done",
-    role: bot === "demos" ? "general" : "editor",
-    steps: 1,
-    tokens: 11,
-    text: job,
-    events: [{ seq: 1, at: 500, kind: "user", data: JSON.stringify({ text: job }) }],
-  };
-}
-
-async function session(agent: FakeService, jobs: ValueMap[] = []) {
+async function session(agent: FakeService, threads: ValueMap[] = []) {
   const device = start(demosApp, {
     me: ME,
     city: CITY,
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (method, args) => {
-        if (method === "state") return { key: "ok" };
-        if (method === "list") return { jobs };
-        if (method === "bots-status") return { bots: [] };
-        if (method === "pass-list") return { passes: [] };
-        if (method === "bot-home" && !args.markRead) return {};
-        const result = await agent(method, args);
-        return method === "bot-home" ? { owner: ME, bot: String(args.bot), ...result } : result;
-      }),
+      demos: async (method, args): Promise<ValueMap> => {
+        if (method === "settings-get") return { key: "ok" };
+        if (method === "threads-list") return { threads };
+        if (method === "bots-list") return { bots: [] };
+        if (method === "routines-list") return { routines: [] };
+        if (method === "memory-list") return { memories: [] };
+        if (method === "bots-get" && !args.markRead) return botGetReply(String(args.bot ?? "demos"));
+        return agent(method, args);
+      },
     },
   });
   device.seed(CITY, { type: "city/role", key: "coord", to: CITY, at: 1, body: { who: ME, kind: "coordinator", ok: true } });
@@ -218,23 +296,40 @@ async function session(agent: FakeService, jobs: ValueMap[] = []) {
 test("connecting the last requested app resumes just the matching private question once", async () => {
   let awake = false;
   const { device, commands } = await session(async (method, args) => {
-    const job = String(args.job);
-    if (method === "approve") {
+    const threadId = String(args.threadId ?? "");
+    if (method === "threads-answer") {
       awake = true;
-      return { job, state: "running" };
+      return { threadId, state: "running" };
     }
-    if (method !== "get") return {};
-    if (awake) return finished(job, "demos");
-    const callId = job === "normal" ? "other" : `inputs-${job}`;
-    return {
-      ...finished(job, "demos"),
-      state: "waiting_approval",
-      pending: { tool: job === "publish" ? "publish" : "ask_owner", callId, input: JSON.stringify({ waitForApps: ["archive", "post"] }) },
-      question: { callId, prompt: "Connect Archive and Post", options: [] },
-      events: [{ seq: 1, at: 300, kind: job === "routine" ? "routine" : "user", data: JSON.stringify({ text: "Draft", inChat: true }) }],
-    };
+    if (method !== "threads-get") return {};
+    if (awake) return finished(threadId, "demos");
+    const callId = threadId === "normal" ? "other" : `inputs-${threadId}`;
+    return finished(threadId, "demos", {
+      state: "waiting_input",
+      ...(threadId === "routine" ? { origin: { kind: "routine", verified: false } } : {}),
+      messages: [
+        makeWireMessage({ threadId, seq: 1, role: "user", at: 300, blocks: [{ kind: "text", text: "Draft" }] }),
+        makeWireMessage({
+          threadId,
+          seq: 2,
+          role: "bot",
+          at: 301,
+          blocks: [
+            {
+              kind: "device_work",
+              workId: callId,
+              connector: "device",
+              action: threadId === "publish" ? "publish" : "ask_owner",
+              summary: "Connect Archive and Post",
+              payloadJson: JSON.stringify({ prompt: "Connect Archive and Post", waitForApps: ["archive", "post"] }),
+              status: "pending",
+            },
+          ],
+        }),
+      ],
+    });
   });
-  const signals = () => device.calls.filter((c) => c.call === "approve");
+  const signals = () => device.calls.filter((c) => c.call === "threads-answer");
   try {
     await commands.configure.run({ disabledPlugins: ["archive", "post"] });
     for (const job of ["normal", "publish", "routine", "mine"]) expect((await commands.open.run({ job })).ok).toBe(true);
@@ -245,10 +340,9 @@ test("connecting the last requested app resumes just the matching private questi
     await commands.configure.run({ disabledPlugins: [] });
     await vi.waitFor(() => expect(signals()).toHaveLength(1));
     expect(signals()[0]?.input).toMatchObject({
-      job: "mine",
-      callId: "inputs-mine",
-      input: JSON.stringify({ accessReady: true }),
-      botGrants: { bot: "demos", plugins: expect.arrayContaining(["archive", "post"]) },
+      threadId: "mine",
+      questionId: "inputs-mine",
+      answer: JSON.stringify({ accessReady: true }),
     });
   } finally {
     device.dispose();
@@ -258,24 +352,42 @@ test("connecting the last requested app resumes just the matching private questi
 test("inline connections only change the scope shown on the current request", async () => {
   let connected = false;
   const { device, commands, state } = await session(async (method) => {
-    if (method === "approve") {
+    if (method === "threads-answer") {
       connected = true;
-      return { job: "chat", state: "running" };
+      return { threadId: "chat", state: "running" };
     }
-    if (method !== "get") return {};
+    if (method !== "threads-get") return {};
     if (connected) return finished("chat", "demos");
-    return {
-      ...finished("chat", "demos"),
-      state: "waiting_approval",
-      pending: { tool: "ask_owner", callId: "inputs-apps", input: JSON.stringify({ waitForApps: ["archive", "post", "unknown"] }) },
-    };
+    return finished("chat", "demos", {
+      state: "waiting_input",
+      messages: [
+        makeWireMessage({ threadId: "chat", seq: 1, role: "user", at: 300, blocks: [{ kind: "text", text: "chat" }] }),
+        makeWireMessage({
+          threadId: "chat",
+          seq: 2,
+          role: "bot",
+          at: 301,
+          blocks: [
+            {
+              kind: "device_work",
+              workId: "inputs-apps",
+              connector: "device",
+              action: "ask_owner",
+              summary: "Connect apps",
+              payloadJson: JSON.stringify({ waitForApps: ["archive", "post", "unknown"] }),
+              status: "pending",
+            },
+          ],
+        }),
+      ],
+    });
   });
   try {
     await commands.configure.run({ disabledPlugins: ["post", "spaces"] });
     await commands.saveBot.run({ id: "demos", name: "Demos", plugins: ["events", "post"] });
     await commands.open.run({ job: "chat" });
-    const connect = (app: string, device: boolean, callId = "inputs-apps") =>
-      commands.configure.run({ connectApp: { job: "chat", callId, app, device } });
+    const connect = (app: string, isDevice: boolean, callId = "inputs-apps") =>
+      commands.configure.run({ connectApp: { job: "chat", callId, app, device: isDevice } });
     expect((await connect("unknown", false)).ok).toBe(false);
     expect((await connect("spaces", true)).ok).toBe(false);
     expect((await connect("post", false)).ok).toBe(false);
@@ -292,25 +404,49 @@ test("inline connections only change the scope shown on the current request", as
 });
 
 test("a restored writing task without a checkpoint never redirects attachments into a pending home session", async () => {
-  const writing = {
-    ...finished("article", "demos"),
-    role: "editor",
-    profile: "writing",
-    ask: "Write from this recording",
+  const writing = finished("article", "demos", {
+    title: "Write from this recording",
     createdAt: 300,
     updatedAt: 500,
-    events: [{ seq: 1, at: 300, kind: "user", data: JSON.stringify({ text: "Write from this recording", inChat: true }) }],
-  };
-  const home = { ...finished("home", "demos"), state: "waiting_approval", ask: "Hello", createdAt: 100, updatedAt: 200 };
+    messages: [
+      makeWireMessage({
+        threadId: "article",
+        seq: 1,
+        role: "user",
+        at: 300,
+        blocks: [{ kind: "text", text: "Write from this recording" }],
+      }),
+    ],
+  });
+  const home = finished("home", "demos", {
+    state: "waiting_input",
+    title: "Hello",
+    createdAt: 100,
+    updatedAt: 200,
+    messages: [
+      makeWireMessage({ threadId: "home", seq: 1, role: "user", at: 100, blocks: [{ kind: "text", text: "Hello" }] }),
+      makeWireMessage({
+        threadId: "home",
+        seq: 2,
+        role: "bot",
+        at: 200,
+        blocks: [{ kind: "question", questionId: "q_home", prompt: "Continue?", options: ["Yes"], status: "pending" }],
+      }),
+    ],
+  });
   const { device, commands, state } = await session(
     async (method, args) => {
-      if (method === "bot-home") return { job: "home", state: "waiting_approval", updatedAt: 200 };
-      if (method === "get") return args.job === "article" ? writing : args.job === "home" ? home : finished("fresh", "demos");
-      if (method === "start") return finished("fresh", "demos");
-      if (method === "say") return { job: String(args.job), state: "done" };
+      if (method === "bots-get")
+        return botGetReply(String(args.bot ?? "demos"), { homeThreadId: "home", homeState: "waiting_input", updatedAt: 200 });
+      if (method === "threads-get")
+        return args.threadId === "article" ? writing : args.threadId === "home" ? home : finished("fresh", "demos");
+      if (method === "threads-send") return { threadId: String(args.threadId ?? "fresh"), state: "idle" };
       return {};
     },
-    [writing, home],
+    [
+      threadSummary("article", "demos", { title: "Write from this recording", createdAt: 300, updatedAt: 500 }),
+      threadSummary("home", "demos", { state: "waiting_input", title: "Hello", createdAt: 100, updatedAt: 200 }),
+    ],
   );
   try {
     await commands.configure.run({ bot: "demos" });
@@ -324,22 +460,18 @@ test("a restored writing task without a checkpoint never redirects attachments i
       attachments: [{ name: "brief.md", mime: "text/plain", text: "Notes" }],
     });
     expect(result).toMatchObject({ ok: true, data: { job: "article" } });
-    const requests = device.calls.filter((c) => c.call === "start" || c.call === "say");
+    const requests = device.calls.filter((c) => c.call === "threads-send");
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({
-      call: "say",
+      call: "threads-send",
       input: {
-        job: "article",
+        threadId: "article",
+        bot: "demos",
+        owner: ME,
         text,
-        botGrants: {
-          bot: "demos",
-          plugins: expect.arrayContaining(["archive", "events"]),
-          uses: expect.arrayContaining(["records", "blobs"]),
-        },
-        attachments: [{ name: "brief.md", text: "Notes" }],
+        inlineAttachments: [{ name: "brief.md", mime: "text/plain", text: "Notes" }],
       },
     });
-    expect(requests[0]?.input.botGrants).not.toMatchObject({ uses: expect.arrayContaining(["web"]) });
     expect(state().active?.job).toBe("article");
     expect(state().libraryTasks.find((t) => t.job === "home")?.state).toBe("waiting_approval");
   } finally {
@@ -347,29 +479,31 @@ test("a restored writing task without a checkpoint never redirects attachments i
   }
 });
 
-test.each(["queued", "running", "waiting_approval"])(
-  "a %s writing task receives current Bot permissions during a follow-up",
-  async (state) => {
+test.each(["running", "waiting_approval"] as const)(
+  "a %s writing task receives current Bot context during a follow-up",
+  async (taskState) => {
+    const wireState = wireStateFromTest(taskState);
     const { device, commands } = await session(async (method) => {
-      if (method === "get")
-        return {
-          ...finished("article", "demos"),
-          role: "editor",
-          state,
-          events: [{ seq: 1, at: 300, kind: "user", data: JSON.stringify({ text: "Draft", inChat: true }) }],
-        };
-      if (method === "say") return { job: "article", state };
+      if (method === "threads-get") {
+        return finished("article", "demos", {
+          state: wireState,
+          messages: [makeWireMessage({ threadId: "article", seq: 1, role: "user", at: 300, blocks: [{ kind: "text", text: "Draft" }] })],
+        });
+      }
+      if (method === "threads-send") return { threadId: "article", state: wireState };
       return {};
     });
     try {
       expect((await commands.open.run({ job: "article" })).ok).toBe(true);
       expect((await commands.steer.run({ job: "article", text: "Check the title" })).ok).toBe(true);
-      expect(device.calls.filter((c) => c.call === "start" || c.call === "say")).toMatchObject([
+      expect(device.calls.filter((c) => c.call === "threads-send")).toMatchObject([
         {
-          call: "say",
+          call: "threads-send",
           input: {
-            job: "article",
-            botGrants: { bot: "demos", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) },
+            threadId: "article",
+            bot: "demos",
+            owner: ME,
+            text: "Check the title",
           },
         },
       ]);
@@ -379,57 +513,51 @@ test.each(["queued", "running", "waiting_approval"])(
   },
 );
 
-test.each(["routine", "mixed"])("a %s in Bot history keeps background work separate from the owner's next message", async (kind) => {
-  const prior = finished("prior", "demos");
-  const { device, commands } = await session(async (method, args) => {
-    if (method === "start") return finished("fresh", "demos");
-    if (method === "say") return { job: "prior", state: "done" };
-    if (method !== "get") return {};
-    if (args.job !== "prior") return finished("fresh", "demos");
-    return {
-      ...prior,
-      events: [
-        { seq: 1, at: 100, kind: "user", data: '{"text":"Draft"}' },
-        ...(kind === "mixed" ? [{ seq: 2, at: 200, kind: "done", data: "{}" }] : []),
-        {
-          seq: 3,
-          at: 300,
-          kind: "routine",
-          data: "{}",
-        },
-        { seq: 4, at: 400, kind: "done", data: "{}" },
-      ],
-    };
-  });
-  try {
-    expect((await commands.open.run({ job: "prior" })).ok).toBe(true);
-    expect((await commands.steer.run({ job: "prior", text: "Check the event" })).ok).toBe(true);
-    const sends = device.calls.filter((c) => c.call === "start" || c.call === "say");
-    const grants = { bot: "demos", plugins: expect.arrayContaining(["archive"]), uses: expect.arrayContaining(["records"]) };
-    expect(sends).toMatchObject(
-      kind === "mixed"
-        ? [{ call: "say", input: { job: "prior", botGrants: grants } }]
-        : [{ call: "start", input: { ...grants, continueBot: false } }],
-    );
-  } finally {
-    device.dispose();
-  }
-});
+test.each(["routine", "mixed"] as const)(
+  "a %s in Bot history keeps background work separate from the owner's next message",
+  async (kind) => {
+    const { device, commands } = await session(async (method, args) => {
+      if (method === "threads-create") return { thread: threadSummary("fresh", "demos") };
+      if (method === "threads-send") return { threadId: String(args.threadId ?? "fresh"), state: "idle" };
+      if (method !== "threads-get") return {};
+      if (args.threadId !== "prior") return finished("fresh", "demos");
+      return finished("prior", "demos", {
+        ...(kind === "routine" ? { origin: { kind: "routine", triggerJson: "{}", verified: false } } : {}),
+        messages: [
+          makeWireMessage({ threadId: "prior", seq: 1, role: "user", at: 100, blocks: [{ kind: "text", text: "Draft" }] }),
+          makeWireMessage({ threadId: "prior", seq: 2, role: "bot", at: 400, blocks: [{ kind: "text", text: "Done" }] }),
+        ],
+      });
+    });
+    try {
+      expect((await commands.open.run({ job: "prior" })).ok).toBe(true);
+      expect((await commands.steer.run({ job: "prior", text: "Check the event" })).ok).toBe(true);
+      const sends = device.calls.filter((c) => c.call === "threads-create" || c.call === "threads-send");
+      expect(sends).toMatchObject(
+        kind === "mixed"
+          ? [{ call: "threads-send", input: { threadId: "prior", bot: "demos", owner: ME } }]
+          : [
+              { call: "threads-create", input: { bot: "demos", owner: ME, isHome: false } },
+              { call: "threads-send", input: { threadId: "fresh", bot: "demos", owner: ME } },
+            ],
+      );
+    } finally {
+      device.dispose();
+    }
+  },
+);
 
 test("a failed send on a replaced service cannot open setup on a healthy connection", async () => {
   const delayed = deferred();
   const { device, state, commands } = await session(async (method) => {
-    if (method !== "start") return {};
+    if (method !== "threads-send") return {};
     await delayed.value;
     throw new Error("no provider key is configured");
   });
   try {
     const attempt = commands.dispatch.run({ bot: "demos", ask: "Keep this draft" });
-    await vi.waitFor(() => expect(device.calls.some(({ call }) => call === "start")).toBe(true));
-    device.serve(
-      "demos",
-      adaptAgentView(async (call) => (call === "state" ? { key: "ok" } : { jobs: [] })),
-    );
+    await vi.waitFor(() => expect(device.calls.some(({ call }) => call === "threads-send")).toBe(true));
+    device.serve("demos", async (call) => (call === "settings-get" ? { key: "ok" } : { threads: [] }));
     await device.settle();
     delayed.send({});
     const result = await attempt;
@@ -438,7 +566,7 @@ test("a failed send on a replaced service cannot open setup on a healthy connect
     expect(state().error).toBeUndefined();
     expect(state().busy).toBe(false);
     expect(!result.ok && result.error.messageKey).toBe("Couldn’t send message. Try again.");
-    expect(device.calls.filter(({ call }) => call === "start")).toHaveLength(1);
+    expect(device.calls.filter(({ call }) => call === "threads-send")).toHaveLength(1);
   } finally {
     device.dispose();
   }
@@ -448,17 +576,19 @@ test("a delayed Bot home cannot override a fresh visit to the same Bot", async (
   const old = deferred();
   let hits = 0;
   const { device, state, commands } = await session(async (method, args) => {
-    if (method === "bot-home" && args.bot === "content") return ++hits === 1 ? old.value : { job: "latest" };
-    if (method === "get") return finished(String(args.job), "content");
+    if (method === "bots-get" && args.bot === "content") {
+      return ++hits === 1 ? old.value : botGetReply("content", { homeThreadId: "latest" });
+    }
+    if (method === "threads-get") return finished(String(args.threadId), "content");
     return {};
   });
   await commands.configure.run({ bot: "content" });
   await commands.configure.run({ bot: "demos" });
   await commands.configure.run({ bot: "content" });
   await vi.waitFor(() => expect(state().active?.job).toBe("latest"));
-  old.send({ job: "earlier" });
+  old.send(botGetReply("content", { homeThreadId: "earlier" }));
   await device.settle();
-  expect(device.calls.some((call) => call.input.job === "earlier")).toBe(false);
+  expect(device.calls.some((call) => call.input.threadId === "earlier")).toBe(false);
   expect(state().active?.job).toBe("latest");
   device.dispose();
 });
@@ -466,13 +596,13 @@ test("a delayed Bot home cannot override a fresh visit to the same Bot", async (
 test("a delayed remote task cannot replace a newly sent message", async () => {
   const old = deferred();
   const { device, state, commands } = await session(async (method, args) => {
-    if (method === "bot-home" && args.bot === "content") return { job: "earlier" };
-    if (method === "get") return args.job === "earlier" ? old.value : finished("now", "content");
-    if (method === "start") return { job: "now", state: "running", bot: "content", owner: ME, role: "editor" };
+    if (method === "bots-get" && args.bot === "content") return botGetReply("content", { homeThreadId: "earlier" });
+    if (method === "threads-get") return args.threadId === "earlier" ? old.value : finished("now", "content");
+    if (method === "threads-send") return { threadId: "now", state: "running" };
     return {};
   });
   await commands.configure.run({ bot: "content" });
-  await vi.waitFor(() => expect(device.calls.some((call) => call.input.job === "earlier")).toBe(true));
+  await vi.waitFor(() => expect(device.calls.some((call) => call.input.threadId === "earlier")).toBe(true));
   expect((await commands.dispatch.run({ ask: "Do this now", bot: "content" })).ok).toBe(true);
   await vi.waitFor(() => expect(state().active?.text).toBe("now"));
   old.send(finished("earlier", "content"));
@@ -484,14 +614,23 @@ test("a delayed remote task cannot replace a newly sent message", async () => {
 
 test("switching topics rejects a stale question, then sends only an explicit skip of the current question", async () => {
   const { device, state, commands } = await session(async (method, args) => {
-    if (method === "bot-home" && args.bot === "content") return { job: "qa" };
-    if (method === "get")
-      return {
-        ...finished("qa", "content"),
-        state: "waiting_approval",
-        question: { callId: "format", prompt: "Choose", options: ["A", "B"] },
-      };
-    if (method === "approve") return { job: "qa", state: "stopped" };
+    if (method === "bots-get" && args.bot === "content") return botGetReply("content", { homeThreadId: "qa" });
+    if (method === "threads-get") {
+      return finished("qa", "content", {
+        state: "waiting_input",
+        messages: [
+          makeWireMessage({ threadId: "qa", seq: 1, role: "user", at: 500, blocks: [{ kind: "text", text: "qa" }] }),
+          makeWireMessage({
+            threadId: "qa",
+            seq: 2,
+            role: "bot",
+            at: 501,
+            blocks: [{ kind: "question", questionId: "format", prompt: "Choose", options: ["A", "B"], status: "pending" }],
+          }),
+        ],
+      });
+    }
+    if (method === "threads-answer") return { threadId: "qa", state: "stopped" };
     return {};
   });
   await commands.configure.run({ bot: "content" });
@@ -500,8 +639,8 @@ test("switching topics rejects a stale question, then sends only an explicit ski
   expect((await commands.answer.run({ ...skip, callId: "earlier" })).ok).toBe(false);
   expect((await commands.answer.run({ ...skip, allow: true })).ok).toBe(false);
   expect((await commands.answer.run(skip)).ok).toBe(true);
-  expect(device.calls.filter((call) => call.call === "approve").map((call) => call.input)).toEqual([
-    { requestId: expect.any(String), job: "qa", callId: "format", allow: false, input: JSON.stringify({ skip: true }) },
+  expect(device.calls.filter((call) => call.call === "threads-answer").map((call) => call.input)).toEqual([
+    { requestId: expect.any(String), threadId: "qa", questionId: "format", answer: "", skip: true },
   ]);
   expect(state().active?.question).toBeUndefined();
   device.dispose();
@@ -510,25 +649,34 @@ test("switching topics rejects a stale question, then sends only an explicit ski
 test("a new topic sent after a slow skip stays in the background when the coordinator changes Bots", async () => {
   const approval = deferred();
   const { device, state, commands } = await session(async (method, args) => {
-    if (method === "bot-home" && args.bot === "content") return { job: "question" };
-    if (method === "get")
-      return args.job === "question"
-        ? {
-            ...finished("question", "content"),
-            state: "waiting_approval",
-            question: { callId: "which", prompt: "Choose", options: ["A", "B"] },
-          }
+    if (method === "bots-get" && args.bot === "content") return botGetReply("content", { homeThreadId: "question" });
+    if (method === "threads-get") {
+      return args.threadId === "question"
+        ? finished("question", "content", {
+            state: "waiting_input",
+            messages: [
+              makeWireMessage({ threadId: "question", seq: 1, role: "user", at: 500, blocks: [{ kind: "text", text: "question" }] }),
+              makeWireMessage({
+                threadId: "question",
+                seq: 2,
+                role: "bot",
+                at: 501,
+                blocks: [{ kind: "question", questionId: "which", prompt: "Choose", options: ["A", "B"], status: "pending" }],
+              }),
+            ],
+          })
         : finished("next", "content");
-    if (method === "approve") return approval.value;
-    if (method === "start") return { job: "next", bot: "content", role: "editor", owner: ME, state: "done" };
+    }
+    if (method === "threads-answer") return approval.value;
+    if (method === "threads-send") return { threadId: "next", state: "idle" };
     return {};
   });
   await commands.configure.run({ bot: "content" });
   await vi.waitFor(() => expect(state().active?.question?.callId).toBe("which"));
   const skip = commands.answer.run({ job: "question", callId: "which", allow: false, skip: true });
-  await vi.waitFor(() => expect(device.calls.some((call) => call.call === "approve")).toBe(true));
+  await vi.waitFor(() => expect(device.calls.some((call) => call.call === "threads-answer")).toBe(true));
   await commands.configure.run({ bot: "demos" });
-  approval.send({ job: "question", state: "stopped" });
+  approval.send({ threadId: "question", state: "stopped" });
   expect((await skip).ok).toBe(true);
   expect((await commands.dispatch.run({ ask: "New topic", bot: "content", continueBot: true, keepSelection: true })).ok).toBe(true);
   expect(state().activeBot.id).toBe("demos");
@@ -536,52 +684,62 @@ test("a new topic sent after a slow skip stays in the background when the coordi
   device.dispose();
 });
 
-test.each(["routine-run", "restore"])("late %s results stay with their original Bot", async (action) => {
+test("late routines-run results stay with their original Bot and retired restore returns unavailable", async () => {
   const delayed = deferred();
   const { device, state, commands } = await session(async (method, args) => {
-    if (method === action) return delayed.value;
-    if (method === "bot-home") return { job: `${String(args.bot)}-home` };
-    if (method === "get") return finished(String(args.job), args.job === "demos-home" ? "demos" : "content");
+    if (method === "routines-run") return delayed.value;
+    if (method === "bots-get") return botGetReply(String(args.bot), { homeThreadId: `${String(args.bot)}-home` });
+    if (method === "threads-get") return finished(String(args.threadId), args.threadId === "demos-home" ? "demos" : "content");
     return {};
   });
   await commands.configure.run({ bot: "content" });
   await vi.waitFor(() => expect(state().active?.job).toBe("content-home"));
-  const pending =
-    action === "restore"
-      ? commands.restore.run({ seq: 1, job: "content-home" })
-      : commands.runRoutine.run({ id: "preview", bot: "content" });
-  await vi.waitFor(() => expect(device.calls.some((call) => call.call === action)).toBe(true));
+  const pending = commands.runRoutine.run({ id: "preview", bot: "content" });
+  await vi.waitFor(() => expect(device.calls.some((call) => call.call === "routines-run")).toBe(true));
   await commands.configure.run({ bot: "demos" });
   await vi.waitFor(() => expect(state().active?.job).toBe("demos-home"));
-  delayed.send({ job: "background", state: "done", restoredSeq: 1 });
+  delayed.send({ threadId: "background", state: "idle" });
   expect((await pending).ok).toBe(true);
   expect(state().activeBot.id).toBe("demos");
   expect(state().active?.job).toBe("demos-home");
   expect(state().tasks.some((task) => task.job === "background" && task.bot === "content")).toBe(true);
+  expect(await commands.restore.run({ seq: 1, job: "demos-home" })).toMatchObject({ ok: false, error: { code: "unavailable" } });
   device.dispose();
 });
 
 test("a pending home task on another device takes precedence over a completed local task, including during hydration", async () => {
   const fetched = deferred();
-  const old = { ...finished("old", "content"), ask: "Earlier", createdAt: 100, updatedAt: 200 };
+  const oldSummary = threadSummary("old", "content", { title: "Earlier", createdAt: 100, updatedAt: 200 });
+  const old = finished("old", "content", { title: "Earlier", createdAt: 100, updatedAt: 200 });
   const { device, state, commands } = await session(
     async (method, args) => {
-      if (method === "bot-home" && args.bot === "content")
-        return { bot: "content", owner: ME, job: "remote", state: "waiting_approval", updatedAt: 800 };
-      if (method === "get") return args.job === "remote" ? fetched.value : old;
+      if (method === "bots-get" && args.bot === "content") {
+        return botGetReply("content", { homeThreadId: "remote", homeState: "waiting_input", updatedAt: 800 });
+      }
+      if (method === "threads-get") return args.threadId === "remote" ? fetched.value : old;
       return {};
     },
-    [old],
+    [oldSummary],
   );
   await commands.configure.run({ bot: "content" });
   await vi.waitFor(() => expect(state().botStatuses.content?.job).toBe("remote"));
   expect(state().botStatuses.content?.state).toBe("waiting_approval");
   expect((await commands.saveBot.run({ id: "content", name: "Content", remove: true, deviceOnly: true, dryRun: true })).ok).toBe(false);
-  fetched.send({
-    ...finished("remote", "content"),
-    state: "waiting_approval",
-    question: { callId: "style", prompt: "Choose", options: ["Brief", "Full"] },
-  });
+  fetched.send(
+    finished("remote", "content", {
+      state: "waiting_input",
+      messages: [
+        makeWireMessage({ threadId: "remote", seq: 1, role: "user", at: 800, blocks: [{ kind: "text", text: "remote" }] }),
+        makeWireMessage({
+          threadId: "remote",
+          seq: 2,
+          role: "bot",
+          at: 801,
+          blocks: [{ kind: "question", questionId: "style", prompt: "Choose", options: ["Brief", "Full"], status: "pending" }],
+        }),
+      ],
+    }),
+  );
   await vi.waitFor(() => expect(state().active?.job).toBe("remote"));
   expect(state().active?.question?.callId).toBe("style");
   device.dispose();
@@ -590,16 +748,26 @@ test("a pending home task on another device takes precedence over a completed lo
 test("a second device can reopen a finished home session with a question on the same job", async () => {
   let resumed = false;
   const { device, state, commands } = await session(async (method, args) => {
-    if (method === "bot-home" && args.bot === "content")
-      return { job: "permanent", bot: "content", owner: ME, updatedAt: 800, state: resumed ? "waiting_approval" : "done" };
-    if (method === "get" && args.job === "permanent")
+    if (method === "bots-get" && args.bot === "content") {
+      return botGetReply("content", { homeThreadId: "permanent", updatedAt: 800, homeState: resumed ? "waiting_input" : "idle" });
+    }
+    if (method === "threads-get" && args.threadId === "permanent") {
       return resumed
-        ? {
-            ...finished("permanent", "content"),
-            state: "waiting_approval",
-            question: { callId: "second", prompt: "Choose", options: ["Brief", "Full"] },
-          }
+        ? finished("permanent", "content", {
+            state: "waiting_input",
+            messages: [
+              makeWireMessage({ threadId: "permanent", seq: 1, role: "user", at: 500, blocks: [{ kind: "text", text: "permanent" }] }),
+              makeWireMessage({
+                threadId: "permanent",
+                seq: 2,
+                role: "bot",
+                at: 801,
+                blocks: [{ kind: "question", questionId: "second", prompt: "Choose", options: ["Brief", "Full"], status: "pending" }],
+              }),
+            ],
+          })
         : finished("permanent", "content");
+    }
     return {};
   });
   await commands.configure.run({ bot: "content" });
@@ -612,36 +780,41 @@ test("a second device can reopen a finished home session with a question on the 
   device.dispose();
 });
 
-test("stopping again replaces a previous interruption and immediately enables resuming the actual stop", async () => {
+test("stopping again replaces a previous interruption and preserves stop confirmation", async () => {
   let stopped = false;
   const reading = deferred();
-  const events = [
-    { seq: 1, kind: "user", at: 10, data: '{"text":"Draft"}' },
-    { seq: 2, kind: "stopped", at: 20, data: '{"reason":"step limit reached"}' },
-    { seq: 3, kind: "user", at: 30, data: '{"text":"Finish it"}' },
+  const baseMessages = [
+    makeWireMessage({ threadId: "source", seq: 1, role: "user", at: 10, blocks: [{ kind: "text", text: "Draft" }] }),
+    makeWireMessage({ threadId: "source", seq: 2, role: "system", at: 20, blocks: [{ kind: "text", text: "step limit reached" }] }),
+    makeWireMessage({ threadId: "source", seq: 3, role: "user", at: 30, blocks: [{ kind: "text", text: "Finish it" }] }),
   ];
   const { device, state, commands } = await session(async (method, args) => {
-    if (method === "bot-home") return { job: "source" };
-    if (method === "stop") {
+    if (method === "bots-get") return botGetReply(String(args.bot), { homeThreadId: "source" });
+    if (method === "threads-stop") {
       stopped = true;
-      return { job: "source", state: "stopped" };
+      return { threadId: "source", state: "stopped" };
     }
-    if (method !== "get") return {};
-    const after = Number(args.after);
-    if (after > 0 && !stopped) return reading.value;
-    const last = { seq: 4, kind: "stopped", at: 40, data: '{"reason":"stopped by user"}' };
-    return {
-      ...finished("source", "demos"),
+    if (method !== "threads-get") return {};
+    const afterSeq = Number(args.afterSeq ?? 0);
+    if (afterSeq > 0 && !stopped) return reading.value;
+    const last = makeWireMessage({
+      threadId: "source",
+      seq: 4,
+      role: "system",
+      at: 40,
+      blocks: [{ kind: "text", text: "stopped by user" }],
+    });
+    const all = stopped ? [...baseMessages, last] : baseMessages;
+    return finished("source", "demos", {
       state: stopped ? "stopped" : "running",
-      ...(stopped ? { stopReason: "stopped by user" } : {}),
-      events: (stopped ? [...events, last] : events).filter((event) => event.seq > after),
-    };
+      messages: all.filter((m) => Number(m.seq) > afterSeq),
+    });
   });
   try {
     await commands.configure.run({ bot: "demos" });
     await vi.waitFor(() => expect(state().active?.state).toBe("running"));
     expect((await commands.stop.run({ job: "source" })).ok).toBe(true);
-    await vi.waitFor(() => expect(state().active?.entries?.at(-1)).toMatchObject({ entryId: 4, kind: "status", mode: "stopped" }));
+    await vi.waitFor(() => expect(state().active?.entries?.at(-1)).toMatchObject({ entryId: 4, kind: "status", text: "stopped by user" }));
     expect(state().active?.stopReason).toBe("stopped by user");
   } finally {
     device.dispose();
@@ -650,38 +823,57 @@ test("stopping again replaces a previous interruption and immediately enables re
 });
 
 test("city list entries do not become chat messages while the selected Bot waits for details", async () => {
-  const jobs = Array.from({ length: 40 }, (_, index) => ({
-    ...finished(`shared-${index}`, index === 39 ? "demos" : "content"),
-    state: "stopped",
-    ask: "Someone else's task",
-    createdAt: index + 1,
-    updatedAt: 100 - index,
-  }));
+  const threads = Array.from({ length: 40 }, (_, index) =>
+    threadSummary(`shared-${index}`, index === 39 ? "demos" : "content", {
+      state: "stopped",
+      title: "Someone else's task",
+      createdAt: index + 1,
+      updatedAt: 100 - index,
+    }),
+  );
   const { device, state, commands } = await session(async (method, args) => {
-    if (method !== "get") return {};
-    const job = String(args.job);
-    if (job === "shared-39") throw new Error("unavailable");
-    return {
-      ...finished(job, "content"),
-      events: [{ seq: 1, at: 10, kind: "user", data: JSON.stringify({ text: "Private", inChat: false }) }],
-    };
-  }, jobs);
+    if (method !== "threads-get") return {};
+    const threadId = String(args.threadId);
+    if (threadId === "shared-39") throw new Error("unavailable");
+    return finished(threadId, "content", {
+      title: "Private",
+      origin: { kind: "routine", verified: false },
+      messages: [makeWireMessage({ threadId, seq: 1, role: "user", at: 10, blocks: [{ kind: "text", text: "Private" }] })],
+    });
+  }, threads);
   try {
     await commands.configure.run({ refresh: true });
     expect(state().active?.ask).toBeUndefined();
     expect(state().tasks.some((task) => task.ask === "Someone else's task")).toBe(false);
-    expect(state().botStatuses.pol?.lastSummary).toBeUndefined();
+    expect(state().botStatuses.demos?.lastSummary).toBeUndefined();
   } finally {
     device.dispose();
   }
 });
 
 test("grouping and choosing the main Bot sync only the private roster and never start or reload work", async () => {
+  let rosterRev = 0;
+  let rosterState = "";
   const device = start(demosApp, {
     me: ME,
     city: CITY,
     roles: ["coordinator"],
-    services: { demos: adaptAgentView(async (call) => (call === "state" ? { key: "ok" } : { jobs: [] })) },
+    services: {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") {
+          return { key: "ok", rosterRevision: rosterRev ? `rev-${rosterRev}` : "", rosterState };
+        }
+        if (call === "settings-save") {
+          rosterRev += 1;
+          rosterState = String(input.rosterState ?? "");
+          return { key: "ok", rosterRevision: `rev-${rosterRev}`, rosterState, conflict: false };
+        }
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        return {};
+      },
+    },
   });
   try {
     await device.settle();
@@ -699,7 +891,7 @@ test("grouping and choosing the main Bot sync only the private roster and never 
     expect((await configure.run({ mainBot: "missing" })).ok).toBe(false);
     expect((await configure.run({ botGroup: { bot: "missing", name: "Test" } })).ok).toBe(false);
     await device.settle();
-    expect(device.calls.slice(before).every(({ call }) => call === "roster-read" || call === "roster-save")).toBe(true);
+    expect(device.calls.slice(before).every(({ call }) => call === "settings-get" || call === "settings-save")).toBe(true);
     expect(state().mainBot).toBe("author");
     expect(state().botGroups).toEqual({ author: "Editorial", reviewer: "Editorial" });
     expect(state().bots.find((b) => b.id === "reviewer")?.prompt).toBe("Edit.");
@@ -721,39 +913,59 @@ test("grouping and choosing the main Bot sync only the private roster and never 
   }
 });
 
-test.each(["approved", "denied", "opposite", "stale", "foreign", "pending", "unknown"])(
+test.each(["approved", "denied", "opposite", "stale", "foreign", "pending", "unknown"] as const)(
   "a lost approval reply is checked without replay: %s",
   async (scenario) => {
     const job = "notice";
     const tool = "publish_city_notice";
     const callId = "publish";
     const allow = scenario !== "denied";
-    const pending = { tool, callId, input: JSON.stringify({ text: "Workshop" }) };
-    const receipt = {
-      seq: scenario === "stale" ? 1 : 3,
+    const payloadJson = JSON.stringify({ text: "Workshop" });
+    const pendingMsg = makeWireMessage({
+      threadId: job,
+      seq: 2,
+      eventSeq: 2,
+      role: "bot",
+      at: 602,
+      blocks: [{ kind: "device_work", workId: callId, connector: "device", action: tool, summary: tool, payloadJson, status: "pending" }],
+    });
+    const resolvedStatus =
+      scenario === "stale"
+        ? ("expired" as const)
+        : scenario === "opposite"
+          ? allow
+            ? ("declined" as const)
+            : ("submitted" as const)
+          : allow
+            ? ("submitted" as const)
+            : ("declined" as const);
+    const resolvedMsg = makeWireMessage({
+      threadId: job,
+      seq: 2,
+      eventSeq: 3,
+      role: "bot",
       at: 603,
-      kind: "approval_res",
-      data: JSON.stringify({
-        tool,
-        callId,
-        allow: scenario === "opposite" ? !allow : allow,
-        approver: scenario === "foreign" ? "did:zu:other" : ME,
-      }),
-    };
-    const request = { seq: 2, at: 602, kind: "approval_req", data: JSON.stringify(pending) };
+      blocks: [
+        { kind: "device_work", workId: callId, connector: "device", action: tool, summary: tool, payloadJson, status: resolvedStatus },
+      ],
+    });
     let sent = 0;
     let reads = 0;
     const { device, state, commands } = await session(async (method) => {
-      if (method === "approve") {
+      if (method === "devices-submit") {
         sent++;
         throw new Error("Reply lost");
       }
-      if (method !== "get") return {};
-      const base = finished(job, "demos");
-      if (!sent || scenario === "pending") return { ...base, state: "waiting_approval", pending, events: [request] };
+      if (method !== "threads-get") return {};
+      if (!sent || scenario === "pending") {
+        return finished(job, "demos", { state: "waiting_input", messages: [pendingMsg] });
+      }
       if (scenario === "unknown") throw new Error("Offline");
-      if (scenario === "approved" && !reads++) return { ...base, state: "running", events: [request, receipt] };
-      return { ...base, state: allow ? "done" : "stopped", events: [request, receipt] };
+      const ownerDid = scenario === "foreign" ? "did:zu:other" : ME;
+      if (scenario === "approved" && !reads++) {
+        return finished(job, "demos", { ownerDid, state: "running", messages: [resolvedMsg] });
+      }
+      return finished(job, "demos", { ownerDid, state: allow ? "idle" : "stopped", messages: [resolvedMsg] });
     });
     try {
       expect((await commands.open.run({ job })).ok).toBe(true);

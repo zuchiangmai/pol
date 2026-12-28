@@ -20,7 +20,9 @@ import {
   type DemosScope,
   type DemosTaskDetail,
   defaultTargetFor,
+  deliverableLangOf,
   deliverableToCleanArticleText,
+  deliverableWorkOf,
   isAdoptTarget,
   isAgentRole,
   isDeliverableKind,
@@ -28,6 +30,7 @@ import {
   isPlainRecord,
   parseBodyJson,
   previewDeliverable,
+  workEditionsOf,
 } from "./model.ts";
 import { type DemosOutboxMeta, reviewWrite, submitDeviceWrite, writeConflict } from "./outbox-sync.ts";
 import { savedTimeoutDraft } from "./recovery.ts";
@@ -76,7 +79,7 @@ const InspectedPostResponse = s.object({
 });
 
 const AdoptedDestinationResponse = s.object({
-  keys: s.array(s.text(200), 40),
+  keys: s.array(s.text(200), 80),
   standalone: s.boolean(),
 });
 
@@ -128,7 +131,7 @@ export function parseStoredLocalReceipt(key: string, value: ValueMap): DemosRece
   const kind = isDeliverableKind(value.kind) ? value.kind : "report";
   const target = isDemosReceiptTarget(value.target) ? value.target : "post_draft";
   const targetKeys = Array.isArray(value.targetKeys)
-    ? value.targetKeys.filter((k): k is string => typeof k === "string" && k.trim() !== "").slice(0, 40)
+    ? value.targetKeys.filter((k): k is string => typeof k === "string" && k.trim() !== "").slice(0, 80)
     : [];
   const bot = typeof value.bot === "string" && value.bot.trim() ? value.bot.trim() : undefined;
   const scope: DemosScope = value.scope === "self" ? "self" : "city";
@@ -225,6 +228,91 @@ async function renderSlideFigures(
   } finally {
     deck.close();
   }
+}
+
+function bundleWorkEditionsForArchive(
+  task: DemosTaskDetail,
+  deliverable: DemosDeliverable,
+  expectedSource: DemosDeliverable,
+): {
+  readonly archiveDeliverable: DemosDeliverable;
+  readonly bundledEditions: readonly DemosDeliverable[];
+} {
+  if (deliverable.kind !== "post_article") {
+    return { archiveDeliverable: deliverable, bundledEditions: [deliverable] };
+  }
+  const parsedPrimary = parseBodyJson(deliverable.body);
+  if (!parsedPrimary || Array.isArray(parsedPrimary.editions)) {
+    return { archiveDeliverable: deliverable, bundledEditions: [deliverable] };
+  }
+  const override = expectedSource !== deliverable ? { id: expectedSource.id, deliverable } : undefined;
+  const sameWork = workEditionsOf(task.deliverables, deliverable, override);
+  if (sameWork.length < 2) {
+    return { archiveDeliverable: deliverable, bundledEditions: [deliverable] };
+  }
+  const sharedWork = deliverableWorkOf(deliverable);
+  if (!sharedWork) {
+    return { archiveDeliverable: deliverable, bundledEditions: [deliverable] };
+  }
+
+  let sharedWorkKind: "recap" | "article" | undefined =
+    parsedPrimary.workKind === "recap" || parsedPrimary.workKind === "article" ? parsedPrimary.workKind : undefined;
+  let sharedEventRef =
+    (typeof parsedPrimary.eventRef === "string" && parsedPrimary.eventRef.trim()) ||
+    (typeof parsedPrimary.event === "string" && parsedPrimary.event.trim()) ||
+    undefined;
+  let sharedSpeakers: unknown = parsedPrimary.speakers ?? parsedPrimary.speaker;
+
+  const mergedBlobs: NonNullable<DemosDeliverable["blobs"]>[number][] = [];
+  const seenBlobs = new Set<string>();
+  const editionsPayload: Record<string, unknown>[] = [];
+
+  for (const ed of sameWork) {
+    const edParsed = parseBodyJson(ed.body) ?? {};
+    const { editions: _nested, ...rest } = edParsed;
+    if (!sharedWorkKind && (rest.workKind === "recap" || rest.workKind === "article")) {
+      sharedWorkKind = rest.workKind;
+    }
+    if (!sharedEventRef) {
+      const candidate =
+        (typeof rest.eventRef === "string" && rest.eventRef.trim()) || (typeof rest.event === "string" && rest.event.trim()) || undefined;
+      if (candidate) sharedEventRef = candidate;
+    }
+    if (sharedSpeakers === undefined && (rest.speakers !== undefined || rest.speaker !== undefined)) {
+      sharedSpeakers = rest.speakers ?? rest.speaker;
+    }
+    const edBlobs = ed.blobs ?? [];
+    for (const blob of edBlobs) {
+      const key = `${blob.cid}\0${blob.path}`;
+      if (seenBlobs.has(key)) continue;
+      seenBlobs.add(key);
+      mergedBlobs.push(blob);
+    }
+    const edTitle = typeof rest.title === "string" && rest.title.trim() ? rest.title.trim() : ed.title;
+    const edLang = typeof rest.lang === "string" && rest.lang.trim() ? rest.lang.trim() : deliverableLangOf(ed);
+    editionsPayload.push({
+      ...rest,
+      work: sharedWork,
+      title: edTitle,
+      lang: edLang,
+      ...(ed.summary ? { summary: ed.summary } : {}),
+      ...(edBlobs.length > 0 ? { blobs: edBlobs } : {}),
+    });
+  }
+
+  const archiveDeliverable: DemosDeliverable = {
+    ...deliverable,
+    body: JSON.stringify({
+      ...(sharedWorkKind ? { workKind: sharedWorkKind } : {}),
+      work: sharedWork,
+      ...(sharedEventRef ? { eventRef: sharedEventRef } : {}),
+      ...(sharedSpeakers !== undefined ? { speakers: sharedSpeakers } : {}),
+      editions: editionsPayload,
+    }),
+    ...(mergedBlobs.length > 0 ? { blobs: mergedBlobs } : {}),
+  };
+
+  return { archiveDeliverable, bundledEditions: sameWork };
 }
 
 export async function adoptDeliverable(input: {
@@ -348,13 +436,18 @@ export async function adoptDeliverable(input: {
     return { ok: false, error: { code: "unavailable", retryable: true, messageKey: "Destination plugin is unavailable." } };
   }
 
+  const { archiveDeliverable, bundledEditions } =
+    target === "archive_item"
+      ? bundleWorkEditionsForArchive(task, deliverable, expectedSource)
+      : { archiveDeliverable: deliverable, bundledEditions: [deliverable] };
+
   let standaloneArchive = false;
   let slidePages: readonly number[] = [];
   let postArticleSlot: string | undefined;
   let expectedTargetCount = 1;
 
   if (target === "archive_item") {
-    const res = await bus!.invoke("archive", "inspectDeliverable", { deliverable });
+    const res = await bus!.invoke("archive", "inspectDeliverable", { deliverable: archiveDeliverable });
     if (!res.ok) return res;
     if (!InspectedArchiveResponse.is(res.data)) return reviewWrite();
     standaloneArchive = res.data.inspection.standalone;
@@ -390,12 +483,13 @@ export async function adoptDeliverable(input: {
       job: task.job,
       deliverableId: deliverable.id,
       target,
+      ...(bundledEditions.length > 1 ? { editionIds: bundledEditions.map((ed) => ed.id).sort() } : {}),
       ...(standaloneArchive ? { publication: 2 } : {}),
       ...(target === "post_draft" && deliverable.kind === "archive_batch" && typeof parseBodyJson(deliverable.body)?.markdown === "string"
         ? { archiveMarkdown: true }
         : {}),
     },
-    content: { deliverable },
+    content: { deliverable: target === "archive_item" ? archiveDeliverable : deliverable },
     keys: (result) => result.keys,
     replay: success,
     async run({ key, at: now, recovering }) {
@@ -486,7 +580,7 @@ export async function adoptDeliverable(input: {
             prefix,
             ...(recovering ? { recovering: true } : {}),
             ...(prior ? { hasPrior: true, priorKeys: [...prior.targetKeys] } : {}),
-            deliverable,
+            deliverable: archiveDeliverable,
             ...(figures.length ? { slideFigures: figures } : {}),
             agent: [draftAgentCredit(task, deliverable, cityDid)],
           });
@@ -498,7 +592,7 @@ export async function adoptDeliverable(input: {
       }
 
       const receiptTitle = (deliverable.title || task.ask || "Deliverable").slice(0, 300);
-      const receiptTargetKeys = keys.map((k) => k.slice(0, 200)).slice(0, 40);
+      const receiptTargetKeys = keys.map((k) => k.slice(0, 200)).slice(0, 80);
       if (input.stillAllowed?.() === false) return reviewWrite();
       const localReceipt: DemosReceipt = {
         key: receiptKey,
@@ -518,6 +612,32 @@ export async function adoptDeliverable(input: {
       };
       await data.write(LOCAL_RECEIPTS_STORE_TYPE, receiptKey, serializeLocalReceipt(localReceipt, cityDid));
       input.onLocalReceipt?.(localReceipt);
+
+      if (target === "archive_item" && bundledEditions.length > 1) {
+        const receiptSuffix = standaloneArchive ? `${target}-layout` : target;
+        for (const edition of bundledEditions) {
+          if (edition.id === deliverable.id) continue;
+          const siblingKey = receiptKeyOf(task.job, edition.id, receiptSuffix);
+          const siblingReceipt: DemosReceipt = {
+            key: siblingKey,
+            cid: `local:${siblingKey}`,
+            by: me,
+            at: now,
+            pending: false,
+            job: task.job.slice(0, 120),
+            deliverableId: edition.id.slice(0, 120),
+            ...(task.bot ? { bot: task.bot.slice(0, 80) } : {}),
+            role: task.role,
+            scope: task.scope,
+            kind: edition.kind,
+            target,
+            title: (edition.title || task.ask || "Deliverable").slice(0, 300),
+            targetKeys: receiptTargetKeys,
+          };
+          await data.write(LOCAL_RECEIPTS_STORE_TYPE, siblingKey, serializeLocalReceipt(siblingReceipt, cityDid));
+          input.onLocalReceipt?.(siblingReceipt);
+        }
+      }
 
       return success(keys);
     },

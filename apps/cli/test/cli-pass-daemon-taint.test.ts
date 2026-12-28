@@ -49,42 +49,38 @@ const agentDesc = service({
   name: "demos",
   doc: "Remote host agent runner.",
   calls: {
-    start: {
-      doc: "Start an agent job.",
+    "threads-send": {
+      doc: "Send a message to a thread.",
       args: {
         type: "map",
-        req: ["ask"],
+        req: ["text"],
         fields: {
-          ask: { type: "string" },
-          id: { type: "string" },
-          slot: { type: "string" },
-          think: { type: "boolean" },
-          sandbox: { type: "boolean" },
-          maxSteps: { type: "integer" },
+          text: { type: "string" },
+          threadId: { type: "string" },
+          requestId: { type: "string" },
         },
       },
-      ret: { type: "map", req: ["job", "state"], fields: { job: { type: "string" }, state: { type: "string" } } },
+      ret: { type: "map", req: ["threadId", "state"], fields: { threadId: { type: "string" }, state: { type: "string" } } },
     },
-    get: {
-      doc: "Get agent job state.",
-      args: { type: "map", req: ["job"], fields: { job: { type: "string" }, after: { type: "integer" } } },
+    "threads-get": {
+      doc: "Get thread state.",
+      args: { type: "map", req: ["threadId"], fields: { threadId: { type: "string" }, afterSeq: { type: "integer" } } },
       ret: {
         type: "map",
-        req: ["job", "state", "steps", "tokens", "events"],
+        req: ["thread", "messages", "cursor", "hasMoreBefore", "hasMoreAfter"],
         fields: {
-          job: { type: "string" },
-          state: { type: "string" },
-          steps: { type: "integer" },
-          tokens: { type: "integer" },
-          text: { type: "string" },
-          events: { type: "list" },
+          thread: { type: "map" },
+          messages: { type: "list" },
+          cursor: { type: "integer" },
+          hasMoreBefore: { type: "boolean" },
+          hasMoreAfter: { type: "boolean" },
         },
       },
     },
-    list: {
-      doc: "List agent jobs.",
+    "threads-list": {
+      doc: "List threads.",
       args: { type: "map", fields: { limit: { type: "integer" } } },
-      ret: { type: "map", req: ["jobs"], fields: { jobs: { type: "list" } } },
+      ret: { type: "map", req: ["threads"], fields: { threads: { type: "list" } } },
     },
   },
 });
@@ -237,28 +233,29 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
       provider(
         agentDesc,
         {
-          start: async (input, ctx) => ({
-            job: `job-for-${(ctx.asker ?? "anon").slice(-6)}-${input.ask.length}`,
-            state: "done",
+          "threads-send": async (input, ctx) => ({
+            threadId: `job-for-${(ctx.asker ?? "anon").slice(-6)}-${input.text.length}`,
+            state: "idle",
           }),
-          get: async (input) => ({
-            job: input.job,
-            state: "done",
-            steps: 1,
-            tokens: 42,
-            text: "Completed under cap/grant",
-            events: [],
+          "threads-get": async (input) => ({
+            thread: {
+              threadId: input.threadId,
+              state: "idle",
+              title: "Completed under cap/grant",
+              updatedAt: 1_750_000_000_000,
+            },
+            messages: [],
+            cursor: 0,
+            hasMoreBefore: false,
+            hasMoreAfter: false,
           }),
-          list: async () => ({
-            jobs: [
+          "threads-list": async () => ({
+            threads: [
               {
-                job: "job-1",
-                state: "done",
-                ask: "Check schedule",
-                steps: 1,
-                tokens: 42,
-                createdAt: 1_750_000_000_000,
-                updatedAt: 1_750_000_001_000,
+                threadId: "job-1",
+                state: "idle",
+                title: "Check schedule",
+                updatedAt: 1_750_000_000_000,
               },
             ],
           }),
@@ -405,7 +402,7 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
     };
     expect(svcListed.ok).toBe(true);
     expect(svcListed.data.services.map((s) => ({ name: s.name, calls: s.calls }))).toEqual([
-      { name: "demos", calls: ["get", "list", "start"] },
+      { name: "demos", calls: ["threads-get", "threads-list", "threads-send"] },
       { name: "stt", calls: ["start"] },
     ]);
 
@@ -454,7 +451,7 @@ describe("CLI capability pass suite, keyring-free did:key zu-svc auth, daemon br
     ).toBe(0);
     expect(JSON.parse(agentStartOut.join("\n"))).toMatchObject({
       job: expect.stringContaining("job-for-"),
-      state: "done",
+      state: "idle",
     });
 
     expect(existsSync(join(assistantDir, "keys-pol-keys.sqlite"))).toBe(false);

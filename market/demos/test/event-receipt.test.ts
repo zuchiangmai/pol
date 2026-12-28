@@ -1,9 +1,10 @@
 import { start } from "@pol/app-kit/testing";
+import type { ValueMap } from "@pol/zu";
 import { expect, onTestFinished, test } from "vitest";
 import { latestEventReceipt } from "../src/event-receipt.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const me = "did:zu:owner";
 const city = "did:zu:city";
@@ -16,7 +17,7 @@ const release = { job, deliverableId: "card", actionId: action.id, app: action.a
 
 async function setup() {
   const now = 1_900_000_000_000;
-  const turns: { text: unknown; interactionContext: unknown; collaborators: unknown }[] = [];
+  const turns: { text: unknown; cardFeedback: unknown }[] = [];
   const receipt = { city, id, title: "Updated title", status: "created", about: "Private details" };
   const actions: string[] = [];
   const lookup = { showReceipt: true, confirm: false, wait: async () => {} };
@@ -61,18 +62,35 @@ async function setup() {
       },
     },
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "say")
-          turns.push({ text: input.text, interactionContext: input.interactionContext, collaborators: input.collaborators });
-        const task = { job, bot, owner: me, role: "general", state: "done" };
-        if (call === "say" || call === "start") return task;
-        if (call === "get")
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "threads-send") {
+          if (input.threadId === job) {
+            turns.push({ text: input.text, cardFeedback: input.cardFeedback });
+          }
+          return { threadId: job, state: "idle" };
+        }
+        if (call === "threads-get") {
           return {
-            ...task,
-            steps: 1,
-            tokens: 1,
+            thread: {
+              threadId: job,
+              botId: bot,
+              ownerDid: me,
+              title: "Create",
+              state: "idle",
+              tokens: 1,
+              artifactCount: 1,
+              createdAt: now,
+              updatedAt: now,
+            },
+            messages: [makeWireMessage({ threadId: job, seq: 1, role: "user", at: now, blocks: [{ kind: "text", text: "Create" }] })],
+            cursor: 1,
+            hasMoreBefore: false,
+            queued: [],
             deliverables: [
               {
                 id: "card",
@@ -83,10 +101,10 @@ async function setup() {
                 createdAt: now,
               },
             ],
-            events: [{ seq: 1, kind: "user", at: now, data: '{"text":"Create"}' }],
-          };
+          } as unknown as ValueMap;
+        }
         return {};
-      }),
+      },
     },
   });
   onTestFinished(() => device.dispose());
@@ -100,7 +118,7 @@ async function setup() {
   const follow = (text = "What's the event code?") => commands.steer.run({ job, text });
   expect((await follow()).ok).toBe(true);
   expect(actions).toEqual(["events.create"]);
-  expect(String(turns[0]?.interactionContext)).toContain("Published");
+  expect(String(turns[0]?.cardFeedback)).toContain("Published");
   return { device, model, turns, actions, follow, receipt, lookup };
 }
 
@@ -109,7 +127,7 @@ test("only a fresh event read supplies a title and code after the original feedb
   expect((await follow()).ok).toBe(true);
   expect(actions).toEqual(["events.create", "events.show"]);
   expect(turns[1]?.text).toBe("What's the event code?");
-  expect(JSON.parse(String(turns[1]?.interactionContext))).toEqual({
+  expect(JSON.parse(String(turns[1]?.cardFeedback))).toEqual({
     bot,
     job,
     entries: [
@@ -118,10 +136,10 @@ test("only a fresh event read supplies a title and code after the original feedb
   });
   receipt.status = "cancelled";
   await follow();
-  expect(String(turns.at(-1)?.interactionContext)).toContain("cancelled");
+  expect(String(turns.at(-1)?.cardFeedback)).toContain("cancelled");
   lookup.showReceipt = false;
   await follow();
-  expect(turns.at(-1)?.interactionContext).toBeUndefined();
+  expect(turns.at(-1)?.cardFeedback).toBeUndefined();
 });
 
 test("mismatched conversations, invalid destination records and unsafe command descriptors cannot supply receipts", async () => {
@@ -134,16 +152,16 @@ test("mismatched conversations, invalid destination records and unsafe command d
   expect(latestEventReceipt({ ...current, cityClosed: true }, bot, job)).toBeUndefined();
   receipt.city = "other";
   await follow();
-  expect(turns.at(-1)?.interactionContext).toBeUndefined();
+  expect(turns.at(-1)?.cardFeedback).toBeUndefined();
   receipt.city = city;
   receipt.id = "other";
   await follow();
-  expect(turns.at(-1)?.interactionContext).toBeUndefined();
+  expect(turns.at(-1)?.cardFeedback).toBeUndefined();
   receipt.id = id;
   lookup.confirm = true;
   await follow();
   expect(actions).toEqual(["events.create", "events.show", "events.show"]);
-  expect(turns.at(-1)?.interactionContext).toBeUndefined();
+  expect(turns.at(-1)?.cardFeedback).toBeUndefined();
 });
 
 test("the local success marker is required before looking up a previous event", async () => {
@@ -154,7 +172,7 @@ test("the local success marker is required before looking up a previous event", 
   }
   await follow();
   expect(actions).toEqual(["events.create"]);
-  expect(turns.at(-1)?.interactionContext).toBeUndefined();
+  expect(turns.at(-1)?.cardFeedback).toBeUndefined();
 });
 
 test("disconnecting Events during a read invalidates the turn", async () => {
@@ -181,12 +199,12 @@ test("an acknowledged event stays out of unrelated turns, then remains available
   const { follow, actions, turns } = await setup();
   for (const text of ["Thanks", "Translate hello", "Help plan a new event"]) {
     expect((await follow(text)).ok).toBe(true);
-    expect(turns.at(-1)?.interactionContext).toBeUndefined();
+    expect(turns.at(-1)?.cardFeedback).toBeUndefined();
   }
   expect(actions).toEqual(["events.create"]);
   expect((await follow("What's the last event ID?")).ok).toBe(true);
   expect(actions).toEqual(["events.create", "events.show"]);
-  expect(String(turns.at(-1)?.interactionContext)).toContain(code);
+  expect(String(turns.at(-1)?.cardFeedback)).toContain(code);
 });
 
 test("explicit assistant invites skip unrelated event receipts", async () => {
@@ -197,7 +215,7 @@ test("explicit assistant invites skip unrelated event receipts", async () => {
   await device.settle();
   await commands.open.run({ job });
   expect((await commands.steer.run({ job, text: "核对刚才发布的活动标题", collaborators: ["reader"] })).ok).toBe(true);
-  expect(JSON.parse(String(turns.at(-1)?.collaborators))).toMatchObject([{ id: "reader" }]);
-  expect(turns.at(-1)?.interactionContext).toBeUndefined();
+  expect(turns.at(-1)?.text).toBe("核对刚才发布的活动标题");
+  expect(turns.at(-1)?.cardFeedback).toBeUndefined();
   expect(actions).toEqual(["events.create"]);
 });

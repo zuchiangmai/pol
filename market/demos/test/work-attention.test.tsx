@@ -13,8 +13,8 @@ import { Context } from "cordis";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
-import type { DemosModel } from "../src/model.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import type { CachedJobMeta, DemosModel, DemosTurnEntry, TurnCachePort } from "../src/model.ts";
+import { eventsToEntries, makeWireMessage } from "./test-entries.ts";
 
 const me = "did:zu:reviewer";
 const city = "did:zu:city";
@@ -68,13 +68,30 @@ function snapshot(status: string, room = true) {
   };
 }
 
+function createSeededTurnCache(
+  jobs: readonly CachedJobMeta[],
+  entriesByJob: Readonly<Record<string, readonly DemosTurnEntry[]>>,
+): TurnCachePort {
+  return {
+    async loadJobs() {
+      return jobs;
+    },
+    async loadLatestEntries(_cityDid, job) {
+      return entriesByJob[job] ?? [];
+    },
+    async appendEntries() {},
+    async putJob() {},
+    async deleteJob() {},
+  };
+}
+
 async function setup(read: FakeService, agent?: FakeService, route = "/demos") {
   await applyLanguages(["en"]);
   const device = start(demos, {
     me,
     city,
     roles: ["coordinator"],
-    services: { workflow: read, ...(agent ? { demos: adaptAgentView(agent) } : {}) },
+    services: { workflow: read, ...(agent ? { demos: agent } : {}) },
   });
   await device.settle();
   const model = device.model<DemosModel>("demos");
@@ -297,13 +314,67 @@ test("only a verified request in the owner's private conversation can show a res
     if (method === "withdraw") return { receipt: { ...receipt, status: "withdrawn" } };
     return snapshot("completed", false);
   });
-  const { device, box } = await setup(rpc, async (method): Promise<ValueMap> => {
-    if (method === "state") return { key: "ok" };
-    if (method === "get") return { job, bot: "demos", owner: me, steps: 1, tokens: 5, state: "done", text: "Requested.", events };
-    return { jobs: [], bots: [], memories: [], routines: [], items: [] };
+  const { device, model, box } = await setup(rpc, async (method, args): Promise<ValueMap> => {
+    if (method === "settings-get") return { key: "ok" };
+    if (method === "threads-get") {
+      const afterSeq = Number(args.afterSeq ?? 0);
+      const messages = [
+        makeWireMessage({ threadId: job, seq: 1, role: "user", at: 1, blocks: [{ kind: "text", text: "Add Thai subtitles." }] }),
+        makeWireMessage({ threadId: job, seq: 3, role: "bot", at: 3, blocks: [{ kind: "text", text: "Requested." }] }),
+      ];
+      return {
+        thread: {
+          threadId: job,
+          botId: "demos",
+          ownerDid: me,
+          title: "Add Thai subtitles.",
+          state: "idle",
+          tokens: 5,
+          artifactCount: 0,
+          createdAt: 1,
+          updatedAt: 3,
+        },
+        messages: messages.filter((m) => Number(m.seq) > afterSeq),
+        cursor: 3,
+        hasMoreBefore: false,
+        queued: [],
+      } as unknown as ValueMap;
+    }
+    if (method === "threads-list") return { threads: [] };
+    if (method === "bots-list") return { bots: [] };
+    if (method === "memory-list") return { memories: [] };
+    if (method === "routines-list") return { routines: [] };
+    return {};
   });
-  const { commands } = device.model<DemosModel>("demos");
+  const { commands } = model;
   expect(rpc.mock.calls.some(([method]) => method === "progress")).toBe(false);
+  model.registerTurnCache?.(
+    createSeededTurnCache(
+      [
+        {
+          cityDid: city,
+          job,
+          bot: "demos",
+          owner: me,
+          scope: "self",
+          role: "general",
+          state: "done",
+          ask: "Add Thai subtitles.",
+          steps: 1,
+          tokens: 5,
+          text: "Requested.",
+          inChat: true,
+          plan: [],
+          checkpoints: [],
+          deliverables: [],
+          createdAt: 1,
+          updatedAt: 3,
+        },
+      ],
+      { [job]: eventsToEntries(events) },
+    ),
+  );
+  await device.settle();
   expect((await commands.open.run({ job })).ok).toBe(true);
   const line = () => box.querySelector('.dm-participants[role="status"]');
   const button = (name: string) => Array.from(line()?.querySelectorAll("button") ?? []).find((el) => el.textContent === name);
@@ -353,12 +424,66 @@ test("archive_transcribe receipt renders Transcript label, omits auto language p
     if (method === "withdraw") return { receipt: { ...receipt, status: "withdrawn" } };
     return snapshot("completed", false);
   });
-  const { device, box } = await setup(rpc, async (method): Promise<ValueMap> => {
-    if (method === "state") return { key: "ok" };
-    if (method === "get") return { job, bot: "demos", owner: me, steps: 1, tokens: 5, state: "done", text: "Queued.", events };
-    return { jobs: [], bots: [], memories: [], routines: [], items: [] };
+  const { device, model, box } = await setup(rpc, async (method, args): Promise<ValueMap> => {
+    if (method === "settings-get") return { key: "ok" };
+    if (method === "threads-get") {
+      const afterSeq = Number(args.afterSeq ?? 0);
+      const messages = [
+        makeWireMessage({ threadId: job, seq: 1, role: "user", at: 1, blocks: [{ kind: "text", text: "Transcribe this recording." }] }),
+        makeWireMessage({ threadId: job, seq: 3, role: "bot", at: 3, blocks: [{ kind: "text", text: "Queued." }] }),
+      ];
+      return {
+        thread: {
+          threadId: job,
+          botId: "demos",
+          ownerDid: me,
+          title: "Transcribe this recording.",
+          state: "idle",
+          tokens: 5,
+          artifactCount: 0,
+          createdAt: 1,
+          updatedAt: 3,
+        },
+        messages: messages.filter((m) => Number(m.seq) > afterSeq),
+        cursor: 3,
+        hasMoreBefore: false,
+        queued: [],
+      } as unknown as ValueMap;
+    }
+    if (method === "threads-list") return { threads: [] };
+    if (method === "bots-list") return { bots: [] };
+    if (method === "memory-list") return { memories: [] };
+    if (method === "routines-list") return { routines: [] };
+    return {};
   });
-  const { commands } = device.model<DemosModel>("demos");
+  const { commands } = model;
+  model.registerTurnCache?.(
+    createSeededTurnCache(
+      [
+        {
+          cityDid: city,
+          job,
+          bot: "demos",
+          owner: me,
+          scope: "self",
+          role: "general",
+          state: "done",
+          ask: "Transcribe this recording.",
+          steps: 1,
+          tokens: 5,
+          text: "Queued.",
+          inChat: true,
+          plan: [],
+          checkpoints: [],
+          deliverables: [],
+          createdAt: 1,
+          updatedAt: 3,
+        },
+      ],
+      { [job]: eventsToEntries(events) },
+    ),
+  );
+  await device.settle();
   expect((await commands.open.run({ job })).ok).toBe(true);
   const line = () => box.querySelector('.dm-participants[role="status"]');
   await vi.waitFor(() => expect(line()?.textContent).toContain("Transcript"));
@@ -387,15 +512,35 @@ test("reopening demos renders SWR-cached escalated work rooms immediately while 
   };
   let started = 0;
   const { device, root, box, attentionOn } = await setup(read, async (method): Promise<ValueMap> => {
-    if (method === "state") return { key: "ok" };
-    if (method === "start") {
+    if (method === "settings-get") return { key: "ok" };
+    if (method === "threads-send") {
       started += 1;
-      return { job: `j_${started}`, bot: "demos", owner: me, role: "general", state: "done", steps: 1, tokens: 1, events: [] };
+      return { threadId: `j_${started}`, state: "idle" };
     }
-    if (method === "get") {
-      return { job: "j_1", bot: "demos", owner: me, role: "general", state: "done", steps: 1, tokens: 1, events: [] };
+    if (method === "threads-get") {
+      return {
+        thread: {
+          threadId: "j_1",
+          botId: "demos",
+          ownerDid: me,
+          title: "Demos unsent draft",
+          state: "idle",
+          tokens: 1,
+          artifactCount: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        messages: [],
+        cursor: 0,
+        hasMoreBefore: false,
+        queued: [],
+      } as unknown as ValueMap;
     }
-    return { jobs: [], bots: [], memories: [], routines: [], items: [] };
+    if (method === "threads-list") return { threads: [] };
+    if (method === "bots-list") return { bots: [] };
+    if (method === "memory-list") return { memories: [] };
+    if (method === "routines-list") return { routines: [] };
+    return {};
   });
   root.layout.page({ key: "away", exact: ["/away"], title: () => undefined });
   await vi.waitFor(() => expect(attentionOn("[data-work-room-id='talk']")).not.toBeNull());

@@ -16,7 +16,7 @@ import * as demosApp from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { backoffBaseMs, isRetryableError, jitterMs } from "../src/watch.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 vi.hoisted(() => {
   globalThis.localStorage?.clear();
@@ -45,6 +45,20 @@ function seedCoordinator(device: ReturnType<typeof start>): void {
     at: NOW - 10_000,
     body: { who: ADA, kind: "coordinator", ok: true },
   });
+}
+
+function botSummary(botId: string, updatedAt: number, extra: Record<string, unknown> = {}): ValueMap {
+  return {
+    botId,
+    ownerDid: ADA,
+    agentDid: "did:zu:agent",
+    memoryCount: 0,
+    routineCount: 0,
+    skillCount: 0,
+    unread: 0,
+    updatedAt,
+    ...extra,
+  };
 }
 
 test("retry policy backs off with jitter and never retries permanent 4xx refusals", () => {
@@ -82,7 +96,7 @@ test("retry policy backs off with jitter and never retries permanent 4xx refusal
   }
 });
 
-test("survives 14 consecutive transient busy/offline errors on agent.get and transitions UI out of running on recovery", async () => {
+test("survives 14 consecutive transient busy/offline errors on threads-get and transitions UI out of running on recovery", async () => {
   await applyLanguages(["en"]);
   let getAttempts = 0;
   const job = "dm_reconnect_14";
@@ -92,44 +106,52 @@ test("survives 14 consecutive transient busy/offline errors on agent.get and tra
     roles: ["coordinator"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "bots-status") return { bots: [] };
-        if (call === "bot-home")
-          return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
-        if (call === "routine-list") return { routines: [] };
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "bots-get") {
+          return { bot: botSummary(String(input.bot ?? "demos"), NOW), soul: "", memoriesJson: "[]", skillsJson: "[]" };
+        }
+        if (call === "routines-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
-        if (call === "start") return { job, bot: "demos", owner: ADA, role: "general", state: "running" };
-        if (call === "get") {
+        if (call === "threads-send") return { threadId: job, state: "running" };
+        if (call === "threads-get") {
           getAttempts += 1;
           if (getAttempts <= 14) {
             throw getAttempts % 2 === 0
-              ? failure("offline", "agent/get: offline", "agent", "get")
-              : failure("busy", "agent/get: busy", "agent", "get");
+              ? failure("offline", "demos/threads-get: offline", "demos", "threads-get")
+              : failure("busy", "demos/threads-get: busy", "demos", "threads-get");
           }
           return {
-            job,
-            bot: "demos",
-            owner: ADA,
-            role: "general",
-            state: "done",
-            steps: 2,
-            tokens: 80,
-            text: "Completed after fourteen transient failures.",
-            events: [
-              { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: "Audit venue power", inChat: true }) },
-              {
+            thread: {
+              threadId: job,
+              botId: "demos",
+              ownerDid: ADA,
+              title: "Audit venue power",
+              state: "idle",
+              tokens: 80,
+              artifactCount: 0,
+              createdAt: NOW,
+              updatedAt: NOW + 2_000,
+            },
+            messages: [
+              makeWireMessage({ threadId: job, seq: 1, role: "user", at: NOW, blocks: [{ kind: "text", text: "Audit venue power" }] }),
+              makeWireMessage({
+                threadId: job,
                 seq: 2,
-                kind: "done",
+                role: "bot",
                 at: NOW + 2_000,
-                data: JSON.stringify({ text: "Completed after fourteen transient failures.", verified: true }),
-              },
+                blocks: [{ kind: "text", text: "Completed after fourteen transient failures." }],
+              }),
             ],
-          };
+            cursor: 2,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
   seedCoordinator(device);
@@ -155,7 +177,7 @@ test("survives 14 consecutive transient busy/offline errors on agent.get and tra
     await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
     await vi.waitFor(() => expect(box.textContent).toContain("Completed after fourteen transient failures."));
     expect(box.querySelector(".dm-thinking-row")).toBeNull();
-    expect(device.calls.findLast((c) => c.call === "view" && c.input.job === job)?.input.fromEntryId).toBeUndefined();
+    expect(device.calls.findLast((c) => c.call === "threads-get" && c.input.threadId === job)?.input.afterSeq).toBeUndefined();
   } finally {
     device.dispose();
   }
@@ -206,26 +228,26 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
     roles: ["coordinator"],
     now: NOW,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "bots-status") return { bots: [] };
-        if (call === "bot-home")
-          return { bot: String(input.bot ?? "demos"), owner: ADA, unread: 0, memoryCount: 0, routineCount: 0, updatedAt: NOW };
-        if (call === "routine-list") return { routines: [] };
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "bots-get") {
+          return { bot: botSummary(String(input.bot ?? "demos"), NOW), soul: "", memoriesJson: "[]", skillsJson: "[]" };
+        }
+        if (call === "routines-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
-        if (call === "list") {
+        if (call === "threads-list") {
           if (phase === "outage") {
             return {
-              jobs: [
+              threads: [
                 {
-                  job: backgroundJob,
-                  bot: "demos",
-                  owner: ADA,
-                  role: "general",
+                  threadId: backgroundJob,
+                  botId: "demos",
+                  ownerDid: ADA,
+                  title: "Background sync",
                   state: "running",
-                  ask: "Background sync",
-                  steps: 1,
                   tokens: 10,
+                  artifactCount: 0,
                   createdAt: NOW - 1_000,
                   updatedAt: NOW - 500,
                 },
@@ -233,108 +255,121 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
             };
           }
           return {
-            jobs: [
+            threads: [
               {
-                job: watchedJob,
-                bot: "demos",
-                owner: ADA,
-                role: "general",
-                state: "done",
-                ask: "Wake check",
-                steps: 2,
+                threadId: watchedJob,
+                botId: "demos",
+                ownerDid: ADA,
+                title: "Wake check",
+                state: "idle",
                 tokens: 40,
-                deliverableCount: 0,
-                checkpointCount: 0,
+                artifactCount: 0,
                 createdAt: NOW,
                 updatedAt: NOW + 1_000,
               },
               {
-                job: backgroundJob,
-                bot: "demos",
-                owner: ADA,
-                role: "general",
-                state: "done",
-                ask: "Background sync",
-                steps: 2,
+                threadId: backgroundJob,
+                botId: "demos",
+                ownerDid: ADA,
+                title: "Background sync",
+                state: "idle",
                 tokens: 35,
-                deliverableCount: 0,
-                checkpointCount: 0,
+                artifactCount: 0,
                 createdAt: NOW - 1_000,
                 updatedAt: NOW + 900,
               },
             ],
           };
         }
-        if (call === "start") {
+        if (call === "threads-send") {
           const id = phase === "streaming" ? incrementalJob : watchedJob;
-          return { job: id, bot: "demos", owner: ADA, role: "general", state: "running" };
+          return { threadId: id, state: "running" };
         }
-        if (call === "get") {
-          const id = String(input.job);
+        if (call === "threads-get") {
+          const id = String(input.threadId);
           if (phase === "outage") {
-            throw failure("offline", "agent/get: offline", "agent", "get");
+            throw failure("offline", "demos/threads-get: offline", "demos", "threads-get");
           }
           if (id === incrementalJob) {
             incrementalGets += 1;
             if (incrementalGets === 1) {
               return {
-                job: id,
-                bot: "demos",
-                owner: ADA,
-                role: "general",
-                state: "running",
-                steps: 1,
-                tokens: 15,
-                events: [
-                  { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: "Incremental wake", inChat: true }) },
-                  { seq: 2, kind: "plan", at: NOW + 100, data: JSON.stringify({ steps: [{ title: "Step 1", status: "in_progress" }] }) },
+                thread: {
+                  threadId: id,
+                  botId: "demos",
+                  ownerDid: ADA,
+                  title: "Incremental wake",
+                  state: "running",
+                  tokens: 15,
+                  artifactCount: 0,
+                  createdAt: NOW,
+                  updatedAt: NOW + 100,
+                },
+                messages: [
+                  makeWireMessage({ threadId: id, seq: 1, role: "user", at: NOW, blocks: [{ kind: "text", text: "Incremental wake" }] }),
+                  makeWireMessage({
+                    threadId: id,
+                    seq: 2,
+                    role: "bot",
+                    at: NOW + 100,
+                    blocks: [{ kind: "tool", callId: "t1", tool: "web_search", status: "running" }],
+                  }),
                 ],
-              };
+                cursor: 2,
+                hasMoreBefore: false,
+                queued: [],
+              } as unknown as ValueMap;
             }
             return {
-              job: id,
-              bot: "demos",
-              owner: ADA,
-              role: "general",
-              state: "done",
-              steps: 2,
-              tokens: 30,
-              text: "Incremental wake finished.",
-              events: [
-                {
-                  seq: 3,
-                  kind: "done",
-                  at: NOW + 500,
-                  data: JSON.stringify({ text: "Incremental wake finished.", verified: true }),
-                },
-              ],
-            };
-          }
-          return {
-            job: id,
-            bot: "demos",
-            owner: ADA,
-            role: "general",
-            state: "done",
-            steps: 2,
-            tokens: 40,
-            text: id === watchedJob ? "Woke from link/state up." : "Background job reconciled.",
-            events: [
-              { seq: 1, kind: "user", at: NOW, data: JSON.stringify({ text: id, inChat: true }) },
-              {
-                seq: 2,
-                kind: "done",
-                at: NOW + 1_000,
-                data: JSON.stringify({
-                  text: id === watchedJob ? "Woke from link/state up." : "Background job reconciled.",
-                  verified: true,
-                }),
+              thread: {
+                threadId: id,
+                botId: "demos",
+                ownerDid: ADA,
+                title: "Incremental wake",
+                state: "idle",
+                tokens: 30,
+                artifactCount: 0,
+                createdAt: NOW,
+                updatedAt: NOW + 500,
               },
+              messages: [
+                makeWireMessage({
+                  threadId: id,
+                  seq: 3,
+                  role: "bot",
+                  at: NOW + 500,
+                  blocks: [{ kind: "text", text: "Incremental wake finished." }],
+                }),
+              ],
+              cursor: 3,
+              hasMoreBefore: false,
+              queued: [],
+            } as unknown as ValueMap;
+          }
+          const replyText = id === watchedJob ? "Woke from link/state up." : "Background job reconciled.";
+          return {
+            thread: {
+              threadId: id,
+              botId: "demos",
+              ownerDid: ADA,
+              title: id,
+              state: "idle",
+              tokens: 40,
+              artifactCount: 0,
+              createdAt: NOW,
+              updatedAt: NOW + 1_000,
+            },
+            messages: [
+              makeWireMessage({ threadId: id, seq: 1, role: "user", at: NOW, blocks: [{ kind: "text", text: id }] }),
+              makeWireMessage({ threadId: id, seq: 2, role: "bot", at: NOW + 1_000, blocks: [{ kind: "text", text: replyText }] }),
             ],
-          };
+            cursor: 2,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
   seedCoordinator(device);
@@ -366,24 +401,24 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
     await vi.waitFor(() => expect(model.sources.state.getSnapshot().tasks.find((t) => t.job === backgroundJob)?.state).toBe("done"));
     expect(box.querySelector(".dm-thinking-row")).toBeNull();
 
-    const callsBeforeVisibility = device.calls.filter((c) => c.call === "list").length;
-    const getsBeforeVisibility = device.calls.filter((c) => c.call === "view" && c.input.job === watchedJob).length;
+    const callsBeforeVisibility = device.calls.filter((c) => c.call === "threads-list").length;
+    const getsBeforeVisibility = device.calls.filter((c) => c.call === "threads-get" && c.input.threadId === watchedJob).length;
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
-    await vi.waitFor(() => expect(device.calls.filter((c) => c.call === "list").length).toBe(callsBeforeVisibility + 1));
+    await vi.waitFor(() => expect(device.calls.filter((c) => c.call === "threads-list").length).toBe(callsBeforeVisibility + 1));
     await new Promise<void>((r) => setTimeout(r, 15));
-    expect(device.calls.filter((c) => c.call === "view" && c.input.job === watchedJob).length).toBe(getsBeforeVisibility);
+    expect(device.calls.filter((c) => c.call === "threads-get" && c.input.threadId === watchedJob).length).toBe(getsBeforeVisibility);
 
-    const listsBeforeFocus = device.calls.filter((c) => c.call === "list").length;
+    const listsBeforeFocus = device.calls.filter((c) => c.call === "threads-list").length;
     window.dispatchEvent(new Event("focus"));
-    await vi.waitFor(() => expect(device.calls.filter((c) => c.call === "list").length).toBe(listsBeforeFocus + 1));
+    await vi.waitFor(() => expect(device.calls.filter((c) => c.call === "threads-list").length).toBe(listsBeforeFocus + 1));
     await new Promise<void>((r) => setTimeout(r, 15));
-    expect(device.calls.filter((c) => c.call === "list").length).toBe(listsBeforeFocus + 1);
+    expect(device.calls.filter((c) => c.call === "threads-list").length).toBe(listsBeforeFocus + 1);
 
     window.dispatchEvent(new Event("online"));
-    await vi.waitFor(() => expect(device.calls.filter((c) => c.call === "list").length).toBe(listsBeforeFocus + 2));
+    await vi.waitFor(() => expect(device.calls.filter((c) => c.call === "threads-list").length).toBe(listsBeforeFocus + 2));
     await new Promise<void>((r) => setTimeout(r, 15));
-    expect(device.calls.filter((c) => c.call === "list").length).toBe(listsBeforeFocus + 2);
+    expect(device.calls.filter((c) => c.call === "threads-list").length).toBe(listsBeforeFocus + 2);
 
     phase = "streaming";
     const startedIncremental = await model.commands.dispatch.run({ ask: "Incremental wake", bot: "demos" });
@@ -393,8 +428,8 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
     expect(idleReads).toBe(0);
     window.dispatchEvent(new Event("focus"));
     await vi.waitFor(() => expect(model.sources.state.getSnapshot().active?.state).toBe("done"));
-    const incrementalCalls = device.calls.filter((c) => c.call === "view" && c.input.job === incrementalJob);
-    expect(incrementalCalls.map((c) => c.input.fromEntryId ?? 0)).toEqual([0, 2]);
+    const incrementalCalls = device.calls.filter((c) => c.call === "threads-get" && c.input.threadId === incrementalJob);
+    expect(incrementalCalls.map((c) => c.input.afterSeq ?? 0)).toEqual([0, 2]);
 
     await activeRoot.fiber.dispose();
     root = undefined;
@@ -413,8 +448,8 @@ test("link/state up and browser wake events interrupt parked sleeps without dupl
 
 test("live activity row never fabricates client-side elapsed minutes and web search stays unlocked", async () => {
   await applyLanguages(["en"]);
-  const startCalls: ValueMap[] = [];
-  let mode: "thinking" | "tool" | "plan" = "thinking";
+  const sendCalls: ValueMap[] = [];
+  let mode: "thinking" | "tool" | "draft" = "thinking";
   const sixteenMinutesAgo = Date.now() - 16 * 60_000;
   const job = "dm_no_fake_clock";
 
@@ -424,78 +459,78 @@ test("live activity row never fabricates client-side elapsed minutes and web sea
     roles: ["coordinator"],
     now: sixteenMinutesAgo,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "bots-status") {
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") {
           return {
             bots: [
-              {
-                bot: "demos",
-                owner: ADA,
-                job,
-                state: "running",
-                unread: 0,
+              botSummary("demos", sixteenMinutesAgo, {
+                homeThreadId: job,
+                homeState: "running",
                 memoryCount: 1,
-                routineCount: 0,
-                updatedAt: sixteenMinutesAgo,
-              },
+              }),
             ],
           };
         }
-        if (call === "bot-home") {
+        if (call === "bots-get") {
           return {
-            bot: "demos",
-            owner: ADA,
-            job,
-            state: "running",
-            unread: 0,
-            memoryCount: 1,
-            routineCount: 0,
-            updatedAt: sixteenMinutesAgo,
+            bot: botSummary("demos", sixteenMinutesAgo, {
+              homeThreadId: job,
+              homeState: "running",
+              memoryCount: 1,
+            }),
+            soul: "",
+            memoriesJson: "[]",
+            skillsJson: "[]",
           };
         }
-        if (call === "routine-list") return { routines: [] };
+        if (call === "routines-list") return { routines: [] };
         if (call === "memory-list") {
           return {
             memories: [{ id: "m1", bot: "demos", topic: "Notes", text: "Private note", updatedAt: sixteenMinutesAgo }],
           };
         }
-        if (call === "start") {
-          startCalls.push(input);
-          return { job, bot: "demos", owner: ADA, role: "general", state: "running" };
+        if (call === "threads-send") {
+          sendCalls.push(input);
+          return { threadId: job, state: "running" };
         }
-        if (call === "get") {
-          const baseEvents = [
-            { seq: 1, kind: "user", at: sixteenMinutesAgo, data: JSON.stringify({ text: "Research solar roofs", inChat: true }) },
-          ];
-          const extra =
+        if (call === "threads-get") {
+          const live =
             mode === "tool"
-              ? [{ seq: 2, kind: "tool_call", at: sixteenMinutesAgo + 100, data: JSON.stringify({ callId: "c1", tool: "web_search" }) }]
-              : mode === "plan"
-                ? [
-                    {
-                      seq: 2,
-                      kind: "plan",
-                      at: sixteenMinutesAgo + 200,
-                      data: JSON.stringify({ steps: [{ title: "Comparing solar quotes", status: "in_progress" }] }),
-                    },
-                  ]
-                : [];
+              ? { phase: "tool", tools: [{ callId: "c1", name: "web_search", status: "running" }] }
+              : mode === "draft"
+                ? { phase: "tool", tools: [{ callId: "c2", name: "deliver_draft", status: "running" }] }
+                : { phase: "thinking" };
           return {
-            job,
-            bot: "demos",
-            owner: ADA,
-            role: "general",
-            state: "running",
-            steps: 1,
-            tokens: 25,
-            plan: mode === "plan" ? [{ title: "Comparing solar quotes", status: "in_progress" }] : [],
-            events: [...baseEvents, ...extra],
-          };
+            thread: {
+              threadId: job,
+              botId: "demos",
+              ownerDid: ADA,
+              title: "Research solar roofs",
+              state: "running",
+              tokens: 25,
+              artifactCount: 0,
+              createdAt: sixteenMinutesAgo,
+              updatedAt: sixteenMinutesAgo + 200,
+            },
+            messages: [
+              makeWireMessage({
+                threadId: job,
+                seq: 1,
+                role: "user",
+                at: sixteenMinutesAgo,
+                blocks: [{ kind: "text", text: "Research solar roofs" }],
+              }),
+            ],
+            cursor: 1,
+            hasMoreBefore: false,
+            queued: [],
+            live,
+          } as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
   seedCoordinator(device);
@@ -525,9 +560,9 @@ test("live activity row never fabricates client-side elapsed minutes and web sea
     await vi.waitFor(() => expect(shimmer()).toBe("Searching the web"));
     expect(box.querySelector(".dm-thinking-elapsed")).toBeNull();
 
-    mode = "plan";
+    mode = "draft";
     await model.commands.open.run({ job });
-    await vi.waitFor(() => expect(shimmer()).toBe("Comparing solar quotes"));
+    await vi.waitFor(() => expect(shimmer()).toBe("Preparing draft"));
     expect(box.querySelector(".dm-thinking-elapsed")).toBeNull();
 
     expect(box.querySelector(".dm-capsule-lock")).toBeNull();
@@ -540,7 +575,7 @@ test("live activity row never fabricates client-side elapsed minutes and web sea
     expect(webBtn.disabled).toBe(false);
 
     await model.commands.dispatch.run({ ask: "Search latest prices", bot: "demos", web: true });
-    expect(startCalls.at(-1)?.uses).toEqual(["records", "blobs", "vision", "web", "art"]);
+    expect(sendCalls.at(-1)).toMatchObject({ bot: "demos", owner: ADA, text: "Search latest prices" });
   } finally {
     device.dispose();
   }

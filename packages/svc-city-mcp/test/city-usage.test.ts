@@ -17,19 +17,16 @@ describe("the allowance of a resident", () => {
     };
     const city = await openCity(makeRoot(), script, { tokensPerDay: 50 });
     const alice = city.as(ALICE, "demos");
-    const { job } = (await alice("start", { ask: "Hello, please say hello to me and to everyone else in the city." })) as unknown as {
-      job: string;
-    };
-    expect(await city.demos.waitForThreadIdle(job)).toBe("idle");
+    const { threadId } = await alice("threads-send", { text: "Hello, please say hello to me and to everyone else in the city." });
+    expect(await city.demos.waitForThreadIdle(threadId)).toBe("idle");
     expect(used(city, ALICE)).toBeGreaterThan(50);
     expect(used(city, BOB)).toBe(0);
     expect(asked).toBe(1);
     const full = { word: "full", message: "the allowance for this period is used up; try again later" };
-    await expect(alice("say", { job, text: "Again" })).rejects.toMatchObject(full);
-    await expect(alice("start", { ask: "Again", continueBot: false })).rejects.toMatchObject(full);
-    await expect(city.as(ALICE)("threads-send", { threadId: job, text: "Again" })).rejects.toMatchObject(full);
+    await expect(alice("threads-send", { threadId, text: "Again" })).rejects.toMatchObject(full);
+    await expect(alice("threads-send", { text: "Again", bot: "demos" })).rejects.toMatchObject(full);
     expect(asked).toBe(1);
-    expect(await shownTexts(city.demos, job)).not.toContain("Again");
+    expect(await shownTexts(city.demos, threadId)).not.toContain("Again");
   });
 });
 

@@ -1,13 +1,14 @@
 import { ArchiveCredits, archiveCreatorKey, manuscriptProblems, recapBlockId } from "@pol/app-kit";
-import { start } from "@pol/app-kit/testing";
-import { blobRef } from "@pol/zu";
+import { failure, start } from "@pol/app-kit/testing";
+import type { DemosMessageBlock, DemosThreadState } from "@pol/contract/svc/demos";
+import { blobRef, type ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import { draftAgentCredit } from "../src/archive-recap.ts";
 import { projectChat, selectedDraft } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const me = "did:zu:reviewer";
 const city = "did:zu:city";
@@ -62,21 +63,100 @@ const story = item("story", [
 const manuscript = item("manuscript", [{ kind: "paragraph", text: "Good morning", timeLabel: "0:02" }]);
 const deliverables = [manuscript, story];
 const request = { job: "demo-job", deliverableId: "story", lang: "en" };
-const remote = {
-  job: request.job,
-  bot: "content",
-  owner: me,
-  role: "editor",
-  profile: "writing",
-  state: "done",
-  steps: 2,
-  tokens: 123,
-  deliverables,
-  events: [
-    { seq: 1, at: now - 5, kind: "routine", data: JSON.stringify({ manual: true, recap: source }) },
-    { seq: 2, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
-  ],
-};
+
+interface MockThreadSnap {
+  readonly thread: {
+    readonly threadId: string;
+    readonly botId: string;
+    readonly ownerDid: string;
+    readonly title: string;
+    readonly state: DemosThreadState;
+    readonly tokens: number;
+    readonly artifactCount: number;
+    readonly origin?: {
+      readonly kind: "chat" | "routine" | "event";
+      readonly routineId?: string;
+      readonly triggerJson?: string;
+      readonly verified: boolean;
+    };
+    readonly error?: string;
+    readonly errorKind?: string;
+    readonly createdAt: number;
+    readonly updatedAt: number;
+  };
+  readonly messages: readonly ReturnType<typeof makeWireMessage>[];
+  readonly cursor: number;
+  readonly hasMoreBefore: boolean;
+  readonly queued: readonly never[];
+  readonly deliverables: readonly Record<string, unknown>[];
+}
+
+function makeThreadSnap(opts: {
+  readonly threadId?: string;
+  readonly botId?: string;
+  readonly ownerDid?: string;
+  readonly title?: string;
+  readonly state?: DemosThreadState;
+  readonly tokens?: number;
+  readonly origin?: MockThreadSnap["thread"]["origin"];
+  readonly error?: string;
+  readonly deliverables?: readonly Record<string, unknown>[];
+  readonly messages?: readonly ReturnType<typeof makeWireMessage>[];
+  readonly createdAt?: number;
+  readonly updatedAt?: number;
+}): MockThreadSnap {
+  const threadId = opts.threadId ?? request.job;
+  const delivs = opts.deliverables ?? deliverables;
+  const createdAt = opts.createdAt ?? now - 5;
+  const updatedAt = opts.updatedAt ?? now - 1;
+  const messages =
+    opts.messages ??
+    delivs.map((d, i) =>
+      makeWireMessage({
+        threadId,
+        seq: i + 1,
+        role: "bot",
+        at: Number(d.createdAt ?? updatedAt),
+        blocks: [
+          {
+            kind: "artifact",
+            artifactId: String(d.id),
+            name: String(d.title ?? d.id),
+            version: 1,
+            mime: "application/json",
+            artifactKind: String(d.kind ?? "post_article"),
+            description: String(d.summary ?? ""),
+            sizeBytes: String(d.body ?? "").length,
+          },
+        ],
+      }),
+    );
+  return {
+    thread: {
+      threadId,
+      botId: opts.botId ?? "content",
+      ownerDid: opts.ownerDid ?? me,
+      title: opts.title ?? "How clocks drift",
+      state: opts.state ?? "idle",
+      tokens: opts.tokens ?? 123,
+      artifactCount: delivs.length,
+      ...(opts.origin ? { origin: opts.origin } : {}),
+      ...(opts.error !== undefined ? { error: opts.error } : {}),
+      createdAt,
+      updatedAt,
+    },
+    messages,
+    cursor: Number(messages.at(-1)?.eventSeq ?? 0),
+    hasMoreBefore: false,
+    queued: [],
+    deliverables: delivs,
+  };
+}
+
+const remote = makeThreadSnap({
+  origin: { kind: "routine", triggerJson: JSON.stringify({ manual: true, recap: source }), verified: true },
+});
+
 const expectedWork = `recap-${recapBlockId(`${event}\0${audio}`).slice(0, 32)}`;
 const expectedId = recapBlockId(`work:${expectedWork}`);
 const code = expectedId.slice(0, 10);
@@ -99,9 +179,9 @@ async function readStoredArticleJson(device: ReturnType<typeof start>, cid: stri
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-async function setup(plugins?: string[], initial = remote, who = me) {
+async function setup(plugins?: string[], initial: MockThreadSnap = remote, who = me) {
   const calls: { app: string; command: string; args: Readonly<Record<string, unknown>>; confirmed: boolean; cached: boolean }[] = [];
-  let current: typeof remote | undefined = initial;
+  let current: MockThreadSnap | undefined = initial;
   let peer: PeerBusServices | undefined;
   const device = start(demos, {
     city,
@@ -110,14 +190,17 @@ async function setup(plugins?: string[], initial = remote, who = me) {
     roles: ["coordinator"],
     now,
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "get") {
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-get") {
           if (!current) throw new Error("Offline");
-          return current;
+          return current as unknown as ValueMap;
         }
-        if (call === "list") return { jobs: [] };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
         return {};
-      }),
+      },
     },
     commandBus: createPeerCommandBus(() => peer!, {
       onInvoke(app, command, args = {}, options) {
@@ -138,7 +221,7 @@ async function setup(plugins?: string[], initial = remote, who = me) {
     ops,
     device,
     calls,
-    change: (value: typeof current) => {
+    change: (value: MockThreadSnap | undefined) => {
       current = value;
     },
   };
@@ -206,7 +289,7 @@ test("archiveRecap accepts a signer opt-in only, never attribution supplied by a
 
 test("an identical Recap retry preserves withdrawn credits, and explicit re-crediting retains Archive corrections", async () => {
   const editor = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
-  const { ops, device } = await setup(undefined, { ...remote, owner: editor }, editor);
+  const { ops, device } = await setup(undefined, { ...remote, thread: { ...remote.thread, ownerDid: editor } }, editor);
   const collaborate = { ...request, editedWithAgent: true };
   expect((await ops.archiveRecap.run(collaborate)).ok).toBe(true);
   const first = device.records("arc/article")[0];
@@ -256,22 +339,33 @@ test("a revised manuscript keeps a corrected speaker and a real contributor with
 
 test("a cached draft, withdrawn or unverified work, changed body, mismatched owner, extra draft or stale source cannot be published", async () => {
   const { ops, device, change } = await setup();
+  const { origin: _dropOrigin, ...threadWithoutOrigin } = remote.thread;
   for (const invalid of [
     undefined,
-    { ...remote, profile: "assistant" },
-    { ...remote, owner: city },
-    { ...remote, bot: "another" },
-    { ...remote, state: "stopped" },
-    { ...remote, events: remote.events.slice(0, 1) },
+    { ...remote, thread: threadWithoutOrigin },
+    { ...remote, thread: { ...remote.thread, ownerDid: city } },
+    { ...remote, thread: { ...remote.thread, botId: "another" } },
+    { ...remote, thread: { ...remote.thread, state: "stopped" as const } },
+    {
+      ...remote,
+      thread: {
+        ...remote.thread,
+        origin: { kind: "routine" as const, triggerJson: JSON.stringify({ manual: true, recap: source }), verified: false },
+      },
+    },
     { ...remote, deliverables: [] },
     { ...remote, deliverables: [story, manuscript, story] },
     { ...remote, deliverables: [manuscript, { ...story, body: story.body.replace("Light", "Nothing") }] },
     {
       ...remote,
-      events: [
-        ...remote.events,
-        { seq: 3, at: now, kind: "routine", data: JSON.stringify({ manual: true, recap: { ...source, event: "other" } }) },
-      ],
+      thread: {
+        ...remote.thread,
+        origin: {
+          kind: "routine" as const,
+          triggerJson: JSON.stringify({ manual: true, recap: { ...source, event: "other" } }),
+          verified: true,
+        },
+      },
     },
   ]) {
     change(invalid);
@@ -362,12 +456,12 @@ test("the visible headline and summary, first paragraph anchors, images and both
 
 test("unversioned old drafts remain available to read but cannot be silently applied to new audio", async () => {
   const { recordingParts: _, ...old } = source;
-  const [firstEvent, secondEvent] = remote.events;
-  if (!firstEvent || !secondEvent) throw new Error("Missing events");
-  const { device, ops } = await setup(undefined, {
-    ...remote,
-    events: [{ ...firstEvent, data: JSON.stringify({ recap: old }) }, secondEvent],
-  });
+  const { device, ops } = await setup(
+    undefined,
+    makeThreadSnap({
+      origin: { kind: "routine", triggerJson: JSON.stringify({ recap: old }), verified: true },
+    }),
+  );
   expect((await ops.archiveRecap.run(request)).ok).toBe(false);
   expect(device.records("arc/article")).toHaveLength(0);
   device.dispose();
@@ -446,17 +540,11 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
       ],
     }),
   };
-  const slidelessRemote = {
-    ...remote,
-    owner: editorDid,
+  const slidelessRemote = makeThreadSnap({
+    ownerDid: editorDid,
+    origin: { kind: "routine", triggerJson: JSON.stringify({ manual: true, recap: slidelessSource }), verified: true },
     deliverables: [enDraft, zhDraft],
-    events: [
-      { seq: 1, at: now - 5, kind: "routine", data: JSON.stringify({ manual: true, recap: slidelessSource }) },
-      { seq: 2, at: now - 3, kind: "deliverable", data: JSON.stringify({ ...enDraft, model: "writer-2", botOwner: editorDid }) },
-      { seq: 3, at: now - 2, kind: "deliverable", data: JSON.stringify({ ...zhDraft, model: "writer-3", botOwner: editorDid }) },
-      { seq: 4, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
-    ],
-  };
+  });
   const { ops, device } = await setup(undefined, slidelessRemote, editorDid);
   device.seed(speakerDid, {
     type: "ev/event",
@@ -497,16 +585,15 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
   expect(enRec?.body?.creator).toEqual([{ did: speakerDid, name: "Dr. Lin", roleName: "Speaker" }]);
   expect(zhRec?.body?.creator).toEqual(enRec?.body?.creator);
   expect(enRec?.body?.contributor).toEqual([{ did: editorDid, roleName: "Editor" }]);
-  const operator = { type: "Person", did: editorDid };
-  expect(enRec?.body?.agent).toEqual([{ name: "Demos", roleName: "Drafting", model: "writer-2", operator, with: [editorDid] }]);
-  expect(zhRec?.body?.agent).toEqual([{ name: "Demos", roleName: "Drafting", model: "writer-3", operator }]);
+  expect(enRec?.body?.agent).toEqual([{ name: "Demos", roleName: "Drafting", with: [editorDid] }]);
+  expect(zhRec?.body?.agent).toEqual([{ name: "Demos", roleName: "Drafting" }]);
   expect(zhRec?.body?.contributor).toBeUndefined();
   expect(JSON.stringify(enRec?.body?.creator)).not.toContain("Compiler");
   device.dispose();
 
   const pairedRemote = {
     ...remote,
-    owner: editorDid,
+    thread: { ...remote.thread, ownerDid: editorDid },
   };
   const paired = await setup(undefined, pairedRemote, editorDid);
   paired.device.seed(city, {
@@ -541,46 +628,72 @@ test("slide-less event Recaps save to standalone arc/article without deck, group
 
 test("a conversation opens its writing job in the background and only a confirmed personal Post import counts as saved", async () => {
   const calls: unknown[] = [];
-  const parent = {
-    ...remote,
-    job: "parent",
-    bot: "demos",
-    profile: "assistant",
+  const parent = makeThreadSnap({
+    threadId: "parent",
+    botId: "demos",
+    ownerDid: me,
+    title: "Write it",
     deliverables: [],
-    events: [
-      { seq: 1, kind: "user", at: now - 10, data: JSON.stringify({ text: "Write it" }) },
-      {
+    messages: [makeWireMessage({ threadId: "parent", seq: 1, role: "user", at: now - 10, blocks: [{ kind: "text", text: "Write it" }] })],
+    createdAt: now - 10,
+    updatedAt: now,
+  });
+  const child = makeThreadSnap({
+    threadId: request.job,
+    botId: "demos",
+    ownerDid: me,
+    title: "How clocks drift",
+    origin: { kind: "routine", triggerJson: JSON.stringify({ parentJob: "parent", manual: true, recap: source }), verified: true },
+    deliverables: [story],
+    messages: [
+      makeWireMessage({
+        threadId: request.job,
+        seq: 1,
+        role: "user",
+        at: now - 4,
+        blocks: [{ kind: "text", text: "Private editorial brief" }],
+      }),
+      makeWireMessage({
+        threadId: request.job,
         seq: 2,
-        kind: "tool_result",
-        at: now - 9,
-        data: JSON.stringify({ tool: "event_materials", result: { draft: { job: remote.job, state: "done" } } }),
-      },
+        role: "bot",
+        at: now - 1,
+        blocks: [
+          {
+            kind: "artifact",
+            artifactId: story.id,
+            name: story.title,
+            version: 1,
+            mime: "application/json",
+            artifactKind: story.kind,
+            description: story.summary,
+            sizeBytes: story.body.length,
+          },
+        ],
+      }),
     ],
-  };
+    createdAt: now - 5,
+    updatedAt: now - 1,
+  });
   let readback = false;
+  let authorized = true;
   const device = start(demos, {
     city,
     me,
     roles: ["coordinator"],
     now,
     services: {
-      demos: adaptAgentView(async (call, args) => {
-        if (call === "get")
-          return args.job === "parent"
-            ? parent
-            : {
-                ...remote,
-                bot: "demos",
-                deliverables: [story],
-                events: [
-                  { seq: 1, at: now - 5, kind: "routine", data: JSON.stringify({ parentJob: "parent", manual: true, recap: source }) },
-                  { seq: 2, at: now - 4, kind: "user", data: JSON.stringify({ text: "Private editorial brief" }) },
-                  { seq: 3, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
-                ],
-              };
-        if (call === "list") return { jobs: [parent] };
+      demos: async (call, args): Promise<ValueMap> => {
+        if (call === "settings-get") {
+          if (!authorized) throw failure("deny");
+          return { key: "ok" };
+        }
+        if (call === "threads-get") return (args.threadId === "parent" ? parent : child) as unknown as ValueMap;
+        if (call === "threads-list") return { threads: [parent.thread, child.thread] } as unknown as ValueMap;
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
         return {};
-      }),
+      },
     },
     commandBus: {
       async listApps() {
@@ -598,10 +711,10 @@ test("a conversation opens its writing job in the background and only a confirme
   try {
     const model = device.model<DemosModel>("demos");
     const ops = model.commands;
-    const article = () => model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === remote.job);
+    const article = () => model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === request.job);
     await ops.open.run({ job: "parent" });
     await device.settle();
-    expect(calls).toEqual([["post", "syncRecaps", { job: remote.job, wait: true }]]);
+    expect(calls).toEqual([["post", "syncRecaps", { job: request.job, wait: true }]]);
     expect(article()?.postDraftId).toBeUndefined();
     expect(model.sources.state.getSnapshot().active?.job).toBe("parent");
     const current = model.sources.state.getSnapshot();
@@ -609,8 +722,8 @@ test("a conversation opens its writing job in the background and only a confirme
       projectChat(current.active, current.libraryTasks)
         .rows.filter((row) => row.turn.kind === "deliverable")
         .map((row) => row.task.job),
-    ).toEqual([remote.job]);
-    expect(selectedDraft(current.active, article(), { job: remote.job, deliverableId: story.id })?.title).toBe(story.title);
+    ).toEqual([request.job]);
+    expect(selectedDraft(current.active, article(), { job: request.job, deliverableId: story.id })?.title).toBe(story.title);
     await ops.configure.run({ disabledPlugins: ["post"] });
     await ops.configure.run({ refresh: true });
     await device.settle();
@@ -622,10 +735,12 @@ test("a conversation opens its writing job in the background and only a confirme
     await device.settle();
     expect(calls).toHaveLength(2);
     expect(article()?.postDraftId).toBeUndefined();
+    authorized = false;
     device.as(me, []);
     await device.settle();
     expect(article()).toBeUndefined();
     readback = true;
+    authorized = true;
     device.as(me, ["coordinator"]);
     await device.settle();
     await device.settle();
@@ -635,7 +750,7 @@ test("a conversation opens its writing job in the background and only a confirme
     expect(calls).toHaveLength(3);
     expect(article()?.postDraftId).toBe("my-draft");
     await ops.configure.run({ disabledPlugins: ["post"] });
-    await ops.open.run({ job: remote.job });
+    await ops.open.run({ job: request.job });
     await device.settle();
     expect(calls).toHaveLength(3);
     expect(device.records("demos/receipt")).toHaveLength(0);
@@ -660,21 +775,25 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
   const editorDid = "did:zu:aaaaaaaaaaaaaaaaaaaaaaaa";
   const speakerDid = "did:zu:bbbbbbbbbbbbbbbbbbbbbbbb";
   const fgJobId = "fg-chat-job";
-  let fgRemote = {
-    job: fgJobId,
-    bot: "content",
-    owner: editorDid,
-    role: "general" as const,
-    profile: "assistant" as const,
-    state: "done" as const,
-    steps: 3,
+  let fgRemote = makeThreadSnap({
+    threadId: fgJobId,
+    botId: "content",
+    ownerDid: editorDid,
+    title: "整理这场活动并配现场图",
     tokens: 200,
-    deliverables: [] as import("@pol/zu").ValueMap[],
-    events: [
-      { seq: 1, at: now - 10, kind: "user", data: JSON.stringify({ text: "整理这场活动并配现场图" }) },
-      { seq: 2, at: now - 1, kind: "done", data: JSON.stringify({ ok: true }) },
+    deliverables: [],
+    messages: [
+      makeWireMessage({
+        threadId: fgJobId,
+        seq: 1,
+        role: "user",
+        at: now - 10,
+        blocks: [{ kind: "text", text: "整理这场活动并配现场图" }],
+      }),
     ],
-  };
+    createdAt: now - 10,
+    updatedAt: now - 1,
+  });
 
   let fgPeer: PeerBusServices | undefined;
   const device = start(demos, {
@@ -684,11 +803,14 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
     roles: ["coordinator"],
     now,
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "get") return fgRemote;
-        if (call === "list") return { jobs: [] };
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-get") return fgRemote as unknown as ValueMap;
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
         return {};
-      }),
+      },
     },
     commandBus: createPeerCommandBus(() => fgPeer!),
   });
@@ -859,20 +981,43 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
       }),
     };
 
-    fgRemote = {
-      ...fgRemote,
+    fgRemote = makeThreadSnap({
+      threadId: fgJobId,
+      botId: "content",
+      ownerDid: editorDid,
+      title: "整理这场活动并配现场图",
+      tokens: 200,
       deliverables: [fgRecapDeliverable, fgEssayDeliverable, rawTranscriptRecap],
-      events: [
-        ...fgRemote.events.slice(0, 1),
-        {
+      messages: [
+        makeWireMessage({
+          threadId: fgJobId,
+          seq: 1,
+          role: "user",
+          at: now - 10,
+          blocks: [{ kind: "text", text: "整理这场活动并配现场图" }],
+        }),
+        makeWireMessage({
+          threadId: fgJobId,
           seq: 2,
+          role: "bot",
           at: now - 2,
-          kind: "deliverable",
-          data: JSON.stringify({ ...fgRecapDeliverable, model: "writer-4", botOwner: editorDid }),
-        },
-        { seq: 3, at: now - 1, kind: "done", data: JSON.stringify({ ok: true }) },
+          blocks: [
+            {
+              kind: "artifact",
+              artifactId: fgRecapDeliverable.id,
+              name: fgRecapDeliverable.title,
+              version: 1,
+              mime: "application/json",
+              artifactKind: fgRecapDeliverable.kind,
+              description: fgRecapDeliverable.summary,
+              sizeBytes: fgRecapDeliverable.body.length,
+            },
+          ],
+        }),
       ],
-    };
+      createdAt: now - 10,
+      updatedAt: now - 1,
+    });
     await device.settle();
 
     const model = device.model<DemosModel>("demos");
@@ -911,7 +1056,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
       pages: 7,
       slides: { cid: deckPdfBlob.cid, type: "application/pdf", size: deckPdfBlob.size, name: "clocks.pptx.pdf" },
       creator: [{ name: "Dr. Lin", roleName: "Speaker" }],
-      agent: [{ name: "Demos", roleName: "Drafting", model: "writer-4", operator: { type: "Person", did: editorDid } }],
+      agent: [{ name: "Demos", roleName: "Drafting" }],
     });
     const figFiles = device.records("arc/file").filter((r) => r.header.key.endsWith("-fig-4"));
     expect(figFiles).toHaveLength(1);
@@ -937,7 +1082,7 @@ test("foreground chat Recap preserves captions, figures, Speaker and agent credi
       workKind: "recap",
       event,
       creator: [{ name: "Dr. Lin", roleName: "Speaker" }],
-      agent: [{ name: "Demos", roleName: "Drafting", model: "writer-4", operator: { type: "Person", did: editorDid } }],
+      agent: [{ name: "Demos", roleName: "Drafting" }],
     });
     const adoptedRecapBlocks = (postDrafts[0]?.value as { blocks?: { kind?: string; slide?: number; caption?: string }[] })?.blocks ?? [];
     expect(adoptedRecapBlocks.find((b) => b.kind === "image" && !b.slide)?.caption).toBeUndefined();
@@ -1001,34 +1146,59 @@ test("the agent operator and model come from an exact delivery, never from draft
 
 test("an unsolicited city assignment imports once without taking over a host's first conversation", async () => {
   const calls: unknown[] = [];
-  const assignment = {
-    ...remote,
-    bot: "demos",
+  const assignment = makeThreadSnap({
+    threadId: request.job,
+    botId: "demos",
+    ownerDid: me,
+    title: "Prepare a Recap",
+    origin: {
+      kind: "routine",
+      triggerJson: JSON.stringify({
+        cityEditorial: true,
+        manual: false,
+        article: { language: "en", subtitleLanguages: [] },
+        recap: source,
+      }),
+      verified: true,
+    },
     deliverables: [story],
-    events: [
-      { seq: 1, at: now - 5, kind: "user", data: JSON.stringify({ text: "Prepare a private event Recap" }) },
-      {
-        seq: 2,
-        at: now - 4,
-        kind: "routine",
-        data: JSON.stringify({ cityEditorial: true, manual: false, article: { language: "en", subtitleLanguages: [] }, recap: source }),
-      },
-      { seq: 3, at: now - 2, kind: "deliverable", data: JSON.stringify({ id: story.id }) },
-      { seq: 4, at: now - 1, kind: "done", data: JSON.stringify({ verified: true }) },
+    messages: [
+      makeWireMessage({
+        threadId: request.job,
+        seq: 1,
+        role: "bot",
+        at: now - 2,
+        blocks: [
+          {
+            kind: "artifact",
+            artifactId: story.id,
+            name: story.title,
+            version: 1,
+            mime: "application/json",
+            artifactKind: story.kind,
+            description: story.summary,
+            sizeBytes: story.body.length,
+          },
+        ],
+      }),
     ],
-  };
+    createdAt: now - 5,
+    updatedAt: now - 1,
+  });
   const device = start(demos, {
     city,
     me,
     roles: ["coordinator"],
     now,
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "get") return assignment;
-        if (call === "list")
-          return { jobs: [{ ...assignment, ask: "Prepare a Recap", deliverableCount: 1, createdAt: now - 5, updatedAt: now - 1 }] };
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-get") return assignment as unknown as ValueMap;
+        if (call === "threads-list") return { threads: [assignment.thread] } as unknown as ValueMap;
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
         return {};
-      }),
+      },
     },
     commandBus: {
       async listApps() {
@@ -1050,10 +1220,10 @@ test("an unsolicited city assignment imports once without taking over a host's f
     await device.settle();
     const view = model.sources.state.getSnapshot();
     expect(calls.filter((c) => Array.isArray(c) && c[1] === "syncRecaps")).toEqual([
-      ["post", "syncRecaps", { job: remote.job, wait: true }],
+      ["post", "syncRecaps", { job: request.job, wait: true }],
     ]);
-    expect(view.libraryTasks.find((task) => task.job === remote.job)?.postDraftId).toBe("recap-verified-en");
-    expect(view.active?.job).not.toBe(remote.job);
+    expect(view.libraryTasks.find((task) => task.job === request.job)?.postDraftId).toBe("recap-verified-en");
+    expect(view.active?.job).not.toBe(request.job);
     const chat = projectChat(view.active, view.libraryTasks, { owner: me, bot: "demos" });
     expect(chat.rows.map((row) => row.turn.kind)).toEqual(["deliverable"]);
     expect(device.records("arc/article")).toHaveLength(0);
@@ -1066,84 +1236,127 @@ test("followUp child Recap failures produce zero status rows in projectChat, whi
   const parentJob = "chat-parent";
   const followUpChildJob = "recap-child-followup";
   const standaloneJob = "recap-standalone";
-  const sayCalls: unknown[] = [];
+  const sendCalls: unknown[] = [];
 
-  const parentSnap = {
-    job: parentJob,
-    bot: "content",
-    owner: me,
-    role: "general",
-    profile: "assistant",
-    state: "done",
-    steps: 2,
+  const parentSnap = makeThreadSnap({
+    threadId: parentJob,
+    botId: "content",
+    ownerDid: me,
+    title: "Draft the talk recap",
     tokens: 40,
     deliverables: [],
-    events: [
-      { seq: 1, at: now - 10, kind: "user", data: JSON.stringify({ text: "Draft the talk recap", inChat: true }) },
-      { seq: 2, at: now - 9, kind: "delegation", data: JSON.stringify({ child: followUpChildJob }) },
-      { seq: 3, at: now - 8, kind: "done", data: JSON.stringify({ verified: true, text: "Started drafting." }) },
-      {
-        seq: 4,
-        at: now - 4,
-        kind: "delegation",
-        data: JSON.stringify({ text: "Delegated update", delegation: { job: followUpChildJob, seq: 3 } }),
-      },
-      { seq: 5, at: now - 3, kind: "done", data: JSON.stringify({ verified: true, text: "Drafting failed. Reply to retry." }) },
+    messages: [
+      makeWireMessage({
+        threadId: parentJob,
+        seq: 1,
+        role: "user",
+        at: now - 10,
+        blocks: [{ kind: "text", text: "Draft the talk recap" }],
+      }),
+      makeWireMessage({
+        threadId: parentJob,
+        seq: 2,
+        role: "bot",
+        at: now - 8,
+        blocks: [{ kind: "text", text: "Started drafting." }],
+      }),
+      makeWireMessage({
+        threadId: parentJob,
+        seq: 3,
+        role: "bot",
+        at: now - 3,
+        blocks: [{ kind: "text", text: "Drafting failed. Reply to retry." }],
+      }),
     ],
-  };
+    createdAt: now - 10,
+    updatedAt: now - 3,
+  });
 
-  const followUpChildSnap = {
-    job: followUpChildJob,
-    bot: "content",
-    owner: me,
-    role: "editor",
-    profile: "writing",
+  const followUpChildSnap = makeThreadSnap({
+    threadId: followUpChildJob,
+    botId: "content",
+    ownerDid: me,
+    title: "Internal recap brief",
     state: "failed",
+    tokens: 0,
     error: "OpenRouter failed (400)",
-    steps: 0,
-    tokens: 0,
+    origin: {
+      kind: "routine",
+      triggerJson: JSON.stringify({
+        parentJob,
+        manual: true,
+        followUp: true,
+        recap: source,
+        article: { language: "en", subtitleLanguages: [] },
+      }),
+      verified: false,
+    },
     deliverables: [],
-    events: [
-      { seq: 1, at: now - 9, kind: "user", data: JSON.stringify({ text: "Internal recap brief" }) },
-      {
-        seq: 2,
+    messages: [
+      makeWireMessage({
+        threadId: followUpChildJob,
+        seq: 1,
+        role: "user",
         at: now - 9,
-        kind: "routine",
-        data: JSON.stringify({
-          parentJob,
-          manual: true,
-          followUp: true,
-          recap: source,
-          article: { language: "en", subtitleLanguages: [] },
-        }),
-      },
-      { seq: 3, at: now - 6, kind: "error", data: JSON.stringify({ error: "First failure" }) },
-      { seq: 4, at: now - 5, kind: "error", data: JSON.stringify({ error: "OpenRouter failed (400)" }) },
-    ],
-  };
-
-  const standaloneSnap = {
-    job: standaloneJob,
-    bot: "content",
-    owner: me,
-    role: "editor",
-    profile: "writing",
-    state: "failed",
-    error: "The assistant took too long to connect. Try again.",
-    steps: 0,
-    tokens: 0,
-    deliverables: [],
-    events: [
-      { seq: 1, at: now - 7, kind: "user", data: JSON.stringify({ text: "Prepare one event article" }) },
-      {
+        blocks: [{ kind: "text", text: "Internal recap brief" }],
+      }),
+      makeWireMessage({
+        threadId: followUpChildJob,
         seq: 2,
-        at: now - 7,
-        kind: "routine",
-        data: JSON.stringify({ manual: true, followUp: false, recap: source, article: { language: "en", subtitleLanguages: [] } }),
-      },
-      { seq: 3, at: now - 2, kind: "error", data: JSON.stringify({ error: "The assistant took too long to connect. Try again." }) },
+        role: "bot",
+        at: now - 6,
+        blocks: [{ kind: "error", summary: "First failure" } as DemosMessageBlock],
+      }),
+      makeWireMessage({
+        threadId: followUpChildJob,
+        seq: 3,
+        role: "bot",
+        at: now - 5,
+        blocks: [{ kind: "error", summary: "OpenRouter failed (400)" } as DemosMessageBlock],
+      }),
     ],
-  };
+    createdAt: now - 9,
+    updatedAt: now - 5,
+  });
+
+  const standaloneSnap = makeThreadSnap({
+    threadId: standaloneJob,
+    botId: "content",
+    ownerDid: me,
+    title: "Prepare one event article",
+    state: "failed",
+    tokens: 0,
+    error: "The assistant took too long to connect. Try again.",
+    origin: {
+      kind: "routine",
+      triggerJson: JSON.stringify({
+        manual: true,
+        followUp: false,
+        recap: source,
+        article: { language: "en", subtitleLanguages: [] },
+      }),
+      verified: false,
+    },
+    deliverables: [],
+    messages: [
+      makeWireMessage({
+        threadId: standaloneJob,
+        seq: 1,
+        role: "user",
+        at: now - 7,
+        blocks: [{ kind: "text", text: "Prepare one event article" }],
+      }),
+      makeWireMessage({
+        threadId: standaloneJob,
+        seq: 2,
+        role: "bot",
+        at: now - 2,
+        blocks: [{ kind: "error", summary: "The assistant took too long to connect. Try again." } as DemosMessageBlock],
+      }),
+    ],
+    createdAt: now - 7,
+    updatedAt: now - 2,
+  });
 
   const device = start(demos, {
     city,
@@ -1152,20 +1365,22 @@ test("followUp child Recap failures produce zero status rows in projectChat, whi
     roles: ["coordinator"],
     now,
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "get") {
-          if (input.job === parentJob) return parentSnap;
-          if (input.job === followUpChildJob) return followUpChildSnap;
-          if (input.job === standaloneJob) return standaloneSnap;
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "threads-get") {
+          if (input.threadId === parentJob) return parentSnap as unknown as ValueMap;
+          if (input.threadId === followUpChildJob) return followUpChildSnap as unknown as ValueMap;
+          if (input.threadId === standaloneJob) return standaloneSnap as unknown as ValueMap;
         }
-        if (call === "say") {
-          sayCalls.push(input);
-          return { job: String(input.job), state: "queued" };
+        if (call === "threads-send") {
+          sendCalls.push(input);
+          return { threadId: String(input.threadId), state: "running" };
         }
         return {};
-      }),
+      },
     },
   });
   device.seed(city, { type: "city/role", key: "office", to: city, at: now - 100, body: { who: me, kind: "coordinator", ok: true } });
@@ -1190,14 +1405,16 @@ test("followUp child Recap failures produce zero status rows in projectChat, whi
     ]);
 
     const openedStandalone = await model.commands.open.run({ job: standaloneJob });
-    expect(openedStandalone).toMatchObject({ ok: true, data: { resumeSeq: 3 } });
+    expect(openedStandalone).toMatchObject({ ok: true, data: { resumeSeq: 2 } });
     const standaloneTask = model.sources.state.getSnapshot().libraryTasks.find((t) => t.job === standaloneJob);
     const standaloneChat = projectChat(standaloneTask, standaloneTask ? [standaloneTask] : []);
     expect(standaloneChat.rows.filter((row) => row.turn.kind === "status")).toHaveLength(1);
 
-    const resumed = await model.commands.resume.run({ job: standaloneJob, seq: 3 });
-    expect(resumed).toEqual({ ok: true, data: { job: standaloneJob, state: "queued" } });
-    expect(sayCalls).toEqual([{ requestId: expect.any(String), job: standaloneJob, text: "/resume 3", soul: "" }]);
+    const resumed = await model.commands.resume.run({ job: standaloneJob, seq: 2 });
+    expect(resumed).toEqual({ ok: true, data: { job: standaloneJob, state: "running" } });
+    expect(sendCalls).toEqual([
+      { requestId: expect.any(String), threadId: standaloneJob, owner: me, bot: "content", text: "/resume 2", soul: "" },
+    ]);
   } finally {
     device.dispose();
   }

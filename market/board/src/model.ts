@@ -264,27 +264,35 @@ export function boardModel(ctx: BoardContext): BoardModel {
     }
   }
 
+  const cityDid = () => ctx.city.now().did;
   const agentOps: BoardAgentOps = {
-    listSkills: (bot) => callAgent(false, () => agentClient.call("skill-list", { bot, cityBot: true })),
+    listSkills: (bot) => callAgent(false, () => agentClient.call("skills-list", { bot, owner: cityDid() })),
     changeSkill: (bot, payload) =>
       callAgent(true, () =>
-        agentClient.call("skill-change", {
-          bot,
-          cityBot: true,
-          slug: payload.slug,
-          revision: payload.revision,
-          action: payload.action,
-          ...(payload.name !== undefined ? { name: payload.name } : {}),
-          ...(payload.summary !== undefined ? { summary: payload.summary } : {}),
-          ...(payload.steps !== undefined ? { steps: [...payload.steps] } : {}),
-        }),
+        payload.action === "delete"
+          ? agentClient.call("skills-remove", {
+              bot,
+              owner: cityDid(),
+              slug: payload.slug,
+              revision: payload.revision,
+            })
+          : agentClient.call("skills-save", {
+              bot,
+              owner: cityDid(),
+              slug: payload.slug,
+              revision: payload.revision,
+              ...(payload.action === "restore" ? { restore: true } : {}),
+              ...(payload.name !== undefined ? { name: payload.name } : {}),
+              ...(payload.summary !== undefined ? { summary: payload.summary } : {}),
+              ...(payload.steps !== undefined ? { steps: [...payload.steps] } : {}),
+            }),
       ),
-    listMemories: (bot) => callAgent(false, () => agentClient.call("memory-list", { bot, cityBot: true, notesOnly: true })),
+    listMemories: (bot) => callAgent(false, () => agentClient.call("memory-list", { bot, owner: cityDid(), notesOnly: true })),
     saveMemory: (bot, payload) =>
       callAgent(true, () =>
         agentClient.call("memory-save", {
           bot,
-          cityBot: true,
+          owner: cityDid(),
           ...(payload.id !== undefined ? { id: payload.id } : {}),
           ...(payload.expectedUpdatedAt !== undefined ? { expectedUpdatedAt: payload.expectedUpdatedAt } : {}),
           ...(payload.topic !== undefined ? { topic: payload.topic } : {}),
@@ -293,24 +301,65 @@ export function boardModel(ctx: BoardContext): BoardModel {
       ),
     deleteMemory: (bot, payload) =>
       callAgent(true, () =>
-        agentClient.call("memory-delete", {
+        agentClient.call("memory-remove", {
           bot,
-          cityBot: true,
+          owner: cityDid(),
           id: payload.id,
           expectedUpdatedAt: payload.expectedUpdatedAt,
         }),
       ),
-    listPasses: (cityId, bot) => callAgent(false, () => agentClient.call("pass-list", bot !== undefined ? { bot } : {}), cityId),
-    grantPass: (payload) =>
-      callAgent(true, () =>
-        agentClient.call("pass-grant", {
-          bot: payload.bot,
-          can: [...payload.can],
-        }),
+    listPasses: (cityId, bot) =>
+      callAgent(
+        false,
+        async () => {
+          const res = await agentClient.call("devices-grants", {
+            owner: cityId,
+            ...(bot !== undefined ? { bot } : {}),
+          });
+          return {
+            passes: res.grants
+              .filter((g) => g.source === "cap_grant")
+              .map((g) => ({
+                bot: g.botId,
+                key: g.key ?? `demos-bot-${g.botId}`,
+                who: g.agentDid,
+                cap: g.cap ?? "",
+                can: [...g.can],
+                ...(g.end !== undefined ? { end: g.end } : {}),
+                active: g.active,
+                createdAt: g.createdAt,
+                updatedAt: g.updatedAt,
+              })),
+          };
+        },
+        cityId,
       ),
+    grantPass: (payload) =>
+      callAgent(true, async () => {
+        const res = await agentClient.call("bots-save", {
+          owner: cityDid(),
+          bot: payload.bot,
+          grantedScopes: [...payload.can],
+        });
+        const g = res.grant;
+        return {
+          pass: {
+            bot: g?.botId ?? res.bot.botId,
+            key: g?.key ?? `demos-bot-${payload.bot}`,
+            who: g?.agentDid ?? res.bot.agentDid,
+            cap: g?.cap ?? "",
+            can: [...(g?.can ?? res.grantedScopes ?? payload.can)],
+            ...(g?.end !== undefined ? { end: g.end } : {}),
+            active: g?.active ?? true,
+            createdAt: g?.createdAt ?? res.bot.updatedAt,
+            updatedAt: g?.updatedAt ?? res.bot.updatedAt,
+          },
+        };
+      }),
     revokePass: (payload) =>
       callAgent(true, () =>
-        agentClient.call("pass-revoke", {
+        agentClient.call("devices-revoke", {
+          owner: cityDid(),
           bot: payload.bot,
         }),
       ),

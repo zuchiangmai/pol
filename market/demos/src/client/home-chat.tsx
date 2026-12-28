@@ -656,6 +656,17 @@ const CommittedTimeline = memo(function CommittedTimeline({
 
         if (turn.kind === "ask_card") {
           if (turn.ready) return <AccessCard key={messageKey} ready items={turn.ready} snap={snap} shellApps={shellApps} t={t} />;
+          if (turn.expired) {
+            return (
+              <section key={messageKey} className="dm-skipped" data-control="ask" data-committed="true" data-status="expired">
+                <span dir="auto">{turn.prompt}</span>
+                <span className="dm-badge" data-tone="warn">
+                  {t("Not Confirmed")}
+                </span>
+                <span className="dm-muted">{t("No parked question or approval request was found.")}</span>
+              </section>
+            );
+          }
           if (turn.skipped) {
             return (
               <section key={messageKey} className="dm-skipped" data-control="ask" data-committed="true">
@@ -1574,7 +1585,7 @@ export function HomeChatStage({
   const optimisticSubmissions = useMemo(
     () =>
       (snap.pendingSubmissions ?? []).filter((sub) => {
-        if (sub.operation !== "agent.start" && sub.operation !== "agent.say") return false;
+        if (sub.operation !== "demos.send" && sub.operation !== "agent.start" && sub.operation !== "agent.say") return false;
         if (sub.delivery !== "sending" && !(sub.delivery === "accepted" && sub.execution === "running")) return false;
         if (sub.bot !== snap.activeBot.id) return false;
         if (sub.job && activeForCurrentBot && sub.job !== activeForCurrentBot.job) return false;
@@ -1588,18 +1599,17 @@ export function HomeChatStage({
   const uncertainSubmissions = useMemo(
     () =>
       (snap.pendingSubmissions ?? []).filter((sub) => {
-        if (sub.operation !== "agent.start" && sub.operation !== "agent.say") return false;
+        if (sub.operation !== "demos.send" && sub.operation !== "agent.start" && sub.operation !== "agent.say") return false;
         if (sub.delivery !== "unknown" && !(sub.delivery === "unsent" && (!sub.errorCode || sub.errorCode === "not_delivered")))
           return false;
         if (!sub.text && !(sub.attachments && sub.attachments.length > 0)) return false;
         if (committedRequestIds.has(sub.requestId)) return false;
-        if (
-          sub.operation === "agent.start" &&
-          (visibleTaskMap.has(sub.requestId) || (sub.job !== undefined && visibleTaskMap.has(sub.job)))
-        ) {
+        const isNewThreadSend = sub.operation === "agent.start" || (sub.operation === "demos.send" && !sub.job);
+        if (isNewThreadSend && (visibleTaskMap.has(sub.requestId) || (sub.job !== undefined && visibleTaskMap.has(sub.job)))) {
           return false;
         }
-        if (sub.operation === "agent.say" && sub.delivery === "unknown" && sub.job && sub.afterSeq !== undefined) {
+        const isFollowUpSend = sub.operation === "agent.say" || (sub.operation === "demos.send" && Boolean(sub.job));
+        if (isFollowUpSend && sub.delivery === "unknown" && sub.job && sub.afterSeq !== undefined) {
           const targetTask = visibleTaskMap.get(sub.job);
           const afterSeq = sub.afterSeq;
           if (targetTask) {
@@ -1902,46 +1912,85 @@ export function HomeChatStage({
               </div>
             )
           ) : (
-            <CommittedTimeline
-              timeline={timeline}
-              history={history}
-              activeForCurrentBot={activeForCurrentBot}
-              snap={snap}
-              shellApps={shellApps}
-              requests={requests}
-              workApi={workApi}
-              cards={cards}
-              names={names}
-              cityName={cityName}
-              context={context}
-              telegram={telegram}
-              uiDraftRef={uiDraftRef}
-              uiActions={uiActions}
-              composerInputRef={composerInputRef}
-              useFile={useFile}
-              mentionEntities={mentionEntities}
-              latestMessage={latestMessage}
-              followUp={followUp}
-              inputs={inputs}
-              timingReplyRef={timing.reply}
-              revertingSkillSlug={revertingSkillSlug}
-              onRevertSkill={revertTurnSkill}
-              onRetryActive={onRetryActive}
-              configure={configure}
-              runRoutine={runRoutine}
-              saveRoutine={saveRoutine}
-              runAction={runAction}
-              adopt={adopt}
-              resume={resume}
-              stop={stop}
-              onOpenTask={onOpenTask}
-              go={go}
-              toast={toast}
-              t={t}
-              renderNotice={renderNotice}
-              taskErrorText={taskErrorText}
-              userBubble={userBubble}
-            />
+            <>
+              {(() => {
+                const earlierTask =
+                  rows.find((r) => r.task.hasMoreBefore)?.task ?? (activeForCurrentBot?.hasMoreBefore ? activeForCurrentBot : undefined);
+                if (!earlierTask || !loadEarlier) return null;
+                return (
+                  <div className="dm-load-earlier">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      data-load-earlier=""
+                      onClick={() => {
+                        if (loadingEarlier.current) return;
+                        const el = feed.current;
+                        const prevHeight = el?.scrollHeight ?? 0;
+                        const prevTop = el?.scrollTop ?? 0;
+                        loadingEarlier.current = true;
+                        void loadEarlier(earlierTask.job)
+                          .then((loaded) => {
+                            if (loaded && el && feed.current === el) {
+                              requestAnimationFrame(() => {
+                                if (feed.current === el) {
+                                  el.scrollTop = prevTop + (el.scrollHeight - prevHeight);
+                                  settledHeight.current = el.scrollHeight;
+                                }
+                              });
+                            }
+                          })
+                          .finally(() => {
+                            loadingEarlier.current = false;
+                          });
+                      }}
+                    >
+                      {t("Earlier")}
+                    </Button>
+                  </div>
+                );
+              })()}
+              <CommittedTimeline
+                timeline={timeline}
+                history={history}
+                activeForCurrentBot={activeForCurrentBot}
+                snap={snap}
+                shellApps={shellApps}
+                requests={requests}
+                workApi={workApi}
+                cards={cards}
+                names={names}
+                cityName={cityName}
+                context={context}
+                telegram={telegram}
+                uiDraftRef={uiDraftRef}
+                uiActions={uiActions}
+                composerInputRef={composerInputRef}
+                useFile={useFile}
+                mentionEntities={mentionEntities}
+                latestMessage={latestMessage}
+                followUp={followUp}
+                inputs={inputs}
+                timingReplyRef={timing.reply}
+                revertingSkillSlug={revertingSkillSlug}
+                onRevertSkill={revertTurnSkill}
+                onRetryActive={onRetryActive}
+                configure={configure}
+                runRoutine={runRoutine}
+                saveRoutine={saveRoutine}
+                runAction={runAction}
+                adopt={adopt}
+                resume={resume}
+                stop={stop}
+                onOpenTask={onOpenTask}
+                go={go}
+                toast={toast}
+                t={t}
+                renderNotice={renderNotice}
+                taskErrorText={taskErrorText}
+                userBubble={userBubble}
+              />
+            </>
           )}
 
           <LiveStreamRegion
@@ -2167,7 +2216,7 @@ export function HomeChatStage({
                         });
                         return;
                       }
-                      if (sub.operation === "agent.say" && sub.job) {
+                      if ((sub.operation === "demos.send" || sub.operation === "agent.say") && sub.job) {
                         void steer({ job: sub.job, text: sub.text ?? "", idempotencyKey: sub.requestId });
                       } else {
                         void dispatch({

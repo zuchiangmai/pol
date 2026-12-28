@@ -375,6 +375,48 @@ test("an unreferred 403 blob backs off exponentially, ignores unrelated record s
   expect(await onHost(orphan.cid)).toEqual(bytes);
 });
 
+test("a record callback still reports an AbortError while files are running", async () => {
+  await start({ storeOnly: true });
+  const rec = await make(bob, { by: BOB, type: PIC, key: "pic", at: T, to: CITY }, { picture: blobRef(bytes, "image/png") });
+  const error = new DOMException("Record lookup cancelled", "AbortError");
+  const lookup = vi.spyOn(r.device.store, "entryOf").mockRejectedValueOnce(error);
+  try {
+    r.device.emit("store/written", rec.header);
+    await vi.waitFor(() => expect(r.device.logger.buffer).toContainEqual(expect.objectContaining({ type: "error", args: [error] })));
+  } finally {
+    lookup.mockRestore();
+  }
+});
+
+test("stopping cancels both write and delivery rechecks of a sent file without reporting errors or uploading again", async () => {
+  const signals: AbortSignal[] = [];
+  await start({
+    intercept: (call, _, __, request) => {
+      if (call !== "HEAD rasl") return;
+      signals.push(request.signal);
+      return new Promise<Response>((_, reject) => {
+        request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+      });
+    },
+  });
+  const file = await asApp(r.device, ["image/png"], async (ctx) => {
+    const kept = await ctx.files.put(bytes, "image/png");
+    await ctx.store.write({ type: PIC, key: "first", body: { picture: kept.ref }, to: CITY });
+    return kept;
+  });
+  await vi.waitFor(async () => expect(await r.device.files.state(file.cid)).toBe("sent"));
+  const uploads = () => r.calls.filter((c) => c === "PUT zu-blob").length;
+  const sentOnce = uploads();
+  const logs = r.device.logger.buffer;
+  await asApp(r.device, ["image/png"], (ctx) => ctx.store.write({ type: PIC, key: "second", body: { picture: file.ref }, to: CITY }));
+  await vi.waitFor(() => expect(signals).toHaveLength(2));
+  expect(signals.every((signal) => !signal.aborted)).toBe(true);
+  await r.device.fiber.dispose();
+  expect(signals.map((signal) => signal.reason?.name)).toEqual(["AbortError", "AbortError"]);
+  expect(logs.filter((message) => message.type === "error")).toEqual([]);
+  expect(uploads()).toBe(sentOnce);
+});
+
 test("a sent file the host has since discarded goes up again when a new record refers to it", async () => {
   await start();
   const uploads = () => r.calls.filter((c) => c === "PUT zu-blob").length;

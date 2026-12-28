@@ -1,4 +1,4 @@
-import { detectArticleLang, type RecapSource, recapCueHref, recapSlidesHref } from "@pol/app-kit";
+import { type RecapSource, recapCueHref, recapSlidesHref } from "@pol/app-kit";
 import { Button } from "@pol/ui-kit/button";
 import { Icon } from "@pol/ui-kit/figures";
 import { GeneratedSurface, readActivity } from "@pol/ui-kit/generative";
@@ -10,11 +10,14 @@ import {
   archiveDeckCid,
   type DemosDeliverable,
   type DemosReceipt,
+  deliverableLangOf,
   deliverableToCleanArticleText,
   deliverableToMarkdown,
   parseBodyJson,
   previewDeliverable,
+  workEditionsOf,
 } from "../model.ts";
+import { formatLanguageTag } from "./action-review.tsx";
 import { ArchivePaper } from "./archive-paper.tsx";
 import { ArchiveRecap } from "./archive-recap.tsx";
 import { ArticleImage } from "./article-image.tsx";
@@ -73,24 +76,49 @@ export function resolveRecapEditionDraftId(postDraftId: string | undefined, edit
   return match ? `${match[1]}-${edition}` : postDraftId;
 }
 
-function languageEditionsOf(drafts: readonly DemosDeliverable[]) {
+const EDITION_LANG_LABELS: Readonly<Record<string, string>> = {
+  en: "English",
+  "zh-Hans": "简体中文",
+  "zh-Hant": "繁體中文",
+  zh: "简体中文",
+  th: "ไทย",
+  vi: "Tiếng Việt",
+  id: "Bahasa Indonesia",
+  ja: "日本語",
+  ko: "한국어",
+  ru: "Русский",
+  es: "Español",
+  pt: "Português",
+  de: "Deutsch",
+  fr: "Français",
+  hi: "हिन्दी",
+};
+
+function editionLanguageLabel(lang: string, fallback: string): string {
+  const clean = lang.trim();
+  if (!clean) return fallback;
+  return EDITION_LANG_LABELS[clean] ?? (formatLanguageTag(clean) || fallback);
+}
+
+function languageEditionsOf(drafts: readonly DemosDeliverable[], selected: DemosDeliverable, paired: boolean) {
+  const sameWork = workEditionsOf(drafts, selected);
+  if (sameWork.length >= 2) {
+    const distinctLangs = new Set(sameWork.map((d) => deliverableLangOf(d)));
+    if (distinctLangs.size >= 2) {
+      return sameWork.map((d) => {
+        const lang = deliverableLangOf(d);
+        return { id: d.id, lang, label: editionLanguageLabel(lang, d.title) };
+      });
+    }
+  }
+  if (!paired) return undefined;
   const articles = drafts
     .filter((d) => d.kind === "post_article")
     .map((d) => {
       const data = parseBodyJson(d.body);
       if (data?.edition === "manuscript" || data?.verbatim === true) return undefined;
-      const blocks = Array.isArray(data?.blocks)
-        ? data.blocks.flatMap((b) => {
-            if (!b || typeof b !== "object" || !("kind" in b) || typeof b.kind !== "string") return [];
-            const text = "text" in b && typeof b.text === "string" ? b.text : undefined;
-            return [{ kind: b.kind, ...(text !== undefined ? { text } : {}) }];
-          })
-        : [];
-      const lead = typeof data?.lead === "string" ? data.lead : undefined;
-      const explicitLang = typeof data?.lang === "string" && data.lang.trim() ? data.lang.trim() : undefined;
-      const lang = detectArticleLang(blocks, lead, explicitLang);
-      const label = lang === "zh-Hans" || lang === "zh" ? "中文" : lang === "en" ? "English" : lang || d.title;
-      return { id: d.id, lang, label };
+      const lang = deliverableLangOf(d);
+      return { id: d.id, lang, label: editionLanguageLabel(lang, d.title) };
     })
     .filter((item): item is { id: string; lang: string; label: string } => item !== undefined);
   return articles.length > 1 ? articles : undefined;
@@ -136,7 +164,7 @@ export function PaperCanvasPane({
   onClose,
   t,
 }: PaperCanvasProps): ReactNode {
-  const editions = useMemo(() => (pair ? languageEditionsOf(deliverables) : undefined), [pair, deliverables]);
+  const editions = useMemo(() => languageEditionsOf(deliverables, deliverable, Boolean(pair)), [pair, deliverables, deliverable]);
   const edition = editions?.find((item) => item.id === deliverable.id)?.lang;
   const [copied, setCopied] = useState<{
     id: string;
@@ -145,7 +173,10 @@ export function PaperCanvasPane({
   const preview = useMemo(() => previewDeliverable(deliverable), [deliverable]);
   const surface = preview.kind === "report" ? readActivity(preview.activity, deliverable.id) : undefined;
   const missing = preview.kind === "report" && !preview.text && !surface;
-  const matchingReceipts = receipts.filter((r) => r.job === job && r.deliverableId === deliverable.id);
+  const editionIdSet = useMemo(() => (editions ? new Set(editions.map((item) => item.id)) : undefined), [editions]);
+  const matchingReceipts = receipts.filter(
+    (r) => r.job === job && (r.deliverableId === deliverable.id || (r.target === "archive_item" && editionIdSet?.has(r.deliverableId))),
+  );
   const latestReceipt = matchingReceipts[0];
   const hasZuPost = useZuPostExtension();
   const [signedDraft, setSignedDraft] = useState<{ readonly deliverableId: string; readonly key: string }>();
@@ -285,7 +316,7 @@ export function PaperCanvasPane({
         </div>
       </div>
 
-      {!pair && deliverables.length > 1 ? (
+      {!pair && !editions && deliverables.length > 1 ? (
         <div className="dm-canvas-tabs">
           {deliverables.map((d) => (
             <button

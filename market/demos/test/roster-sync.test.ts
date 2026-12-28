@@ -7,23 +7,49 @@ const city = "did:zu:city";
 const me = "did:zu:writer";
 const other = "did:zu:editor";
 
-function host() {
+function host(shortTexts = false) {
   let revision = "";
   let state = "";
   const writes: string[] = [];
   const call: FakeService = async (method, input) => {
-    if (method === "state") return { key: "ok" };
-    if (method === "roster-read") return { state, revision, conflict: false };
-    if (method === "roster-save") {
-      if (input.base !== revision) return { state, revision, conflict: true };
-      state = String(input.state);
+    if (method === "settings-get") {
+      return {
+        key: "ok",
+        ...(shortTexts ? { shortTexts: true } : {}),
+        rosterRevision: revision,
+        rosterState: state,
+      };
+    }
+    if (method === "settings-save") {
+      if (input.rosterBase !== revision) return { key: "ok", rosterRevision: revision, rosterState: state, conflict: true };
+      state = String(input.rosterState ?? "");
       writes.push(state);
       revision = writes.length.toString(16).padStart(32, "0");
-      return { state, revision, conflict: false };
+      return { key: "ok", rosterRevision: revision, rosterState: state, conflict: false };
     }
-    if (method === "list") return { jobs: [] };
-    if (method === "bots-status") return { bots: [] };
-    if (method === "routine-list") return { routines: [] };
+    if (method === "threads-list") return { threads: [] };
+    if (method === "threads-send") return { threadId: "t1", state: "idle" };
+    if (method === "threads-get") {
+      return {
+        thread: {
+          threadId: String(input.threadId ?? "t1"),
+          botId: "demos",
+          ownerDid: me,
+          title: "What changed?",
+          state: "idle",
+          tokens: 1,
+          artifactCount: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        messages: [],
+        cursor: 0,
+        hasMoreBefore: false,
+        queued: [],
+      };
+    }
+    if (method === "bots-list") return { bots: [] };
+    if (method === "routines-list") return { routines: [] };
     if (method === "memory-list") return { memories: [] };
     return {};
   };
@@ -40,9 +66,8 @@ async function session(call: FakeService) {
 }
 
 test("short texts stay on this device, with this account and Bot, without writing the roster", async () => {
-  const server = host();
-  const call: FakeService = async (method, input) => (method === "state" ? { key: "ok", shortTexts: true } : server.call(method, input));
-  const a = await session(call);
+  const server = host(true);
+  const a = await session(server.call);
   await vi.waitFor(() => expect(a.view().activeBot.replyMode).toBe("chat"));
   const profile = { id: "demos", name: "Demos", replyMode: "messages" } as const;
   const writes = server.writes.length;
@@ -58,7 +83,7 @@ test("short texts stay on this device, with this account and Bot, without writin
   await vi.waitFor(() => expect(server.last()).toContain("Reader"));
   expect(server.last()).not.toMatch(/replyMode|shortTexts/);
   expect(a.view().activeBot.replyMode).toBe("messages");
-  const b = await session(call);
+  const b = await session(server.call);
   await vi.waitFor(() => expect(b.view().activeBot.name).toBe("Reader"));
   expect(b.view().activeBot.replyMode).toBe("chat");
   expect(await a.commands.saveBot.run({ id: "helper", name: "Helper" })).toMatchObject({ ok: true, data: { bot: { replyMode: "chat" } } });
@@ -80,7 +105,7 @@ test("hosts without short texts keep ordinary requests and cannot opt in", async
   expect(a.view().activeBot.replyMode).toBeUndefined();
   expect(await a.commands.saveBot.run({ id: "demos", name: "Demos", replyMode: "messages" })).toMatchObject({ ok: false });
   await a.commands.dispatch.run({ ask: "What changed?" });
-  const request = a.device.calls.find((item) => item.call === "start")?.input;
+  const request = a.device.calls.find((item) => item.call === "threads-send")?.input;
   expect(request).toBeDefined();
   expect(request).not.toHaveProperty("replyMode");
 });
@@ -136,14 +161,19 @@ test("a late private roster reply cannot reach a different account", async () =>
   const waiting = new Promise<void>((resolve) => {
     release = resolve;
   });
+  let settingsCalls = 0;
   let reading = false;
   const b = await session(async (name, input) => {
-    if (name === "roster-read" && !reading) {
-      reading = true;
-      await waiting;
-      return server.call(name, input);
+    if (name === "settings-get") {
+      settingsCalls += 1;
+      if (settingsCalls === 1) return { key: "ok" };
+      if (!reading) {
+        reading = true;
+        await waiting;
+        return server.call(name, input);
+      }
+      return { key: "ok", rosterRevision: "", rosterState: "" };
     }
-    if (name === "roster-read") return { state: "", revision: "", conflict: false };
     return server.call(name, input);
   });
   await vi.waitFor(() => expect(reading).toBe(true));

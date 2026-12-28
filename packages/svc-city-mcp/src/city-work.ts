@@ -53,12 +53,13 @@ export interface CityWorkService {
   acceptPractice?(requestId: string): void;
 }
 
-export function toAgentJobState(state: DemosThreadState, hasPendingDevice: boolean): AgentJobState {
-  if (hasPendingDevice || state === "waiting_input") return "waiting_approval";
-  if (state === "running") return "running";
-  if (state === "failed") return "failed";
-  if (state === "stopped") return "stopped";
-  return "done";
+type Submission = Promise<void> | "failed";
+
+function toAgentJobState(state: DemosThreadState, submission: Submission | undefined): AgentJobState {
+  if (state === "waiting_input") return "waiting_approval";
+  if (state === "failed" || state === "stopped") return state;
+  if (submission === "failed") return "failed";
+  return state === "running" || submission !== undefined ? "running" : "done";
 }
 
 const conversationOf = (requestId: string): string => `work_${requestId}`;
@@ -72,6 +73,7 @@ export function cityWork(opts: {
 }): CityWorkService {
   const { city, demos, ledger, checkAllowance, limits } = opts;
   const { collab } = demos.engine;
+  const submissions = new Map<string, Submission>();
   const get = (requestId: string): CityWorkReceipt | undefined => {
     const threadId = conversationOf(requestId);
     const thread = collab.getThread(threadId);
@@ -88,7 +90,7 @@ export function cityWork(opts: {
       owner: city,
       payer: city,
       ...(meta?.bot !== undefined ? { bot: meta.bot } : {}),
-      state: toAgentJobState(thread.state, false),
+      state: toAgentJobState(thread.state, submissions.get(threadId)),
       text: answer?.blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n") ?? "",
       spent: cost?.spent ?? 0,
       held: cost?.held ?? 0,
@@ -99,19 +101,39 @@ export function cityWork(opts: {
     };
   };
   return {
-    persist: async () => undefined,
+    async persist() {
+      await Promise.all<Submission>(submissions.values());
+    },
     primary: () => "demos",
     primaryBinding: () => ({ bot: "demos", revision: "1" }),
     submit: ({ requestId, agentId, prompt, budgetMicros, replyTo }) => {
+      const existing = get(requestId);
+      if (existing) return existing;
       checkAllowance();
       const threadId = conversationOf(requestId);
       const targetBot = replyTo?.bot ?? agentId;
       collab.createThread({ threadId, ownerId: city, botId: targetBot, title: prompt.slice(0, 64) });
       if (budgetMicros !== undefined) limits.set(threadId, budgetMicros);
       limits.setMeta?.(threadId, { agentId, ...(replyTo ? { bot: replyTo.bot } : {}) });
-      demos.threads
+      const submission = demos.threads
         .send({ ownerId: city, askerId: city, botId: targetBot, threadId, text: prompt, requestId })
-        .catch(() => collab.updateThreadMeta(threadId, { state: "failed" }));
+        .catch(async (error: unknown) => {
+          console.error("City work submission failed.", error);
+          await collab.runSerializedWrite(() => {
+            const state = collab.getThread(threadId)?.state;
+            if (state === "idle" || state === "running") collab.updateThreadMeta(threadId, { state: "failed" });
+          });
+        })
+        .then(
+          () => {
+            submissions.delete(threadId);
+          },
+          (error: unknown) => {
+            submissions.set(threadId, "failed");
+            console.error("Could not save the city work failure.", error);
+          },
+        );
+      submissions.set(threadId, submission);
       const receipt = get(requestId);
       if (!receipt) throw new Error("The work was not kept.");
       return receipt;
@@ -120,7 +142,7 @@ export function cityWork(opts: {
     stop: (requestId) => {
       const receipt = get(requestId);
       if (!receipt) return undefined;
-      demos.threads.stop({ threadId: receipt.job }).catch(() => undefined);
+      demos.threads.stop({ threadId: receipt.job }).catch((error: unknown) => console.error("Could not stop city work.", error));
       return { ...receipt, state: "stopped" };
     },
   };

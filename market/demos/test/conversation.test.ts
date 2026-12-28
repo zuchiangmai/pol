@@ -1,53 +1,108 @@
 import { expect, test } from "vitest";
 import { demosUiStore, draftFor, outgoingDraft } from "../src/client/store.ts";
-import { mergeListedJobSummary } from "../src/remote.ts";
+import {
+  mergeListedThreadSummary,
+  mergeRemoteThreadSnapshot,
+  subscribeSnapshotToThreadSnapshot,
+  type WireMessageLike,
+} from "../src/remote.ts";
 import { needsRemoteHydration } from "../src/storage.ts";
 import { projectHomeTurns } from "../src/turns.ts";
-import { mergeTestSnapshot } from "./test-entries.ts";
+import { makeWireMessage, mergeTestSnapshot } from "./test-entries.ts";
 
 test("queue messages only survive a queued summary and never mask the final failure", () => {
   const cityDid = "did:zu:city";
   const error = "All cloud computers are busy. This task will retry automatically.";
-  const existing = mergeTestSnapshot({
-    jobId: "chat",
-    cityDid,
-    now: 100,
-    appendEvents: false,
-    remote: { state: "queued", error, steps: 0, tokens: 0, events: [] },
-  });
-  const listed = (state: string) => mergeListedJobSummary({ cityDid, existing, summary: { ...existing, state } });
+  const summaryBase = {
+    threadId: "chat",
+    botId: "demos",
+    ownerDid: "",
+    title: "chat",
+    tokens: 0,
+    artifactCount: 0,
+    createdAt: 100,
+    updatedAt: 100,
+  };
+  const existing = mergeListedThreadSummary({ cityDid, summary: { ...summaryBase, state: "queued", error } });
+  const listed = (state: string) => mergeListedThreadSummary({ cityDid, existing, summary: { ...summaryBase, state } });
   expect(listed("queued").error).toBe(error);
   expect(listed("running").error).toBeUndefined();
   expect(listed("stopped").error).toBeUndefined();
   expect(needsRemoteHydration(listed("failed"))).toBe(true);
-  const resumed = mergeTestSnapshot({
+  const resumed = mergeRemoteThreadSnapshot({
     jobId: existing.job,
     cityDid,
     existing,
     now: 200,
-    appendEvents: true,
-    remote: { state: "running", error, steps: 1, tokens: 10, events: [] },
+    snapshot: {
+      thread: { ...summaryBase, state: "running", error, tokens: 10, updatedAt: 200 },
+      messages: [],
+      cursor: 0,
+      hasMoreBefore: false,
+      queued: [],
+    },
   });
   expect(resumed.error).toBeUndefined();
   expect(projectHomeTurns(resumed).some((turn) => turn.kind === "status")).toBe(false);
 });
 
 test("streamed text stays until the message that replaces it arrives", () => {
-  const base = { jobId: "chat", cityDid: "did:zu:city", now: 100, appendEvents: true };
-  const usage = { steps: 1, tokens: 10 };
-  const user = { seq: 1, kind: "user", at: 1, data: '{"text":"Hi"}' };
-  const streaming = mergeTestSnapshot({
-    ...base,
-    appendEvents: false,
-    remote: { ...usage, state: "running", draftText: "Checking now.", events: [user] },
+  const cityDid = "did:zu:city";
+  const threadBase = {
+    threadId: "chat",
+    botId: "demos",
+    ownerDid: "",
+    title: "Hi",
+    tokens: 10,
+    artifactCount: 0,
+    createdAt: 1,
+    updatedAt: 100,
+  };
+  const user = makeWireMessage({ threadId: "chat", seq: 1, role: "user", at: 1, blocks: [{ kind: "text", text: "Hi" }] });
+  const streaming = mergeRemoteThreadSnapshot({
+    jobId: "chat",
+    cityDid,
+    now: 100,
+    replaceEntries: true,
+    snapshot: {
+      thread: { ...threadBase, state: "running" },
+      messages: [user],
+      cursor: 1,
+      hasMoreBefore: false,
+      queued: [],
+      live: { phase: "streaming", text: "Checking now." },
+    },
   });
-  const after = (remote: { state: string; events: (typeof user)[] }) =>
-    mergeTestSnapshot({ ...base, existing: streaming, remote: { ...usage, ...remote } }).draftText;
-  expect(after({ state: "running", events: [] })).toBe("Checking now.");
+  const after = (remote: { state: string; messages: readonly WireMessageLike[] }) =>
+    mergeRemoteThreadSnapshot({
+      jobId: "chat",
+      cityDid,
+      existing: streaming,
+      now: 100,
+      snapshot: {
+        thread: { ...threadBase, state: remote.state },
+        messages: remote.messages,
+        cursor: Number(remote.messages.at(-1)?.seq ?? 1),
+        hasMoreBefore: false,
+        queued: [],
+      },
+    }).draftText;
+  expect(after({ state: "running", messages: [] })).toBe("Checking now.");
   expect(
-    after({ state: "running", events: [{ seq: 2, kind: "assistant", at: 2, data: '{"text":"Checking now.","calls":1}' }] }),
+    after({
+      state: "running",
+      messages: [
+        makeWireMessage({
+          threadId: "chat",
+          seq: 2,
+          role: "bot",
+          at: 2,
+          blocks: [{ kind: "tool", callId: "c1", tool: "search", status: "done" }],
+        }),
+      ],
+    }),
   ).toBeUndefined();
-  expect(after({ state: "failed", events: [] })).toBeUndefined();
+  expect(after({ state: "failed", messages: [] })).toBeUndefined();
 });
 
 test("real owner question events show a single permanent choice or a skipped card, never a tool approval", () => {
@@ -163,18 +218,52 @@ test("late send receipts cannot restore or clear another account’s draft", () 
 });
 
 test("a question from an earlier request cannot replace an active tool review", () => {
-  const snapshot = mergeTestSnapshot({
+  const snapshot = mergeRemoteThreadSnapshot({
     jobId: "chat",
     cityDid: "did:zu:city",
     now: 100,
-    appendEvents: false,
-    remote: {
-      state: "waiting_approval",
-      steps: 1,
-      tokens: 10,
-      question: { callId: "old", prompt: "Choose", options: ["A", "B"] },
-      pending: { callId: "review", tool: "publish_city_notice", input: "{}" },
-      events: [],
+    replaceEntries: true,
+    snapshot: {
+      thread: {
+        threadId: "chat",
+        botId: "demos",
+        ownerDid: "",
+        title: "chat",
+        state: "waiting_input",
+        tokens: 10,
+        artifactCount: 0,
+        createdAt: 1,
+        updatedAt: 100,
+      },
+      messages: [
+        makeWireMessage({
+          threadId: "chat",
+          seq: 1,
+          role: "bot",
+          at: 10,
+          blocks: [{ kind: "question", questionId: "old", prompt: "Choose", options: ["A", "B"], status: "pending" }],
+        }),
+        makeWireMessage({
+          threadId: "chat",
+          seq: 2,
+          role: "bot",
+          at: 20,
+          blocks: [
+            {
+              kind: "device_work",
+              workId: "review",
+              connector: "device",
+              action: "publish_city_notice",
+              summary: "Publish",
+              payloadJson: "{}",
+              status: "pending",
+            },
+          ],
+        }),
+      ],
+      cursor: 2,
+      hasMoreBefore: false,
+      queued: [],
     },
   });
   expect(snapshot.question).toBeUndefined();
@@ -328,4 +417,53 @@ test("file reads cannot cross accounts and colliding names stay individually rem
   expect(draft().attachments.map((a) => a.name)).toEqual([file.name, renamed]);
   actions.removeAttachment("demos", file.name);
   expect(draft().attachments.map((a) => a.name)).toEqual([renamed]);
+});
+
+test("subscribeSnapshotToThreadSnapshot uses injected clock timestamp when subscribe frame omits thread summary", () => {
+  const withNow = subscribeSnapshotToThreadSnapshot(
+    {
+      threadId: "thr_clock",
+      state: "running",
+      cursor: 2,
+      messages: [],
+      events: [],
+    },
+    undefined,
+    1_700_000_123_456,
+  );
+  expect(withNow.thread.updatedAt).toBe(1_700_000_123_456);
+
+  const fallbackExisting = subscribeSnapshotToThreadSnapshot(
+    {
+      threadId: "thr_clock",
+      state: "running",
+      cursor: 2,
+      messages: [],
+      events: [],
+    },
+    mergeListedThreadSummary({
+      cityDid: "did:zu:city",
+      summary: {
+        threadId: "thr_clock",
+        botId: "demos",
+        ownerDid: "did:zu:owner",
+        title: "Clock check",
+        state: "running",
+        tokens: 5,
+        artifactCount: 0,
+        createdAt: 100,
+        updatedAt: 250,
+      },
+    }),
+  );
+  expect(fallbackExisting.thread.updatedAt).toBe(250);
+  expect(
+    subscribeSnapshotToThreadSnapshot({
+      threadId: "thr_clock",
+      state: "running",
+      cursor: 2,
+      messages: [],
+      events: [],
+    }).thread.updatedAt,
+  ).toBe(0);
 });

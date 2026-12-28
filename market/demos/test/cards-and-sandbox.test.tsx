@@ -24,7 +24,7 @@ import { BLOCKED_PREVIEW_TAGS, injectPreviewSandbox, isPreviewEscapeMessage, PRE
 import { resolveTaskRoomId } from "../src/studio.ts";
 import { testNames } from "./names.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 let root: Root | undefined;
 
@@ -390,24 +390,43 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       now: 1_700_000_000_000,
       commandBus: createPeerCommandBus(() => peer!),
       services: {
-        demos: adaptAgentView(async (method, args): Promise<ValueMap> => {
-          if (method === "state") return { key: "ok" };
-          if (method === "list") return { jobs: [] };
-          if (method === "get") {
+        demos: async (method, args): Promise<ValueMap> => {
+          if (method === "settings-get") return { key: "ok" };
+          if (method === "threads-list") return { threads: [] };
+          if (method === "bots-list") return { bots: [] };
+          if (method === "routines-list") return { routines: [] };
+          if (method === "memory-list") return { memories: [] };
+          if (method === "threads-get") {
+            const threadId = String(args.threadId);
             return {
-              job: String(args.job),
-              bot: "demos",
-              owner,
-              role: "general",
-              state: "done",
-              steps: 2,
-              tokens: 50,
-              events: [{ seq: 1, at: 1000, kind: "user", data: '{"text":"Revise drafts"}' }],
+              thread: {
+                threadId,
+                botId: "demos",
+                ownerDid: owner,
+                title: "Revise drafts",
+                state: "idle",
+                tokens: 50,
+                artifactCount: 3,
+                createdAt: 1000,
+                updatedAt: 3000,
+              },
+              messages: [
+                makeWireMessage({
+                  threadId,
+                  seq: 1,
+                  role: "user",
+                  at: 1000,
+                  blocks: [{ kind: "text", text: "Revise drafts" }],
+                }),
+              ],
+              cursor: 1,
+              hasMoreBefore: false,
+              queued: [],
               deliverables: [articleDelivV1, articleDelivV2, noticeDeliv],
-            };
+            } as unknown as ValueMap;
           }
           return {};
-        }),
+        },
       },
     });
     peer = device.ctx;
@@ -500,32 +519,78 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        demos: adaptAgentView(async (method, args): Promise<ValueMap> => {
-          if (method === "state") return { key: "ok" };
-          if (method === "list") return { jobs: [] };
-          if (method === "approve") {
+        demos: async (method, args): Promise<ValueMap> => {
+          if (method === "settings-get") return { key: "ok" };
+          if (method === "threads-list") return { threads: [] };
+          if (method === "bots-list") return { bots: [] };
+          if (method === "routines-list") return { routines: [] };
+          if (method === "memory-list") return { memories: [] };
+          if (method === "devices-submit") {
             approvals.push(args);
-            return { job: String(args.job), state: "done" };
-          }
-          if (method === "get") {
             return {
-              job: String(args.job),
-              bot: "demos",
-              owner,
-              role: "general",
-              state: "waiting_approval",
-              steps: 1,
-              tokens: 20,
-              events: [{ seq: 1, at: 1000, kind: "user", data: '{"text":"Draft harbor schedule"}' }],
-              pending: {
-                callId: "prop-call-1",
-                tool: "propose_draft",
-                input: JSON.stringify(bodyTextProposal),
+              item: {
+                workId: String(args.workId ?? "prop-call-1"),
+                threadId: "job-propose-long",
+                botId: "demos",
+                connector: "device",
+                action: "propose_draft",
+                summary: "Long article proposal",
+                payloadJson: JSON.stringify(bodyTextProposal),
+                status: args.outcome === "approved" ? "submitted" : "declined",
+                createdAt: 1000,
+                updatedAt: 1001,
               },
             };
           }
+          if (method === "threads-get") {
+            const threadId = String(args.threadId);
+            const submitted = approvals.length > 0;
+            return {
+              thread: {
+                threadId,
+                botId: "demos",
+                ownerDid: owner,
+                title: "Draft harbor schedule",
+                state: submitted ? "idle" : "waiting_input",
+                tokens: 20,
+                artifactCount: 0,
+                createdAt: 1000,
+                updatedAt: 1001,
+              },
+              messages: [
+                makeWireMessage({
+                  threadId,
+                  seq: 1,
+                  role: "user",
+                  at: 1000,
+                  blocks: [{ kind: "text", text: "Draft harbor schedule" }],
+                }),
+                makeWireMessage({
+                  threadId,
+                  seq: 2,
+                  eventSeq: submitted ? 3 : 2,
+                  role: "bot",
+                  at: 1001,
+                  blocks: [
+                    {
+                      kind: "device_work",
+                      workId: "prop-call-1",
+                      connector: "device",
+                      action: "propose_draft",
+                      summary: "Long article proposal",
+                      payloadJson: JSON.stringify(bodyTextProposal),
+                      status: submitted ? "submitted" : "pending",
+                    },
+                  ],
+                }),
+              ],
+              cursor: submitted ? 3 : 2,
+              hasMoreBefore: false,
+              queued: [],
+            } as unknown as ValueMap;
+          }
           return {};
-        }),
+        },
       },
     });
 
@@ -580,7 +645,7 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       confirmBtn.click();
 
       await vi.waitFor(() => expect(approvals).toHaveLength(1));
-      expect(approvals[0]).toMatchObject({ job: "job-propose-long", callId: "prop-call-1", allow: true });
+      expect(approvals[0]).toMatchObject({ workId: "prop-call-1", outcome: "approved" });
     } finally {
       device.dispose();
     }
@@ -633,24 +698,43 @@ describe("DraftDiffCard and SkillDiffPreview", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        demos: adaptAgentView(async (method, args): Promise<ValueMap> => {
-          if (method === "state") return { key: "ok" };
-          if (method === "list") return { jobs: [] };
-          if (method === "get") {
+        demos: async (method, args): Promise<ValueMap> => {
+          if (method === "settings-get") return { key: "ok" };
+          if (method === "threads-list") return { threads: [] };
+          if (method === "bots-list") return { bots: [] };
+          if (method === "routines-list") return { routines: [] };
+          if (method === "memory-list") return { memories: [] };
+          if (method === "threads-get") {
+            const threadId = String(args.threadId);
             return {
-              job: String(args.job),
-              bot: "demos",
-              owner,
-              role: "general",
-              state: "done",
-              steps: 2,
-              tokens: 50,
-              events: [{ seq: 1, at: 1000, kind: "user", data: '{"text":"Build my site"}' }],
+              thread: {
+                threadId,
+                botId: "demos",
+                ownerDid: owner,
+                title: "Build my site",
+                state: "idle",
+                tokens: 50,
+                artifactCount: 4,
+                createdAt: 1000,
+                updatedAt: 1003,
+              },
+              messages: [
+                makeWireMessage({
+                  threadId,
+                  seq: 1,
+                  role: "user",
+                  at: 1000,
+                  blocks: [{ kind: "text", text: "Build my site" }],
+                }),
+              ],
+              cursor: 1,
+              hasMoreBefore: false,
+              queued: [],
               deliverables: [siteV1, gardenActions, reportV1, reportV2],
-            };
+            } as unknown as ValueMap;
           }
           return {};
-        }),
+        },
       },
     });
     try {
@@ -787,22 +871,79 @@ describe("Scoped Approvals", () => {
     const owner = "did:zu:ada";
     const city = "did:zu:city";
     const approvals: Array<Record<string, unknown>> = [];
-    const jobs = new Map<string, ValueMap>([
+    type PendingThreadRecord = {
+      threadId: string;
+      text: string;
+      at: number;
+      workId: string;
+      action: string;
+      payloadJson: string;
+      status: "pending" | "submitted" | "declined";
+    };
+    const threads = new Map<string, PendingThreadRecord>([
       [
         "job-1",
         {
-          job: "job-1",
-          bot: "demos",
-          owner,
-          role: "general",
-          state: "waiting_approval",
-          steps: 1,
-          tokens: 10,
-          events: [{ seq: 1, at: 1000, kind: "user", data: '{"text":"Run check"}' }],
-          pending: { callId: "call-1", tool: "sandbox_exec", input: '{"command":"echo ok"}' },
+          threadId: "job-1",
+          text: "Run check",
+          at: 1000,
+          workId: "call-1",
+          action: "sandbox_exec",
+          payloadJson: '{"command":"echo ok"}',
+          status: "pending",
         },
       ],
     ]);
+    const snapshotOf = (rec: PendingThreadRecord): ValueMap =>
+      ({
+        thread: {
+          threadId: rec.threadId,
+          botId: "demos",
+          ownerDid: owner,
+          title: rec.text,
+          state: rec.status === "pending" ? "waiting_input" : "idle",
+          tokens: 10,
+          artifactCount: 0,
+          createdAt: rec.at,
+          updatedAt: rec.at + 1,
+        },
+        messages: [
+          makeWireMessage({ threadId: rec.threadId, seq: 1, role: "user", at: rec.at, blocks: [{ kind: "text", text: rec.text }] }),
+          makeWireMessage({
+            threadId: rec.threadId,
+            seq: 2,
+            eventSeq: rec.status === "pending" ? 2 : 3,
+            role: "bot",
+            at: rec.at + 1,
+            blocks: [
+              {
+                kind: "device_work",
+                workId: rec.workId,
+                connector: "device",
+                action: rec.action,
+                summary: rec.action,
+                payloadJson: rec.payloadJson,
+                status: rec.status,
+              },
+            ],
+          }),
+          ...(rec.status === "submitted"
+            ? [
+                makeWireMessage({
+                  threadId: rec.threadId,
+                  seq: 3,
+                  eventSeq: 4,
+                  role: "bot",
+                  at: rec.at + 2,
+                  blocks: [{ kind: "text", text: "Completed" }],
+                }),
+              ]
+            : []),
+        ],
+        cursor: rec.status === "pending" ? 2 : 4,
+        hasMoreBefore: false,
+        queued: [],
+      }) as unknown as ValueMap;
 
     const device = start(demosApp, {
       me: owner,
@@ -810,23 +951,39 @@ describe("Scoped Approvals", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        demos: adaptAgentView(async (method, args): Promise<ValueMap> => {
-          if (method === "state") return { key: "ok" };
-          if (method === "list") return { jobs: [] };
-          if (method === "approve") {
+        demos: async (method, args): Promise<ValueMap> => {
+          if (method === "settings-get") return { key: "ok" };
+          if (method === "threads-list") return { threads: [] };
+          if (method === "bots-list") return { bots: [] };
+          if (method === "routines-list") return { routines: [] };
+          if (method === "memory-list") return { memories: [] };
+          if (method === "devices-submit") {
             approvals.push(args);
-            const cur = jobs.get(String(args.job));
-            if (cur) {
-              const { pending: _dropped, ...rest } = cur;
-              jobs.set(String(args.job), { ...rest, state: "done", text: "Completed" });
+            const target = [...threads.values()].find((item) => item.workId === String(args.workId));
+            if (target) {
+              target.status = args.outcome === "approved" ? "submitted" : "declined";
             }
-            return { job: String(args.job), state: "done" };
+            return {
+              item: {
+                workId: String(args.workId ?? ""),
+                threadId: target?.threadId ?? "job-1",
+                botId: "demos",
+                connector: "device",
+                action: target?.action ?? "sandbox_exec",
+                summary: target?.action ?? "sandbox_exec",
+                payloadJson: target?.payloadJson ?? "{}",
+                status: target?.status ?? "submitted",
+                createdAt: target?.at ?? 1000,
+                updatedAt: (target?.at ?? 1000) + 1,
+              },
+            };
           }
-          if (method === "get") {
-            return jobs.get(String(args.job)) ?? {};
+          if (method === "threads-get") {
+            const rec = threads.get(String(args.threadId));
+            return rec ? snapshotOf(rec) : {};
           }
           return {};
-        }),
+        },
       },
     });
 
@@ -892,33 +1049,29 @@ describe("Scoped Approvals", () => {
       alwaysAssistantBtn.click();
 
       await vi.waitFor(() => expect(approvals).toHaveLength(1));
-      expect(approvals[0]).toMatchObject({ job: "job-1", callId: "call-1", allow: true });
+      expect(approvals[0]).toMatchObject({ workId: "call-1", outcome: "approved", grantScope: "assistant" });
 
-      jobs.set("job-2", {
-        job: "job-2",
-        bot: "demos",
-        owner,
-        role: "general",
-        state: "waiting_approval",
-        steps: 1,
-        tokens: 10,
-        events: [{ seq: 1, at: 2000, kind: "user", data: '{"text":"Run check again"}' }],
-        pending: { callId: "call-2", tool: "sandbox_exec", input: '{"command":"echo ok"}' },
+      threads.set("job-2", {
+        threadId: "job-2",
+        text: "Run check again",
+        at: 2000,
+        workId: "call-2",
+        action: "sandbox_exec",
+        payloadJson: '{"command":"echo ok"}',
+        status: "pending",
       });
       await model.commands.open.run({ job: "job-2" });
       await vi.waitFor(() => expect(approvals).toHaveLength(2));
-      expect(approvals[1]).toMatchObject({ job: "job-2", callId: "call-2", allow: true });
+      expect(approvals[1]).toMatchObject({ workId: "call-2", outcome: "approved" });
 
-      jobs.set("job-3", {
-        job: "job-3",
-        bot: "demos",
-        owner,
-        role: "general",
-        state: "waiting_approval",
-        steps: 1,
-        tokens: 10,
-        events: [{ seq: 1, at: 3000, kind: "user", data: '{"text":"Run different command"}' }],
-        pending: { callId: "call-3", tool: "sandbox_exec", input: '{"command":"rm -rf /tmp/x"}' },
+      threads.set("job-3", {
+        threadId: "job-3",
+        text: "Run different command",
+        at: 3000,
+        workId: "call-3",
+        action: "sandbox_exec",
+        payloadJson: '{"command":"rm -rf /tmp/x"}',
+        status: "pending",
       });
       await model.commands.open.run({ job: "job-3" });
       await device.settle();
@@ -969,23 +1122,106 @@ describe("Scoped Approvals", () => {
     const owner = "did:zu:ada";
     const city = "did:zu:city";
     const approvals: Array<Record<string, unknown>> = [];
-    const jobs = new Map<string, ValueMap>([
+    type ScopedThreadRecord = {
+      threadId: string;
+      text: string;
+      at: number;
+      roomId?: string;
+      toolName?: string;
+      workId: string;
+      action: string;
+      payloadJson: string;
+      status: "pending" | "submitted" | "declined";
+    };
+    const threads = new Map<string, ScopedThreadRecord>([
       [
         "job-pub-1",
         {
-          job: "job-pub-1",
-          bot: "demos",
-          owner,
-          role: "general",
+          threadId: "job-pub-1",
+          text: "Publish notice",
+          at: 1000,
           roomId: "room:ops",
-          state: "waiting_approval",
-          steps: 1,
-          tokens: 10,
-          events: [{ seq: 1, at: 1000, kind: "user", data: '{"text":"Publish notice","roomId":"room:ops"}' }],
-          pending: { callId: "pub-call-1", tool: "publish_city_notice", input: '{"title":"Alert","text":"Gate closes"}' },
+          workId: "pub-call-1",
+          action: "publish_city_notice",
+          payloadJson: '{"title":"Alert","text":"Gate closes"}',
+          status: "pending",
         },
       ],
     ]);
+    const snapshotOf = (rec: ScopedThreadRecord): ValueMap => {
+      const messages = [
+        makeWireMessage({ threadId: rec.threadId, seq: 1, role: "user", at: rec.at, blocks: [{ kind: "text", text: rec.text }] }),
+        ...(rec.roomId
+          ? [
+              makeWireMessage({
+                threadId: rec.threadId,
+                seq: 2,
+                role: "bot",
+                at: rec.at + 1,
+                blocks: [{ kind: "card_feedback", payloadJson: JSON.stringify({ roomId: rec.roomId }) }],
+              }),
+            ]
+          : []),
+        ...(rec.toolName
+          ? [
+              makeWireMessage({
+                threadId: rec.threadId,
+                seq: 3,
+                role: "bot",
+                at: rec.at + 2,
+                blocks: [{ kind: "tool", callId: `${rec.threadId}-t`, tool: rec.toolName, status: "done" }],
+              }),
+            ]
+          : []),
+        makeWireMessage({
+          threadId: rec.threadId,
+          seq: 4,
+          eventSeq: rec.status === "pending" ? 4 : 5,
+          role: "bot",
+          at: rec.at + 3,
+          blocks: [
+            {
+              kind: "device_work",
+              workId: rec.workId,
+              connector: "device",
+              action: rec.action,
+              summary: rec.action,
+              payloadJson: rec.payloadJson,
+              status: rec.status,
+            },
+          ],
+        }),
+        ...(rec.status === "submitted"
+          ? [
+              makeWireMessage({
+                threadId: rec.threadId,
+                seq: 5,
+                eventSeq: 6,
+                role: "bot",
+                at: rec.at + 4,
+                blocks: [{ kind: "text", text: "Done" }],
+              }),
+            ]
+          : []),
+      ];
+      return {
+        thread: {
+          threadId: rec.threadId,
+          botId: "demos",
+          ownerDid: owner,
+          title: rec.text,
+          state: rec.status === "pending" ? "waiting_input" : "idle",
+          tokens: 10,
+          artifactCount: 0,
+          createdAt: rec.at,
+          updatedAt: rec.at + 4,
+        },
+        messages,
+        cursor: rec.status === "pending" ? 4 : 6,
+        hasMoreBefore: false,
+        queued: [],
+      } as unknown as ValueMap;
+    };
 
     const device = start(demosApp, {
       me: owner,
@@ -993,21 +1229,39 @@ describe("Scoped Approvals", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        demos: adaptAgentView(async (method, args): Promise<ValueMap> => {
-          if (method === "state") return { key: "ok" };
-          if (method === "list") return { jobs: [] };
-          if (method === "approve") {
+        demos: async (method, args): Promise<ValueMap> => {
+          if (method === "settings-get") return { key: "ok" };
+          if (method === "threads-list") return { threads: [] };
+          if (method === "bots-list") return { bots: [] };
+          if (method === "routines-list") return { routines: [] };
+          if (method === "memory-list") return { memories: [] };
+          if (method === "devices-submit") {
             approvals.push(args);
-            const cur = jobs.get(String(args.job));
-            if (cur) {
-              const { pending: _dropped, ...rest } = cur;
-              jobs.set(String(args.job), { ...rest, state: "done", text: "Done" });
+            const target = [...threads.values()].find((item) => item.workId === String(args.workId));
+            if (target) {
+              target.status = args.outcome === "approved" ? "submitted" : "declined";
             }
-            return { job: String(args.job), state: "done" };
+            return {
+              item: {
+                workId: String(args.workId ?? ""),
+                threadId: target?.threadId ?? "job-pub-1",
+                botId: "demos",
+                connector: "device",
+                action: target?.action ?? "sandbox_exec",
+                summary: target?.action ?? "sandbox_exec",
+                payloadJson: target?.payloadJson ?? "{}",
+                status: target?.status ?? "submitted",
+                createdAt: target?.at ?? 1000,
+                updatedAt: (target?.at ?? 1000) + 1,
+              },
+            };
           }
-          if (method === "get") return jobs.get(String(args.job)) ?? {};
+          if (method === "threads-get") {
+            const rec = threads.get(String(args.threadId));
+            return rec ? snapshotOf(rec) : {};
+          }
           return {};
-        }),
+        },
       },
     });
 
@@ -1070,32 +1324,28 @@ describe("Scoped Approvals", () => {
       expect(forcedGrantAttempt.ok).toBe(true);
       expect(approvals).toHaveLength(1);
 
-      jobs.set("job-pub-2", {
-        job: "job-pub-2",
-        bot: "demos",
-        owner,
-        role: "general",
-        state: "waiting_approval",
-        steps: 1,
-        tokens: 10,
-        events: [{ seq: 1, at: 2000, kind: "user", data: '{"text":"Publish notice again"}' }],
-        pending: { callId: "pub-call-2", tool: "publish_city_notice", input: '{"title":"Alert","text":"Gate closes"}' },
+      threads.set("job-pub-2", {
+        threadId: "job-pub-2",
+        text: "Publish notice again",
+        at: 2000,
+        workId: "pub-call-2",
+        action: "publish_city_notice",
+        payloadJson: '{"title":"Alert","text":"Gate closes"}',
+        status: "pending",
       });
       await model.commands.open.run({ job: "job-pub-2" });
       await device.settle();
       expect(approvals).toHaveLength(1);
       expect(model.sources.state.getSnapshot().active?.state).toBe("waiting_approval");
 
-      jobs.set("job-secret-tool", {
-        job: "job-secret-tool",
-        bot: "demos",
-        owner,
-        role: "general",
-        state: "waiting_approval",
-        steps: 1,
-        tokens: 10,
-        events: [{ seq: 1, at: 2500, kind: "user", data: '{"text":"Send webhook"}' }],
-        pending: { callId: "sec-call-1", tool: "webhook_send", input: '{"url":"https://example.com","apiKey":"sk-secret"}' },
+      threads.set("job-secret-tool", {
+        threadId: "job-secret-tool",
+        text: "Send webhook",
+        at: 2500,
+        workId: "sec-call-1",
+        action: "webhook_send",
+        payloadJson: '{"url":"https://example.com","apiKey":"sk-secret"}',
+        status: "pending",
       });
       await model.commands.open.run({ job: "job-secret-tool" });
       const secretHost = mountChat("room:ops");
@@ -1104,20 +1354,16 @@ describe("Scoped Approvals", () => {
       expect([...secretHost.querySelectorAll('[data-control="permission"] button')].map((b) => b.textContent)).toEqual(["Approve", "Deny"]);
       unmountCurrent();
 
-      jobs.set("job-room-1", {
-        job: "job-room-1",
-        bot: "demos",
-        owner,
-        role: "general",
+      threads.set("job-room-1", {
+        threadId: "job-room-1",
+        text: "Check room status",
+        at: 3000,
         roomId: "room:ops",
-        state: "waiting_approval",
-        steps: 1,
-        tokens: 10,
-        events: [
-          { seq: 1, at: 3000, kind: "user", data: '{"text":"Check room status","roomId":"room:ops"}' },
-          { seq: 2, at: 3100, kind: "tool_call", data: '{"tool":"subagents","callId":"sub-1"}' },
-        ],
-        pending: { callId: "room-call-1", tool: "sandbox_exec", input: '{"command":"echo room-ok"}' },
+        toolName: "subagents",
+        workId: "room-call-1",
+        action: "sandbox_exec",
+        payloadJson: '{"command":"echo room-ok"}',
+        status: "pending",
       });
       await model.commands.open.run({ job: "job-room-1" });
 
@@ -1131,19 +1377,15 @@ describe("Scoped Approvals", () => {
       await vi.waitFor(() => expect(approvals).toHaveLength(2));
       unmountCurrent();
 
-      jobs.set("job-personal-no-room", {
-        job: "job-personal-no-room",
-        bot: "demos",
-        owner,
-        role: "general",
-        state: "waiting_approval",
-        steps: 1,
-        tokens: 10,
-        events: [
-          { seq: 1, at: 4000, kind: "user", data: '{"text":"Personal chat"}' },
-          { seq: 2, at: 4100, kind: "tool_call", data: '{"tool":"pol_assistant_mail","callId":"m-1"}' },
-        ],
-        pending: { callId: "personal-call-1", tool: "sandbox_exec", input: '{"command":"echo room-ok"}' },
+      threads.set("job-personal-no-room", {
+        threadId: "job-personal-no-room",
+        text: "Personal chat",
+        at: 4000,
+        toolName: "pol_assistant_mail",
+        workId: "personal-call-1",
+        action: "sandbox_exec",
+        payloadJson: '{"command":"echo room-ok"}',
+        status: "pending",
       });
       await model.commands.open.run({ job: "job-personal-no-room" });
       await device.settle();
@@ -1159,21 +1401,19 @@ describe("Scoped Approvals", () => {
       ]);
       unmountCurrent();
 
-      jobs.set("job-room-2", {
-        job: "job-room-2",
-        bot: "demos",
-        owner,
-        role: "general",
+      threads.set("job-room-2", {
+        threadId: "job-room-2",
+        text: "Follow-up in same room",
+        at: 5000,
         roomId: "room:ops",
-        state: "waiting_approval",
-        steps: 1,
-        tokens: 10,
-        events: [{ seq: 1, at: 5000, kind: "user", data: '{"text":"Follow-up in same room","roomId":"room:ops"}' }],
-        pending: { callId: "room-call-2", tool: "sandbox_exec", input: '{"command":"echo room-ok"}' },
+        workId: "room-call-2",
+        action: "sandbox_exec",
+        payloadJson: '{"command":"echo room-ok"}',
+        status: "pending",
       });
       await model.commands.open.run({ job: "job-room-2" });
       await vi.waitFor(() => expect(approvals).toHaveLength(3));
-      expect(approvals[2]).toMatchObject({ job: "job-room-2", callId: "room-call-2", allow: true });
+      expect(approvals[2]).toMatchObject({ workId: "room-call-2", outcome: "approved" });
     } finally {
       device.dispose();
     }
@@ -1187,7 +1427,16 @@ describe("Scoped Approvals", () => {
       city: "did:zu:city",
       roles: ["coordinator"],
       now: 1_700_000_000_000,
-      services: { demos: adaptAgentView(async () => ({ key: "ok", jobs: [] })) },
+      services: {
+        demos: async (call): Promise<ValueMap> => {
+          if (call === "settings-get") return { key: "ok" };
+          if (call === "threads-list") return { threads: [] };
+          if (call === "bots-list") return { bots: [] };
+          if (call === "routines-list") return { routines: [] };
+          if (call === "memory-list") return { memories: [] };
+          return {};
+        },
+      },
     });
     try {
       await device.settle();
@@ -1269,24 +1518,43 @@ describe("Zero-Plaintext Secret Card", () => {
       roles: ["coordinator"],
       now: 1_700_000_000_000,
       services: {
-        demos: adaptAgentView(async (method, args) => {
-          if (method === "state") return { key: "ok" };
-          if (method === "list") return { jobs: [] };
-          if (method === "get") {
+        demos: async (method, args): Promise<ValueMap> => {
+          if (method === "settings-get") return { key: "ok" };
+          if (method === "threads-list") return { threads: [] };
+          if (method === "bots-list") return { bots: [] };
+          if (method === "routines-list") return { routines: [] };
+          if (method === "memory-list") return { memories: [] };
+          if (method === "threads-get") {
+            const threadId = String(args.threadId);
             return {
-              job: String(args.job),
-              bot: "demos",
-              owner: "did:zu:ada",
-              role: "general",
-              state: "done",
-              steps: 1,
-              tokens: 10,
-              events: [{ seq: 1, at: 1000, kind: "user", data: '{"text":"Set up my OpenAI key"}' }],
+              thread: {
+                threadId,
+                botId: "demos",
+                ownerDid: "did:zu:ada",
+                title: "Set up my OpenAI key",
+                state: "idle",
+                tokens: 10,
+                artifactCount: 1,
+                createdAt: 1000,
+                updatedAt: 1000,
+              },
+              messages: [
+                makeWireMessage({
+                  threadId,
+                  seq: 1,
+                  role: "user",
+                  at: 1000,
+                  blocks: [{ kind: "text", text: "Set up my OpenAI key" }],
+                }),
+              ],
+              cursor: 1,
+              hasMoreBefore: false,
+              queued: [],
               deliverables: [deliverable],
-            };
+            } as unknown as ValueMap;
           }
           return {};
-        }),
+        },
       },
     });
 

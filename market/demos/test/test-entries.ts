@@ -1,12 +1,17 @@
-import type { ValueMap } from "@pol/zu";
+import type { DemosMessageBlock, DemosThreadState } from "@pol/contract/svc/demos";
 import {
+  type DemosCheckpoint,
+  type DemosDeliverable,
   type DemosEventItem,
+  type DemosPending,
+  type DemosPlanStep,
+  type DemosQuestion,
   type DemosTaskDetail,
   type DemosTurnEntry,
   isPlainRecord,
   stripStandingInstructionsPrefix,
 } from "../src/model.ts";
-import { isAgentViewPayload, mergeRemoteViewSnapshot, type RemoteAgentViewPayload } from "../src/remote.ts";
+import type { RemoteThreadSnapshot, WireMessageLike } from "../src/remote.ts";
 import { isMessageTool, parseEventJson } from "../src/turns.ts";
 
 export interface TestAgentSnapshot {
@@ -19,8 +24,8 @@ export interface TestAgentSnapshot {
   readonly role?: string;
   readonly profile?: string;
   readonly state: string;
-  readonly steps: number | bigint;
-  readonly tokens: number | bigint;
+  readonly steps?: number | bigint;
+  readonly tokens?: number | bigint;
   readonly model?: string;
   readonly text?: string;
   readonly draftText?: string;
@@ -28,11 +33,12 @@ export interface TestAgentSnapshot {
   readonly stopReason?: string;
   readonly unread?: number | bigint;
   readonly error?: string;
-  readonly pending?: RemoteAgentViewPayload["pending"];
-  readonly question?: RemoteAgentViewPayload["question"];
-  readonly plan?: RemoteAgentViewPayload["plan"];
-  readonly checkpoints?: RemoteAgentViewPayload["checkpoints"];
-  readonly deliverables?: RemoteAgentViewPayload["deliverables"];
+  readonly errorKind?: string;
+  readonly pending?: DemosPending;
+  readonly question?: DemosQuestion;
+  readonly plan?: readonly DemosPlanStep[];
+  readonly checkpoints?: readonly DemosCheckpoint[];
+  readonly deliverables?: readonly DemosDeliverable[];
   readonly events: readonly {
     readonly seq: number | bigint;
     readonly kind: string;
@@ -49,6 +55,39 @@ function testVisibleMessage(p: Record<string, unknown> | undefined): string | un
   const res = typeof p.result === "string" ? parseEventJson(p.result) : isPlainRecord(p.result) ? p.result : undefined;
   if (res?.ok === false || res?.error || res?.delivered === false) return;
   return str(res?.visibleMessage) || str(p.visibleMessage) || undefined;
+}
+
+export function wireStateFromTest(state: string): DemosThreadState {
+  if (state === "done" || state === "idle") return "idle";
+  if (state === "waiting_approval" || state === "waiting_input") return "waiting_input";
+  if (state === "failed") return "failed";
+  if (state === "stopped") return "stopped";
+  return "running";
+}
+
+export function makeWireMessage(opts: {
+  readonly threadId: string;
+  readonly seq: number;
+  readonly eventSeq?: number;
+  readonly role: "user" | "bot" | "system";
+  readonly blocks: readonly DemosMessageBlock[];
+  readonly at?: number;
+  readonly requestId?: string;
+  readonly authorDid?: string;
+  readonly authorBotId?: string;
+}): WireMessageLike {
+  return {
+    seq: opts.seq,
+    eventSeq: opts.eventSeq ?? opts.seq,
+    messageId: `msg_${opts.threadId}_${opts.seq}`,
+    threadId: opts.threadId,
+    role: opts.role,
+    ...(opts.authorDid !== undefined ? { authorDid: opts.authorDid } : {}),
+    ...(opts.authorBotId !== undefined ? { authorBotId: opts.authorBotId } : {}),
+    ...(opts.requestId !== undefined ? { requestId: opts.requestId } : {}),
+    createdAt: opts.at ?? 0,
+    blocksJson: JSON.stringify(opts.blocks),
+  };
 }
 
 export function testEventToEntry(ev: DemosEventItem): DemosTurnEntry | undefined {
@@ -204,65 +243,315 @@ export function withEntries<T extends Omit<DemosTaskDetail, "entries"> & { reado
   return { ...rest, entries: eventsToEntries(task.events) };
 }
 
-export function viewFromGet(jobId: string, remote: TestAgentSnapshot, existing?: DemosTaskDetail): RemoteAgentViewPayload {
-  const entries: DemosTurnEntry[] = [];
-  for (const rawEv of remote.events) {
+export function eventsToWireMessages(
+  threadId: string,
+  events: TestAgentSnapshot["events"],
+  pending?: DemosPending,
+  question?: DemosQuestion,
+): WireMessageLike[] {
+  const messages: WireMessageLike[] = [];
+  let maxSeq = 0;
+  for (const rawEv of events) {
+    const seq = Math.trunc(Number(rawEv.seq));
+    if (seq > maxSeq) maxSeq = seq;
+    const at = Number(rawEv.at ?? 0);
     const req = str(rawEv.requestId) || undefined;
-    const converted = testEventToEntry({
-      seq: Number(rawEv.seq),
-      kind: rawEv.kind,
-      at: Number(rawEv.at ?? 0),
-      data: typeof rawEv.data === "string" ? rawEv.data : "{}",
-      ...(req ? { requestId: req } : {}),
-    });
-    if (converted) entries.push(converted);
+    const p = parseEventJson(rawEv.data);
+    if (rawEv.kind === "user" || rawEv.kind === "steer") {
+      const text = typeof p?.text === "string" ? p.text : typeof p?.ask === "string" ? p.ask : "";
+      const blocks: DemosMessageBlock[] = [];
+      if (text) blocks.push({ kind: "text", text });
+      if (Array.isArray(p?.attachments)) {
+        for (const a of p.attachments) {
+          const name = typeof a === "string" ? a : isPlainRecord(a) && typeof a.name === "string" ? a.name : "";
+          const mime = isPlainRecord(a) && typeof a.mime === "string" ? a.mime : "application/octet-stream";
+          if (name) blocks.push({ kind: "file", name, mime, sizeBytes: 0 });
+        }
+      }
+      messages.push(makeWireMessage({ threadId, seq, role: "user", blocks, at, ...(req ? { requestId: req } : {}) }));
+    } else if (rawEv.kind === "assistant") {
+      const text = typeof p?.text === "string" ? p.text : "";
+      const interim = p?.awaitingVerification === true;
+      if (text) {
+        messages.push(
+          makeWireMessage({ threadId, seq, role: "bot", blocks: [{ kind: "text", text, ...(interim ? { interim: true } : {}) }], at }),
+        );
+      }
+    } else if (rawEv.kind === "question") {
+      const qId = str(p?.callId) || `q_${seq}`;
+      const prompt = str(p?.prompt);
+      const options = Array.isArray(p?.options) ? p.options.map(String) : [];
+      messages.push(
+        makeWireMessage({
+          threadId,
+          seq,
+          role: "bot",
+          blocks: [{ kind: "question", questionId: qId, prompt, options, status: "pending" }],
+          at,
+        }),
+      );
+    } else if (rawEv.kind === "approval_req" || rawEv.kind === "approval_res") {
+      const isReq = rawEv.kind === "approval_req";
+      const tool = str(p?.tool) || "action";
+      const workId = str(p?.callId) || `w_${seq}`;
+      if (tool === "ask_owner") {
+        const prompt = str(p?.prompt) || (isPlainRecord(p?.question) ? str(p.question.prompt) : "");
+        const options = Array.isArray(p?.options) ? p.options.map(String) : [];
+        const answer = typeof p?.answer === "string" ? p.answer : undefined;
+        messages.push(
+          makeWireMessage({
+            threadId,
+            seq,
+            role: "bot",
+            blocks: [
+              {
+                kind: "question",
+                questionId: workId,
+                prompt,
+                options,
+                status: isReq ? "pending" : p?.expired === true ? "expired" : "answered",
+                ...(answer !== undefined ? { answer } : {}),
+              },
+            ],
+            at,
+          }),
+        );
+      } else {
+        const status = isReq
+          ? "pending"
+          : p?.status === "sign_failed"
+            ? "sign_failed"
+            : p?.status === "expired"
+              ? "expired"
+              : p?.allow === true
+                ? "submitted"
+                : "declined";
+        messages.push(
+          makeWireMessage({
+            threadId,
+            seq,
+            role: "bot",
+            blocks: [
+              {
+                kind: "device_work",
+                workId,
+                connector: str(p?.connector) || "device",
+                action: tool,
+                summary: str(p?.summary) || tool,
+                payloadJson: typeof p?.input === "string" ? p.input : JSON.stringify(p?.input ?? {}),
+                status,
+                ...(typeof p?.errorReason === "string" ? { errorReason: p.errorReason } : {}),
+              },
+            ],
+            at,
+          }),
+        );
+      }
+    } else if (rawEv.kind === "deliverable") {
+      const id = str(p?.id) || `art_${seq}`;
+      messages.push(
+        makeWireMessage({
+          threadId,
+          seq,
+          role: "bot",
+          blocks: [
+            {
+              kind: "artifact",
+              artifactId: id,
+              name: str(p?.title) || id,
+              version: 1,
+              mime: "application/json",
+              artifactKind: str(p?.kind) || "output",
+              description: str(p?.summary),
+              sizeBytes: 0,
+            },
+          ],
+          at,
+        }),
+      );
+    } else if (rawEv.kind === "tool_call") {
+      const rawIn = p?.input ?? p?.args ?? p?.arguments;
+      const detail = isPlainRecord(rawIn) ? JSON.stringify(rawIn) : typeof rawIn === "string" ? rawIn : undefined;
+      messages.push(
+        makeWireMessage({
+          threadId,
+          seq,
+          role: "bot",
+          blocks: [
+            {
+              kind: "tool",
+              callId: str(p?.callId) || `call_${seq}`,
+              tool: str(p?.tool) || str(p?.name) || "tool",
+              status: "running",
+              ...(detail ? { detail } : {}),
+            },
+          ],
+          at,
+        }),
+      );
+    } else if (rawEv.kind === "tool_result") {
+      const tool = str(p?.tool) || "tool";
+      const isError = p?.isError === true || p?.ok === false || Boolean(p?.error);
+      const rv = p?.result ?? p?.output;
+      const obj = Array.isArray(rv) ? { items: rv } : isPlainRecord(rv) ? rv : typeof rv === "string" ? parseEventJson(rv) : undefined;
+      const payload = obj ?? (p?.error ? { error: p.error } : {});
+      messages.push(
+        makeWireMessage({
+          threadId,
+          seq,
+          role: "bot",
+          blocks: [
+            {
+              kind: "tool",
+              callId: str(p?.callId) || `call_${seq}`,
+              tool,
+              status: isError ? "error" : "done",
+              ...(isError ? { failed: true } : {}),
+              detail: JSON.stringify(payload),
+            },
+          ],
+          at,
+        }),
+      );
+    } else if (rawEv.kind === "routine" || rawEv.kind === "delegation") {
+      messages.push(
+        makeWireMessage({
+          threadId,
+          seq,
+          role: "system",
+          blocks: [{ kind: "card_feedback", action: rawEv.kind, payloadJson: rawEv.data }],
+          at,
+        }),
+      );
+    } else if (rawEv.kind === "done" || rawEv.kind === "stopped") {
+      const text = typeof p?.text === "string" ? p.text : "";
+      if (text) {
+        messages.push(makeWireMessage({ threadId, seq, role: "bot", blocks: [{ kind: "text", text }], at }));
+      } else {
+        messages.push(makeWireMessage({ threadId, seq, role: "system", blocks: [{ kind: "text", text: rawEv.kind }], at }));
+      }
+    } else if (rawEv.kind === "error") {
+      const summary = str(p?.error) || str(p?.message) || "Task failed.";
+      messages.push(
+        makeWireMessage({
+          threadId,
+          seq,
+          role: "bot",
+          blocks: [{ kind: "error", summary, ...(typeof p?.kind === "string" ? { errorKind: p.kind } : {}) }],
+          at,
+        }),
+      );
+    }
   }
-  const firstUser = entries.find((e) => e.kind === "user");
-  const ask = (firstUser?.text ? stripStandingInstructionsPrefix(firstUser.text) : "") || existing?.ask || jobId;
+  const hasQuestionBlock = question && messages.some((m) => m.blocksJson.includes(question.callId));
+  if (question && !hasQuestionBlock) {
+    maxSeq += 1;
+    messages.push(
+      makeWireMessage({
+        threadId,
+        seq: maxSeq,
+        role: "bot",
+        blocks: [
+          {
+            kind: "question",
+            questionId: question.callId,
+            prompt: question.prompt,
+            options: [...question.options],
+            status: "pending",
+          },
+        ],
+      }),
+    );
+  }
+  const hasPendingBlock = pending && messages.some((m) => m.blocksJson.includes(pending.callId));
+  if (pending && pending.tool !== "ask_owner" && !hasPendingBlock) {
+    maxSeq += 1;
+    messages.push(
+      makeWireMessage({
+        threadId,
+        seq: maxSeq,
+        role: "bot",
+        blocks: [
+          {
+            kind: "device_work",
+            workId: pending.callId,
+            connector: "device",
+            action: pending.tool,
+            summary: pending.tool,
+            payloadJson: pending.input,
+            status: "pending",
+          },
+        ],
+      }),
+    );
+  }
+  return messages;
+}
+
+export function threadSnapshotFromTest(jobId: string, remote: TestAgentSnapshot, existing?: DemosTaskDetail): RemoteThreadSnapshot {
+  const threadId = remote.job ?? jobId;
+  const messages = eventsToWireMessages(threadId, remote.events, remote.pending, remote.question);
+  const firstUserMsg = messages.find((m) => m.role === "user");
+  let firstUserText = "";
+  if (firstUserMsg) {
+    try {
+      const parsed = JSON.parse(firstUserMsg.blocksJson) as Array<{ kind?: string; text?: string }>;
+      firstUserText = parsed.find((b) => b.kind === "text")?.text ?? "";
+    } catch {}
+  }
+  const title = (firstUserText ? stripStandingInstructionsPrefix(firstUserText) : "") || existing?.ask || threadId;
+  const wireState = wireStateFromTest(remote.state);
   const draft = remote.draftText?.trim();
-  const live: RemoteAgentViewPayload["live"] =
-    remote.state === "running"
-      ? { phase: draft ? "streaming" : "thinking", ...(draft ? { text: remote.draftText } : {}) }
-      : remote.state === "queued"
-        ? { phase: "queued" }
-        : undefined;
+  const live: RemoteThreadSnapshot["live"] =
+    wireState === "running" ? { phase: draft ? "streaming" : "thinking", ...(draft ? { text: remote.draftText } : {}) } : undefined;
   const unread = remote.unread !== undefined ? Number(remote.unread) : undefined;
-  const pollMs = remote.pollMs !== undefined ? Number(remote.pollMs) : undefined;
-  const createdAt = existing?.createdAt ?? Number(entries[0]?.at ?? 0);
-  const updatedAt = Number(entries.at(-1)?.at ?? existing?.updatedAt ?? createdAt);
+  const createdAt = existing?.createdAt ?? Number(messages[0]?.createdAt ?? 0);
+  const updatedAt = Number(messages.at(-1)?.createdAt ?? existing?.updatedAt ?? createdAt);
+  const cursor = Number(messages.at(-1)?.eventSeq ?? existing?.eventCursor ?? 0);
 
   return {
-    job: remote.job ?? jobId,
-    revision: Number(entries.at(-1)?.entryId ?? existing?.revision ?? 0),
-    meta: {
-      state: remote.state,
-      owner: remote.owner ?? existing?.owner ?? "",
-      role: remote.role ?? existing?.role ?? "general",
-      steps: Number(remote.steps ?? 0),
+    thread: {
+      threadId,
+      botId: remote.bot ?? existing?.bot ?? "demos",
+      ownerDid: remote.holder ?? remote.owner ?? existing?.owner ?? "",
+      title,
+      state: wireState,
       tokens: Number(remote.tokens ?? 0),
+      artifactCount: remote.deliverables?.length ?? 0,
+      ...(unread !== undefined && Number.isFinite(unread) ? { unread } : {}),
+      ...(remote.error !== undefined ? { error: remote.error } : {}),
+      ...(remote.errorKind !== undefined ? { errorKind: remote.errorKind } : {}),
       createdAt,
       updatedAt,
-      ...(remote.bot !== undefined ? { bot: remote.bot } : existing?.bot ? { bot: existing.bot } : {}),
-      ...(remote.projectId !== undefined ? { projectId: remote.projectId } : {}),
-      ...(remote.holder !== undefined ? { holder: remote.holder } : {}),
-      ...(remote.cap !== undefined ? { cap: remote.cap } : {}),
-      ...(remote.profile !== undefined ? { profile: remote.profile } : {}),
-      ...(remote.model !== undefined ? { model: remote.model } : {}),
-      ask,
-      ...(remote.text !== undefined ? { text: remote.text } : {}),
-      ...(remote.stopReason !== undefined ? { stopReason: remote.stopReason } : {}),
-      ...(remote.error !== undefined ? { error: remote.error } : {}),
-      ...(unread !== undefined && Number.isFinite(unread) ? { unread } : {}),
-      ...(pollMs !== undefined && Number.isFinite(pollMs) ? { pollMs } : {}),
     },
-    entries,
+    messages,
+    cursor,
     hasMoreBefore: false,
+    queued: [],
     ...(live ? { live } : {}),
-    ...(remote.pending ? { pending: remote.pending } : {}),
-    ...(remote.question ? { question: remote.question } : {}),
-    ...(remote.plan ? { plan: remote.plan } : {}),
-    ...(remote.checkpoints ? { checkpoints: remote.checkpoints } : {}),
-    ...(remote.deliverables ? { deliverables: remote.deliverables } : {}),
+    ...(remote.deliverables && remote.deliverables.length > 0
+      ? {
+          deliverables: remote.deliverables.map((d) => ({
+            id: d.id,
+            kind: d.kind,
+            title: d.title,
+            summary: d.summary,
+            body: d.body,
+            createdAt: d.createdAt,
+            ...(d.blobs.length > 0
+              ? {
+                  blobs: d.blobs.map((b) => ({
+                    path: b.path,
+                    cid: b.cid,
+                    mime: b.mime,
+                    size: b.size,
+                    ...(b.alt ? { alt: b.alt } : {}),
+                  })),
+                }
+              : {}),
+          })),
+        }
+      : {}),
   };
 }
 
@@ -276,41 +565,52 @@ export function mergeTestSnapshot(params: {
   readonly appendEvents: boolean;
 }): DemosTaskDetail {
   const { timing, jobId, remote, existing, cityDid, now, appendEvents } = params;
-  return mergeRemoteViewSnapshot({
+  const incomingEntries = eventsToEntries(
+    remote.events.map((ev) => ({
+      seq: Number(ev.seq),
+      kind: ev.kind,
+      at: Number(ev.at ?? 0),
+      data: typeof ev.data === "string" ? ev.data : "{}",
+      ...(ev.requestId ? { requestId: ev.requestId } : {}),
+    })),
+  );
+  const byId = new Map<number, DemosTurnEntry>();
+  if (appendEvents && existing?.entries) {
+    for (const e of existing.entries) byId.set(e.entryId, e);
+  }
+  for (const e of incomingEntries) byId.set(e.entryId, e);
+  const entries = [...byId.values()].sort((a, b) => a.entryId - b.entryId);
+  const firstUser = entries.find((e) => e.kind === "user");
+  const ask = (firstUser?.text ? stripStandingInstructionsPrefix(firstUser.text) : "") || existing?.ask || jobId;
+  const draftText = remote.draftText?.trim() ? remote.draftText : undefined;
+  const owner = remote.owner ?? existing?.owner ?? "";
+  return {
+    job: remote.job ?? jobId,
+    revision: Number(entries.at(-1)?.entryId ?? existing?.revision ?? 0),
     ...(timing ? { timing } : {}),
-    jobId,
-    view: viewFromGet(jobId, remote, existing),
-    existing,
-    cityDid,
-    now,
-    replaceEntries: !appendEvents,
-  });
-}
-
-export function adaptAgentView<I extends Record<string, unknown> = ValueMap>(
-  handler: (call: string, input: I) => unknown,
-): (call: string, input: I) => Promise<ValueMap> {
-  return async (call, input) => {
-    if (call === "view") {
-      const direct = await handler("view", input);
-      if (isAgentViewPayload(direct)) return direct as unknown as ValueMap;
-      const after = input.fromEntryId !== undefined ? Number(input.fromEntryId) : 0;
-      const legacy = await handler("get", { ...input, after } as I);
-      if (
-        legacy &&
-        typeof legacy === "object" &&
-        "state" in legacy &&
-        "events" in legacy &&
-        Array.isArray((legacy as { events?: unknown }).events)
-      ) {
-        const rec = legacy as Record<string, unknown>;
-        const job = typeof rec.job === "string" ? rec.job : String(input.job ?? "");
-        const typed = legacy as TestAgentSnapshot;
-        const events = after > 0 ? typed.events.filter((ev) => Number(ev.seq) > after) : typed.events;
-        return viewFromGet(job, { ...typed, events }) as unknown as ValueMap;
-      }
-      return (legacy ?? {}) as ValueMap;
-    }
-    return (await handler(call, input)) as ValueMap;
+    bot: remote.bot ?? existing?.bot ?? "demos",
+    owner,
+    scope: owner === cityDid ? "city" : "self",
+    role: (remote.role as DemosTaskDetail["role"]) ?? existing?.role ?? "general",
+    ...(remote.profile ? { profile: remote.profile } : existing?.profile ? { profile: existing.profile } : {}),
+    state: remote.state,
+    ask,
+    steps: Number(remote.steps ?? existing?.steps ?? 0),
+    tokens: Number(remote.tokens ?? existing?.tokens ?? 0),
+    ...(remote.text !== undefined ? { text: remote.text } : {}),
+    ...(draftText !== undefined ? { draftText } : {}),
+    ...(remote.stopReason !== undefined ? { stopReason: remote.stopReason } : {}),
+    ...(remote.error !== undefined ? { error: remote.error } : {}),
+    ...(remote.errorKind !== undefined ? { errorKind: remote.errorKind } : {}),
+    ...(remote.unread !== undefined ? { unread: Number(remote.unread) } : {}),
+    ...(remote.pending ? { pending: remote.pending } : {}),
+    ...(remote.question ? { question: remote.question } : {}),
+    plan: remote.plan ? [...remote.plan] : [],
+    checkpoints: remote.checkpoints ? [...remote.checkpoints] : [],
+    deliverables: remote.deliverables ? [...remote.deliverables] : [],
+    entries,
+    events: [],
+    createdAt: existing?.createdAt ?? Number(entries[0]?.at ?? now),
+    updatedAt: Number(entries.at(-1)?.at ?? now),
   };
 }

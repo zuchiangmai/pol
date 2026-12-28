@@ -8,18 +8,19 @@ import { framed } from "@pol/page-testing";
 import * as renderer from "@pol/ui/renderer";
 import { hasMainEntry } from "@pol/ui/testing";
 import { ViewService } from "@pol/views";
+import type { ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as client from "../src/client/index.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 async function setup() {
   await applyLanguages(["en"]);
   const invoke = vi.fn(async () => ({ ok: true as const, data: {} }));
   const requests: string[] = [];
-  const turns: { selectedApps?: unknown; collaborators?: unknown; plugins?: unknown; botGrants?: unknown }[] = [];
+  const turns: { threadId?: unknown; bot?: unknown; owner?: unknown; text?: unknown }[] = [];
   const apps = ["spaces", "events", "identity", "vault", "library"];
   const device = start(demos, {
     me: "did:zu:reader",
@@ -40,44 +41,46 @@ async function setup() {
       invoke,
     },
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "bots-status") return { bots: [] };
-        if (call === "routine-list") return { routines: [] };
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
         if (call === "memory-list") return { memories: [] };
-        if (call === "im-list") return { channels: [] };
-        if (call === "start" || call === "say") {
+        if (call === "threads-send") {
           requests.push(call);
           turns.push({
-            selectedApps: input.selectedApps,
-            collaborators: input.collaborators,
-            plugins: input.plugins,
-            botGrants: input.botGrants,
+            threadId: input.threadId,
+            bot: input.bot,
+            owner: input.owner,
+            text: input.text,
           });
-          return { job: "chat", state: "done", bot: "reader", owner: "did:zu:reader", role: "general" };
+          return { threadId: "chat", state: "idle" };
         }
-        if (call === "get") {
+        if (call === "threads-get") {
           return {
-            job: "chat",
-            bot: "reader",
-            owner: "did:zu:reader",
-            role: "general",
-            state: "done",
-            ask: "List workshops",
-            steps: 1,
-            tokens: 10,
-            plan: [],
-            checkpoints: [],
-            deliverables: [],
-            events: [
-              { seq: 1, kind: "user", at: 1, data: JSON.stringify({ text: "List workshops" }) },
-              { seq: 2, kind: "assistant", at: 2, data: JSON.stringify({ text: "Listed" }) },
+            thread: {
+              threadId: "chat",
+              botId: "reader",
+              ownerDid: "did:zu:reader",
+              title: "List workshops",
+              state: "idle",
+              tokens: 10,
+              artifactCount: 0,
+              createdAt: 1,
+              updatedAt: 2,
+            },
+            messages: [
+              makeWireMessage({ threadId: "chat", seq: 1, role: "user", at: 1, blocks: [{ kind: "text", text: "List workshops" }] }),
+              makeWireMessage({ threadId: "chat", seq: 2, role: "bot", at: 2, blocks: [{ kind: "text", text: "Listed" }] }),
             ],
-          };
+            cursor: 2,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
   const root = new Context();
@@ -161,7 +164,7 @@ test("a live revocation blocks a selected app, and deleting the chip changes no 
   expect(requests).toEqual([]);
 });
 
-test("selected app IDs stay with the primary Bot on start and say and are checked against the current catalog", async () => {
+test("selected app IDs stay with the primary Bot on threads-send and are checked against the current catalog", async () => {
   const { model, box, input, type, send, option, turns, apps, requests } = await setup();
   option("events").click();
   await vi.waitFor(() => expect(input.value).toBe("@Events "));
@@ -176,17 +179,17 @@ test("selected app IDs stay with the primary Bot on start and say and are checke
   type("@Events @Demos List workshops");
   await vi.waitFor(() => expect(send().disabled).toBe(false));
   send().click();
-  await vi.waitFor(() => expect(requests).toEqual(["start"]));
-  expect(turns[0]).toMatchObject({ plugins: ["events"], selectedApps: ["events"] });
-  expect(JSON.parse(String(turns[0]?.collaborators))).toEqual([{ id: "demos", name: "Demos", instructions: expect.any(String) }]);
+  await vi.waitFor(() => expect(requests).toEqual(["threads-send"]));
+  expect(turns[0]).toMatchObject({ bot: "reader", owner: "did:zu:reader", text: "@Events @Demos List workshops" });
+  expect(turns[0]?.threadId).toBeUndefined();
   await vi.waitFor(() => expect(model.sources.state.getSnapshot().busy).toBe(false));
   const steer = (selectedApps: string[]) => model.commands.steer.run({ job: "chat", text: "Review the list", selectedApps });
   expect((await steer(["events"])).ok).toBe(true);
-  expect(turns[1]).toMatchObject({ selectedApps: ["events"], botGrants: { bot: "reader", plugins: ["events"] } });
+  expect(turns[1]).toMatchObject({ threadId: "chat", bot: "reader", owner: "did:zu:reader", text: "Review the list" });
   expect((await steer(["spaces"])).ok).toBe(false);
   expect((await steer(["events", "events"])).ok).toBe(false);
   expect((await model.commands.dispatch.run({ ask: "List", bot: "reader", selectedApps: ["vault"] })).ok).toBe(false);
   apps.splice(apps.indexOf("events"), 1);
   expect((await steer(["events"])).ok).toBe(false);
-  expect(requests).toEqual(["start", "say"]);
+  expect(requests).toEqual(["threads-send", "threads-send"]);
 });

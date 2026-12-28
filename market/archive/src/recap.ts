@@ -27,6 +27,8 @@ import {
   deliveryProgress,
   detectArticleLang,
   domainCalendarOf,
+  type EditionTarget,
+  editionProgress,
   eventCredits,
   eventHeldUnit,
   type FileMaterial,
@@ -39,6 +41,7 @@ import {
   isCitySelfCredit,
   isCreatorDid,
   isRecapBold,
+  isRecapReceipt,
   type Manuscript,
   type ManuscriptPara,
   Materials,
@@ -57,6 +60,7 @@ import {
   recapArticles,
   recapBlockId,
   recapBoldHtml,
+  recapDelivery,
   recapLinks,
   recapSource,
   recapSpeakerCredits,
@@ -65,6 +69,7 @@ import {
   s,
   translationLang,
   v02FromHeld,
+  validEditions,
   withInteraction,
 } from "@pol/app-kit";
 import { blobRef, utf8 } from "@pol/zu";
@@ -183,20 +188,27 @@ export const adoptArchiveDeliverableArgs = s.object({
   prefix: s.doc(s.text(80), "Deterministic target record key prefix"),
   recovering: s.optional(s.doc(s.boolean(), "Reconcile a previously interrupted write without issuing new records")),
   hasPrior: s.optional(s.doc(s.boolean(), "Reconcile against an existing legacy receipt")),
-  priorKeys: s.optional(s.doc(s.array(s.text(200), 40), "Expected target keys from an existing receipt")),
+  priorKeys: s.optional(s.doc(s.array(s.text(200), 80), "Expected target keys from an existing receipt")),
   deliverable: s.doc(archiveDeliverableSchema, "Approved assistant deliverable to publish to Archive"),
   slideFigures: s.optional(s.doc(s.array(slideFigureSchema, 80), "Rendered presentation slide figures")),
   agent: s.optional(s.doc(AgentList, "Drafting agent attribution records")),
 });
 
-export const adoptedArchiveDeliverable = s.object({
-  keys: s.array(s.text(200), 40),
+const adoptedKeys = {
+  keys: s.array(s.text(200), 80),
   standalone: s.boolean(),
-  delivery: s.optional(articleDelivery),
-  lang: s.optional(s.text(35)),
-  href: s.optional(s.text(512)),
+};
+const adoption = s.object({
+  ...adoptedKeys,
+  delivery: s.optional(recapDelivery),
   pending: s.optional(s.boolean()),
 });
+
+export const adoptedArchiveDeliverable = {
+  ...adoption,
+  is: (value: unknown): value is Infer<typeof adoption> =>
+    adoption.is(value) && (Object.keys(value).every((key) => Object.hasOwn(adoptedKeys, key)) || isRecapReceipt(value)),
+};
 
 export type AdoptArchiveDeliverableInput = Infer<typeof adoptArchiveDeliverableArgs>;
 export type AdoptArchiveDeliverableResult = Infer<typeof adoptedArchiveDeliverable>;
@@ -1000,6 +1012,101 @@ function paragraphsToBlocks(text: string): ArchivePostArticleBlock[] {
   return out;
 }
 
+function markdownToPostBlocks(
+  markdown: string,
+  blobs: readonly DeliverableBlobInput[],
+  usedCids: Set<string>,
+  isRecapBody: boolean,
+): ArchivePostArticleBlock[] {
+  const chunks: string[] = [];
+  let cur: string[] = [];
+  let inFence = false;
+  for (const line of markdown.split(/\r?\n/)) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      cur.push(line);
+      continue;
+    }
+    if (!inFence && line.trim() === "") {
+      if (cur.length > 0) {
+        chunks.push(cur.join("\n"));
+        cur = [];
+      }
+      continue;
+    }
+    cur.push(line);
+  }
+  if (cur.length > 0) chunks.push(cur.join("\n"));
+
+  const out: ArchivePostArticleBlock[] = [];
+  for (const rawChunk of chunks) {
+    const chunk = rawChunk.trim();
+    if (!chunk) continue;
+    if (/^(?:---|\*\*\*|___)\s*$/.test(chunk)) {
+      out.push({ kind: "divider" });
+      continue;
+    }
+    const h3 = /^###\s+(.+)$/.exec(chunk);
+    if (h3?.[1] && !chunk.includes("\n")) {
+      out.push({ kind: "heading", level: 3, text: h3[1].trim() });
+      continue;
+    }
+    const h2 = /^#{1,2}\s+(.+)$/.exec(chunk);
+    if (h2?.[1] && !chunk.includes("\n")) {
+      out.push({ kind: "heading", level: 2, text: h2[1].trim() });
+      continue;
+    }
+    const imgMatch = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)\s*$/.exec(chunk);
+    if (imgMatch) {
+      const cleanAlt = (imgMatch[1] ?? "").trim().slice(0, 1000);
+      const rawSrc = (imgMatch[2] ?? "").trim();
+      const explicitCaption = imgMatch[3]?.trim();
+      const cidMatch = /^(?:\/\.well-known\/rasl\/|cid:)([a-z0-9_-]+)$/i.exec(rawSrc);
+      const blob = findBlobRef(
+        cidMatch?.[1]
+          ? { cid: cidMatch[1], ...(cleanAlt ? { alt: cleanAlt } : {}) }
+          : { src: rawSrc, ...(cleanAlt ? { alt: cleanAlt } : {}) },
+        blobs,
+      );
+      if (blob) {
+        const slideMatch = /(?:^|\/)slide-0*(\d+)\.(?:png|jpe?g|webp)$/i.exec(blob.path);
+        const slide = slideMatch?.[1] ? Number(slideMatch[1]) : undefined;
+        const validSlide = slide && Number.isSafeInteger(slide) && slide > 0 ? slide : undefined;
+        const isRoomPhoto = isRecapBody && !validSlide;
+        const caption = isRoomPhoto ? undefined : explicitCaption || (!isRecapBody ? cleanAlt || blob.alt : undefined);
+        usedCids.add(blob.cid);
+        out.push({
+          kind: "image",
+          ...(validSlide ? { slide: validSlide } : {}),
+          ...(caption ? { caption } : {}),
+          blob: cleanAlt ? { ...blob, alt: cleanAlt } : blob,
+        });
+      }
+      continue;
+    }
+    if (chunk.split("\n").every((l) => /^\s*>\s?/.test(l))) {
+      const quoteLines = chunk
+        .split("\n")
+        .map((l) => l.replace(/^\s*>\s?/, "").trim())
+        .filter(Boolean);
+      let cite: string | undefined;
+      const lastLine = quoteLines[quoteLines.length - 1] ?? "";
+      const citeMatch = /^(?:—|--|-)\s+(.+)$/.exec(lastLine);
+      if (citeMatch?.[1] && quoteLines.length > 1) {
+        cite = citeMatch[1].trim();
+        quoteLines.pop();
+      }
+      const quoteText = quoteLines.join("\n").trim();
+      if (quoteText) {
+        out.push({ kind: "quote", text: quoteText, ...(cite ? { cite } : {}) });
+      }
+      continue;
+    }
+    out.push({ kind: "paragraph", text: chunk });
+  }
+  return out;
+}
+
 function previewPostArticleForArchive(d: ArchiveDeliverableInput) {
   if (d.kind !== "post_article") return undefined;
   const parsed = parseBodyJson(d.body);
@@ -1077,6 +1184,8 @@ function previewPostArticleForArchive(d: ArchiveDeliverableInput) {
         });
       }
     }
+  } else if (typeof parsed?.markdown === "string" && parsed.markdown.trim()) {
+    blocks.push(...markdownToPostBlocks(parsed.markdown, blobs, usedCids, isRecapBody));
   } else if (typeof parsed?.html === "string" && parsed.html.trim()) {
     const plain = htmlToPlainText(parsed.html);
     if (plain) blocks.push({ kind: "paragraph", text: plain });
@@ -1086,7 +1195,7 @@ function previewPostArticleForArchive(d: ArchiveDeliverableInput) {
     blocks.push(...paragraphsToBlocks(d.body));
   }
 
-  if (!Array.isArray(parsed?.blocks)) {
+  if (!Array.isArray(parsed?.blocks) && typeof parsed?.markdown !== "string") {
     for (const blob of blobs) {
       if (!usedCids.has(blob.cid) && blob.mime.startsWith("image/")) {
         blocks.push({
@@ -1166,6 +1275,7 @@ function isSlideImageMime(mime: string): boolean {
 
 interface StandalonePostArticleSpec {
   readonly workKind: "recap" | "article";
+  readonly work?: string;
   readonly eventRef?: string;
   readonly speakers?: readonly string[];
   readonly recapSource?: RecapSource;
@@ -1180,6 +1290,7 @@ interface StandalonePostArticleSpec {
     readonly mime: string;
     readonly size: number;
     readonly caption: string;
+    readonly slide?: number;
   }[];
   readonly sections: readonly {
     readonly title: string;
@@ -1196,6 +1307,100 @@ interface StandalonePostArticleSpec {
   }[];
 }
 
+interface StandalonePostArticleBundle {
+  readonly workKind: "recap" | "article";
+  readonly work?: string;
+  readonly isMultiEdition: boolean;
+  readonly editions: readonly StandalonePostArticleSpec[];
+}
+
+interface SharedPostImage {
+  readonly sharedIndex: number;
+  readonly cid: string;
+  readonly mime: string;
+  readonly size: number;
+  readonly caption: string;
+  readonly slide?: number;
+}
+
+function sanitizeWorkSlug(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw
+    .trim()
+    .replace(/^work:/i, "")
+    .toLowerCase();
+  const slug = trimmed
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[^a-z0-9]+/, "")
+    .replace(/[-_]+$/, "");
+  if (slug.length < 2) return undefined;
+  return slug.slice(0, 80);
+}
+
+function resolveStandaloneWorkId(
+  rawWork: string | undefined,
+  workKind: "recap" | "article",
+  prefix: string,
+): { readonly workId: string; readonly hasExplicitWork: boolean } {
+  const kindPrefix = workKind === "recap" ? "recap-" : "article-";
+  const fallback = `${kindPrefix}${prefix.slice(6)}`;
+  const slug = sanitizeWorkSlug(rawWork);
+  if (!slug) return { workId: fallback, hasExplicitWork: false };
+  const withPrefix = slug.startsWith(kindPrefix) && slug.length > kindPrefix.length ? slug : `${kindPrefix}${slug}`;
+  const trimmed = withPrefix.slice(0, 80).replace(/[-_]+$/, "");
+  if (!/^[a-z0-9][a-z0-9_-]{1,79}$/.test(trimmed) || trimmed === workKind) {
+    return { workId: fallback, hasExplicitWork: false };
+  }
+  return { workId: trimmed, hasExplicitWork: true };
+}
+
+function collectSharedPostImages(editions: readonly StandalonePostArticleSpec[]): SharedPostImage[] {
+  const shared: SharedPostImage[] = [];
+  const indexByCid = new Map<string, number>();
+  for (const ed of editions) {
+    for (const img of ed.images) {
+      const existingIdx = indexByCid.get(img.cid);
+      if (existingIdx !== undefined) {
+        const existing = shared[existingIdx];
+        if (existing && existing.slide === undefined && img.slide !== undefined) {
+          shared[existingIdx] = { ...existing, slide: img.slide };
+        }
+        continue;
+      }
+      const nextIdx = shared.length;
+      indexByCid.set(img.cid, nextIdx);
+      shared.push({
+        sharedIndex: nextIdx,
+        cid: img.cid,
+        mime: img.mime,
+        size: img.size,
+        caption: img.caption,
+        ...(img.slide !== undefined ? { slide: img.slide } : {}),
+      });
+    }
+  }
+  return shared;
+}
+
+function assignFigureNumbers(images: readonly SharedPostImage[]): Map<string, number> {
+  const numByCid = new Map<string, number>();
+  const used = new Set<number>();
+  for (const img of images) {
+    if (img.slide !== undefined && Number.isSafeInteger(img.slide) && img.slide >= 1 && !used.has(img.slide)) {
+      numByCid.set(img.cid, img.slide);
+      used.add(img.slide);
+    }
+  }
+  for (const img of images) {
+    if (numByCid.has(img.cid)) continue;
+    let candidate = img.slide !== undefined && Number.isSafeInteger(img.slide) && img.slide >= 1 ? img.slide : img.sharedIndex + 1;
+    while (used.has(candidate)) candidate++;
+    numByCid.set(img.cid, candidate);
+    used.add(candidate);
+  }
+  return numByCid;
+}
+
 function standalonePostArticleOf(deliverable: ArchiveDeliverableInput): StandalonePostArticleSpec | undefined {
   if (deliverable.kind !== "post_article") return undefined;
   const original = parseBodyJson(deliverable.body);
@@ -1205,6 +1410,7 @@ function standalonePostArticleOf(deliverable: ArchiveDeliverableInput): Standalo
   const embeddedRecap = recapSource(deliverable.body);
   const explicitWorkKind = original.workKind === "recap" || original.workKind === "article" ? original.workKind : undefined;
   const workKind: "recap" | "article" = (explicitWorkKind ?? (embeddedRecap ? "recap" : undefined)) === "recap" ? "recap" : "article";
+  const work = sanitizeWorkSlug(original.work);
   const rawEventRef =
     typeof original.eventRef === "string" && original.eventRef.trim()
       ? original.eventRef.trim()
@@ -1217,14 +1423,19 @@ function standalonePostArticleOf(deliverable: ArchiveDeliverableInput): Standalo
   if (!title) return undefined;
   let lead = preview.lead.trim().replace(/\s+/gu, " ").slice(0, 4000);
   const explicitLang = typeof original.lang === "string" && original.lang.trim() ? original.lang.trim() : undefined;
-  const lang = detectArticleLang(preview.blocks, lead, explicitLang);
-  const images: { index: number; cid: string; mime: string; size: number; caption: string }[] = [];
+  const lang = translationLang(detectArticleLang(preview.blocks, lead, explicitLang));
+  const images: { index: number; cid: string; mime: string; size: number; caption: string; slide?: number }[] = [];
   const imageByCid = new Map<string, number>();
   let coverIndex: number | undefined;
-  const ensureImage = (blob: DeliverableBlobInput, caption: string): number | undefined => {
+  const ensureImage = (blob: DeliverableBlobInput, caption: string, slide?: number): number | undefined => {
     if (!blob.cid || blob.size <= 0) return undefined;
+    const validSlide = slide !== undefined && Number.isSafeInteger(slide) && slide >= 1 ? slide : undefined;
     const existing = imageByCid.get(blob.cid);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined) {
+      const entry = images[existing];
+      if (entry && entry.slide === undefined && validSlide !== undefined) entry.slide = validSlide;
+      return existing;
+    }
     const mime = (isSlideImageMime(blob.mime) ? blob.mime : "image/png").slice(0, 80);
     const idx = images.length;
     images.push({
@@ -1233,6 +1444,7 @@ function standalonePostArticleOf(deliverable: ArchiveDeliverableInput): Standalo
       mime,
       size: Math.max(1, Math.round(blob.size)),
       caption: (caption || blob.alt || title).slice(0, 120),
+      ...(validSlide !== undefined ? { slide: validSlide } : {}),
     });
     imageByCid.set(blob.cid, idx);
     return idx;
@@ -1251,7 +1463,7 @@ function standalonePostArticleOf(deliverable: ArchiveDeliverableInput): Standalo
       if (!block.blob) return undefined;
       const isRoomPhoto = workKind === "recap" && !block.slide;
       const caption = isRoomPhoto ? "" : (block.caption?.trim().replace(/\s+/gu, " ") ?? "");
-      const imgIdx = ensureImage(block.blob, caption);
+      const imgIdx = ensureImage(block.blob, caption, block.slide);
       if (imgIdx === undefined) return undefined;
       if (block.cover && coverIndex === undefined) {
         coverIndex = imgIdx;
@@ -1315,6 +1527,7 @@ function standalonePostArticleOf(deliverable: ArchiveDeliverableInput): Standalo
   void manuscriptInlineMarkdown;
   return {
     workKind,
+    ...(work ? { work } : {}),
     ...(eventRef ? { eventRef } : {}),
     ...(speakers?.length ? { speakers } : {}),
     ...(embeddedRecap && workKind !== "article" ? { recapSource: embeddedRecap } : {}),
@@ -1328,9 +1541,115 @@ function standalonePostArticleOf(deliverable: ArchiveDeliverableInput): Standalo
   };
 }
 
-function prepareTarget<T>(destination: RecordType<T>, body: T, key?: string) {
+function mergeEditionBlobs(topBlobs: readonly DeliverableBlobInput[], rawEditionBlobs: unknown): readonly DeliverableBlobInput[] {
+  if (!Array.isArray(rawEditionBlobs) || rawEditionBlobs.length === 0) return topBlobs;
+  const merged: DeliverableBlobInput[] = [...topBlobs];
+  const seen = new Set(topBlobs.map((b) => `${b.cid}\0${b.path}`));
+  for (const item of rawEditionBlobs) {
+    if (!deliverableBlobSchema.is(item)) continue;
+    const key = `${item.cid}\0${item.path}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+  }
+  return merged;
+}
+
+function standalonePostArticleBundleOf(deliverable: ArchiveDeliverableInput): StandalonePostArticleBundle | undefined {
+  if (deliverable.kind !== "post_article") return undefined;
+  const original = parseBodyJson(deliverable.body);
+  if (!original || original.edition === "manuscript" || original.verbatim === true) return undefined;
+  if (!Array.isArray(original.editions)) {
+    const single = standalonePostArticleOf(deliverable);
+    if (!single || (single.workKind === "recap" && original.editions !== undefined)) return undefined;
+    return {
+      workKind: single.workKind,
+      ...(single.work ? { work: single.work } : {}),
+      isMultiEdition: false,
+      editions: [single],
+    };
+  }
+  if (original.editions.length === 0 || original.editions.length > 20) return undefined;
+  const topWork = sanitizeWorkSlug(original.work);
+  const topWorkKind = original.workKind === "recap" || original.workKind === "article" ? original.workKind : undefined;
+  const topEventRef =
+    typeof original.eventRef === "string" && original.eventRef.trim()
+      ? original.eventRef.trim()
+      : typeof original.event === "string" && original.event.trim()
+        ? original.event.trim()
+        : undefined;
+  const topSpeakers = extractDeliverableSpeakers(original);
+  const topBlobs = deliverable.blobs ?? [];
+
+  const editions: StandalonePostArticleSpec[] = [];
+  const seenLangs = new Set<string>();
+  let sharedWork = topWork;
+  let sharedWorkKind: "recap" | "article" | undefined = topWorkKind;
+
+  for (const [idx, rawEd] of original.editions.entries()) {
+    if (!isPlainRecord(rawEd)) return undefined;
+    const unwrapped =
+      typeof rawEd.body === "string" &&
+      !Array.isArray(rawEd.blocks) &&
+      typeof rawEd.markdown !== "string" &&
+      typeof rawEd.text !== "string" &&
+      typeof rawEd.html !== "string"
+        ? parseBodyJson(rawEd.body)
+        : undefined;
+    const edObj: Record<string, unknown> = unwrapped ? { ...rawEd, ...unwrapped } : rawEd;
+    const edWork = sanitizeWorkSlug(edObj.work);
+    if (edWork) {
+      if (sharedWork && sharedWork !== edWork) return undefined;
+      sharedWork = edWork;
+    }
+    const edWorkKind = edObj.workKind === "recap" || edObj.workKind === "article" ? edObj.workKind : undefined;
+    if (edWorkKind) {
+      if (sharedWorkKind && sharedWorkKind !== edWorkKind) return undefined;
+      sharedWorkKind = edWorkKind;
+    }
+    const edBody: Record<string, unknown> = {
+      ...(sharedWorkKind ? { workKind: sharedWorkKind } : {}),
+      ...(sharedWork ? { work: sharedWork } : {}),
+      ...(topEventRef && edObj.eventRef === undefined && edObj.event === undefined ? { eventRef: topEventRef } : {}),
+      ...(topSpeakers && edObj.speakers === undefined && edObj.speaker === undefined ? { speakers: topSpeakers } : {}),
+      ...edObj,
+    };
+    delete edBody.editions;
+    delete edBody.body;
+    delete edBody.blobs;
+
+    const edTitle = typeof edBody.title === "string" && edBody.title.trim() ? edBody.title.trim() : deliverable.title;
+    const edSummary = typeof edBody.summary === "string" ? edBody.summary : "";
+    const edBlobs = mergeEditionBlobs(topBlobs, rawEd.blobs ?? unwrapped?.blobs);
+    const spec = standalonePostArticleOf({
+      id: `${deliverable.id}:${typeof edBody.lang === "string" && edBody.lang.trim() ? edBody.lang.trim() : idx}`,
+      kind: "post_article",
+      title: edTitle,
+      summary: edSummary,
+      body: JSON.stringify(edBody),
+      ...(deliverable.createdAt !== undefined ? { createdAt: deliverable.createdAt } : {}),
+      ...(edBlobs.length > 0 ? { blobs: [...edBlobs] } : {}),
+    });
+    if (!spec || seenLangs.has(spec.lang)) return undefined;
+    seenLangs.add(spec.lang);
+    editions.push(spec);
+  }
+
+  const workKind: "recap" | "article" = sharedWorkKind ?? editions[0]?.workKind ?? "article";
+  const sharedImageCount = collectSharedPostImages(editions).length;
+  if (editions.length + sharedImageCount > 80) return undefined;
+  return {
+    workKind,
+    ...(sharedWork ? { work: sharedWork } : {}),
+    isMultiEdition: true,
+    editions,
+  };
+}
+
+function prepareTarget<T>(destination: RecordType<T>, body: T, key?: string, extra?: { readonly reusableFileCid?: string | undefined }) {
   return {
     ...(key !== undefined ? { key } : {}),
+    ...(extra?.reusableFileCid !== undefined ? { reusableFileCid: extra.reusableFileCid } : {}),
     type: destination.type,
     valid: destination.fits(body),
     digest: hashCommandInput({ body }),
@@ -1341,6 +1660,7 @@ function prepareTarget<T>(destination: RecordType<T>, body: T, key?: string) {
 type PreparedTarget = {
   readonly key?: string;
   readonly recap?: { readonly body: DeckArticle; readonly manuscript: Manuscript };
+  readonly reusableFileCid?: string;
   readonly type: string;
   readonly valid: boolean;
   readonly digest: string;
@@ -1474,7 +1794,7 @@ async function buildPublicationArticleTargets(opts: {
 }
 
 async function buildStandalonePostArticleTargets(opts: {
-  readonly spec: StandalonePostArticleSpec;
+  readonly bundle: StandalonePostArticleBundle;
   readonly contribution: AgentContribution;
   readonly deliverable: ArchiveDeliverableInput;
   readonly store: AppServices["store"];
@@ -1483,10 +1803,13 @@ async function buildStandalonePostArticleTargets(opts: {
   readonly sharedEvents?: Source<unknown> | Readonly<Record<string, Source<unknown>>> | undefined;
   readonly me: string;
   readonly prefix: string;
-}): Promise<PreparedTarget[] | undefined> {
-  const { spec, deliverable, store, city, files, sharedEvents, me, prefix } = opts;
-  if (spec.workKind === "recap" && spec.recapSource) {
-    const source = spec.recapSource;
+}): Promise<{ workId: string; targets: PreparedTarget[] } | undefined> {
+  const { bundle, deliverable, store, city, files, sharedEvents, me, prefix } = opts;
+  const firstSpec = bundle.editions[0];
+  if (!firstSpec) return undefined;
+  if (!bundle.isMultiEdition && firstSpec.workKind === "recap" && firstSpec.recapSource) {
+    const spec = firstSpec;
+    const source = firstSpec.recapSource;
     const articles = recapArticles([deliverable], source);
     const matched = articles?.[0];
     const compiled = matched ? compileRecapArticle(source, { ...matched, title: spec.title, lead: spec.lead }, spec.lang) : undefined;
@@ -1533,119 +1856,200 @@ async function buildStandalonePostArticleTargets(opts: {
         size: stored.size,
         blob: stored.blob,
       };
-      return [{ ...prepareTarget(DeckArticles, body, articleKey), recap: { body, manuscript } }, ...figureTargets];
+      return {
+        workId: work,
+        targets: [{ ...prepareTarget(DeckArticles, body, articleKey), recap: { body, manuscript } }, ...figureTargets],
+      };
     }
   }
+
+  const isRecap = bundle.workKind === "recap";
+  const { workId, hasExplicitWork } = resolveStandaloneWorkId(bundle.work, bundle.workKind, prefix);
+  const useLangKey = hasExplicitWork || bundle.isMultiEdition;
+
+  const sharedImages = collectSharedPostImages(bundle.editions);
+  const figNumByCid = assignFigureNumbers(sharedImages);
   const imageTargets: PreparedTarget[] = [];
-  const images = new Map<number, NonNullable<DeckArticle["cover"]>>();
-  const fromRefs: string[] = [];
-  let resolvedCover: DeckArticle["cover"];
-  const chosenCoverIdx = spec.coverIndex ?? spec.images[0]?.index;
-  for (const img of spec.images) {
-    const imgKey = `${prefix}-img-${img.index}`;
-    fromRefs.push(`${me}~${imgKey}`);
-    if (spec.workKind === "recap") {
+  const preparedImagesByCid = new Map<
+    string,
+    {
+      readonly figKey: string;
+      readonly cid: string;
+      readonly mime: string;
+      readonly dims?: { readonly w: number; readonly h: number };
+      readonly cover?: DeckArticle["cover"];
+    }
+  >();
+
+  for (const img of sharedImages) {
+    const figNum = figNumByCid.get(img.cid) ?? img.sharedIndex + 1;
+    const figKey = `${workId}-fig-${figNum}`;
+    if (isRecap) {
       const image = await keepRecapImage(files, img.cid, img.size);
       if (!image) return;
-      images.set(img.index, image);
-      if (img.index === chosenCoverIdx) resolvedCover = image;
       const { w, h, ...file } = image;
+      preparedImagesByCid.set(img.cid, { figKey, cid: img.cid, mime: image.type, dims: { w, h }, cover: image });
       imageTargets.push(
-        prepareTarget(FileMaterials, { kind: "image", title: img.caption || spec.title.slice(0, 120), w, h, file }, imgKey),
+        prepareTarget(FileMaterials, { kind: "image", title: img.caption || firstSpec.title.slice(0, 120), w, h, file }, figKey, {
+          reusableFileCid: hasExplicitWork ? img.cid : undefined,
+        }),
       );
       continue;
     }
     const bytes = files ? await files.read(img.cid).catch(() => undefined) : undefined;
     const dims = bytes ? probeImageMeta(bytes) : undefined;
     const ref = bytes ? blobRef(bytes, img.mime) : undefined;
-    if (img.index === chosenCoverIdx && dims && ref) {
-      resolvedCover = {
-        cid: img.cid,
-        type: img.mime,
-        size: img.size,
-        w: dims.w,
-        h: dims.h,
-        blob: ref,
-      };
-    }
+    const size = bytes && bytes.byteLength > 0 ? bytes.byteLength : img.size;
+    const cover: DeckArticle["cover"] | undefined =
+      dims && ref
+        ? {
+            cid: img.cid,
+            type: img.mime,
+            size,
+            w: dims.w,
+            h: dims.h,
+            blob: ref,
+          }
+        : undefined;
+    preparedImagesByCid.set(img.cid, { figKey, cid: img.cid, mime: img.mime, ...(dims ? { dims } : {}), ...(cover ? { cover } : {}) });
     imageTargets.push(
       prepareTarget(
         FileMaterials,
         {
           kind: "image",
-          title: img.caption || spec.title.slice(0, 120),
+          title: img.caption || firstSpec.title.slice(0, 120),
           ...(dims ? { w: dims.w, h: dims.h } : {}),
           file: {
             cid: img.cid,
             type: img.mime,
-            size: img.size,
+            size,
             ...(ref ? { blob: ref } : {}),
           },
         },
-        imgKey,
+        figKey,
+        { reusableFileCid: hasExplicitWork ? img.cid : undefined },
       ),
     );
   }
-  const sections = spec.sections.map((sec) => ({
-    slide: 0,
-    t: 0,
-    title: sec.title,
-    paragraphs: sec.paragraphs.map((p): ManuscriptPara => {
-      if (p.kind === "figure") {
-        const image = images.get(p.imageIndex);
+
+  const happeningCache = new Map<string, Happening | undefined>();
+  const articleTargets: PreparedTarget[] = [];
+  const defaultCoverCid =
+    (firstSpec.coverIndex !== undefined ? firstSpec.images[firstSpec.coverIndex]?.cid : undefined) ?? sharedImages[0]?.cid;
+
+  for (const spec of bundle.editions) {
+    const sections = spec.sections.map((sec) => ({
+      slide: 0,
+      t: 0,
+      title: sec.title,
+      paragraphs: sec.paragraphs.map((p): ManuscriptPara => {
+        if (p.kind === "figure") {
+          const img = spec.images[p.imageIndex];
+          const meta = img ? preparedImagesByCid.get(img.cid) : undefined;
+          return {
+            t: 0,
+            kind: "figure",
+            text: p.text,
+            ...(p.alt ? { alt: p.alt } : {}),
+            ...(meta
+              ? {
+                  photo: recapBlockId(`${me}~${meta.figKey}`),
+                  cid: meta.cid,
+                  mime: meta.mime,
+                  ...(meta.dims ? { w: meta.dims.w, h: meta.dims.h } : {}),
+                }
+              : {}),
+          };
+        }
         return {
           t: 0,
-          ...(image ? { cid: image.cid, mime: image.type, w: image.w, h: image.h } : {}),
-          kind: "figure",
           text: p.text,
-          ...(p.alt ? { alt: p.alt } : {}),
-          photo: recapBlockId(`${me}~${prefix}-img-${p.imageIndex}`),
+          ...(p.kind ? { kind: p.kind } : {}),
+          ...(p.marks ? { marks: p.marks } : {}),
+          ...(p.links ? { links: p.links } : {}),
+          ...(p.cite ? { cite: p.cite } : {}),
         };
+      }),
+    }));
+    const cleaned = cleanManuscript({
+      title: spec.title.slice(0, 200),
+      ...(spec.subtitle ? { subtitle: spec.subtitle } : {}),
+      ...(spec.lead ? { lead: spec.lead } : {}),
+      sections,
+    });
+    if (!cleaned) return undefined;
+    const stored = await storeArticleJson(files, spec.lang, cleaned);
+    if (!stored) return undefined;
+
+    let happening: Happening | undefined;
+    if (isRecap && spec.eventRef) {
+      if (happeningCache.has(spec.eventRef)) {
+        happening = happeningCache.get(spec.eventRef);
+      } else {
+        happening = await resolveEventHappeningFromStore(store, city, city.did, spec.eventRef, sharedEvents);
+        happeningCache.set(spec.eventRef, happening);
       }
-      return {
-        t: 0,
-        text: p.text,
-        ...(p.kind ? { kind: p.kind } : {}),
-        ...(p.marks ? { marks: p.marks } : {}),
-        ...(p.links ? { links: p.links } : {}),
-        ...(p.cite ? { cite: p.cite } : {}),
-      };
-    }),
-  }));
-  const cleaned = cleanManuscript({
-    title: spec.title.slice(0, 200),
-    ...(spec.subtitle ? { subtitle: spec.subtitle } : {}),
-    ...(spec.lead ? { lead: spec.lead } : {}),
-    sections,
-  });
-  if (!cleaned) return undefined;
-  const stored = await storeArticleJson(files, spec.lang, cleaned);
-  if (!stored) return undefined;
-  const isRecap = spec.workKind === "recap";
-  const happening =
-    isRecap && spec.eventRef ? await resolveEventHappeningFromStore(store, city, city.did, spec.eventRef, sharedEvents) : undefined;
-  const creators: readonly Creator[] = isRecap
-    ? buildRecapCreators({ view: city, event: happening, explicitSpeakers: spec.speakers })
-    : isCreatorDid(me) && !isCitySelfCredit({ did: me }, city)
-      ? [{ did: me, roleName: CREATOR_ROLE_LABELS.author }]
-      : [];
-  const body: DeckArticle = {
-    kind: isRecap ? "recap" : "article",
-    work: `${isRecap ? "recap" : "article"}-${prefix.slice(6)}`,
-    title: spec.title,
-    ...(spec.lead ? { about: spec.lead.slice(0, 1000) } : {}),
-    ...(isRecap && spec.eventRef ? { event: spec.eventRef } : {}),
-    ...(fromRefs.length > 0 ? { from: fromRefs } : {}),
-    ...(resolvedCover ? { cover: resolvedCover } : {}),
-    ...(creators.length > 0 ? { creator: [...creators] } : {}),
-    agent: [opts.contribution],
-    lang: spec.lang,
-    file: stored.cid,
-    size: stored.size,
-    blob: stored.blob,
-  };
-  const article = prepareTarget(DeckArticles, body, prefix);
-  return [isRecap ? { ...article, recap: { body, manuscript: cleaned } } : article, ...imageTargets];
+    }
+    const creators: readonly Creator[] = isRecap
+      ? buildRecapCreators({ view: city, event: happening, explicitSpeakers: spec.speakers })
+      : isCreatorDid(me) && !isCitySelfCredit({ did: me }, city)
+        ? [{ did: me, roleName: CREATOR_ROLE_LABELS.author }]
+        : [];
+    const editionFromRefs = [
+      ...new Set(
+        spec.images
+          .map((img) => preparedImagesByCid.get(img.cid)?.figKey)
+          .filter((figKey): figKey is string => figKey !== undefined)
+          .map((figKey) => `${me}~${figKey}`),
+      ),
+    ].slice(0, 60);
+    const chosenCoverCid =
+      (spec.coverIndex !== undefined ? spec.images[spec.coverIndex]?.cid : undefined) ?? spec.images[0]?.cid ?? defaultCoverCid;
+    const resolvedCover = chosenCoverCid ? preparedImagesByCid.get(chosenCoverCid)?.cover : undefined;
+    const body: DeckArticle = {
+      kind: isRecap ? "recap" : "article",
+      work: workId,
+      title: spec.title,
+      ...(spec.lead ? { about: spec.lead.slice(0, 1000) } : {}),
+      ...(isRecap && spec.eventRef ? { event: spec.eventRef } : {}),
+      ...(editionFromRefs.length > 0 ? { from: editionFromRefs } : {}),
+      ...(resolvedCover ? { cover: resolvedCover } : {}),
+      ...(creators.length > 0 ? { creator: [...creators] } : {}),
+      agent: [opts.contribution],
+      lang: spec.lang,
+      file: stored.cid,
+      size: stored.size,
+      blob: stored.blob,
+    };
+    const articleKey = useLangKey ? `${workId}:${spec.lang}` : prefix;
+    const article = prepareTarget(DeckArticles, body, articleKey);
+    articleTargets.push(isRecap ? { ...article, recap: { body, manuscript: cleaned } } : article);
+  }
+
+  return { workId, targets: [...articleTargets, ...imageTargets] };
+}
+
+function recapEditionTargets(
+  bundle: StandalonePostArticleBundle,
+  workId: string,
+  targets: readonly PreparedTarget[],
+): EditionTarget[] | undefined {
+  const articles = targets.filter((target) => target.type === DeckArticles.type);
+  if (articles.length !== bundle.editions.length) return;
+  const code = recapBlockId(`work:${workId}`).slice(0, 10);
+  const editions: EditionTarget[] = [];
+  for (const [index, target] of articles.entries()) {
+    if (!target.recap) return;
+    const { body, manuscript } = target.recap;
+    if (body.kind !== "recap" || body.work !== workId || body.lang !== bundle.editions[index]?.lang) return;
+    editions.push({
+      lang: body.lang,
+      href: `/archive/b/${code}?article=${body.lang}`,
+      body: body.file,
+      images: articleImages(manuscript, body.cover?.cid),
+    });
+  }
+  return validEditions(editions) ? editions : undefined;
 }
 
 function parsePluginActionsText(deliverable: ArchiveDeliverableInput, parsed: Record<string, unknown>): string {
@@ -1774,11 +2178,15 @@ function buildArchiveMaterialTargets(deliverable: ArchiveDeliverableInput): Prep
 
 export function inspectArchiveDeliverable(deliverable: ArchiveDeliverableInput): ActionOutcome<InspectArchiveDeliverableResult> {
   if (deliverable.kind === "post_article") {
-    const spec = standalonePostArticleOf(deliverable);
-    if (!spec) {
+    const bundle = standalonePostArticleBundleOf(deliverable);
+    if (!bundle) {
       return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
     }
-    return { ok: true, data: { inspection: { standalone: true, targetCount: 1 + spec.images.length, slidePages: [] } } };
+    const sharedImageCount = collectSharedPostImages(bundle.editions).length;
+    return {
+      ok: true,
+      data: { inspection: { standalone: true, targetCount: bundle.editions.length + sharedImageCount, slidePages: [] } },
+    };
   }
   const originalTargets = buildArchiveMaterialTargets(deliverable);
   if (!originalTargets.length || originalTargets.length > 40 || originalTargets.some((r) => !r.valid)) {
@@ -1820,12 +2228,12 @@ export async function adoptArchiveDeliverable(
   }
 
   const { deliverable, prefix } = args;
-  const standaloneSpec = deliverable.kind === "post_article" ? standalonePostArticleOf(deliverable) : undefined;
-  if (deliverable.kind === "post_article" && !standaloneSpec) {
+  const standaloneBundle = deliverable.kind === "post_article" ? standalonePostArticleBundleOf(deliverable) : undefined;
+  if (deliverable.kind === "post_article" && !standaloneBundle) {
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
   }
-  const originalTargets = standaloneSpec ? [] : buildArchiveMaterialTargets(deliverable);
-  if (!standaloneSpec && (!originalTargets.length || originalTargets.length > 40 || originalTargets.some((r) => !r.valid))) {
+  const originalTargets = standaloneBundle ? [] : buildArchiveMaterialTargets(deliverable);
+  if (!standaloneBundle && (!originalTargets.length || originalTargets.length > 40 || originalTargets.some((r) => !r.valid))) {
     return { ok: false, error: { code: "invalid", retryable: false, messageKey: "Review the complete draft before publishing." } };
   }
   const publication = publicationFor(deliverable);
@@ -1877,28 +2285,36 @@ export async function adoptArchiveDeliverable(
   }
 
   const contribution: AgentContribution = args.agent?.[0] ?? { name: "Demos", roleName: "Drafting" };
-  const targets: PreparedTarget[] | undefined = publication
-    ? await buildPublicationArticleTargets({
-        publication,
-        figures,
-        city: cityView,
-        files: ctx.files,
-        me,
-        prefix,
-      })
-    : standaloneSpec
-      ? await buildStandalonePostArticleTargets({
-          spec: standaloneSpec,
-          contribution,
-          deliverable,
-          store: ctx.store,
-          city: cityView,
-          files: ctx.files,
-          sharedEvents: ctx["domain.events"],
-          me,
-          prefix,
-        })
-      : originalTargets;
+  let targets: PreparedTarget[] | undefined = originalTargets;
+  let editions: EditionTarget[] | undefined;
+  if (publication) {
+    targets = await buildPublicationArticleTargets({
+      publication,
+      figures,
+      city: cityView,
+      files: ctx.files,
+      me,
+      prefix,
+    });
+  } else if (standaloneBundle) {
+    const prepared = await buildStandalonePostArticleTargets({
+      bundle: standaloneBundle,
+      contribution,
+      deliverable,
+      store: ctx.store,
+      city: cityView,
+      files: ctx.files,
+      sharedEvents: ctx["domain.events"],
+      me,
+      prefix,
+    });
+    if (!prepared) return invalidPublicationOutcome();
+    targets = prepared.targets;
+    if (standaloneBundle.workKind === "recap") {
+      editions = recapEditionTargets(standaloneBundle, prepared.workId, targets);
+      if (!editions) return invalidPublicationOutcome();
+    }
+  }
 
   if (!targets || !targets.length || targets.some((r) => !r.valid)) return invalidPublicationOutcome();
   if (args.priorKeys && args.priorKeys.length !== targets.length) return writeConflictOutcome();
@@ -1908,7 +2324,17 @@ export async function adoptArchiveDeliverable(
     const recordKey = args.priorKeys?.[index] ?? record.key ?? (targets.length > 1 ? `${prefix}-${index}` : prefix);
     const held = await ctx.store.query({ type: record.type, by: me, key: recordKey, to: cityDid, limit: 2 });
     if (held.length) {
-      if (held.length !== 1 || hashCommandInput({ body: held[0]?.body }) !== record.digest) return reviewWriteOutcome();
+      const heldBody = held[0]?.body;
+      const sameDigest = held.length === 1 && hashCommandInput({ body: heldBody }) === record.digest;
+      const sameReusableFile =
+        !args.recovering &&
+        !args.hasPrior &&
+        held.length === 1 &&
+        record.reusableFileCid !== undefined &&
+        record.type === FileMaterials.type &&
+        FileMaterials.fits(heldBody) &&
+        heldBody.file.cid === record.reusableFileCid;
+      if (!sameDigest && !sameReusableFile) return reviewWriteOutcome();
     } else {
       if (args.recovering || args.hasPrior) return reviewWriteOutcome();
       try {
@@ -1920,13 +2346,9 @@ export async function adoptArchiveDeliverable(
     keys.push(recordKey);
   }
 
-  const recap = targets[0]?.recap;
-  if (recap) {
-    const { body, manuscript } = recap;
-    const { lang } = body;
-    const code = recapBlockId(`work:${body.work}`).slice(0, 10);
-    const delivery = await deliveryProgress(ctx.files, body.file, articleImages(manuscript, body.cover?.cid), true);
-    return { ok: true, data: { keys, standalone: true, href: `/archive/b/${code}?article=${lang}`, lang, pending: true, delivery } };
+  if (editions) {
+    const { progress } = await editionProgress(ctx.files, editions, true);
+    return { ok: true, data: { keys, standalone: true, pending: true, delivery: { ...progress, editions } } };
   }
-  return { ok: true, data: { keys, standalone: Boolean(publication || standaloneSpec) } };
+  return { ok: true, data: { keys, standalone: Boolean(publication || standaloneBundle) } };
 }

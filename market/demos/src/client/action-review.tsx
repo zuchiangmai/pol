@@ -76,6 +76,7 @@ export function ActionCard({
   title,
   badge,
   tone,
+  status,
   city,
   cityName,
   t,
@@ -85,12 +86,13 @@ export function ActionCard({
   readonly title?: string | undefined;
   readonly badge: string;
   readonly tone?: "ok" | "warn";
+  readonly status?: string | undefined;
   readonly children: ReactNode;
 }): ReactNode {
   const heading = title ?? actionName(tool, t);
   const publishes = tool === "publish_city_notice" || tool === "publish_city_archive";
   return (
-    <section className="dm-action-box" data-control="permission" data-committed={!!tone} aria-label={heading}>
+    <section className="dm-action-box" data-control="permission" data-committed={!!tone} data-status={status} aria-label={heading}>
       <div className="dm-action-head">
         <h3 className="dm-action-title">{heading}</h3>
         <span className="dm-badge" data-tone={tone} role={tone ? "status" : undefined}>
@@ -126,6 +128,10 @@ function actionStatus(status: Permission["status"], t: DemosTranslator): { badge
       return { badge: t("Removed"), tone: "ok" };
     case "denied":
       return { badge: t("Denied"), tone: "warn" };
+    case "sign_failed":
+      return { badge: t("Failed"), tone: "warn" };
+    case "expired":
+      return { badge: t("Not Confirmed"), tone: "warn" };
     default:
       return { badge: t("Not Confirmed"), tone: "warn" };
   }
@@ -184,7 +190,7 @@ export function ActionReceipt({
   const archive = tool === "publish_city_archive" && record?.type === "arc/item";
   const fields = { ...(turn.title ? { title: turn.title } : {}), ...(turn.summary ? { text: turn.summary } : {}) };
   return (
-    <ActionCard tool={tool ?? ""} city={city} cityName={cityName} t={t} {...actionStatus(status, t)}>
+    <ActionCard tool={tool ?? ""} status={status} city={city} cityName={cityName} t={t} {...actionStatus(status, t)}>
       {skillDiff ? (
         <SkillDiffPreview
           before={skillDiff.before}
@@ -197,6 +203,7 @@ export function ActionReceipt({
       ) : turn.title || turn.summary ? (
         <ReviewValue value={fields} t={t} />
       ) : null}
+      {status === "expired" ? <p className="dm-muted">{t("No parked question or approval request was found.")}</p> : null}
       {ref && (notice || archive) ? (
         <div className="dm-acts">
           <ButtonLink href={notice ? `/bulletin?notice=${encodeURIComponent(ref)}` : recapSlidesHref(ref)}>

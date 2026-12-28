@@ -20,7 +20,7 @@ import { buildZuPostVerifyInput, selectZuPostDraftStatus, type ZuPostVerifyInput
 import * as demosApp from "../src/index.ts";
 import type { DemosDeliverable, DemosModel } from "../src/model.ts";
 import { createPeerCommandBus, type PeerBusServices } from "./peer-bus.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const t: DemosTranslator = (key) => key;
 
@@ -507,27 +507,42 @@ test("post_article adopt derives a stable (job, lang) demos-* draft key, overwri
       },
     }),
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [] };
-        if (call === "get") {
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [] };
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
+        if (call === "threads-get") {
           return {
-            job: "job-revise",
-            bot: "demos",
-            owner: "did:zu:ada",
-            role: "general",
-            state: "done",
-            ask: "Write and revise article",
-            steps: 2,
-            tokens: 100,
-            plan: [],
-            checkpoints: [],
+            thread: {
+              threadId: "job-revise",
+              botId: "demos",
+              ownerDid: "did:zu:ada",
+              title: "Write and revise article",
+              state: "idle",
+              tokens: 100,
+              artifactCount: 3,
+              createdAt: NOW,
+              updatedAt: NOW + 20,
+            },
+            messages: [
+              makeWireMessage({
+                threadId: "job-revise",
+                seq: 1,
+                role: "user",
+                at: NOW,
+                blocks: [{ kind: "text", text: "Write article" }],
+              }),
+            ],
+            cursor: 1,
+            hasMoreBefore: false,
+            queued: [],
             deliverables: [dlvEnV1, dlvEnV2, dlvZhV1].map(toValueDeliverable),
-            events: [{ seq: 1, kind: "user", at: NOW, data: '{"text":"Write article","inChat":true}' }],
-          };
+          } as unknown as ValueMap;
         }
         return {};
-      }),
+      },
     },
   });
   device.seed("did:zu:city", {
@@ -639,88 +654,116 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
     now: NOW,
     commandBus: createPeerCommandBus(() => livePeer!),
     services: {
-      demos: adaptAgentView(async (call, input) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "bots-status") return { bots: [] };
+      demos: async (call, input): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "bots-list") return { bots: [] };
         if (call === "memory-list") return { memories: [] };
-        if (call === "routine-list") return { routines: [] };
-        if (call === "list") {
+        if (call === "routines-list") return { routines: [] };
+        if (call === "threads-list") {
           return {
-            jobs: [
+            threads: [
               {
-                job: "job-lib",
-                bot: "demos",
-                owner: "did:zu:ada",
-                role: "general",
-                state: "done",
-                ask: "Routine draft",
-                updatedAt: NOW - 100,
+                threadId: "job-lib",
+                botId: "demos",
+                ownerDid: "did:zu:ada",
+                title: "Routine draft",
+                state: "idle",
+                tokens: 50,
+                artifactCount: 1,
+                origin: { kind: "routine", verified: false },
                 createdAt: NOW - 500,
-                deliverableCount: 1,
-                checkpointCount: 0,
+                updatedAt: NOW - 100,
               },
               ...(startInputs.length > 0
                 ? [
                     {
-                      job: "job-live",
-                      bot: "demos",
-                      owner: "did:zu:ada",
-                      role: "general",
-                      state: "done",
-                      ask: "Verify draft",
-                      updatedAt: liveUpdatedAt,
+                      threadId: "job-live",
+                      botId: "demos",
+                      ownerDid: "did:zu:ada",
+                      title: "Verify draft",
+                      state: "idle",
+                      tokens: 60,
+                      artifactCount: liveDeliverables.length,
                       createdAt: NOW,
-                      deliverableCount: liveDeliverables.length,
-                      checkpointCount: 0,
+                      updatedAt: liveUpdatedAt,
                     },
                   ]
                 : []),
             ],
           };
         }
-        if (call === "start") {
+        if (call === "threads-send") {
           startInputs.push(input);
-          return { job: "job-live", state: "done", bot: "demos", owner: "did:zu:ada", role: "general" };
+          return { threadId: "job-live", state: "idle" };
         }
-        if (call === "get") {
-          if (input.job === "job-lib") {
+        if (call === "threads-get") {
+          if (input.threadId === "job-lib") {
             return {
-              job: "job-lib",
-              bot: "demos",
-              owner: "did:zu:ada",
-              role: "general",
-              state: "done",
-              ask: "Routine draft",
-              steps: 1,
-              tokens: 50,
-              plan: [],
-              checkpoints: [],
-              deliverables: [toValueDeliverable(libDraft)],
-              events: [{ seq: 1, kind: "user", at: NOW - 500, data: '{"text":"Routine draft","inChat":false}' }],
-            };
-          }
-          if (input.job === "job-live") {
-            return {
-              job: "job-live",
-              bot: "demos",
-              owner: "did:zu:ada",
-              role: "general",
-              state: "done",
-              ask: "Verify draft",
-              steps: 1,
-              tokens: 60,
-              plan: [],
-              checkpoints: [],
-              deliverables: liveDeliverables.map(toValueDeliverable),
-              events: [
-                { seq: 1, kind: "user", at: NOW, data: '{"text":"Verify draft","inChat":true}' },
-                { seq: 2, kind: "done", at: liveUpdatedAt, data: '{"text":"Delivered","verified":true}' },
+              thread: {
+                threadId: "job-lib",
+                botId: "demos",
+                ownerDid: "did:zu:ada",
+                title: "Routine draft",
+                state: "idle",
+                tokens: 50,
+                artifactCount: 1,
+                origin: { kind: "routine", verified: false },
+                createdAt: NOW - 500,
+                updatedAt: NOW - 100,
+              },
+              messages: [
+                makeWireMessage({
+                  threadId: "job-lib",
+                  seq: 1,
+                  role: "user",
+                  at: NOW - 500,
+                  blocks: [{ kind: "text", text: "Routine draft" }],
+                }),
               ],
-            };
+              cursor: 1,
+              hasMoreBefore: false,
+              queued: [],
+              deliverables: [toValueDeliverable(libDraft)],
+            } as unknown as ValueMap;
+          }
+          if (input.threadId === "job-live") {
+            return {
+              thread: {
+                threadId: "job-live",
+                botId: "demos",
+                ownerDid: "did:zu:ada",
+                title: "Verify draft",
+                state: "idle",
+                tokens: 60,
+                artifactCount: liveDeliverables.length,
+                createdAt: NOW,
+                updatedAt: liveUpdatedAt,
+              },
+              messages: [
+                makeWireMessage({
+                  threadId: "job-live",
+                  seq: 1,
+                  role: "user",
+                  at: NOW,
+                  blocks: [{ kind: "text", text: "Verify draft" }],
+                }),
+                makeWireMessage({
+                  threadId: "job-live",
+                  seq: 2,
+                  role: "bot",
+                  at: liveUpdatedAt,
+                  blocks: [{ kind: "text", text: "Delivered" }],
+                }),
+              ],
+              cursor: 2,
+              hasMoreBefore: false,
+              queued: [],
+              deliverables: liveDeliverables.map(toValueDeliverable),
+            } as unknown as ValueMap;
           }
         }
         return {};
-      }),
+      },
     },
   });
   device.seed("did:zu:city", {
@@ -736,6 +779,7 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
   try {
     await device.settle();
     const model = device.model<DemosModel>("demos");
+    await model.commands.configure.run({ clearActive: true });
 
     await uiCtx.use(ViewService);
     await uiCtx.use(renderer);
@@ -819,7 +863,7 @@ test("DemosPage cold Verify Draft attaches Selected-draft.md and desktop PaperCa
     });
 
     await vi.waitFor(() => expect(startInputs).toHaveLength(1));
-    const sentAttachments = startInputs[0]?.attachments as readonly {
+    const sentAttachments = startInputs[0]?.inlineAttachments as readonly {
       readonly name: string;
       readonly mime: string;
       readonly text?: string;

@@ -93,64 +93,71 @@ test("buildDeckChapters strips repeated slide running headers and pre-talk mic-c
   ]);
 });
 
-test("post.polishArticle dispatches svc.agent with writing profile and synthesizes publication-ready rich blocks and hook tweet", async () => {
-  let capturedStartArgs: Record<string, unknown> | undefined;
-  const capturedViewArgs: unknown[] = [];
+test("post.polishArticle dispatches svc.demos via threads-send and synthesizes publication-ready rich blocks and hook tweet", async () => {
+  let capturedSendArgs: Record<string, unknown> | undefined;
+  const capturedGetArgs: unknown[] = [];
   const calledOps: string[] = [];
   let clarification: unknown;
 
   const agentSvc: FakeService = async (call, args) => {
     calledOps.push(call);
-    if (call === "start") {
-      capturedStartArgs = args as Record<string, unknown>;
+    if (call === "threads-send") {
+      capturedSendArgs = args as Record<string, unknown>;
       return {
-        job: "ag_write_1",
+        threadId: "thr_write_1",
         state: "running",
-        owner: ADA,
-        role: "editor",
-        profile: "writing",
       };
     }
-    if (call === "approve") {
+    if (call === "threads-answer") {
       clarification = args;
-      return {};
+      return { threadId: "thr_write_1", state: "running" };
     }
-    if (call === "view") {
-      capturedViewArgs.push(args);
+    if (call === "threads-get") {
+      capturedGetArgs.push(args);
       if (!clarification)
         return {
-          job: "ag_write_1",
-          revision: 1,
-          meta: {
-            owner: ADA,
-            role: "editor",
-            profile: "writing",
-            state: "waiting_approval",
-            steps: 1,
+          thread: {
+            threadId: "thr_write_1",
+            botId: "demos",
+            ownerDid: ADA,
+            title: "Polish article",
+            state: "waiting_input",
             tokens: 1200,
+            artifactCount: 0,
             createdAt: NOW,
             updatedAt: NOW + 500,
           },
-          entries: [],
+          messages: [
+            {
+              seq: 1,
+              eventSeq: 1,
+              messageId: "msg_thr_write_1_1",
+              threadId: "thr_write_1",
+              role: "bot",
+              createdAt: NOW + 500,
+              blocksJson: JSON.stringify([{ kind: "question", questionId: "q_form", prompt: "Confirm tone?", status: "pending" }]),
+            },
+          ],
+          cursor: 1,
           hasMoreBefore: false,
-          pending: { tool: "ask_owner", callId: "form", input: "{}" },
+          queued: [],
         };
       return {
-        job: "ag_write_1",
-        revision: 2,
-        meta: {
-          owner: ADA,
-          role: "editor",
-          profile: "writing",
-          state: "done",
-          steps: 2,
+        thread: {
+          threadId: "thr_write_1",
+          botId: "demos",
+          ownerDid: ADA,
+          title: "Polish article",
+          state: "idle",
           tokens: 6800,
-          model: "anthropic/claude-opus-4.6",
+          artifactCount: 1,
           createdAt: NOW,
           updatedAt: NOW + 1000,
         },
-        entries: [],
+        messages: [],
+        cursor: 2,
         hasMoreBefore: false,
+        queued: [],
         deliverables: [
           {
             id: "dlv_sleep_1",
@@ -247,20 +254,18 @@ test("post.polishArticle dispatches svc.agent with writing profile and synthesiz
   const res = await model.polishArticle(draftId);
   expect(res.title).toBe("Dr. Melody Crisp on Sleep and Thinking: Why Rest Sharpens the Mind");
 
-  expect(capturedStartArgs?.ask).toContain("existing draft");
-  expect(capturedStartArgs?.attachments).toEqual([expect.objectContaining({ text: expect.stringContaining("actually **worked** this") })]);
-  expect(capturedStartArgs?.ask).not.toMatch(/third-person|speaker bio|flagship conference|\[Speaker\] on/i);
-  expect(JSON.stringify(clarification)).not.toMatch(/third-person|conference recap/i);
-  expect(capturedStartArgs).toMatchObject({
-    role: "editor",
-    profile: "writing",
-    uses: ["records", "blobs", "vision"],
-    plugins: ["events", "archive", "who", "post"],
-  });
-  expect(capturedViewArgs).toEqual([
-    { job: "ag_write_1", limit: 1 },
-    { job: "ag_write_1", limit: 1 },
+  expect(capturedSendArgs?.text).toContain("existing draft");
+  expect(capturedSendArgs?.inlineAttachments).toEqual([
+    expect.objectContaining({ name: "manuscript.md", text: expect.stringContaining("actually **worked** this") }),
   ]);
+  expect(capturedSendArgs?.text).not.toMatch(/third-person|speaker bio|flagship conference|\[Speaker\] on/i);
+  expect(JSON.stringify(clarification)).not.toMatch(/third-person|conference recap/i);
+  expect(capturedGetArgs).toEqual([
+    { threadId: "thr_write_1", limit: 1 },
+    { threadId: "thr_write_1", limit: 1 },
+  ]);
+  expect(calledOps).not.toContain("start");
+  expect(calledOps).not.toContain("view");
   expect(calledOps).not.toContain("get");
 
   const polished = model.sources.studio.getSnapshot().drafts.find((d) => d.id === draftId)!;
@@ -430,46 +435,59 @@ test("post.polishArticle uses an already chosen personal AI source after the cit
   expect(res.title).toBe("Personal Key Recap");
 });
 
-test("post.polishSegment polls svc.agent via view with limit 1 and reads meta.text", async () => {
+test("post.polishSegment polls svc.demos via threads-get with limit 1 and reads last bot text block", async () => {
   const calls: Array<{ call: string; args: unknown }> = [];
   let pollCount = 0;
   const agentSvc: FakeService = async (call, args) => {
     calls.push({ call, args });
-    if (call === "start") return { job: "ag_seg_1", state: "queued" };
-    if (call === "view") {
+    if (call === "threads-send") return { threadId: "thr_seg_1", state: "running" };
+    if (call === "threads-get") {
       pollCount += 1;
       if (pollCount === 1) {
         return {
-          job: "ag_seg_1",
-          revision: 1,
-          meta: {
+          thread: {
+            threadId: "thr_seg_1",
+            botId: "demos",
+            ownerDid: ADA,
+            title: "Polish",
             state: "running",
-            owner: ADA,
-            role: "assistant",
-            steps: 1,
             tokens: 40,
+            artifactCount: 0,
             createdAt: NOW,
             updatedAt: NOW + 100,
           },
-          entries: [],
+          messages: [],
+          cursor: 1,
           hasMoreBefore: false,
+          queued: [],
         };
       }
       return {
-        job: "ag_seg_1",
-        revision: 2,
-        meta: {
-          state: "done",
-          owner: ADA,
-          role: "assistant",
-          steps: 1,
+        thread: {
+          threadId: "thr_seg_1",
+          botId: "demos",
+          ownerDid: ADA,
+          title: "Polish",
+          state: "idle",
           tokens: 120,
-          text: "  Tightened post copy.  ",
+          artifactCount: 0,
           createdAt: NOW,
           updatedAt: NOW + 200,
         },
-        entries: [],
+        messages: [
+          {
+            seq: 2,
+            eventSeq: 2,
+            messageId: "msg_thr_seg_1_2",
+            threadId: "thr_seg_1",
+            role: "bot",
+            createdAt: NOW + 200,
+            blocksJson: JSON.stringify([{ kind: "text", text: "  Tightened post copy.  " }]),
+          },
+        ],
+        cursor: 2,
         hasMoreBefore: false,
+        queued: [],
       };
     }
     return {};
@@ -481,9 +499,9 @@ test("post.polishSegment polls svc.agent via view with limit 1 and reads meta.te
   calls.length = 0;
 
   await expect(model.polishSegment("Rough draft post text.", "polish")).resolves.toBe("Tightened post copy.");
-  expect(calls.map((c) => c.call)).toEqual(["start", "view", "view"]);
-  expect(calls.filter((c) => c.call === "view").map((c) => c.args)).toEqual([
-    { job: "ag_seg_1", limit: 1 },
-    { job: "ag_seg_1", limit: 1 },
+  expect(calls.map((c) => c.call)).toEqual(["threads-send", "threads-get", "threads-get"]);
+  expect(calls.filter((c) => c.call === "threads-get").map((c) => c.args)).toEqual([
+    { threadId: "thr_seg_1", limit: 1 },
+    { threadId: "thr_seg_1", limit: 1 },
   ]);
 });

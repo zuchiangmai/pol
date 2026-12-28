@@ -260,28 +260,6 @@ export function apply(ctx: Context): void {
     memories: cmds.memories,
     saveMemory: cmds.saveMemory,
     deleteMemory: cmds.deleteMemory,
-    channels: panelCache.channels,
-    guideChannel: cmds.guideChannel,
-    confirmChannel: async (input) => {
-      const res = await cmds.confirmChannel(input);
-      panelCache.invalidateChannels();
-      return res;
-    },
-    connectChannel: async (input) => {
-      const res = await cmds.connectChannel(input);
-      panelCache.invalidateChannels();
-      return res;
-    },
-    toggleChannel: async (input) => {
-      const res = await cmds.toggleChannel(input);
-      panelCache.invalidateChannels();
-      return res;
-    },
-    disconnectChannel: async (input) => {
-      const res = await cmds.disconnectChannel(input);
-      panelCache.invalidateChannels();
-      return res;
-    },
     runAction: cmds.runAction,
     adopt: cmds.adopt,
     previewGarden: cmds.previewGarden,

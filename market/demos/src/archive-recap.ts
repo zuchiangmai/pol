@@ -25,7 +25,7 @@ import {
   resolveBotConnectedPlugins,
 } from "./model.ts";
 import { reviewWrite, writeConflict } from "./outbox-sync.ts";
-import { callAgentView } from "./remote.ts";
+import { callThreadGet, mapThreadState, messagesToTurnEntries } from "./remote.ts";
 
 export const archiveRecapArgs = withInteraction(
   s.object({
@@ -144,49 +144,38 @@ export async function archiveVerifiedRecap(opts: {
   if (!agent || !bus) {
     return { ok: false, error: { code: "unavailable", retryable: true, messageKey: "Connect to the city to add this Recap." } };
   }
-  const fetched = await callAgentView(agent, { job: input.job, limit: 200 }).catch(() => undefined);
+  const fetched = await callThreadGet(agent, { threadId: input.job, limit: 200 }).catch(() => undefined);
   if (!fetched) return { ok: false, error: { code: "offline", retryable: true, messageKey: "Connect to the city to add this Recap." } };
-  const remoteView = fetched.view;
-  const remoteMeta = remoteView.meta;
+  const remoteSnap = fetched.snapshot;
+  const remoteThread = remoteSnap.thread;
   if (
     !allowed() ||
     opts.task() !== task ||
-    remoteMeta.bot !== task.bot ||
-    remoteView.job !== task.job ||
-    remoteMeta.owner !== me ||
-    (remoteMeta.profile !== "writing" && remoteMeta.profile !== "assistant") ||
-    remoteMeta.state !== "done"
+    remoteThread.botId !== task.bot ||
+    remoteThread.threadId !== task.job ||
+    remoteThread.ownerDid !== me ||
+    mapThreadState(remoteThread.state) !== "done"
   )
     return writeConflict();
-  const items = remoteView.deliverables ?? [];
+  const items = remoteSnap.deliverables ?? [];
   const draft = items.find((i) => i.id === input.deliverableId);
-  const triggerEntry = remoteView.entries.findLast((e) => e.kind === "routine");
-  const doneEntry = remoteView.entries.findLast((e) => e.kind === "status" && e.mode === "done");
-  const triggerData = remoteView.recapProvenance?.triggerJson ?? triggerEntry?.data;
+  const remoteEntries = messagesToTurnEntries(remoteSnap.messages);
+  const triggerData = remoteThread.origin?.triggerJson;
   const taskTriggerData =
     task.recapProvenance?.triggerJson ??
     task.entries?.findLast((e) => e.kind === "routine")?.data ??
     task.events.findLast((e) => e.kind === "routine")?.data;
+  const isWritingOrigin = Boolean(triggerData);
   let source: RecapSource | undefined;
-  if (remoteMeta.profile === "writing") {
-    const verified =
-      remoteView.recapProvenance !== undefined
-        ? remoteView.recapProvenance.verified
-        : Boolean(
-            triggerEntry &&
-              doneEntry &&
-              doneEntry.entryId > triggerEntry.entryId &&
-              doneEntry.data &&
-              parseBodyJson(doneEntry.data)?.verified === true,
-          );
+  if (isWritingOrigin) {
+    const verified = remoteThread.origin?.verified === true;
     if (!triggerData || !verified || taskTriggerData !== triggerData) return writeConflict();
     source = recapSource(triggerData);
   } else {
-    const hasDone = Boolean(doneEntry);
-    if (!hasDone || triggerData || !draft || parseBodyJson(draft.body)?.workKind === "article") return writeConflict();
+    if (!draft || parseBodyJson(draft.body)?.workKind === "article") return writeConflict();
     source = recapSource(draft.body);
   }
-  const candidateItems = remoteMeta.profile === "writing" ? items : draft && source ? [draft] : [];
+  const candidateItems = isWritingOrigin ? items : draft && source ? [draft] : [];
   const articles = source && recapArticles(candidateItems, source);
   const matched = articles?.find((a) => a.deliverableId === input.deliverableId);
   if (
@@ -212,9 +201,8 @@ export async function archiveVerifiedRecap(opts: {
   if (preview?.kind !== "post_article") return writeConflict();
 
   const creditSource = {
-    owner: remoteMeta.owner,
-    ...(remoteMeta.model ? { model: remoteMeta.model } : {}),
-    entries: remoteView.entries,
+    owner: remoteThread.ownerDid,
+    entries: remoteEntries,
     events: task.events,
   };
   const result = await bus.invoke(

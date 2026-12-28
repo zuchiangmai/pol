@@ -213,25 +213,25 @@ test("default request limit allows 48 MB payloads on agent and stt while capping
   });
 });
 
-test("agent/view negotiates authorized Chord deltas and aborts an idle producer on TCP disconnect", async () => {
+test("demos/threads-subscribe negotiates authorized Chord deltas and aborts an idle producer on TCP disconnect", async () => {
   const released = vi.fn();
-  const baseView = {
-    job: "j",
-    revision: 1,
-    meta: { state: "running", owner: ALICE, role: "general", steps: 0, tokens: 0, createdAt: 1, updatedAt: 1 },
-    entries: [],
-    hasMoreBefore: false,
+  const baseSnap = {
+    threadId: "thr_1",
+    state: "running",
+    cursor: 1,
+    messages: [],
+    events: [],
   };
   services.load(CITY, {
     description: agent,
     allows: (asker) => asker === ALICE,
-    call: async () => baseView,
+    call: async () => baseSnap,
     watches: {
-      async *view(_args, _ctx, signal) {
+      async *"threads-subscribe"(_args, _ctx, signal) {
         try {
-          yield { ...baseView, live: { phase: "streaming", text: "Talk" } };
-          yield { ...baseView, live: { phase: "streaming", text: "Talk" } };
-          yield { ...baseView, live: { phase: "streaming", text: "Talk 一" } };
+          yield { ...baseSnap, live: { phase: "streaming", text: "Talk" } };
+          yield { ...baseSnap, live: { phase: "streaming", text: "Talk" } };
+          yield { ...baseSnap, live: { phase: "streaming", text: "Talk 一" } };
           if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
         } finally {
           released();
@@ -242,21 +242,21 @@ test("agent/view negotiates authorized Chord deltas and aborts an idle producer 
   await start();
   const controller = new AbortController();
   const watch = (authorization: string) =>
-    fetch(new URL("/.well-known/zu-svc/demos/view", host), {
+    fetch(new URL("/.well-known/zu-svc/demos/threads-subscribe", host), {
       method: "POST",
       headers: { accept: "text/event-stream", "content-type": "application/cbor", authorization },
-      body: encode({ job: "j" }).slice(),
+      body: encode({ threadId: "thr_1" }).slice(),
       signal: controller.signal,
     });
   try {
-    expect(await callService(host, "demos", "view", { job: "j" }, { authorization: await authorize(ALICE, host, alice) })).toEqual(
-      baseView,
-    );
+    expect(
+      await callService(host, "demos", "threads-subscribe", { threadId: "thr_1" }, { authorization: await authorize(ALICE, host, alice) }),
+    ).toEqual(baseSnap);
     expect((await watch(await authorize(BOB, host, bob))).status).toBe(403);
-    const unauthWatch = await fetch(new URL("/.well-known/zu-svc/demos/view", host), {
+    const unauthWatch = await fetch(new URL("/.well-known/zu-svc/demos/threads-subscribe", host), {
       method: "POST",
       headers: { accept: "text/event-stream", "content-type": "application/cbor" },
-      body: encode({ job: "j" }).slice(),
+      body: encode({ threadId: "thr_1" }).slice(),
     });
     expect(unauthWatch.status).toBe(401);
     expect(unauthWatch.headers.get("www-authenticate")).toBe("Zu");
@@ -379,16 +379,16 @@ test("any service call with a watch handler streams Chord deltas over SSE while 
   await vi.waitFor(() => expect(released).toHaveBeenCalledOnce());
 });
 
-test("watch-enabled agent provider only negotiates SSE on agent/view and falls through to CBOR on agent/start", async () => {
+test("watch-enabled demos provider only negotiates SSE on threads-subscribe and falls through to CBOR on threads-send", async () => {
   const watchSpy = vi.fn();
   const callSpy = vi.fn(async (call: string) => {
-    if (call === "start") return { job: "j-start", state: "queued" };
+    if (call === "threads-send") return { threadId: "thr_start", state: "running" };
     return {
-      job: "j-start",
-      revision: 0,
-      meta: { state: "running", owner: ALICE, role: "general", steps: 0, tokens: 0, createdAt: 1, updatedAt: 1 },
-      entries: [],
-      hasMoreBefore: false,
+      threadId: "thr_start",
+      state: "running",
+      cursor: 0,
+      messages: [],
+      events: [],
     };
   });
   services.load(CITY, {
@@ -396,51 +396,51 @@ test("watch-enabled agent provider only negotiates SSE on agent/view and falls t
     allows: (asker) => asker === ALICE,
     call: callSpy,
     watches: {
-      async *view(args, ctx, signal) {
-        watchSpy("view", args, ctx);
+      async *"threads-subscribe"(args, ctx, signal) {
+        watchSpy("threads-subscribe", args, ctx);
         if (signal.aborted) return;
         yield {
-          job: "j-start",
-          revision: 1,
-          meta: { state: "done", owner: ALICE, role: "general", steps: 1, tokens: 0, createdAt: 1, updatedAt: 2 },
-          entries: [],
-          hasMoreBefore: false,
+          threadId: "thr_start",
+          state: "idle",
+          cursor: 1,
+          messages: [],
+          events: [],
         };
       },
     },
   });
   await start();
 
-  const startRes = await fetch(new URL("/.well-known/zu-svc/demos/start", host), {
+  const sendRes = await fetch(new URL("/.well-known/zu-svc/demos/threads-send", host), {
     method: "POST",
     headers: {
       accept: "text/event-stream",
       "content-type": "application/cbor",
       authorization: await authorize(ALICE, host, alice),
     },
-    body: encode({ ask: "hello" }).slice(),
+    body: encode({ text: "hello" }).slice(),
   });
-  expect(startRes.status).toBe(200);
-  expect(startRes.headers.get("content-type")).toBe("application/cbor");
-  expect(decode(new Uint8Array(await startRes.arrayBuffer()))).toEqual({ job: "j-start", state: "queued" });
+  expect(sendRes.status).toBe(200);
+  expect(sendRes.headers.get("content-type")).toBe("application/cbor");
+  expect(decode(new Uint8Array(await sendRes.arrayBuffer()))).toEqual({ threadId: "thr_start", state: "running" });
   expect(callSpy).toHaveBeenCalledOnce();
-  expect(callSpy.mock.calls[0]?.[0]).toBe("start");
+  expect(callSpy.mock.calls[0]?.[0]).toBe("threads-send");
   expect(watchSpy).not.toHaveBeenCalled();
 
-  const viewRes = await fetch(new URL("/.well-known/zu-svc/demos/view", host), {
+  const subRes = await fetch(new URL("/.well-known/zu-svc/demos/threads-subscribe", host), {
     method: "POST",
     headers: {
       accept: "text/event-stream",
       "content-type": "application/cbor",
       authorization: await authorize(ALICE, host, alice),
     },
-    body: encode({ job: "j-start" }).slice(),
+    body: encode({ threadId: "thr_start" }).slice(),
   });
-  expect(viewRes.status).toBe(200);
-  expect(viewRes.headers.get("content-type")).toBe("text/event-stream");
-  await viewRes.text();
+  expect(subRes.status).toBe(200);
+  expect(subRes.headers.get("content-type")).toBe("text/event-stream");
+  await subRes.text();
   expect(watchSpy).toHaveBeenCalledOnce();
-  expect(watchSpy.mock.calls[0]?.[0]).toBe("view");
+  expect(watchSpy.mock.calls[0]?.[0]).toBe("threads-subscribe");
 });
 
 test("watch lookup rejects Object.prototype keys in provider().watch and SSE dispatch", async () => {

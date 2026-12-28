@@ -3,7 +3,10 @@ import { defineExtension, defineTool, type Extension, section } from "@earendil-
 import { num, obj, opt, str } from "@earendil-works/pi-schema";
 import { messageMatch, messageTerms, splitCjk } from "pi-roam-parts";
 import * as sqliteVec from "sqlite-vec";
+import { DemosConnection } from "./connection.ts";
 import { SENDERS_TEXT } from "./senders.ts";
+
+type StoreDatabase = DatabaseSync | DemosConnection;
 
 export interface HistoryScopeResolution {
   readonly ownerId: string;
@@ -25,15 +28,18 @@ function historyMatch(query: string): string | undefined {
 }
 
 export class BotHistoryIndex {
-  readonly #db: DatabaseSync;
+  readonly #db: StoreDatabase;
   readonly vecLoaded: boolean;
 
-  constructor(db: DatabaseSync) {
+  constructor(db: StoreDatabase) {
     this.#db = db;
     let vecOk = false;
     try {
-      this.#db.enableLoadExtension(true);
-      sqliteVec.load(this.#db);
+      if (this.#db instanceof DemosConnection) this.#db.loadVector();
+      else {
+        this.#db.enableLoadExtension(true);
+        sqliteVec.load(this.#db);
+      }
       vecOk = true;
     } catch {
       vecOk = false;
@@ -62,7 +68,8 @@ export class BotHistoryIndex {
 
   #openTerms(): void {
     if (this.#db.prepare("SELECT 1 FROM sqlite_master WHERE name = ?").get(TERMS_TABLE)) return;
-    this.#db.exec("SAVEPOINT demos_history_terms");
+    if (this.#db instanceof DemosConnection) this.#db.begin("demos_history_terms");
+    else this.#db.exec("SAVEPOINT demos_history_terms");
     try {
       this.#db.exec(`
         DROP TABLE IF EXISTS demos_bot_history_fts;
@@ -70,9 +77,11 @@ export class BotHistoryIndex {
       `);
       const rows = this.#db.prepare("SELECT id, text FROM demos_bot_history ORDER BY id").all() as { id: number; text: string }[];
       for (const row of rows) this.#indexTerms(row.id, row.text);
-      this.#db.exec("RELEASE SAVEPOINT demos_history_terms");
+      if (this.#db instanceof DemosConnection) this.#db.release("demos_history_terms");
+      else this.#db.exec("RELEASE SAVEPOINT demos_history_terms");
     } catch (err) {
-      this.#db.exec("ROLLBACK TO SAVEPOINT demos_history_terms; RELEASE SAVEPOINT demos_history_terms");
+      if (this.#db instanceof DemosConnection) this.#db.cancel("demos_history_terms");
+      else this.#db.exec("ROLLBACK TO SAVEPOINT demos_history_terms; RELEASE SAVEPOINT demos_history_terms");
       throw err;
     }
   }
@@ -99,7 +108,8 @@ export class BotHistoryIndex {
       .prepare("SELECT id FROM demos_bot_history WHERE conversation_id = ? AND entry_id = ?")
       .get(input.conversationId, input.entryId) as { id: number } | undefined;
     if (existing) return;
-    this.#db.exec("SAVEPOINT demos_history_entry");
+    if (this.#db instanceof DemosConnection) this.#db.begin("demos_history_entry");
+    else this.#db.exec("SAVEPOINT demos_history_entry");
     try {
       const res = this.#db
         .prepare(
@@ -119,9 +129,11 @@ export class BotHistoryIndex {
           input.createdAt ?? Date.now(),
         );
       this.#indexTerms(Number(res.lastInsertRowid), clean);
-      this.#db.exec("RELEASE SAVEPOINT demos_history_entry");
+      if (this.#db instanceof DemosConnection) this.#db.release("demos_history_entry");
+      else this.#db.exec("RELEASE SAVEPOINT demos_history_entry");
     } catch (err) {
-      this.#db.exec("ROLLBACK TO SAVEPOINT demos_history_entry; RELEASE SAVEPOINT demos_history_entry");
+      if (this.#db instanceof DemosConnection) this.#db.cancel("demos_history_entry");
+      else this.#db.exec("ROLLBACK TO SAVEPOINT demos_history_entry; RELEASE SAVEPOINT demos_history_entry");
       throw err;
     }
   }

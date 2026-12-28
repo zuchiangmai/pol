@@ -1,69 +1,128 @@
 import { start } from "@pol/app-kit/testing";
+import type { DemosThreadOrigin } from "@pol/contract/svc/demos";
 import type { ValueMap } from "@pol/zu";
 import { expect, test } from "vitest";
 import { projectChat } from "../src/chat.ts";
 import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
-import { HISTORY_VERSION } from "../src/storage.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import type { RemoteThreadSnapshot, WireMessageLike } from "../src/remote.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const city = "did:zu:city";
 const me = "did:zu:reader";
 const other = "did:zu:other";
 const empty = { ok: true, data: { items: [], nextCursor: null } };
 
-function event(seq: number, kind: string, data: object) {
-  return { kind, seq, at: 100 + seq, data: JSON.stringify(data) };
-}
-
-function task(job: string, extra: ValueMap = {}): ValueMap {
+function threadSnapshot(
+  threadId: string,
+  opts: {
+    readonly ownerDid?: string;
+    readonly botId?: string;
+    readonly updatedAt?: number;
+    readonly createdAt?: number;
+    readonly origin?: DemosThreadOrigin;
+    readonly messages?: readonly WireMessageLike[];
+  } = {},
+): RemoteThreadSnapshot {
+  const messages = opts.messages ?? [
+    makeWireMessage({ threadId, seq: 1, role: "user", at: 101, blocks: [{ kind: "text", text: "Find me" }] }),
+  ];
+  const cursor = Number(messages.at(-1)?.eventSeq ?? messages.at(-1)?.seq ?? 0);
   return {
-    job,
-    cityDid: city,
-    owner: me,
-    historyVersion: HISTORY_VERSION,
-    scope: "self",
-    bot: "demos",
-    role: "general",
-    state: "done",
-    ask: "Hidden summary",
-    steps: 1,
-    tokens: 10,
-    createdAt: 100,
-    updatedAt: 100,
-    events: [event(1, "user", { text: "Find me", inChat: true })],
-    ...extra,
+    thread: {
+      threadId,
+      ownerDid: opts.ownerDid ?? me,
+      botId: opts.botId ?? "demos",
+      title: "Hidden summary",
+      state: "idle",
+      tokens: 10,
+      artifactCount: 0,
+      ...(opts.origin ? { origin: opts.origin } : {}),
+      createdAt: opts.createdAt ?? 100,
+      updatedAt: opts.updatedAt ?? 100,
+    },
+    messages,
+    cursor,
+    hasMoreBefore: false,
+    queued: [],
   };
 }
 
 test("search returns small excerpts of visible messages with the same anchors as the chat, newest first and offline", async () => {
-  const events = [
-    event(1, "user", {
-      text: "[Standing instructions: hidden]\n\nFind me [a+b].",
-      attachments: ["hidden/plan.pdf", "hidden\\receipt.pdf", "local-hidden.json", "Selected-draft.md"],
-      localContext: true,
+  const messages: WireMessageLike[] = [
+    makeWireMessage({
+      threadId: "one",
+      seq: 1,
+      role: "user",
+      at: 101,
+      blocks: [
+        { kind: "text", text: "[Standing instructions: hidden]\n\nFind me [a+b]." },
+        { kind: "file", name: "hidden/plan.pdf", mime: "application/pdf", sizeBytes: 10 },
+        { kind: "file", name: "hidden\\receipt.pdf", mime: "application/pdf", sizeBytes: 10 },
+        { kind: "file", name: "local-hidden.json", mime: "application/json", sizeBytes: 10 },
+        { kind: "file", name: "Selected-draft.md", mime: "text/markdown", sizeBytes: 10 },
+      ],
     }),
-    event(2, "tool_call", { tool: "read", input: { path: "hidden" } }),
-    event(3, "tool_result", { tool: "read", result: { text: "hidden" } }),
-    event(4, "checkpoint", { seq: 1, label: "hidden" }),
-    event(5, "assistant", { text: "hidden", calls: 1 }),
-    event(6, "assistant", { text: "hidden", entryId: "note" }),
-    event(7, "assistant", { text: "See [Find me](https://example.test/hidden) today", entryId: "note" }),
-    event(8, "user", { text: "hidden", resumeSeq: 1 }),
-    event(9, "steer", { text: `${"早".repeat(150)}FIND ME，好的${"晚".repeat(150)}` }),
+    makeWireMessage({
+      threadId: "one",
+      seq: 2,
+      role: "bot",
+      at: 102,
+      blocks: [{ kind: "tool", callId: "c1", tool: "read", summary: "hidden", detail: "hidden", status: "done" }],
+    }),
+    makeWireMessage({
+      threadId: "one",
+      seq: 5,
+      role: "bot",
+      at: 105,
+      blocks: [{ kind: "thinking", text: "hidden" }],
+    }),
+    makeWireMessage({
+      threadId: "one",
+      seq: 7,
+      eventSeq: 6,
+      role: "bot",
+      at: 106,
+      blocks: [{ kind: "text", text: "hidden" }],
+    }),
+    makeWireMessage({
+      threadId: "one",
+      seq: 7,
+      eventSeq: 7,
+      role: "bot",
+      at: 107,
+      blocks: [{ kind: "text", text: "See [Find me](https://example.test/hidden) today" }],
+    }),
+    makeWireMessage({
+      threadId: "one",
+      seq: 8,
+      role: "user",
+      at: 108,
+      blocks: [{ kind: "text", text: "/resume 1" }],
+    }),
+    makeWireMessage({
+      threadId: "one",
+      seq: 9,
+      role: "user",
+      at: 109,
+      blocks: [{ kind: "text", text: `${"早".repeat(150)}FIND ME，好的${"晚".repeat(150)}` }],
+    }),
   ];
-  const one = task("one", { events, text: "hidden" });
+  const one = threadSnapshot("one", { messages });
   const device = start(demos, {
     city,
     me,
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: [one] };
-        if (call === "get") return one;
+      demos: async (call): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: [one.thread] } as unknown as ValueMap;
+        if (call === "threads-get") return one as unknown as ValueMap;
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
         return {};
-      }),
+      },
     },
   });
   try {
@@ -127,29 +186,37 @@ test("search returns small excerpts of visible messages with the same anchors as
 });
 
 test("search respects the current city, account, coordinator access, private history and Bot visibility", async () => {
-  const records: Record<string, ValueMap> = {
-    mine: task("mine", { updatedAt: 200, events: [event(1, "user", { text: "Find me", inChat: true })] }),
-    theirs: task("theirs", { owner: other }),
-    shared: task("shared", { scope: "city", owner: city }),
-    excluded: task("excluded", { events: [event(1, "user", { text: "Find me", inChat: false })] }),
-    deleted: task("deleted", {}),
-    retired: task("retired", { bot: "city-editor" }),
-    another: task("another", { bot: "review", events: [event(1, "user", { text: "Find me", inChat: true })] }),
+  const records: Record<string, RemoteThreadSnapshot> = {
+    mine: threadSnapshot("mine", { updatedAt: 200 }),
+    theirs: threadSnapshot("theirs", { ownerDid: other }),
+    shared: threadSnapshot("shared", { ownerDid: city }),
+    excluded: threadSnapshot("excluded", { origin: { kind: "routine", routineId: "rt_bg", verified: true } }),
+    deleted: threadSnapshot("deleted"),
+    retired: threadSnapshot("retired", { botId: "city-editor" }),
+    another: threadSnapshot("another", { botId: "review" }),
   };
   const device = start(demos, {
     city,
     me,
+    now: 100,
     roles: [],
     services: {
-      demos: adaptAgentView(async (call, args) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") {
+      demos: async (call, args): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") {
           const who = String(args.owner ?? "");
-          return { jobs: Object.values(records).filter((item) => item.owner === who) };
+          return {
+            threads: Object.values(records)
+              .map((r) => r.thread)
+              .filter((t) => t.ownerDid === who),
+          } as unknown as ValueMap;
         }
-        if (call === "get") return records[String(args.job)] ?? {};
+        if (call === "threads-get") return (records[String(args.threadId)] ?? {}) as unknown as ValueMap;
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
         return {};
-      }),
+      },
     },
   });
   try {
@@ -196,30 +263,34 @@ test("search respects the current city, account, coordinator access, private his
 });
 
 test("search uses the selected personal chat, keeps visible older messages, and drops a request after account switch", async () => {
-  const conversation = (job: string, updatedAt: number, inChat?: boolean) =>
-    task(job, {
+  const conversation = (threadId: string, updatedAt: number, background: boolean) =>
+    threadSnapshot(threadId, {
       updatedAt,
-      events: [
-        event(1, "user", { text: "Find me", ...(inChat !== undefined ? { inChat } : {}) }),
-        event(2, "done", { verified: true, text: "Finished" }),
+      ...(background ? { origin: { kind: "routine", verified: true } } : {}),
+      messages: [
+        makeWireMessage({ threadId, seq: 1, role: "user", at: 101, blocks: [{ kind: "text", text: "Find me" }] }),
+        makeWireMessage({ threadId, seq: 2, role: "bot", at: 102, blocks: [{ kind: "text", text: "Finished" }] }),
       ],
     });
-  const records: Record<string, ValueMap> = {
-    old: conversation("old", 10, undefined),
-    new: conversation("new", 30, undefined),
-    marked: task("marked", { updatedAt: 20 }),
+  const records: Record<string, RemoteThreadSnapshot> = {
+    old: conversation("old", 10, true),
+    new: conversation("new", 30, true),
+    marked: threadSnapshot("marked", { updatedAt: 20 }),
   };
   const device = start(demos, {
     city,
     me,
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call, args) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs: Object.values(records) };
-        if (call === "get") return records[String(args.job)] ?? {};
+      demos: async (call, args): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads: Object.values(records).map((r) => r.thread) } as unknown as ValueMap;
+        if (call === "threads-get") return (records[String(args.threadId)] ?? {}) as unknown as ValueMap;
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
         return {};
-      }),
+      },
     },
   });
   try {
@@ -243,15 +314,14 @@ function delayedHistory(count: number) {
   const pending = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const jobs = Array.from({ length: count }, (_, i) => ({
-    bot: "demos",
-    state: "done",
-    owner: me,
-    job: String(i),
-    role: "general",
-    ask: "Ignored summary",
-    steps: 1,
+  const threads = Array.from({ length: count }, (_, i) => ({
+    threadId: String(i),
+    botId: "demos",
+    ownerDid: me,
+    title: "Ignored summary",
+    state: "idle" as const,
     tokens: 11,
+    artifactCount: 0,
     createdAt: 200 - i,
     updatedAt: 200 - i,
   }));
@@ -260,16 +330,29 @@ function delayedHistory(count: number) {
     me,
     roles: ["coordinator"],
     services: {
-      demos: adaptAgentView(async (call, args) => {
-        if (call === "state") return { key: "ok" };
-        if (call === "list") return { jobs };
-        if (call === "get") {
+      demos: async (call, args): Promise<ValueMap> => {
+        if (call === "settings-get") return { key: "ok" };
+        if (call === "threads-list") return { threads } as unknown as ValueMap;
+        if (call === "threads-get") {
           await pending;
-          const job = String(args.job);
-          return { ...jobs[Number(job)], text: "Reply", events: [event(1, "user", { text: `Needle ${job}`, inChat: true })] };
+          const id = String(args.threadId);
+          const summary = threads[Number(id)];
+          return {
+            thread: summary,
+            messages: [
+              makeWireMessage({ threadId: id, seq: 1, role: "user", at: 101, blocks: [{ kind: "text", text: `Needle ${id}` }] }),
+              makeWireMessage({ threadId: id, seq: 2, role: "bot", at: 102, blocks: [{ kind: "text", text: "Reply" }] }),
+            ],
+            cursor: 2,
+            hasMoreBefore: false,
+            queued: [],
+          } as unknown as ValueMap;
         }
-        return { bots: [], passes: [], routines: [], memories: [] };
-      }),
+        if (call === "bots-list") return { bots: [] };
+        if (call === "routines-list") return { routines: [] };
+        if (call === "memory-list") return { memories: [] };
+        return {};
+      },
     },
   });
   const model = device.model<DemosModel>("demos");
@@ -288,7 +371,7 @@ test("delayed history preloads top 4 chats with bounded concurrency 2 and hydrat
     const initial = searchStatus.getSnapshot();
     expect(initial.syncing).toBe(true);
     expect(model.sources.state.getSnapshot().syncingHistory).toBe(true);
-    const getCount = () => device.calls.filter(({ call }) => call === "view").length;
+    const getCount = () => device.calls.filter(({ call }) => call === "threads-get").length;
     expect(getCount()).toBeGreaterThan(0);
     expect(getCount()).toBeLessThanOrEqual(2);
     const changes: number[] = [];
@@ -315,7 +398,7 @@ test("a late response cannot add messages after switching to a different account
   const { device, model, release, search } = delayedHistory(1);
   try {
     await device.settle();
-    expect(device.calls.some(({ call }) => call === "view")).toBe(true);
+    expect(device.calls.some(({ call }) => call === "threads-get")).toBe(true);
     device.as(other, ["coordinator"]);
     await device.settle();
     release();

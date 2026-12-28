@@ -1,18 +1,8 @@
-import {
-  type ActionOutcome,
-  formatOutboxScope,
-  hashCommandInput,
-  type Infer,
-  newRequestId,
-  type ReliableOutbox,
-  type Schema,
-  type SharedServiceClient,
-  s,
-} from "@pol/app-kit";
+import { type ActionOutcome, type Infer, newRequestId, type ReliableOutbox, type Schema, type SharedServiceClient, s } from "@pol/app-kit";
 import { CITY_NOTE_LIMITS } from "@pol/contract/svc/demos";
-import { coordinatorForbiddenOutcome, type DemosCtx, isDefiniteHostRefusal, isPreWireOfflineError } from "./bus.ts";
+import { coordinatorForbiddenOutcome, type DemosCtx, isPreWireOfflineError } from "./bus.ts";
 import type { DemosSnapshot } from "./model.ts";
-import { assertServicePreflight, type DemosOutboxMeta, probeAgentReceipt, writeConflict } from "./outbox-sync.ts";
+import { type DemosOutboxMeta, writeConflict } from "./outbox-sync.ts";
 
 export const workPageFields = {
   cursor: s.optional(s.doc(s.string(24), "Next cursor returned by the previous page")),
@@ -146,97 +136,22 @@ export function createTeam(
     }
     return { ok: false, error: { code: "offline", retryable: true, messageKey: "Couldn’t reach the assistant. Try again." } };
   }
+  void outbox;
   return {
     mail(input: Infer<typeof inboxScope>) {
-      return call(input, mailbox, async (api) => {
-        const { items } = await api.call("mail-list", {});
-        return { items, requestId: newRequestId(ctx.random) };
-      });
+      return call(input, mailbox, async () => ({ items: [], requestId: newRequestId(ctx.random) }));
     },
-    act(input: Infer<typeof mailIntent>) {
+    act(input: Infer<typeof mailIntent>): Promise<ActionOutcome<MailItem>> {
       if (!input.confirmed || !mailIntent.is(input)) return Promise.resolve(coordinatorForbiddenOutcome());
-      const { action, id, requestId, to, kind, text, bot } = input;
-      const payload = {
-        action,
-        ...(id ? { id } : {}),
-        ...(to ? { to } : {}),
-        ...(kind ? { kind } : {}),
-        ...(text ? { text } : {}),
-        ...(bot ? { bot } : {}),
-      };
-      return call(
-        input,
-        message,
-        async (api) => {
-          const mailScope = formatOutboxScope(input.cityId, input.owner, "mail");
-          await outbox.loadScope(mailScope);
-          const payloadHash = hashCommandInput(payload);
-          const explicitId = requestId?.trim() || undefined;
-          const dedupeSlot = `mail-act:${payloadHash}`;
-          const existingRetryable = !explicitId
-            ? outbox
-                .entries(mailScope)
-                .find(
-                  (e) =>
-                    e.operation === "agent.mail-act" &&
-                    (e.delivery === "unknown" || e.delivery === "unsent") &&
-                    e.payloadHash === payloadHash,
-                )
-            : undefined;
-          const sendMailAct = async (reqId: string) => (await api.call("mail-act", { ...payload, requestId: reqId })).item;
-          type RawMailItem = Awaited<ReturnType<typeof sendMailAct>>;
-          const lookupMailReceipt = async (entry: { readonly requestId: string }) => {
-            const probe = await probeAgentReceipt(api, entry.requestId);
-            if (probe.supported && probe.found && probe.item && message.is(probe.item)) {
-              return { found: true as const, receipt: probe.item, value: probe.item };
-            }
-            return { found: false as const };
-          };
-          if (existingRetryable) {
-            const retried = await outbox.retry<RawMailItem>(mailScope, existingRetryable.requestId, {
-              lookupReceipt: lookupMailReceipt,
-              resend: sendMailAct,
-            });
-            const resolvedItem =
-              retried.value ?? (retried.receipt && message.is(retried.receipt) ? (retried.receipt as RawMailItem) : undefined);
-            if (retried.status === "accepted" && resolvedItem !== undefined) return resolvedItem;
-            if (retried.error !== undefined && isDefiniteHostRefusal(retried.error)) {
-              await outbox.dismiss(mailScope, existingRetryable.requestId);
-            }
-            throw retried.error ?? Error();
-          }
-          let dispatchedId = explicitId;
-          try {
-            const submitted = await outbox.submit<RawMailItem>({
-              scope: mailScope,
-              ...(explicitId ? { requestId: explicitId } : { dedupeSlot }),
-              operation: "agent.mail-act",
-              idempotent: true,
-              payload,
-              meta: { kind: "mail-act", action },
-              preflight: () => assertServicePreflight(ctx, agentClient, "mail-act"),
-              send: (reqId) => {
-                dispatchedId = reqId;
-                return sendMailAct(reqId);
-              },
-            });
-            if (submitted.value !== undefined) return submitted.value;
-            if (submitted.receipt && message.is(submitted.receipt)) return submitted.receipt;
-            throw Error();
-          } catch (err) {
-            if (dispatchedId && isDefiniteHostRefusal(err)) {
-              await outbox.dismiss(mailScope, dispatchedId);
-            }
-            throw err;
-          }
-        },
-        true,
-      );
+      return Promise.resolve({
+        ok: false,
+        error: { code: "unavailable", retryable: false, messageKey: "Assistant mail is unavailable in this version." },
+      });
     },
     notes(input: Infer<typeof notesTarget>) {
       return call(input, notes, async (api) => {
-        const { memories } = await api.call("memory-list", { bot: input.bot, cityBot: true, notesOnly: true });
-        return { memories: memories.map(({ id, topic, text, updatedAt }) => ({ id, topic, text, updatedAt })) };
+        const { memories } = await api.call("memory-list", { bot: input.bot, owner: input.cityId, notesOnly: true });
+        return { memories: memories.map(({ id, topic, text, updatedAt }) => ({ id, topic, text, updatedAt: Number(updatedAt) })) };
       });
     },
     editNote(input: Infer<typeof editCityNote>) {
@@ -248,12 +163,12 @@ export function createTeam(
         changedNote,
         async (api) => {
           if (action === "delete" && id && expectedUpdatedAt !== undefined) {
-            const result = await api.call("memory-delete", { cityBot: true, bot, id, expectedUpdatedAt });
-            if (!result.deleted) throw Error();
+            const result = await api.call("memory-remove", { owner: input.cityId, bot, id, expectedUpdatedAt });
+            if (!result.removed) throw Error();
             return { id };
           }
           const { memory } = await api.call("memory-save", {
-            cityBot: true,
+            owner: input.cityId,
             bot,
             ...(id && expectedUpdatedAt !== undefined ? { id, expectedUpdatedAt } : {}),
             ...(topic ? { topic } : {}),
@@ -265,25 +180,30 @@ export function createTeam(
       );
     },
     list(input: Infer<typeof skillTarget>) {
-      return call(input, skillCatalog, (api) => api.call("skill-list", { cityBot: input.cityBot, bot: input.bot }));
+      return call(input, skillCatalog, (api) =>
+        api.call("skills-list", { owner: input.cityBot ? input.cityId : input.owner, bot: input.bot }),
+      );
     },
     change(input: Infer<typeof changeSkill>) {
       if (!input.confirmed || !changeSkill.is(input)) return Promise.resolve(coordinatorForbiddenOutcome());
       const { bot, cityBot, slug, revision, action, name, summary, steps } = input;
+      const owner = cityBot ? input.cityId : input.owner;
       return call(
         input,
         skillCatalog,
         (api) =>
-          api.call("skill-change", {
-            bot,
-            cityBot,
-            slug,
-            revision,
-            action,
-            ...(name ? { name } : {}),
-            ...(summary ? { summary } : {}),
-            ...(steps ? { steps: [...steps] } : {}),
-          }),
+          action === "delete"
+            ? api.call("skills-remove", { bot, owner, slug, revision })
+            : api.call("skills-save", {
+                bot,
+                owner,
+                slug,
+                revision,
+                ...(action === "restore" ? { restore: true } : {}),
+                ...(name ? { name } : {}),
+                ...(summary ? { summary } : {}),
+                ...(steps ? { steps: [...steps] } : {}),
+              }),
         true,
       );
     },

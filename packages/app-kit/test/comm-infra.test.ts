@@ -250,24 +250,34 @@ describe("PLATFORM_MODULES['@pol/app-kit'] compartment exposure", () => {
         offline: false,
         services: {
           demos: async (call, input) => {
-            if (call === "start") {
-              return { job: "job-int-1", state: "running", owner: "did:zu:ada", bot: String(input.bot ?? "pol") };
+            if (call === "threads-send") {
+              return { threadId: "thr_int_1", state: "running" };
             }
-            if (call === "view") {
+            if (call === "threads-get") {
               return {
-                job: String(input.job),
-                revision: 1,
-                meta: {
-                  state: "done",
-                  owner: "did:zu:ada",
-                  role: "general",
-                  steps: 1,
-                  tokens: 10,
-                  createdAt: 1_000,
+                thread: {
+                  threadId: String(input.threadId),
+                  botId: "demos",
+                  ownerDid: "did:zu:ada",
+                  title: "Solar logs",
+                  isHome: false,
+                  state: "idle",
+                  unread: 0,
+                  artifactCount: 0,
                   updatedAt: 1_000,
                 },
-                entries: [{ entryId: 1, kind: "status", at: 1_000, data: JSON.stringify({ state: "done" }) }],
+                messages: [
+                  {
+                    seq: 1,
+                    role: "bot",
+                    senderName: "Demos",
+                    blocksJson: JSON.stringify([{ kind: "text", text: "Checked" }]),
+                    createdAt: 1_000,
+                  },
+                ],
+                cursor: 1,
                 hasMoreBefore: false,
+                hasMoreAfter: false,
               };
             }
             throw failure("none");
@@ -285,39 +295,39 @@ describe("PLATFORM_MODULES['@pol/app-kit'] compartment exposure", () => {
     const scope = formatOutboxScope("did:zu:city-int", "did:zu:ada", "pol");
     const submitted = await outbox.submit({
       scope,
-      operation: "agent.start",
+      operation: "demos.threads-send",
       idempotent: true,
-      payload: { ask: "Check solar logs" },
-      meta: { ask: "Check solar logs" },
+      payload: { text: "Check solar logs" },
+      meta: { text: "Check solar logs" },
       preflight: () => {
         if (!svc.status().ready) throw failure("offline");
       },
-      send: (requestId) => svc.call("start", { ask: "Check solar logs", requestId }),
+      send: (requestId) => svc.call("threads-send", { text: "Check solar logs", requestId }),
       initialExecution: "running",
     });
     expect(submitted.entry.delivery).toBe("accepted");
-    expect(submitted.value?.job).toBe("job-int-1");
+    expect(submitted.value?.threadId).toBe("thr_int_1");
 
     const seenEntries: number[] = [];
     const sub = createStreamSubscription(pluginCtx, {
       serviceClient: svc,
-      fetchSnapshot: (after) => svc.call("view", { job: "job-int-1", ...(after > 0 ? { fromEntryId: after + 1 } : {}) }),
+      fetchSnapshot: (after) => svc.call("threads-get", { threadId: "thr_int_1", ...(after > 0 ? { afterSeq: after } : {}) }),
       eventsOf: (snap) =>
-        snap.entries.map((entry) => ({ seq: Number(entry.entryId), kind: entry.kind, at: Number(entry.at), data: entry.data ?? "{}" })),
+        snap.messages.map((msg) => ({ seq: Number(msg.seq), kind: msg.role, at: Number(msg.createdAt), data: msg.blocksJson })),
       withEvents: (snap) => snap,
-      isActive: (snap) => snap.meta.state === "queued" || snap.meta.state === "running",
-      ownerOf: (snap) => snap.meta.owner,
+      isActive: (snap) => snap.thread.state === "running",
+      ownerOf: (snap) => snap.thread.ownerDid,
       applySnapshot: (snap) => {
-        for (const entry of snap.entries) seenEntries.push(Number(entry.entryId));
+        for (const msg of snap.messages) seenEntries.push(Number(msg.seq));
       },
     });
     const finalSnap = await sub.start();
-    expect(finalSnap?.meta.state).toBe("done");
+    expect(finalSnap?.thread.state).toBe("idle");
     expect(seenEntries).toEqual([1]);
 
     device.dispose();
     expect(svc.status().ready).toBe(true);
-    await expect(svc.call("start", { ask: "after unload" })).rejects.toThrow(ServiceScopeChangedError);
+    await expect(svc.call("threads-send", { text: "after unload" })).rejects.toThrow(ServiceScopeChangedError);
   });
 });
 
@@ -1717,7 +1727,7 @@ describe("Red-Team Adversary A (C1–C10, C13, L515) regressions", () => {
         "svc.demos": {
           call: async () => {
             wireCalls += 1;
-            return { job: "j1", state: "running" };
+            return { threadId: "thr_1", state: "running" };
           },
         } as never,
       },
@@ -1733,11 +1743,11 @@ describe("Red-Team Adversary A (C1–C10, C13, L515) regressions", () => {
       outbox.submit({
         scope,
         requestId: "req-offline-mounted",
-        operation: "agent.start",
+        operation: "demos.threads-send",
         idempotent: true,
-        payload: { ask: "test while offline" },
-        meta: { ask: "test while offline" },
-        send: (requestId) => svc.call("start", { ask: "test while offline", requestId }),
+        payload: { text: "test while offline" },
+        meta: { text: "test while offline" },
+        send: (requestId) => svc.call("threads-send", { text: "test while offline", requestId }),
       }),
     ).rejects.toMatchObject({ kind: "preflight_offline", dispatched: false });
 

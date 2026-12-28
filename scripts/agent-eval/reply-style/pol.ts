@@ -27,7 +27,7 @@ import {
 import type { Cid, ValueMap } from "@pol/zu";
 import { Context } from "cordis";
 import { type DemosTaskDetail, previewDeliverable } from "../../../market/demos/src/model.ts";
-import { isAgentViewPayload, mergeRemoteViewSnapshot } from "../../../market/demos/src/remote.ts";
+import { isThreadSnapshot, mergeRemoteThreadSnapshot } from "../../../market/demos/src/remote.ts";
 import { parseEventJson, projectHomeTurns } from "../../../market/demos/src/turns.ts";
 import type { ReplyStyleScenario } from "./upstream/reply-style.ts";
 
@@ -63,6 +63,16 @@ export function project(detail: DemosTaskDetail, start: number) {
   let sampleCut = false;
   for (const entry of entries) {
     if (entry.kind === "tool_call" && typeof entry.tool === "string") tools.push(entry.tool);
+    if (entry.kind === "assistant" && entry.data) {
+      const parsed = parseEventJson(entry.data);
+      if (Array.isArray(parsed?.tools)) {
+        for (const tItem of parsed.tools) {
+          if (tItem && typeof tItem === "object" && typeof (tItem as { tool?: unknown }).tool === "string") {
+            tools.push((tItem as { tool: string }).tool);
+          }
+        }
+      }
+    }
   }
   for (const t of projectHomeTurns(detail)) {
     if (t.kind === "deliverable") {
@@ -356,21 +366,18 @@ export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer
     const start = Date.now();
     const callCtx = { asker, to: city };
     const task = await provider.call(
-      "start",
+      "threads-send",
       {
-        id: `dm_${randomBytes(16).toString("hex")}`,
-        ask: scenario.ask,
+        requestId: `dm_${randomBytes(16).toString("hex")}`,
+        text: scenario.ask,
         bot: "home",
         owner: asker,
-        role: "general",
         replyMode: mode,
-        think: false,
-        maxSteps: 8,
       },
       callCtx,
     );
-    const job = String(task.job ?? "");
-    if (!job) throw new Error("Missing job id");
+    const job = String(task.threadId ?? "");
+    if (!job) throw new Error("Missing threadId");
     let parkDone = false;
     const waitParkedOrIdle = async () => {
       while (!parkDone && !signal.aborted) {
@@ -387,28 +394,33 @@ export async function runPol(scenario: ReplyStyleScenario, mode: Mode, completer
     if (failure) throw failure;
     if (!requested) throw new Error("The agent did not call a model");
     const snapshot = async () => {
-      const data = await provider.call("view", { job }, callCtx);
-      if (!isAgentViewPayload(data) || data.job !== job) throw new Error("Invalid agent snapshot");
-      const rawEntries = [...data.entries];
-      const injected =
+      const data = await provider.call("threads-get", { threadId: job }, callCtx);
+      if (!isThreadSnapshot(data) || data.thread.threadId !== job) throw new Error("Invalid agent snapshot");
+      const rawMessages = [...data.messages];
+      const injectedMessages =
         interimMessages.length > 0
           ? [
-              ...rawEntries.slice(0, 1),
+              ...rawMessages.slice(0, 1),
               ...interimMessages.map((m, idx) => ({
-                entryId: Number(rawEntries[0]?.entryId ?? 0) * 100 + idx + 1,
-                kind: "assistant" as const,
-                mode: "interim",
-                tool: "pol_message_user",
-                at: m.at,
-                text: m.text,
+                seq: Number(rawMessages[0]?.seq ?? 0) * 100 + idx + 1,
+                eventSeq: Number(rawMessages[0]?.eventSeq ?? 0) * 100 + idx + 1,
+                messageId: `interim_${idx}`,
+                threadId: job,
+                role: "bot" as const,
+                createdAt: m.at,
+                blocksJson: JSON.stringify([{ kind: "text", text: m.text, interim: true }]),
               })),
-              ...rawEntries.slice(1).map((e) => ({ ...e, entryId: Number(e.entryId) * 100 + 50 })),
+              ...rawMessages.slice(1).map((m) => ({
+                ...m,
+                seq: Number(m.seq) * 100 + 50,
+                eventSeq: Number(m.eventSeq) * 100 + 50,
+              })),
             ]
-          : rawEntries;
+          : rawMessages;
       return project(
-        mergeRemoteViewSnapshot({
+        mergeRemoteThreadSnapshot({
           jobId: job,
-          view: { ...data, entries: injected },
+          snapshot: { ...data, messages: injectedMessages },
           cityDid: city,
           now: Date.now(),
           replaceEntries: true,

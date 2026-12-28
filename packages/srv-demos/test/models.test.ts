@@ -1,10 +1,11 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { deepSeekModels, type MeterModel, type ModelRequest } from "../src/index.ts";
+import { boundedModels, meteredModels } from "../src/models.ts";
 import { call, closeServer, makeDataDir, openServer, say, shownTexts, until } from "./support.ts";
 
 function meter(): { requests: ModelRequest[]; answers: AssistantMessage[]; meterModel: MeterModel } {
@@ -106,4 +107,62 @@ it("reaches DeepSeek at the given address with the key as it is at that moment",
   } finally {
     api.close();
   }
+});
+
+describe("completion maxTokens bounds", () => {
+  it("applies resolveCompletionMaxTokens in boundedModels and meteredModels across reasoning, non-reasoning, and small windows", async () => {
+    const seenMaxTokens: (number | undefined)[] = [];
+    const faux = fauxProvider({
+      models: [
+        { id: "reasoner-1m", contextWindow: 1_000_000, maxTokens: 384_000, reasoning: true },
+        { id: "plain-1m", contextWindow: 1_000_000, maxTokens: 128_000, reasoning: false },
+        { id: "small-8k", contextWindow: 8_192, maxTokens: 8_192, reasoning: true },
+      ],
+    });
+    faux.setResponses(
+      Array.from({ length: 6 }, () => (_ctx, options) => {
+        seenMaxTokens.push(options?.maxTokens);
+        return fauxAssistantMessage(fauxText("ok"));
+      }),
+    );
+    const rawModels = createModels();
+    rawModels.setProvider(faux.provider);
+    const bounded = boundedModels(rawModels);
+    const userCtx = { messages: [{ role: "user" as const, content: "Hi", timestamp: 0 }] };
+
+    const reasoner = bounded.getModel(faux.provider.id, "reasoner-1m");
+    const plain = bounded.getModel(faux.provider.id, "plain-1m");
+    const small = bounded.getModel(faux.provider.id, "small-8k");
+    if (!reasoner || !plain || !small) throw new Error("missing test models");
+
+    await bounded.completeSimple(reasoner, userCtx, { reasoning: "low" });
+    await bounded.completeSimple(reasoner, userCtx);
+    await bounded.completeSimple(plain, userCtx, { maxTokens: 200_000 });
+    await bounded.completeSimple(small, userCtx, { reasoning: "high" });
+    await bounded.completeSimple(reasoner, userCtx, { reasoning: "low", maxTokens: 1_024 });
+
+    expect(seenMaxTokens).toEqual([32_768, 4_096, 4_096, 2_048, 1_024]);
+
+    const seenRequests: ModelRequest[] = [];
+    const metered = meteredModels(
+      rawModels,
+      async (req, send) => {
+        seenRequests.push(req);
+        return send();
+      },
+      async () => ({
+        conversationId: 1,
+        isSubagent: false,
+        threadId: "thr_1",
+        ownerId: "alice",
+        askerId: "alice",
+        forOwner: true,
+        botId: "demos",
+        botOnly: false,
+        isGroupThread: false,
+      }),
+    );
+    await metered.completeSimple(reasoner, userCtx, { reasoning: "high" });
+    expect(seenRequests[0]?.maxTokens).toBe(32_768);
+  });
 });

@@ -231,8 +231,12 @@ export class FileService extends Service implements AppFacing, AppFiles {
     ctx.on("link/state", (state) => {
       if (state === "up") this.drain();
     });
-    ctx.on("store/changed", (header) => void this.recordMoved(header));
-    ctx.on("store/written", (header) => void this.recordWritten(header));
+    const handleRecordError = (error: unknown) => {
+      if (this.m.stopped && error instanceof Error && error.name === "AbortError") return;
+      throw error;
+    };
+    ctx.on("store/changed", (header) => this.recordMoved(header).catch(handleRecordError));
+    ctx.on("store/written", (header) => this.recordWritten(header).catch(handleRecordError));
     ctx.on("loader/volatile-update", () => {
       this.armLater();
       if (this.opened !== undefined) void this.trim();

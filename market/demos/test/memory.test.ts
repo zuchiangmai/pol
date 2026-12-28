@@ -5,7 +5,7 @@ import * as demos from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import type { DemosCtx } from "../src/studio.ts";
 import { seedContent } from "./legacy-bot.ts";
-import { adaptAgentView } from "./test-entries.ts";
+import { makeWireMessage } from "./test-entries.ts";
 
 const city = "did:zu:city";
 const me = "did:zu:coordinator";
@@ -23,20 +23,33 @@ function memory(bot: string, text: string, id = "style") {
   return { id, bot, topic: "Style", text, updatedAt: 1 };
 }
 
-function task(state: string, eventData = '{"tool":"write","memorySynced":true,"result":{"output":"ok"}}') {
+function threadSnapshot(state: "running" | "idle"): ValueMap {
   return {
-    job: "job",
-    bot: "demos",
-    owner: me,
-    role: "general",
-    state,
-    steps: 1,
-    tokens: 1,
-    events: [
-      { seq: 1, kind: "user", at: 1, data: '{"text":"Use short headings"}' },
-      { seq: 2, kind: "tool_result", at: 2, data: eventData },
+    thread: {
+      threadId: "job",
+      botId: "demos",
+      ownerDid: me,
+      title: "Use short headings",
+      state,
+      tokens: 1,
+      artifactCount: 0,
+      createdAt: 1,
+      updatedAt: 2,
+    },
+    messages: [
+      makeWireMessage({ threadId: "job", seq: 1, role: "user", at: 1, blocks: [{ kind: "text", text: "Use short headings" }] }),
+      makeWireMessage({
+        threadId: "job",
+        seq: 2,
+        role: "bot",
+        at: 2,
+        blocks: [{ kind: "tool", callId: "c1", tool: "remember", status: "done" }],
+      }),
     ],
-  };
+    cursor: 2,
+    hasMoreBefore: false,
+    queued: [],
+  } as unknown as ValueMap;
 }
 
 async function setup(service?: FakeService, owner = city) {
@@ -44,7 +57,7 @@ async function setup(service?: FakeService, owner = city) {
     me,
     city: owner,
     roles: ["coordinator"],
-    ...(service && { services: { demos: adaptAgentView(service) } }),
+    ...(service && { services: { demos: service } }),
   });
   await device.settle();
   await seedContent(device);
@@ -65,13 +78,12 @@ async function setup(service?: FakeService, owner = city) {
 
 function agent(extra: FakeService): FakeService {
   return async (call, args) => {
-    if (call === "state") return { key: "ok" };
-    if (call === "list") return { jobs: [] };
-    if (call === "bots-status") return { bots: [] };
-    if (call === "routine-list") return { routines: [] };
-    if (call === "pass-list") return { passes: [] };
-    if (call === "memory-save") return { memory: memory(String(args.bot), String(args.text), String(args.id)) };
-    if (call === "memory-delete") return { deleted: true };
+    if (call === "settings-get") return { key: "ok" };
+    if (call === "threads-list") return { threads: [] };
+    if (call === "bots-list") return { bots: [] };
+    if (call === "routines-list") return { routines: [] };
+    if (call === "memory-save") return { memory: memory(String(args.bot), String(args.text), String(args.id ?? "style")) };
+    if (call === "memory-remove") return { removed: true };
     return extra(call, args);
   };
 }
@@ -99,7 +111,7 @@ test("a background edit is visible on first open, reopening a finished chat and 
   const app = await setup(
     agent(async (call, args) => {
       if (call === "memory-list") return { memories: [memory(String(args.bot), text)] };
-      if (call === "get") return task("done");
+      if (call === "threads-get") return threadSnapshot("idle");
       return {};
     }),
   );
@@ -123,11 +135,11 @@ test("a memory result updates a running chat before the final reply", async () =
   const app = await setup(
     agent(async (call) => {
       if (call === "memory-list") return { memories: gets ? [memory("demos", "Short headings")] : [] };
-      if (call === "start") return { job: "job", bot: "demos", owner: me, role: "general", state: "running" };
-      if (call === "get") {
-        if (++gets === 1) return task("running");
+      if (call === "threads-send") return { threadId: "job", state: "running" };
+      if (call === "threads-get") {
+        if (++gets === 1) return threadSnapshot("running");
         await finish.promise;
-        return task("done");
+        return threadSnapshot("idle");
       }
       return {};
     }),
@@ -147,7 +159,10 @@ test("in-session local-only offline memory survives the first successful sync an
   await app.commands.saveMemory.run({ bot: "demos", id: "mem_0123456789", text: "Offline note" });
   expect(app.texts()).toEqual(["Offline note"]);
   expect(await app.rows()).toEqual([]);
-  app.device.serve("demos", adaptAgentView(agent(async () => ({ memories: [] }))));
+  app.device.serve(
+    "demos",
+    agent(async () => ({ memories: [] })),
+  );
   await app.device.settle();
   await app.commands.memories.run({});
   expect(app.texts()).toEqual(["Offline note"]);
@@ -163,13 +178,11 @@ test("remote deletion clears synced memory in session, while failed reads and lo
   let remote: ValueMap[] | undefined = [memory("demos", "Updated note", "old")];
   app.device.serve(
     "demos",
-    adaptAgentView(
-      agent(async (call) => {
-        if (call !== "memory-list") return {};
-        if (!remote) throw new Error("Offline");
-        return { memories: remote };
-      }),
-    ),
+    agent(async (call) => {
+      if (call !== "memory-list") return {};
+      if (!remote) throw new Error("Offline");
+      return { memories: remote };
+    }),
   );
   await app.device.settle();
   await app.commands.configure.run({ refresh: true });
@@ -298,8 +311,13 @@ test("only a confirmed article opening can replace a matching Bot's previous cho
   }
 });
 
-test("a legacy save response cannot confirm a personal article opening", async () => {
-  const app = await setup(agent(async () => ({})));
+test("a mismatched save response cannot confirm a personal article opening", async () => {
+  const app = await setup(async (call, args) => {
+    if (call === "memory-save") {
+      return { memory: { ...memory(String(args.bot), String(args.text), "mismatch"), kind: "general", origin: "agent" } };
+    }
+    return agent(async () => ({}))(call, args);
+  });
   try {
     const output = await app.commands.saveMemory.run({ kind: "article", text: "Open with a question." });
     expect(output.ok).toBe(false);
@@ -321,7 +339,7 @@ test.each(["profile", "project"])(
     const app = await setup(async (call, args) => {
       if (call === "memory-list") return { memories: [item] };
       if (call === "memory-save") return { memory: { ...item, text: String(args.text), origin: "owner" } };
-      if (call === "memory-delete") return { deleted: false };
+      if (call === "memory-remove") return { removed: false };
       return agent(async () => ({}))(call, args);
     });
     try {
@@ -360,12 +378,12 @@ test("shared cross-Bot memories sync alongside Bot memories, support optimistic 
       if (args.owner !== me) return { memories: [] };
       return { memories: args.bot === "shared" ? sharedItems : botItems };
     }
-    if (call === "memory-delete") {
+    if (call === "memory-remove") {
       deleteCalls.push(args);
       if (failDelete) throw new Error("Network failure");
       if (args.bot === "shared") sharedItems = sharedItems.filter((item) => item.id !== String(args.id));
       else botItems = botItems.filter((item) => item.id !== String(args.id));
-      return { deleted: true };
+      return { removed: true };
     }
     return agent(async () => ({}))(call, args);
   });

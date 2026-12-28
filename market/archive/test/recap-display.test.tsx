@@ -496,3 +496,415 @@ test("ManuscriptText and articleHtml render hero cover from arc/article.body.cov
   hostEl.remove();
   device.dispose();
 });
+
+test("adopted standalone event Recap writes -fig-N + full figure metadata and renders cover and inline figures 100% in ManuscriptText", async () => {
+  const device = start(archiveApp, {
+    city: CITY,
+    me: COORD,
+    residents: [HOST, COORD],
+    roles: ["coordinator"],
+    now: NOW,
+  });
+  device.office("coordinator", [COORD]);
+
+  const evRef = `${HOST}~ev-longevity-recap`;
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "ev-longevity-recap",
+    to: CITY,
+    at: NOW - 100_000,
+    body: { title: "Longevity Recap Session", about: "", start: NOW - 90_000, end: NOW - 50_000, place: "Hall A", tz: "UTC" },
+  });
+  device.seed(COORD, { type: "ev/review", key: evRef, to: CITY, at: NOW - 95_000, body: { ok: true } });
+
+  const png2x1 = Uint8Array.from(
+    Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4z8DAwAAABQAB/6P8sQAAAABJRU5ErkJggg==", "base64"),
+  );
+  const png1x2 = Uint8Array.from(
+    Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAACCAIAAAD91JpzAAAADUlEQVR4nGNgYGD4DwAAggEA/8b6XwAAAABJRU5ErkJggg==", "base64"),
+  );
+  const coverKept = await device.ctx.files.put(png2x1, "image/png");
+  const slideKept = await device.ctx.files.put(png1x2, "image/png");
+  await device.settle();
+
+  const model = device.model<ArchiveModel>("archive");
+  const adopted = await model.commands.adoptDeliverable.run({
+    prefix: "demos-99999999999999999999999999999999",
+    deliverable: {
+      id: "standalone-recap-1",
+      kind: "post_article",
+      title: "Metabolic Reserve Field Recap",
+      summary: "Field recap summary",
+      createdAt: NOW,
+      blobs: [
+        { path: "cover.png", cid: coverKept.cid, mime: "image/png", size: coverKept.size, alt: "Cover photo" },
+        { path: "work/deck/slide-002.png", cid: slideKept.cid, mime: "image/png", size: slideKept.size, alt: "Slide 2 chart" },
+      ],
+      body: JSON.stringify({
+        workKind: "recap",
+        work: "metabolic-field-recap",
+        eventRef: evRef,
+        lang: "en",
+        title: "Metabolic Reserve Field Recap",
+        lead: "Key findings from the lecture.",
+        blocks: [
+          { kind: "image", cid: coverKept.cid, cover: true, alt: "Cover photo" },
+          { kind: "heading", level: 2, text: "Data Overview" },
+          { kind: "paragraph", text: "Resistance training improves insulin sensitivity." },
+          { kind: "image", cid: slideKept.cid, slide: 2, alt: "Slide 2 chart", caption: "Figure 2: Cohort response" },
+        ],
+      }),
+    },
+  });
+  expect(adopted.ok).toBe(true);
+  await device.settle();
+
+  const snap = model.sources.archive.getSnapshot();
+  const workBlock = snap.blocks.get(idOf("work:recap-metabolic-field-recap"));
+  expect(workBlock).toBeDefined();
+  if (!workBlock) return;
+  const articleRec = device.records("arc/article")[0];
+  const storedBytes = await device.ctx.files.read(String(articleRec?.body?.file));
+  if (!storedBytes) throw new Error("Missing stored manuscript");
+  const storedArticle = JSON.parse(new TextDecoder().decode(storedBytes));
+
+  const hostEl = document.createElement("div");
+  document.body.append(hostEl);
+  const reactRoot = createRoot(hostEl);
+  await act(async () => {
+    reactRoot.render(
+      <ManuscriptText
+        article={storedArticle}
+        deck={workBlock}
+        blocks={snap.blocks}
+        useFile={(cid) => (cid ? `/.well-known/rasl/${cid}` : undefined)}
+        title={workBlock.title}
+        lang="en"
+        d={null}
+        Slide={() => null}
+        pageName={(n) => `Slide ${n}`}
+        t={(s) => s}
+      />,
+    );
+  });
+
+  const coverImgs = [...hostEl.querySelectorAll('figure[data-cover="true"] img')];
+  const inlineImgs = [...hostEl.querySelectorAll("figure[data-photo-id] img")];
+  expect(coverImgs).toHaveLength(1);
+  expect(coverImgs[0]?.getAttribute("src")).toBe(`/.well-known/rasl/${coverKept.cid}`);
+  expect(inlineImgs).toHaveLength(1);
+  expect(inlineImgs[0]?.getAttribute("src")).toBe(`/.well-known/rasl/${slideKept.cid}`);
+
+  await act(async () => reactRoot.unmount());
+  hostEl.remove();
+  device.dispose();
+});
+
+test("ManuscriptText recovers legacy -img-N event Recap images without p.cid and falls back to deck.coverCid when internal figure shares pic", async () => {
+  const device = start(archiveApp, {
+    city: CITY,
+    me: EDITOR,
+    residents: [HOST, EDITOR, COORD],
+    now: NOW,
+  });
+  device.office("coordinator", [COORD]);
+
+  const evRef = `${HOST}~ev-legacy-img`;
+  device.seed(HOST, {
+    type: "ev/event",
+    key: "ev-legacy-img",
+    to: CITY,
+    at: NOW - 100_000,
+    body: { title: "Legacy Event", about: "", start: NOW - 90_000, end: NOW - 50_000, place: "Main Hall", tz: "UTC" },
+  });
+  device.seed(COORD, { type: "ev/review", key: evRef, to: CITY, at: NOW - 95_000, body: { ok: true } });
+
+  const coverCid = "bafkreilegacyimgcover00000000000000000000000000000000000000";
+  const inlineCid = "bafkreilegacyimginline0000000000000000000000000000000000000";
+  const coverRef = `${EDITOR}~demos-legacy0001-img-0`;
+  const inlineRef = `${EDITOR}~demos-legacy0001-img-1`;
+
+  device.seed(EDITOR, {
+    type: "arc/file",
+    key: "demos-legacy0001-img-0",
+    to: CITY,
+    at: NOW - 20_000,
+    body: {
+      kind: "image",
+      title: "Legacy Cover",
+      w: 1200,
+      h: 800,
+      file: { cid: coverCid, type: "image/jpeg", size: 2048 },
+    },
+  });
+  device.seed(EDITOR, {
+    type: "arc/file",
+    key: "demos-legacy0001-img-1",
+    to: CITY,
+    at: NOW - 19_000,
+    body: {
+      kind: "image",
+      title: "Legacy Inline Slide",
+      w: 1280,
+      h: 720,
+      file: { cid: inlineCid, type: "image/png", size: 4096 },
+    },
+  });
+
+  const legacyManuscript = {
+    title: "Historical Recap With -img-N Refs",
+    lead: "Published before -fig-N fix.",
+    sections: [
+      {
+        t: 0,
+        slide: 0,
+        title: "Opening",
+        paragraphs: [
+          { t: 0, text: "Summary paragraph." },
+          { t: 0, kind: "figure" as const, photo: idOf(inlineRef), text: "Historical diagram" },
+        ],
+      },
+    ],
+  };
+  const storedMs = await device.ctx.files.put(articleBytes("en", legacyManuscript), "application/json");
+  device.seed(EDITOR, {
+    type: "arc/article",
+    key: "demos-legacy0001",
+    to: CITY,
+    at: NOW - 18_000,
+    body: {
+      kind: "recap",
+      work: "recap-legacy0001",
+      event: evRef,
+      from: [coverRef, inlineRef],
+      title: legacyManuscript.title,
+      lang: "en",
+      file: storedMs.cid,
+      size: storedMs.size,
+      blob: storedMs.ref,
+      cover: { cid: coverCid, type: "image/jpeg", size: 2048, w: 1200, h: 800 },
+    },
+  });
+
+  const standaloneCoverCid = "bafkreiinternalfigsharedcover000000000000000000000000000000";
+  device.seed(EDITOR, {
+    type: "arc/file",
+    key: "recap-other-fig-1",
+    to: CITY,
+    at: NOW - 15_000,
+    body: {
+      kind: "image",
+      title: "Shared Internal Figure",
+      w: 1600,
+      h: 900,
+      file: { cid: standaloneCoverCid, type: "image/jpeg", size: 3000 },
+    },
+  });
+  const coverOnlyMs = {
+    title: "Cover Fallback Alongside Internal Figure",
+    lead: "Cover CID matches another internal figure record.",
+    sections: [{ t: 0, slide: 0, title: "Body", paragraphs: [{ t: 0, text: "Text." }] }],
+  };
+  const coverOnlyStored = await device.ctx.files.put(articleBytes("en", coverOnlyMs), "application/json");
+  device.seed(EDITOR, {
+    type: "arc/article",
+    key: "recap-cover-fallback:en",
+    to: CITY,
+    at: NOW - 14_000,
+    body: {
+      kind: "recap",
+      work: "recap-cover-fallback",
+      event: evRef,
+      title: coverOnlyMs.title,
+      lang: "en",
+      file: coverOnlyStored.cid,
+      size: coverOnlyStored.size,
+      blob: coverOnlyStored.ref,
+      cover: { cid: standaloneCoverCid, type: "image/jpeg", size: 3000, w: 1600, h: 900 },
+    },
+  });
+
+  await device.settle();
+  const snap = device.model<ArchiveModel>("archive").sources.archive.getSnapshot();
+  const legacyBlock = snap.blocks.get(idOf("work:recap-legacy0001"));
+  const fallbackBlock = snap.blocks.get(idOf("work:recap-cover-fallback"));
+  expect(legacyBlock).toBeDefined();
+  expect(fallbackBlock).toBeDefined();
+  if (!legacyBlock || !fallbackBlock) return;
+
+  const hostEl = document.createElement("div");
+  document.body.append(hostEl);
+  const reactRoot = createRoot(hostEl);
+
+  await act(async () => {
+    reactRoot.render(
+      <ManuscriptText
+        article={legacyManuscript}
+        deck={legacyBlock}
+        blocks={snap.blocks}
+        useFile={(cid) => (cid ? `/.well-known/rasl/${cid}` : undefined)}
+        title={legacyBlock.title}
+        lang="en"
+        d={null}
+        Slide={() => null}
+        pageName={(n) => `Slide ${n}`}
+        t={(s) => s}
+      />,
+    );
+  });
+
+  expect([...hostEl.querySelectorAll('figure[data-cover="true"] img')].map((img) => img.getAttribute("src"))).toEqual([
+    `/.well-known/rasl/${coverCid}`,
+  ]);
+  expect([...hostEl.querySelectorAll("figure[data-photo-id] img")].map((img) => img.getAttribute("src"))).toEqual([
+    `/.well-known/rasl/${inlineCid}`,
+  ]);
+
+  await act(async () => {
+    reactRoot.render(
+      <ManuscriptText
+        article={coverOnlyMs}
+        deck={fallbackBlock}
+        blocks={snap.blocks}
+        useFile={(cid) => (cid ? `/.well-known/rasl/${cid}` : undefined)}
+        title={fallbackBlock.title}
+        lang="en"
+        d={null}
+        Slide={() => null}
+        pageName={(n) => `Slide ${n}`}
+        t={(s) => s}
+      />,
+    );
+  });
+
+  expect([...hostEl.querySelectorAll('figure[data-cover="true"] img')].map((img) => img.getAttribute("src"))).toEqual([
+    `/.well-known/rasl/${standaloneCoverCid}`,
+  ]);
+
+  const blockedBlocks = new Map(snap.blocks);
+  blockedBlocks.set("hidden-ext-photo", {
+    ...legacyBlock,
+    id: "hidden-ext-photo",
+    ref: `${HOST}~gallery-photo-9`,
+    kind: "image",
+    event: evRef,
+    pic: standaloneCoverCid,
+    picType: "image/jpeg",
+    state: "hide",
+    private: false,
+    pending: false,
+    waiting: false,
+    archived: false,
+    inCity: true,
+    may: { ...legacyBlock.may, see: true },
+  });
+  await act(async () => {
+    reactRoot.render(
+      <ManuscriptText
+        article={coverOnlyMs}
+        deck={fallbackBlock}
+        blocks={blockedBlocks}
+        useFile={(cid) => (cid ? `/.well-known/rasl/${cid}` : undefined)}
+        title={fallbackBlock.title}
+        lang="en"
+        d={null}
+        Slide={() => null}
+        pageName={(n) => `Slide ${n}`}
+        t={(s) => s}
+      />,
+    );
+  });
+  expect(hostEl.querySelectorAll('figure[data-cover="true"]')).toHaveLength(0);
+
+  await act(async () => reactRoot.unmount());
+  hostEl.remove();
+  device.dispose();
+});
+
+test("a linked or explicit Recap cover never loads when another record for the same CID is restricted or belongs to another work", async () => {
+  const device = start(archiveApp, { city: CITY, me: EDITOR, residents: [EDITOR], now: NOW });
+  const cid = "bafkreisharedfieldnotescover0000000000000000000000000000000";
+  const key = "field-notes-fig-1";
+  device.seed(EDITOR, {
+    type: "arc/file",
+    key,
+    to: CITY,
+    at: NOW - 1000,
+    body: { kind: "image", title: "Field notes", w: 1200, h: 800, file: { cid, type: "image/jpeg", size: 2048 } },
+  });
+  await device.settle();
+  const snap = device.model<ArchiveModel>("archive").sources.archive.getSnapshot();
+  const image = snap.blocks.get(idOf(`${EDITOR}~${key}`));
+  if (!image) throw new Error("Missing field notes image");
+  const deck = {
+    ...image,
+    kind: "recap" as const,
+    id: idOf("work:field-notes"),
+    ref: "work:field-notes",
+    event: idOf(`${HOST}~field-day`),
+    inCity: true,
+    coverCid: cid,
+  };
+  const article = { title: deck.title, sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: "A day in the field." }] }] };
+  const host = document.createElement("div");
+  const reader = createRoot(host);
+  const check = async (label: string, records: readonly (typeof image)[], from: string[], expected: string[]) => {
+    const current = { ...deck, from };
+    const useFile = vi.fn((pic: string) => `blob:${pic}`);
+    await act(async () => {
+      reader.render(
+        <ManuscriptText
+          article={article}
+          deck={current}
+          blocks={new Map([current, ...records].map((b) => [b.id, b]))}
+          useFile={useFile}
+          lang="en"
+          d={null}
+          Slide={() => null}
+          pageName={String}
+          t={(s) => s}
+        />,
+      );
+    });
+    const urls = [...host.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+    expect.soft(urls, label).toEqual(expected);
+    if (!expected.length) expect.soft(useFile.mock.calls.flat(), label).not.toContain(cid);
+  };
+  const alias = { ...image, id: idOf(`${EDITOR}~field-notes-fig-2`), ref: `${EDITOR}~field-notes-fig-2` };
+  const legacy = { ...image, id: idOf(`${EDITOR}~field-notes-img-1`), ref: `${EDITOR}~field-notes-img-1` };
+  const gallery = { ...image, id: "gallery", ref: `${EDITOR}~photo`, event: deck.event, inCity: true };
+  const other = { ...deck, id: idOf("work:report"), ref: "work:report", pic: "", coverCid: "", from: [alias.id] };
+  try {
+    for (const [reason, change] of [
+      ["private", { private: true }],
+      ["hidden", { state: "hide" }],
+      ["dropped", { state: "drop" }],
+      ["pending", { pending: true }],
+      ["waiting", { waiting: true }],
+      ["archived", { archived: true }],
+      ["missing event", { missingEvent: true }],
+      ["inaccessible", { may: { ...image.may, see: false } }],
+      ["invalid media", { picType: "audio/webm" }],
+      ["another author", { by: HOST, ref: `${HOST}~field-notes-fig-2` }],
+      ["another event", { event: "elsewhere", inCity: true }],
+    ] as const) {
+      const blocked = { ...alias, ...change };
+      await check(`explicit cover, ${reason}`, [blocked], [], []);
+      await check(`linked cover, ${reason}`, [image, blocked], [image.id], []);
+    }
+    await check("another work", [alias, other], [], []);
+    await check("another work and a valid source", [other, alias, legacy], [legacy.id], []);
+    await check("photo derived from another work", [{ ...gallery, from: [other.id] }, other], [gallery.id], []);
+    await check("unplaced public file", [{ ...image, ref: `${EDITOR}~photo` }], [], []);
+    await check("outside the city", [{ ...gallery, inCity: false }], [], []);
+    await check("private legacy image", [{ ...legacy, private: true }, image], [image.id], []);
+    await check("linked figure", [image], [image.id], [`blob:${cid}`]);
+    await check("hidden copy after opening", [image, { ...gallery, state: "hide" }], [image.id], []);
+    await check("legacy image", [legacy], [legacy.id], [`blob:${cid}`]);
+    await check("same event public photo", [gallery], [], [`blob:${cid}`]);
+    await check("two linked figures with an explicit cover", [image, legacy], [image.id, legacy.id], [`blob:${cid}`]);
+  } finally {
+    await act(async () => reader.unmount());
+    device.dispose();
+  }
+});

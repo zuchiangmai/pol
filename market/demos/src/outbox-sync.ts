@@ -1,7 +1,6 @@
 import {
   type ActionOutcome,
   type AppServices,
-  classifyServiceFailure,
   createReliableOutbox,
   type ExecutionPhase,
   formatOutboxScope,
@@ -12,11 +11,11 @@ import {
   ServiceClientError,
   type SharedServiceClient,
 } from "@pol/app-kit";
-import { isValueMap, type ValueMap } from "@pol/zu";
+import { normalizeDemosMessageBlocks } from "@pol/contract/svc/demos";
+import type { ValueMap } from "@pol/zu";
 import type { DemosCtx } from "./bus.ts";
-import { callAgentView, type RemoteAgentViewPayload } from "./remote.ts";
+import { callThreadGet, mapThreadState, type RemoteThreadSnapshot } from "./remote.ts";
 import { LOCAL_RECEIPTS_STORE_TYPE } from "./storage.ts";
-import { parseEventJson } from "./turns.ts";
 
 export type DemosOutboxMeta = ValueMap;
 
@@ -164,9 +163,10 @@ export async function submitDeviceWrite<T>(input: DeviceOutboxWrite<T>): Promise
 }
 
 export function executionForJobState(state: string | undefined): ExecutionPhase {
-  if (state === "queued" || state === "running" || state === "waiting_approval") return "running";
-  if (state === "done" || state === "stopped") return "completed";
-  if (state === "failed") return "failed";
+  const mapped = state ? mapThreadState(state) : undefined;
+  if (mapped === "queued" || mapped === "running" || mapped === "waiting_approval") return "running";
+  if (mapped === "done" || mapped === "stopped") return "completed";
+  if (mapped === "failed") return "failed";
   return "idle";
 }
 
@@ -226,155 +226,124 @@ export function assertServicePreflight<K extends "svc.demos" | "svc.workflow">(
   }
 }
 
-export async function probeAgentReceipt(
-  agent: NonNullable<DemosCtx["svc.demos"]>,
-  requestId: string,
-  options?: { readonly throwOnUnsupported?: boolean },
-): Promise<
-  | {
-      readonly supported: true;
-      readonly found: boolean;
-      readonly job?: string;
-      readonly state?: string;
-      readonly entryId?: number;
-      readonly restoredSeq?: number;
-      readonly item?: ValueMap;
+export async function lookupThreadSendReceipt(params: {
+  readonly agent: NonNullable<DemosCtx["svc.demos"]>;
+  readonly entry: OutboxEntry<DemosOutboxMeta>;
+  readonly owner: string;
+  readonly onSnapshot?: ((jobId: string, snapshot: RemoteThreadSnapshot, replaceEntries: boolean) => Promise<void>) | undefined;
+}): Promise<OutboxReceiptLookupResult<ValueMap>> {
+  const { agent, entry, owner, onSnapshot } = params;
+  const bot = typeof entry.meta.bot === "string" && entry.meta.bot ? entry.meta.bot : undefined;
+  const listed = await agent.call("threads-list", { owner, ...(bot ? { bot } : {}), limit: 20 });
+  if (!listed?.threads?.length) return { found: false };
+  let fetchError: unknown;
+  for (const thread of listed.threads.slice(0, 5)) {
+    let fetched: Awaited<ReturnType<typeof callThreadGet>> | undefined;
+    try {
+      fetched = await callThreadGet(agent, { threadId: thread.threadId, limit: 25 });
+    } catch (err) {
+      if (fetchError === undefined) fetchError = err;
+      continue;
     }
-  | { readonly supported: false }
-> {
-  try {
-    const res = await agent.call("receipt", { requestId });
-    if (typeof res.found !== "boolean") {
-      if (options?.throwOnUnsupported) {
-        throw new ServiceClientError({
-          kind: "not_found_service",
-          word: "none",
-          status: 404,
-          service: "demos",
-          call: "receipt",
-          message: "Agent receipt lookup is unsupported.",
-          dispatched: true,
-        });
-      }
-      return { supported: false };
-    }
-    if (!res.found) return { supported: true, found: false };
-    return {
-      supported: true,
-      found: true,
-      ...(typeof res.job === "string" && res.job ? { job: res.job } : {}),
-      ...(typeof res.state === "string" && res.state ? { state: res.state } : {}),
-      ...(typeof res.entryId === "number" || typeof res.entryId === "bigint" ? { entryId: Number(res.entryId) } : {}),
-      ...(typeof res.restoredSeq === "number" || typeof res.restoredSeq === "bigint" ? { restoredSeq: Number(res.restoredSeq) } : {}),
-      ...(isValueMap(res.item) ? { item: res.item } : {}),
+    const snap = fetched.snapshot;
+    const matched = snap.queued.some((q) => q.requestId === entry.requestId) || snap.messages.some((m) => m.requestId === entry.requestId);
+    if (!matched) continue;
+    if (onSnapshot) await onSnapshot(snap.thread.threadId, snap, true);
+    const mappedState = mapThreadState(snap.thread.state);
+    const val: ValueMap = {
+      job: snap.thread.threadId,
+      threadId: snap.thread.threadId,
+      owner: snap.thread.ownerDid,
+      bot: snap.thread.botId,
+      state: mappedState,
     };
-  } catch (err) {
-    const classified = classifyServiceFailure(err, { dispatched: true });
-    if (
-      !options?.throwOnUnsupported &&
-      (classified.kind === "not_found_object" || classified.kind === "not_found_service" || classified.kind === "invalid")
-    ) {
-      return { supported: false };
-    }
-    throw err;
+    return {
+      found: true,
+      receipt: val,
+      value: val,
+      execution: executionForJobState(mappedState),
+    };
   }
+  if (fetchError !== undefined) throw fetchError;
+  return { found: false };
 }
 
 export async function lookupAgentJobMutationReceipt(params: {
   readonly agent: NonNullable<DemosCtx["svc.demos"]>;
   readonly entry: OutboxEntry<DemosOutboxMeta>;
-  readonly onView?: ((jobId: string, view: RemoteAgentViewPayload, replaceEntries: boolean) => Promise<void>) | undefined;
+  readonly onSnapshot?: ((jobId: string, snapshot: RemoteThreadSnapshot, replaceEntries: boolean) => Promise<void>) | undefined;
 }): Promise<OutboxReceiptLookupResult<ValueMap>> {
-  const { agent, entry, onView } = params;
-  const probe = await probeAgentReceipt(agent, entry.requestId);
-  if (probe.supported) {
-    if (!probe.found) return { found: false };
-    const job = probe.job ?? (typeof entry.meta.job === "string" ? entry.meta.job : undefined);
-    const state = probe.state ?? "done";
-    if (job && onView) {
-      const fetched = await callAgentView(agent, { job, limit: 50 }).catch(() => undefined);
-      if (fetched && fetched.view.job === job) {
-        await onView(job, fetched.view, true);
-      }
-    }
-    const receiptValue: ValueMap = {
-      ...(job ? { job } : {}),
-      state,
-      ...(probe.entryId !== undefined ? { entryId: probe.entryId } : {}),
-      ...(probe.restoredSeq !== undefined ? { restoredSeq: probe.restoredSeq } : {}),
-    };
-    return {
-      found: true,
-      receipt: receiptValue,
-      value: receiptValue,
-      execution: executionForJobState(state),
-    };
-  }
-
+  const { agent, entry, onSnapshot } = params;
   const jobId = typeof entry.meta.job === "string" && entry.meta.job ? entry.meta.job : undefined;
   if (!jobId) return { found: false };
   const afterSeq = typeof entry.meta.afterSeq === "number" ? Math.max(0, Math.trunc(entry.meta.afterSeq)) : 0;
 
-  if (entry.operation === "agent.stop") {
-    const { view } = await callAgentView(agent, { job: jobId, limit: 50 });
-    if (view.meta.state === "stopped" || view.entries.some((ev) => ev.requestId === entry.requestId)) {
-      if (onView) await onView(jobId, view, true);
-      const val: ValueMap = { job: view.job, state: view.meta.state };
+  if (entry.operation === "demos.stop") {
+    const { snapshot } = await callThreadGet(agent, { threadId: jobId, limit: 50 });
+    const mappedState = mapThreadState(snapshot.thread.state);
+    if (mappedState === "stopped" || snapshot.messages.some((m) => m.requestId === entry.requestId)) {
+      if (onSnapshot) await onSnapshot(jobId, snapshot, true);
+      const val: ValueMap = { job: snapshot.thread.threadId, threadId: snapshot.thread.threadId, state: mappedState };
       return { found: true, receipt: val, value: val, execution: "completed" };
     }
     return { found: false };
   }
 
-  const { view } = await callAgentView(agent, { job: jobId, ...(afterSeq > 0 ? { fromEntryId: afterSeq } : {}), limit: 100 });
+  const isApprovalDecision = entry.operation === "demos.answer" || entry.operation === "demos.device-submit";
+  const { snapshot } = await callThreadGet(agent, {
+    threadId: jobId,
+    ...(!isApprovalDecision && afterSeq > 0 ? { afterSeq } : {}),
+    limit: 100,
+  });
+  const mappedState = mapThreadState(snapshot.thread.state);
   const expectedText = typeof entry.meta.text === "string" ? entry.meta.text : undefined;
   const expectedCallId = typeof entry.meta.callId === "string" ? entry.meta.callId : undefined;
   const expectedAllow = typeof entry.meta.allow === "boolean" ? entry.meta.allow : undefined;
-  const expectedSeq = typeof entry.meta.seq === "number" ? entry.meta.seq : undefined;
 
-  const queuedMatch = view.queued?.some((q) => q.requestId === entry.requestId) === true;
+  const queuedMatch = snapshot.queued.some((q) => q.requestId === entry.requestId);
   const matched =
     queuedMatch ||
-    view.entries.some((ev) => {
-      if (ev.requestId === entry.requestId) return true;
-      const seq = Number(ev.entryId);
+    snapshot.messages.some((m) => {
+      if (m.requestId === entry.requestId) return true;
+      const blocks = normalizeDemosMessageBlocks(m.blocksJson);
+      if (isApprovalDecision) {
+        return blocks.some((b) => {
+          if (b.kind === "question" && b.questionId === expectedCallId) {
+            return b.status !== "pending";
+          }
+          if (b.kind === "device_work" && b.workId === expectedCallId) {
+            if (b.status === "pending") return false;
+            if (expectedAllow === true) return b.status === "submitted";
+            if (expectedAllow === false) return b.status === "declined";
+            return true;
+          }
+          return false;
+        });
+      }
+      const seq = Number(m.seq);
       if (seq <= afterSeq) return false;
-      if (entry.operation === "agent.say") {
-        if (ev.kind !== "user") return false;
-        const parsed = ev.data ? parseEventJson(ev.data) : undefined;
-        const text = ev.text ?? (typeof parsed?.text === "string" ? parsed.text : undefined);
-        if (expectedText !== undefined && text === expectedText) return true;
-        if (expectedText?.startsWith("/resume ")) {
-          const resumeSeq = Number(expectedText.slice(8).trim());
-          if (Number.isFinite(resumeSeq) && parsed?.resumeSeq === resumeSeq) return true;
-        }
-        return false;
-      }
-      if (entry.operation === "agent.approve") {
-        if (ev.kind !== "approval") return false;
-        const parsed = ev.data ? parseEventJson(ev.data) : undefined;
-        if (parsed?.phase === "req") return false;
-        const cid = ev.callId ?? (typeof parsed?.callId === "string" ? parsed.callId : undefined);
-        return cid === expectedCallId && (expectedAllow === undefined || parsed?.allow === expectedAllow);
-      }
-      if (entry.operation === "agent.restore") {
-        if (ev.kind !== "checkpoint") return false;
-        const parsed = ev.data ? parseEventJson(ev.data) : undefined;
-        return expectedSeq !== undefined && parsed?.restoredSeq === expectedSeq;
+      if (entry.operation === "demos.send") {
+        if (m.role !== "user") return false;
+        const text = blocks
+          .filter((b): b is Extract<typeof b, { readonly kind: "text" }> => b.kind === "text")
+          .map((b) => b.text)
+          .join("\n");
+        return expectedText !== undefined && text === expectedText;
       }
       return false;
     });
 
   if (!matched) return { found: false };
-  if (onView) await onView(jobId, view, afterSeq === 0);
+  if (onSnapshot) await onSnapshot(jobId, snapshot, isApprovalDecision || afterSeq === 0);
   const val: ValueMap = {
-    job: view.job,
-    state: view.meta.state,
-    ...(expectedSeq !== undefined ? { restoredSeq: expectedSeq } : {}),
+    job: snapshot.thread.threadId,
+    threadId: snapshot.thread.threadId,
+    state: mappedState,
   };
   return {
     found: true,
     receipt: val,
     value: val,
-    execution: executionForJobState(view.meta.state),
+    execution: executionForJobState(mappedState),
   };
 }

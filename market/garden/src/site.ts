@@ -1404,27 +1404,40 @@ export function gardenOf(ctx: Ctx, files: Files): GardenModel {
     return { path, cid: keptRef.hash, size: keptRef.size };
   };
 
+  const extractBotText = (messages: readonly { readonly role: string; readonly blocksJson: string }[]): string => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m?.role !== "bot") continue;
+      try {
+        const blocks = JSON.parse(m.blocksJson) as readonly { readonly kind?: string; readonly text?: string }[];
+        const texts = blocks.filter((b) => b.kind === "text" && typeof b.text === "string").map((b) => b.text ?? "");
+        if (texts.length > 0) return texts.join("\n").trim();
+      } catch {}
+    }
+    return "";
+  };
+
   const runGardenAgent = async (
     agent: NonNullable<Ctx["svc.demos"]>,
     messages: readonly { readonly role: string; readonly content: string }[],
   ): Promise<string> => {
     const combined = messages.map((m) => `[${m.role}]\n${m.content}`).join("\n\n");
-    const started = await agent.call("start", { ask: combined, slot: "main", maxSteps: 3 });
-    const job = started.job;
+    const sent = await agent.call("threads-send", { text: combined, title: "Garden design" });
+    const threadId = sent.threadId;
     for (let attempt = 0; attempt < 240; attempt++) {
-      const view = await agent.call("view", { job, limit: 1 });
-      if (view.meta.state === "done") return view.meta.text ?? "";
-      if (view.meta.state === "failed") throw new Error(view.meta.error ?? "agent job failed");
-      if (view.meta.state === "stopped") throw new Error("agent job stopped");
-      if (view.meta.state === "waiting_approval") {
-        await agent.call("stop", { job }).catch(() => {});
+      const snap = await agent.call("threads-get", { threadId, limit: 1 });
+      if (snap.thread.state === "idle") return extractBotText(snap.messages);
+      if (snap.thread.state === "failed") throw new Error(snap.thread.error ?? "agent thread failed");
+      if (snap.thread.state === "stopped") throw new Error("agent thread stopped");
+      if (snap.thread.state === "waiting_input") {
+        await agent.call("threads-stop", { threadId }).catch(() => {});
         throw new Error("garden design generation cannot wait for interactive approval");
       }
       if (ctx.clock.pause) await ctx.clock.pause(400);
       else await Promise.resolve();
     }
-    await agent.call("stop", { job }).catch(() => {});
-    throw new Error("agent job timed out");
+    await agent.call("threads-stop", { threadId }).catch(() => {});
+    throw new Error("agent thread timed out");
   };
 
   const checkStudio = (rev: number, owner: string) => {

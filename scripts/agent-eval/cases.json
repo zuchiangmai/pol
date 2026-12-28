@@ -212,7 +212,7 @@
     "state": "本地拒绝超限文件，不上传文件，不启动模型或扣费。",
     "probe": {
       "file": "market/demos/test/client.test.tsx",
-      "name": "converts browser File objects including .srt/.vtt transcripts, .m4a audio, and .pptx decks up to 24 MB and rejects oversized files"
+      "name": "converts browser File objects including .srt/.vtt transcripts, .m4a audio, and .pptx decks up to 10 MB and rejects oversized files"
     }
   },
   {

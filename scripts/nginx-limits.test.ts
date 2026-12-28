@@ -82,15 +82,45 @@ test("the preview and polis2 define the zones as production's limits.conf does, 
     "queue",
     "quota",
     "overview",
-    "bot-home",
-    "routine-list",
-    "memory-list",
     "describe",
     "status",
     "replies",
+    "threads-list",
+    "threads-get",
+    "threads-subscribe",
+    "bots-list",
+    "bots-get",
+    "skills-list",
+    "memory-list",
+    "artifacts-list",
+    "artifacts-get",
+    "artifacts-content",
+    "routines-list",
+    "devices-pending",
+    "devices-grants",
+    "settings-get",
   ]) {
-    expect(resolveWriter(`POST /.well-known/zu-svc/agent/${query}`, ip)).toBe("");
-    expect(resolveWriter(`POST /.well-known/zu-svc/x/${query}`, ip)).toBe("");
+    expect(resolveWriter(`POST /.well-known/zu-svc/demos/${query}`, ip), query).toBe("");
+    expect(resolveWriter(`POST /.well-known/zu-svc/x/${query}`, ip), query).toBe("");
+  }
+  for (const polRead of [
+    "POST /.well-known/pol-demos/threads/list",
+    "POST /.well-known/pol-demos/threads/get",
+    "POST /.well-known/pol-demos/threads/entries",
+    "POST /.well-known/pol-demos/threads/subscribe",
+    "POST /.well-known/pol-demos/bots/list",
+    "POST /.well-known/pol-demos/bots/get",
+    "POST /.well-known/pol-demos/skills/list",
+    "POST /.well-known/pol-demos/memory/list",
+    "POST /.well-known/pol-demos/artifacts/list",
+    "POST /.well-known/pol-demos/artifacts/get",
+    "POST /.well-known/pol-demos/artifacts/content",
+    "POST /.well-known/pol-demos/routines/list",
+    "POST /.well-known/pol-demos/devices/pending",
+    "POST /.well-known/pol-demos/devices/grants",
+    "GET /.well-known/pol-demos/threads/thr_1/events",
+  ]) {
+    expect(resolveWriter(polRead, ip), polRead).toBe("");
   }
   expect(resolveWriter("POST /.well-known/zu-diff", ip)).toBe("");
   expect(resolveWriter("GET /.well-known/zu-recs", ip)).toBe("");
@@ -98,14 +128,24 @@ test("the preview and polis2 define the zones as production's limits.conf does, 
   for (const writeReq of [
     "POST /.well-known/zu-recs",
     "PUT /.well-known/zu-blob/bafkreiaaa",
-    "POST /.well-known/zu-svc/agent/start",
-    "POST /.well-known/zu-svc/agent/say",
-    "POST /.well-known/zu-svc/agent/approve",
+    "POST /.well-known/zu-svc/demos/threads-send",
+    "POST /.well-known/zu-svc/demos/threads-create",
+    "POST /.well-known/zu-svc/demos/threads-stop",
+    "POST /.well-known/zu-svc/demos/threads-answer",
+    "POST /.well-known/zu-svc/demos/threads-members",
+    "POST /.well-known/zu-svc/demos/bots-save",
+    "POST /.well-known/zu-svc/demos/artifacts-upload",
+    "POST /.well-known/zu-svc/demos/devices-submit",
+    "POST /.well-known/zu-svc/demos/devices-revoke",
+    "POST /.well-known/zu-svc/demos/settings-save",
+    "POST /.well-known/pol-demos/threads/send",
+    "POST /.well-known/pol-demos/artifacts/upload",
+    "POST /.well-known/pol-demos/devices/submit",
     "POST /.well-known/zu-svc/x/publish",
     "POST /.well-known/zu-svc/x/reply",
-    "POST /.well-known/zu-svc/agent/get/nested",
+    "POST /.well-known/zu-svc/demos/threads-get/nested",
   ]) {
-    expect(resolveWriter(writeReq, ip)).toBe(ip);
+    expect(resolveWriter(writeReq, ip), writeReq).toBe(ip);
   }
 });
 

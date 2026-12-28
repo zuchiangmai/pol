@@ -1,10 +1,20 @@
 import { Buffer } from "node:buffer";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { basename, extname, isAbsolute, resolve } from "node:path";
+import { basename, extname, resolve } from "node:path";
 import type { AgentDeliverableKind } from "@pol/contract/svc/demos";
 import type { MadeBlobs } from "@pol/host";
-import type { DemosArtifactRecord } from "@pol/srv-demos";
-import { Cid } from "@pol/zu";
+import {
+  DELIVERABLE_IMAGE_MAX_BYTES,
+  type DemosArtifactRecord,
+  detectDeliverableImageMime,
+  extractJsonImageBlockSource,
+  normalizeDeliverableImagePath,
+  parseDeliverableCidToken,
+  parseMarkdownFrontmatter,
+  parseStandaloneMarkdownImage,
+  splitMarkdownChunks,
+} from "@pol/srv-demos";
+import { Cid, sha256, toHex, utf8 } from "@pol/zu";
 
 interface WireDeliverableBlob {
   path: string;
@@ -24,13 +34,6 @@ interface WireDeliverable {
   blobs?: WireDeliverableBlob[];
 }
 
-interface ParsedFrontmatter {
-  readonly fields: Record<string, string>;
-  readonly speakers: string[];
-  readonly body: string;
-  readonly hasFrontmatter: boolean;
-}
-
 interface CompiledArticleBlock {
   readonly kind: "heading" | "paragraph" | "quote" | "image" | "divider";
   readonly text?: string;
@@ -42,85 +45,57 @@ interface CompiledArticleBlock {
   readonly src?: string;
   readonly slide?: number;
   readonly cover?: boolean;
+  readonly timeLabel?: string;
+  readonly marks?: readonly (readonly [number, number])[];
 }
 
-function unquoteYamlScalar(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.length >= 2 && ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'")))) {
-    const inner = trimmed.slice(1, -1);
-    return trimmed.startsWith('"') ? inner.replace(/\\"/g, '"').replace(/\\n/g, "\n").replace(/\\\\/g, "\\") : inner;
-  }
-  return trimmed;
+interface PromotedWorkspaceImage {
+  readonly relPath: string;
+  readonly cid: string;
+  readonly mime: string;
+  readonly size: number;
 }
 
-function parseMarkdownFrontmatter(markdown: string): ParsedFrontmatter {
-  const normalized = markdown.replace(/^\uFEFF/, "");
-  const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(normalized);
-  if (!match) {
-    return { fields: {}, speakers: [], body: normalized, hasFrontmatter: false };
-  }
-  const yamlBlock = match[1] ?? "";
-  const body = normalized.slice(match[0].length);
-  const fields: Record<string, string> = {};
+function sanitizeWorkSlug(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw
+    .trim()
+    .replace(/^work:/i, "")
+    .toLowerCase();
+  const slug = trimmed
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^[^a-z0-9]+/, "")
+    .replace(/[-_]+$/, "");
+  if (slug.length < 2) return undefined;
+  return slug.slice(0, 80);
+}
+
+function deriveRecapWorkId(threadId: string, eventRef: string): string {
+  return `recap-${toHex(sha256(utf8(`${threadId}:${eventRef}`))).slice(0, 24)}`;
+}
+
+function derivePackWorkId(workKind: "recap" | "article", threadId: string, artifactName: string): string {
+  return `${workKind}-${toHex(sha256(utf8(`${threadId}:${artifactName}`))).slice(0, 24)}`;
+}
+
+function extractSpeakersList(raw: unknown): string[] {
   const speakers: string[] = [];
-
-  const lines = yamlBlock.split(/\r?\n/);
-  let currentListKey = "";
-  for (const line of lines) {
-    if (!line.trim() || line.trimStart().startsWith("#")) continue;
-    const topMatch = /^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$/.exec(line);
-    if (topMatch) {
-      const key = topMatch[1] ?? "";
-      const rest = (topMatch[2] ?? "").trim();
-      currentListKey = "";
-      if (key === "speakers") {
-        if (rest.startsWith("[") && rest.endsWith("]")) {
-          try {
-            const arr: unknown = JSON.parse(rest);
-            if (Array.isArray(arr)) {
-              for (const item of arr) {
-                if (typeof item === "string" && item.trim()) speakers.push(item.trim());
-                else if (item && typeof item === "object" && "name" in item && typeof (item as { name: unknown }).name === "string") {
-                  const n = (item as { name: string }).name.trim();
-                  if (n) speakers.push(n);
-                }
-              }
-            }
-          } catch {
-            for (const part of rest.slice(1, -1).split(",")) {
-              const s = unquoteYamlScalar(part);
-              if (s) speakers.push(s);
-            }
-          }
-        } else if (rest) {
-          speakers.push(unquoteYamlScalar(rest));
-        } else {
-          currentListKey = "speakers";
-        }
-      } else if (rest) {
-        fields[key] = unquoteYamlScalar(rest);
-      } else {
-        currentListKey = key;
-      }
-      continue;
-    }
-
-    if (currentListKey === "speakers") {
-      const nameProp = /^\s*(?:-\s*)?name\s*:\s*(.+)$/.exec(line);
-      if (nameProp?.[1]) {
-        const n = unquoteYamlScalar(nameProp[1]);
-        if (n && !speakers.includes(n)) speakers.push(n);
-        continue;
-      }
-      const listItem = /^\s*-\s+(.+)$/.exec(line);
-      if (listItem?.[1] && !/^[A-Za-z0-9_-]+\s*:/.test(listItem[1])) {
-        const n = unquoteYamlScalar(listItem[1]);
-        if (n && !speakers.includes(n)) speakers.push(n);
-      }
+  if (typeof raw === "string") {
+    const clean = raw.trim();
+    if (clean) speakers.push(clean);
+    return speakers;
+  }
+  if (!Array.isArray(raw)) return speakers;
+  for (const item of raw) {
+    if (typeof item === "string") {
+      const clean = item.trim();
+      if (clean && !speakers.includes(clean)) speakers.push(clean);
+    } else if (item && typeof item === "object" && "name" in item && typeof (item as { name: unknown }).name === "string") {
+      const clean = (item as { name: string }).name.trim();
+      if (clean && !speakers.includes(clean)) speakers.push(clean);
     }
   }
-
-  return { fields, speakers, body, hasFrontmatter: true };
+  return speakers;
 }
 
 function humanizeArtifactTitle(fileName: string): string {
@@ -131,21 +106,8 @@ function humanizeArtifactTitle(fileName: string): string {
 }
 
 function guessImageMime(filePath: string, bytes: Uint8Array): string {
-  if (bytes.byteLength >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
-  if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
-  if (
-    bytes.byteLength >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
-    return "image/webp";
-  }
+  const detected = detectDeliverableImageMime(filePath, bytes);
+  if (detected) return detected;
   const ext = extname(filePath).toLowerCase();
   if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
   if (ext === ".webp") return "image/webp";
@@ -154,14 +116,13 @@ function guessImageMime(filePath: string, bytes: Uint8Array): string {
   return "image/png";
 }
 
-function resolveSafeWorkspaceImage(workspaceDir: string, rawSrc: string): { relPath: string; bytes: Uint8Array } | undefined {
-  let clean = rawSrc.trim();
-  if (!clean || /^https?:\/\//i.test(clean) || clean.startsWith("data:")) return undefined;
-  clean = clean
-    .replace(/^\/workspace\/bots\/[^/]+\/+/, "")
-    .replace(/^\/workspace\/+/, "")
-    .replace(/^(?:\.\/)+/, "");
-  if (!clean || isAbsolute(clean) || clean.split("/").includes("..")) return undefined;
+function resolveSafeWorkspaceImage(
+  workspaceDir: string,
+  rawSrc: string,
+  botId?: string,
+): { relPath: string; bytes: Uint8Array } | undefined {
+  const clean = normalizeDeliverableImagePath(rawSrc, botId !== undefined ? { botId } : undefined);
+  if (!clean) return undefined;
   if (!existsSync(workspaceDir)) return undefined;
   const rootReal = realpathSync(workspaceDir);
   const candidate = resolve(rootReal, clean);
@@ -175,7 +136,7 @@ function resolveSafeWorkspaceImage(workspaceDir: string, rawSrc: string): { relP
   if (realCandidate !== rootReal && !realCandidate.startsWith(`${rootReal}/`)) return undefined;
   try {
     const bytes = readFileSync(realCandidate);
-    if (bytes.byteLength === 0 || bytes.byteLength > 25 * 1024 * 1024) return undefined;
+    if (bytes.byteLength === 0 || bytes.byteLength > DELIVERABLE_IMAGE_MAX_BYTES) return undefined;
     return { relPath: clean, bytes };
   } catch {
     return undefined;
@@ -202,98 +163,192 @@ function normalizeLeadCompare(text: string): string {
     .slice(0, 64);
 }
 
+function createImageRegistrar(opts: {
+  artifact: DemosArtifactRecord;
+  workspaceDir: string;
+  blobsStore: MadeBlobs;
+  hostBlobSize: (cid: Cid) => number | undefined;
+  at: number;
+  isRecap: boolean;
+  promotedCache: Map<string, PromotedWorkspaceImage | null>;
+  knownBlobs?: ReadonlyMap<string, WireDeliverableBlob>;
+  readBoundImage?: (
+    artifact: DemosArtifactRecord,
+    relPath: string,
+  ) => { readonly relPath: string; readonly mime?: string; readonly bytes: Uint8Array } | undefined;
+  resolveArtifactImage?: (rawSrc: string) => { relPath: string; bytes: Uint8Array } | undefined;
+}): {
+  readonly blobs: WireDeliverableBlob[];
+  readonly registerImage: (input: {
+    altText: string;
+    rawSrc?: string;
+    rawCid?: string;
+    explicitCaption?: string;
+    explicitSlide?: number;
+    cover?: boolean;
+  }) => CompiledArticleBlock | undefined;
+} {
+  const blobs: WireDeliverableBlob[] = [];
+  const seenBlobCids = new Set<string>();
+
+  const pushBlob = (blob: WireDeliverableBlob): void => {
+    if (seenBlobCids.has(blob.cid)) return;
+    seenBlobCids.add(blob.cid);
+    blobs.push(blob);
+  };
+
+  const registerCidImage = (
+    rawCidValue: string,
+    cleanAlt: string,
+    explicitCaption?: string,
+    explicitSlide?: number,
+    cover?: boolean,
+  ): CompiledArticleBlock | undefined => {
+    const cidStr = parseDeliverableCidToken(rawCidValue, true);
+    if (!cidStr) return undefined;
+    try {
+      const cid = Cid.parse(cidStr);
+      const known = opts.knownBlobs?.get(cidStr);
+      const size = opts.hostBlobSize(cid) ?? known?.size ?? 0;
+      const mime = known?.mime ?? "image/png";
+      const path = known?.path ?? cidStr;
+      const slideMatch = /(?:^|\/)slide-0*(\d+)\.(?:png|jpe?g|webp)$/i.exec(path);
+      const slide =
+        explicitSlide && Number.isSafeInteger(explicitSlide) && explicitSlide > 0
+          ? explicitSlide
+          : slideMatch?.[1]
+            ? Number(slideMatch[1])
+            : undefined;
+      const caption = slide
+        ? explicitCaption?.trim() || cleanAlt || undefined
+        : (explicitCaption?.trim() || (!opts.isRecap ? cleanAlt : "")).trim() || undefined;
+      pushBlob({
+        path,
+        cid: cidStr,
+        mime,
+        size,
+        ...(cleanAlt ? { alt: cleanAlt } : {}),
+      });
+      return {
+        kind: "image",
+        cid: cidStr,
+        src: path,
+        ...(slide && Number.isSafeInteger(slide) && slide > 0 ? { slide } : {}),
+        ...(cover ? { cover: true } : {}),
+        ...(cleanAlt ? { alt: cleanAlt } : {}),
+        ...(caption ? { caption } : {}),
+      };
+    } catch {
+      return undefined;
+    }
+  };
+
+  const registerImage = (input: {
+    altText: string;
+    rawSrc?: string;
+    rawCid?: string;
+    explicitCaption?: string;
+    explicitSlide?: number;
+    cover?: boolean;
+  }): CompiledArticleBlock | undefined => {
+    const cleanAlt = input.altText.trim();
+    const rawSrc = input.rawSrc?.trim() ?? "";
+    const rawCid = input.rawCid?.trim() ?? "";
+
+    if (rawCid) {
+      const byCid = registerCidImage(rawCid, cleanAlt, input.explicitCaption, input.explicitSlide, input.cover);
+      if (byCid) return byCid;
+    }
+
+    if (parseDeliverableCidToken(rawSrc, false)) {
+      return registerCidImage(rawSrc, cleanAlt, input.explicitCaption, input.explicitSlide, input.cover);
+    }
+
+    if (!rawSrc) return undefined;
+
+    const normalizedRelPath = normalizeDeliverableImagePath(rawSrc, { botId: opts.artifact.botId });
+    if (!normalizedRelPath) return undefined;
+
+    const cacheKey = `${opts.artifact.artifactId}\0${normalizedRelPath}`;
+    let promoted = opts.promotedCache.get(cacheKey);
+    if (promoted === undefined) {
+      const bound = opts.readBoundImage?.(opts.artifact, normalizedRelPath);
+      const resolved =
+        bound && bound.bytes.byteLength > 0 && bound.bytes.byteLength <= DELIVERABLE_IMAGE_MAX_BYTES
+          ? { relPath: bound.relPath, bytes: bound.bytes, mime: bound.mime }
+          : opts.artifact.imagesBound === true
+            ? undefined
+            : (resolveSafeWorkspaceImage(opts.workspaceDir, normalizedRelPath, opts.artifact.botId) ??
+              opts.resolveArtifactImage?.(normalizedRelPath));
+      if (!resolved) {
+        opts.promotedCache.set(cacheKey, null);
+        return undefined;
+      }
+      const mime = ("mime" in resolved && resolved.mime ? resolved.mime : undefined) ?? guessImageMime(resolved.relPath, resolved.bytes);
+      const cid = opts.blobsStore.put(resolved.bytes, opts.at);
+      promoted = {
+        relPath: resolved.relPath,
+        cid: cid.toString(),
+        mime,
+        size: resolved.bytes.byteLength,
+      };
+      opts.promotedCache.set(cacheKey, promoted);
+    }
+    if (!promoted) return undefined;
+
+    const slideMatch = /(?:^|\/)slide-0*(\d+)\.(?:png|jpe?g|webp)$/i.exec(promoted.relPath);
+    const slide =
+      input.explicitSlide && Number.isSafeInteger(input.explicitSlide) && input.explicitSlide > 0
+        ? input.explicitSlide
+        : slideMatch?.[1]
+          ? Number(slideMatch[1])
+          : undefined;
+    const caption = slide
+      ? input.explicitCaption?.trim() || cleanAlt || undefined
+      : (input.explicitCaption?.trim() || (!opts.isRecap ? cleanAlt : "")).trim() || undefined;
+    pushBlob({
+      path: promoted.relPath,
+      cid: promoted.cid,
+      mime: promoted.mime,
+      size: promoted.size,
+      ...(cleanAlt ? { alt: cleanAlt } : {}),
+    });
+    return {
+      kind: "image",
+      cid: promoted.cid,
+      src: promoted.relPath,
+      ...(slide && Number.isSafeInteger(slide) && slide > 0 ? { slide } : {}),
+      ...(input.cover ? { cover: true } : {}),
+      ...(cleanAlt ? { alt: cleanAlt } : {}),
+      ...(caption ? { caption } : {}),
+    };
+  };
+
+  return { blobs, registerImage };
+}
+
 function compileMarkdownToBlocks(
   markdown: string,
   opts: {
+    artifact: DemosArtifactRecord;
     workspaceDir: string;
     blobsStore: MadeBlobs;
     hostBlobSize: (cid: Cid) => number | undefined;
     at: number;
     isRecap: boolean;
+    promotedCache: Map<string, PromotedWorkspaceImage | null>;
+    knownBlobs?: ReadonlyMap<string, WireDeliverableBlob>;
+    readBoundImage?: (
+      artifact: DemosArtifactRecord,
+      relPath: string,
+    ) => { readonly relPath: string; readonly mime?: string; readonly bytes: Uint8Array } | undefined;
+    resolveArtifactImage?: (rawSrc: string) => { relPath: string; bytes: Uint8Array } | undefined;
   },
 ): { blocks: CompiledArticleBlock[]; blobs: WireDeliverableBlob[] } {
   const blocks: CompiledArticleBlock[] = [];
-  const blobs: WireDeliverableBlob[] = [];
-  const seenBlobCids = new Set<string>();
+  const { blobs, registerImage } = createImageRegistrar(opts);
 
-  const registerImage = (altText: string, rawSrc: string, explicitCaption?: string): CompiledArticleBlock | undefined => {
-    const cleanAlt = altText.trim();
-    const caption = (explicitCaption?.trim() || (!opts.isRecap ? cleanAlt : "")).trim() || undefined;
-    const raslMatch = /^(?:\/\.well-known\/rasl\/|cid:)([a-z0-9]+)$/i.exec(rawSrc.trim());
-    if (raslMatch?.[1]) {
-      try {
-        const cid = Cid.parse(raslMatch[1]);
-        const size = opts.hostBlobSize(cid) ?? 0;
-        const cidStr = cid.toString();
-        if (!seenBlobCids.has(cidStr)) {
-          seenBlobCids.add(cidStr);
-          blobs.push({
-            path: cidStr,
-            cid: cidStr,
-            mime: "image/png",
-            size,
-            ...(cleanAlt ? { alt: cleanAlt } : {}),
-          });
-        }
-        return {
-          kind: "image",
-          cid: cidStr,
-          src: cidStr,
-          ...(cleanAlt ? { alt: cleanAlt } : {}),
-          ...(caption ? { caption } : {}),
-        };
-      } catch {
-        return undefined;
-      }
-    }
-
-    const resolved = resolveSafeWorkspaceImage(opts.workspaceDir, rawSrc);
-    if (!resolved) return undefined;
-    const mime = guessImageMime(resolved.relPath, resolved.bytes);
-    const cid = opts.blobsStore.put(resolved.bytes, opts.at);
-    const cidStr = cid.toString();
-    const slideMatch = /(?:^|\/)slide-0*(\d+)\.(?:png|jpe?g|webp)$/i.exec(resolved.relPath);
-    const slide = slideMatch?.[1] ? Number(slideMatch[1]) : undefined;
-    const slideCaption = slide ? explicitCaption?.trim() || cleanAlt || undefined : caption;
-    if (!seenBlobCids.has(cidStr)) {
-      seenBlobCids.add(cidStr);
-      blobs.push({
-        path: resolved.relPath,
-        cid: cidStr,
-        mime,
-        size: resolved.bytes.byteLength,
-        ...(cleanAlt ? { alt: cleanAlt } : {}),
-      });
-    }
-    return {
-      kind: "image",
-      cid: cidStr,
-      src: resolved.relPath,
-      ...(slide && Number.isSafeInteger(slide) && slide > 0 ? { slide } : {}),
-      ...(cleanAlt ? { alt: cleanAlt } : {}),
-      ...(slideCaption ? { caption: slideCaption } : {}),
-    };
-  };
-
-  const chunks: string[] = [];
-  let cur: string[] = [];
-  let inFence = false;
-  for (const line of markdown.split(/\r?\n/)) {
-    if (/^\s*```/.test(line)) {
-      inFence = !inFence;
-      cur.push(line);
-      continue;
-    }
-    if (!inFence && line.trim() === "") {
-      if (cur.length > 0) {
-        chunks.push(cur.join("\n"));
-        cur = [];
-      }
-      continue;
-    }
-    cur.push(line);
-  }
-  if (cur.length > 0) chunks.push(cur.join("\n"));
+  const chunks = splitMarkdownChunks(markdown);
 
   for (const rawChunk of chunks) {
     const chunk = rawChunk.trim();
@@ -312,9 +367,13 @@ function compileMarkdownToBlocks(
       blocks.push({ kind: "heading", level: 2, text: h2[1].trim() });
       continue;
     }
-    const imgMatch = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)\s*$/.exec(chunk);
-    if (imgMatch) {
-      const imgBlk = registerImage(imgMatch[1] ?? "", imgMatch[2] ?? "", imgMatch[3]);
+    const parsedImage = parseStandaloneMarkdownImage(chunk);
+    if (parsedImage) {
+      const imgBlk = registerImage({
+        altText: parsedImage.alt,
+        rawSrc: parsedImage.rawSrc,
+        ...(parsedImage.title !== undefined ? { explicitCaption: parsedImage.title } : {}),
+      });
       if (imgBlk) {
         blocks.push(imgBlk);
         continue;
@@ -348,6 +407,111 @@ function compileMarkdownToBlocks(
   return { blocks, blobs };
 }
 
+function compileJsonBlocks(
+  rawBlocks: readonly unknown[],
+  opts: {
+    artifact: DemosArtifactRecord;
+    workspaceDir: string;
+    blobsStore: MadeBlobs;
+    hostBlobSize: (cid: Cid) => number | undefined;
+    at: number;
+    isRecap: boolean;
+    promotedCache: Map<string, PromotedWorkspaceImage | null>;
+    knownBlobs?: ReadonlyMap<string, WireDeliverableBlob>;
+    readBoundImage?: (
+      artifact: DemosArtifactRecord,
+      relPath: string,
+    ) => { readonly relPath: string; readonly mime?: string; readonly bytes: Uint8Array } | undefined;
+    resolveArtifactImage?: (rawSrc: string) => { relPath: string; bytes: Uint8Array } | undefined;
+  },
+): { blocks: CompiledArticleBlock[]; blobs: WireDeliverableBlob[] } {
+  const blocks: CompiledArticleBlock[] = [];
+  const { blobs, registerImage } = createImageRegistrar(opts);
+
+  for (const item of rawBlocks) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const b = item as Record<string, unknown>;
+    const kind = typeof b.kind === "string" ? b.kind.trim() : "";
+    if (kind === "divider") {
+      blocks.push({ kind: "divider" });
+      continue;
+    }
+    if (kind === "heading") {
+      const text = typeof b.text === "string" ? b.text.trim() : "";
+      if (!text) continue;
+      blocks.push({ kind: "heading", level: b.level === 3 ? 3 : 2, text });
+      continue;
+    }
+    if (kind === "quote") {
+      const text = typeof b.text === "string" ? b.text.trim() : "";
+      if (!text) continue;
+      const cite = typeof b.cite === "string" && b.cite.trim() ? b.cite.trim() : undefined;
+      const timeLabel = typeof b.timeLabel === "string" && b.timeLabel.trim() ? b.timeLabel.trim() : undefined;
+      blocks.push({
+        kind: "quote",
+        text,
+        ...(cite ? { cite } : {}),
+        ...(timeLabel ? { timeLabel } : {}),
+      });
+      continue;
+    }
+    if (kind === "paragraph") {
+      const text = typeof b.text === "string" ? b.text.trim() : "";
+      if (!text) continue;
+      const timeLabel = typeof b.timeLabel === "string" && b.timeLabel.trim() ? b.timeLabel.trim() : undefined;
+      const marks = Array.isArray(b.marks)
+        ? b.marks.filter(
+            (m): m is readonly [number, number] =>
+              Array.isArray(m) && m.length === 2 && typeof m[0] === "number" && typeof m[1] === "number",
+          )
+        : undefined;
+      blocks.push({
+        kind: "paragraph",
+        text,
+        ...(timeLabel ? { timeLabel } : {}),
+        ...(marks && marks.length > 0 ? { marks } : {}),
+      });
+      continue;
+    }
+    if (kind === "image") {
+      const { rawSrc, rawCid } = extractJsonImageBlockSource(b);
+      const altText = typeof b.alt === "string" ? b.alt : "";
+      const explicitCaption = typeof b.caption === "string" ? b.caption : undefined;
+      const explicitSlide = typeof b.slide === "number" && Number.isSafeInteger(b.slide) && b.slide > 0 ? b.slide : undefined;
+      const imgBlk = registerImage({
+        altText,
+        ...(rawSrc ? { rawSrc } : {}),
+        ...(rawCid ? { rawCid } : {}),
+        ...(explicitCaption !== undefined ? { explicitCaption } : {}),
+        ...(explicitSlide !== undefined ? { explicitSlide } : {}),
+        ...(b.cover === true ? { cover: true } : {}),
+      });
+      if (imgBlk) {
+        blocks.push(imgBlk);
+      }
+    }
+  }
+
+  return { blocks, blobs };
+}
+
+function indexKnownBlobs(raw: unknown): Map<string, WireDeliverableBlob> {
+  const map = new Map<string, WireDeliverableBlob>();
+  if (!Array.isArray(raw)) return map;
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const cid = typeof rec.cid === "string" ? rec.cid.trim() : "";
+    const path = typeof rec.path === "string" ? rec.path.trim() : cid;
+    const mime = typeof rec.mime === "string" && rec.mime.trim() ? rec.mime.trim() : "image/png";
+    const size = typeof rec.size === "number" && Number.isFinite(rec.size) && rec.size >= 0 ? rec.size : 0;
+    const alt = typeof rec.alt === "string" && rec.alt.trim() ? rec.alt.trim() : undefined;
+    if (!cid) continue;
+    map.set(cid, { path, cid, mime, size, ...(alt ? { alt } : {}) });
+  }
+  return map;
+}
+
 function cleanSummaryText(description: string, title: string, fallbackText: string): string {
   const cleanedDesc = description.replace(/^Recap\s+v\d+\s*[—-]\s*/i, "").trim();
   if (cleanedDesc && cleanedDesc.toLowerCase() !== title.toLowerCase() && !cleanedDesc.endsWith(".md")) {
@@ -375,6 +539,10 @@ function selectLatestArtifactsByName(artifacts: readonly DemosArtifactRecord[]):
 export function compileThreadDeliverables(opts: {
   artifacts: readonly DemosArtifactRecord[];
   readBytes: (artifactId: string) => Uint8Array | undefined;
+  readBoundImage?: (
+    artifact: DemosArtifactRecord,
+    relPath: string,
+  ) => { readonly relPath: string; readonly mime?: string; readonly bytes: Uint8Array } | undefined;
   workspaceDir: string;
   blobsStore: MadeBlobs;
   hostBlobSize: (cid: Cid) => number | undefined;
@@ -385,11 +553,50 @@ export function compileThreadDeliverables(opts: {
   const active = selectLatestArtifactsByName(opts.artifacts);
   const nameToLatest = new Map<string, WireDeliverable>();
   const deliverables: WireDeliverable[] = [];
+  const latestByArtifactId = new Map<string, WireDeliverable>();
+  const imageArtifactsByName = new Map<string, DemosArtifactRecord>();
+  const imageArtifactsByBase = new Map<string, DemosArtifactRecord>();
+  for (const art of opts.artifacts) {
+    const isImg = art.mime.toLowerCase().startsWith("image/") || /\.(?:png|jpe?g|webp|gif|svg)$/i.test(art.name);
+    if (!isImg) continue;
+    const norm = art.name.trim().replace(/^\/+/, "");
+    const base = basename(norm);
+    const prevName = imageArtifactsByName.get(norm);
+    if (!prevName || art.version > prevName.version || (art.version === prevName.version && art.createdAt >= prevName.createdAt)) {
+      imageArtifactsByName.set(norm, art);
+    }
+    const prevBase = imageArtifactsByBase.get(base);
+    if (!prevBase || art.version > prevBase.version || (art.version === prevBase.version && art.createdAt >= prevBase.createdAt)) {
+      imageArtifactsByBase.set(base, art);
+    }
+  }
+  const resolveArtifactImage = (rawSrc: string): { relPath: string; bytes: Uint8Array } | undefined => {
+    const clean = normalizeDeliverableImagePath(rawSrc);
+    if (!clean) return undefined;
+    const matched = imageArtifactsByName.get(clean) ?? imageArtifactsByBase.get(basename(clean));
+    if (!matched) return undefined;
+    const bytes = opts.readBytes(matched.artifactId);
+    if (!bytes || bytes.byteLength === 0 || bytes.byteLength > DELIVERABLE_IMAGE_MAX_BYTES) return undefined;
+    return { relPath: clean, bytes };
+  };
 
   for (const a of active) {
+    const artifactPromotedCache = new Map<string, PromotedWorkspaceImage | null>();
     const rawBytes = opts.readBytes(a.artifactId);
     const mimeLower = a.mime.toLowerCase();
     const ext = extname(a.name).toLowerCase();
+
+    if (
+      a.artifactKind === "image" ||
+      a.artifactKind === "attachment" ||
+      mimeLower.startsWith("image/") ||
+      mimeLower.startsWith("audio/") ||
+      mimeLower.startsWith("video/") ||
+      mimeLower === "application/octet-stream" ||
+      mimeLower === "application/pdf"
+    ) {
+      continue;
+    }
 
     if (a.artifactKind === "site" || mimeLower === "text/html" || ext === ".html" || ext === ".htm") {
       const htmlText = rawBytes ? Buffer.from(rawBytes).toString("utf8") : "";
@@ -435,6 +642,159 @@ export function compileThreadDeliverables(opts: {
       } catch {}
 
       if (parsed) {
+        if (Array.isArray(parsed.editions) && parsed.editions.length > 0) {
+          const topWorkKind: "recap" | "article" =
+            parsed.workKind === "recap" || parsed.workKind === "article"
+              ? parsed.workKind
+              : /(?:^|[-_])recap(?:\.|$|[-_])/i.test(a.name) || a.artifactKind === "recap"
+                ? "recap"
+                : "article";
+          const topIsRecap = topWorkKind === "recap";
+          const topEventRef =
+            (typeof parsed.eventRef === "string" && parsed.eventRef.trim()) ||
+            (typeof parsed.event === "string" && parsed.event.trim()) ||
+            undefined;
+          const topSpeakers = extractSpeakersList(parsed.speakers);
+          const topTitle = (typeof parsed.title === "string" && parsed.title.trim()) || humanizeArtifactTitle(a.name);
+          const explicitWork = sanitizeWorkSlug(parsed.work);
+          const sharedWork =
+            explicitWork ??
+            (topIsRecap && topEventRef ? deriveRecapWorkId(a.threadId, topEventRef) : derivePackWorkId(topWorkKind, a.threadId, a.name));
+          const topKnownBlobs = indexKnownBlobs(parsed.blobs);
+
+          const packDeliverables: WireDeliverable[] = [];
+          const usedLangKeys = new Set<string>();
+
+          for (const [idx, rawEd] of parsed.editions.entries()) {
+            if (!rawEd || typeof rawEd !== "object" || Array.isArray(rawEd)) continue;
+            const ed = rawEd as Record<string, unknown>;
+            const edWorkKind: "recap" | "article" = ed.workKind === "recap" || ed.workKind === "article" ? ed.workKind : topWorkKind;
+            const edIsRecap = edWorkKind === "recap";
+            const edEventRef =
+              (typeof ed.eventRef === "string" && ed.eventRef.trim()) || (typeof ed.event === "string" && ed.event.trim()) || topEventRef;
+            const edSpeakersRaw = extractSpeakersList(ed.speakers);
+            const edSpeakers = edSpeakersRaw.length > 0 ? edSpeakersRaw : topSpeakers;
+            const rawLang = typeof ed.lang === "string" && ed.lang.trim() ? ed.lang.trim() : "";
+            const langKeyBase = rawLang || `ed-${idx}`;
+            let langKey = langKeyBase;
+            let suffix = 2;
+            while (usedLangKeys.has(langKey)) {
+              langKey = `${langKeyBase}-${suffix++}`;
+            }
+            usedLangKeys.add(langKey);
+
+            const edKnownBlobs = new Map(topKnownBlobs);
+            for (const [cid, blob] of indexKnownBlobs(ed.blobs)) {
+              edKnownBlobs.set(cid, blob);
+            }
+
+            let leadingH1: string | undefined;
+            let blocks: CompiledArticleBlock[] = [];
+            let blobs: WireDeliverableBlob[] = [];
+
+            if (typeof ed.markdown === "string" && ed.markdown.trim()) {
+              const fm = parseMarkdownFrontmatter(ed.markdown);
+              let bodyMd = fm.body.trim();
+              const h1Match = /^#\s+([^\r\n]+)\s*(?:\r?\n|$)/.exec(bodyMd);
+              if (h1Match?.[1]) {
+                leadingH1 = h1Match[1].trim().replace(/\s+#+\s*$/, "");
+                bodyMd = bodyMd.slice(h1Match[0].length).trim();
+              }
+              const cleanedMd = edIsRecap ? stripRecapProcessFooter(bodyMd) : bodyMd;
+              ({ blocks, blobs } = compileMarkdownToBlocks(cleanedMd, {
+                artifact: a,
+                workspaceDir: opts.workspaceDir,
+                blobsStore: opts.blobsStore,
+                hostBlobSize: opts.hostBlobSize,
+                at: a.createdAt,
+                isRecap: edIsRecap,
+                promotedCache: artifactPromotedCache,
+                knownBlobs: edKnownBlobs,
+                ...(opts.readBoundImage ? { readBoundImage: opts.readBoundImage } : {}),
+                resolveArtifactImage,
+              }));
+            } else if (Array.isArray(ed.blocks)) {
+              ({ blocks, blobs } = compileJsonBlocks(ed.blocks, {
+                artifact: a,
+                workspaceDir: opts.workspaceDir,
+                blobsStore: opts.blobsStore,
+                hostBlobSize: opts.hostBlobSize,
+                at: a.createdAt,
+                isRecap: edIsRecap,
+                promotedCache: artifactPromotedCache,
+                knownBlobs: edKnownBlobs,
+                ...(opts.readBoundImage ? { readBoundImage: opts.readBoundImage } : {}),
+                resolveArtifactImage,
+              }));
+            } else if (typeof ed.text === "string" && ed.text.trim()) {
+              let bodyMd = ed.text.trim();
+              const h1Match = /^#\s+([^\r\n]+)\s*(?:\r?\n|$)/.exec(bodyMd);
+              if (h1Match?.[1]) {
+                leadingH1 = h1Match[1].trim().replace(/\s+#+\s*$/, "");
+                bodyMd = bodyMd.slice(h1Match[0].length).trim();
+              }
+              const cleanedMd = edIsRecap ? stripRecapProcessFooter(bodyMd) : bodyMd;
+              ({ blocks, blobs } = compileMarkdownToBlocks(cleanedMd, {
+                artifact: a,
+                workspaceDir: opts.workspaceDir,
+                blobsStore: opts.blobsStore,
+                hostBlobSize: opts.hostBlobSize,
+                at: a.createdAt,
+                isRecap: edIsRecap,
+                promotedCache: artifactPromotedCache,
+                knownBlobs: edKnownBlobs,
+                ...(opts.readBoundImage ? { readBoundImage: opts.readBoundImage } : {}),
+                resolveArtifactImage,
+              }));
+            }
+
+            const edTitle = (typeof ed.title === "string" && ed.title.trim()) || leadingH1 || topTitle;
+            const edSubtitle = (typeof ed.subtitle === "string" && ed.subtitle.trim()) || "";
+            const edLead = (typeof ed.lead === "string" && ed.lead.trim()) || "";
+            const firstParagraph = blocks.find((b) => b.kind === "paragraph")?.text ?? "";
+            const leadDuplicatesFirstPara =
+              edLead.length > 0 && firstParagraph.length > 0 && normalizeLeadCompare(edLead) === normalizeLeadCompare(firstParagraph);
+            const effectiveLead = leadDuplicatesFirstPara ? edSubtitle : edLead || edSubtitle;
+            const edSummary = cleanSummaryText(
+              edSubtitle || effectiveLead || (typeof ed.summary === "string" ? ed.summary : "") || a.description,
+              edTitle,
+              firstParagraph,
+            );
+
+            const deliv: WireDeliverable = {
+              id: `${a.artifactId}:${langKey}`,
+              kind: "post_article",
+              title: edTitle,
+              summary: edSummary,
+              body: JSON.stringify({
+                workKind: edWorkKind,
+                work: sharedWork,
+                title: edTitle,
+                ...(edSubtitle ? { subtitle: edSubtitle } : {}),
+                ...(effectiveLead ? { lead: effectiveLead } : {}),
+                ...(edEventRef ? { eventRef: edEventRef } : {}),
+                ...(rawLang ? { lang: rawLang } : {}),
+                ...(edSpeakers.length > 0 ? { speakers: edSpeakers } : {}),
+                blocks,
+              }),
+              createdAt: a.createdAt,
+              ...(blobs.length > 0 ? { blobs } : {}),
+            };
+            packDeliverables.push(deliv);
+          }
+
+          const primary = packDeliverables[0];
+          if (primary) {
+            for (const deliv of packDeliverables) {
+              deliverables.push(deliv);
+              latestByArtifactId.set(deliv.id, deliv);
+            }
+            latestByArtifactId.set(a.artifactId, primary);
+            nameToLatest.set(a.name, primary);
+            continue;
+          }
+        }
+
         const baseTitle = (typeof parsed.title === "string" && parsed.title.trim()) || humanizeArtifactTitle(a.name);
         const kind: AgentDeliverableKind = Array.isArray(parsed.actions)
           ? "plugin_actions"
@@ -453,6 +813,58 @@ export function compileThreadDeliverables(opts: {
           baseTitle,
           typeof parsed.summary === "string" ? parsed.summary : typeof parsed.lead === "string" ? parsed.lead : "",
         );
+        if (kind === "post_article") {
+          const workKind: "recap" | "article" =
+            parsed.workKind === "recap" || parsed.workKind === "article"
+              ? parsed.workKind
+              : /(?:^|[-_])recap(?:\.|$|[-_])/i.test(a.name) || a.artifactKind === "recap"
+                ? "recap"
+                : "article";
+          const isRecap = workKind === "recap";
+          const eventRef =
+            (typeof parsed.eventRef === "string" && parsed.eventRef.trim()) ||
+            (typeof parsed.event === "string" && parsed.event.trim()) ||
+            undefined;
+          const explicitWork = sanitizeWorkSlug(parsed.work);
+          const work = explicitWork ?? (isRecap && eventRef ? deriveRecapWorkId(a.threadId, eventRef) : undefined);
+          let compiledBlobs: WireDeliverableBlob[] = [];
+          let nextBodyObj: Record<string, unknown> = {
+            title: baseTitle,
+            ...parsed,
+            workKind,
+            ...(work ? { work } : {}),
+          };
+          if (Array.isArray(parsed.blocks)) {
+            const knownBlobs = indexKnownBlobs(parsed.blobs);
+            const compiled = compileJsonBlocks(parsed.blocks, {
+              artifact: a,
+              workspaceDir: opts.workspaceDir,
+              blobsStore: opts.blobsStore,
+              hostBlobSize: opts.hostBlobSize,
+              at: a.createdAt,
+              isRecap,
+              promotedCache: artifactPromotedCache,
+              knownBlobs,
+              ...(opts.readBoundImage ? { readBoundImage: opts.readBoundImage } : {}),
+              resolveArtifactImage,
+            });
+            nextBodyObj = { ...nextBodyObj, blocks: compiled.blocks };
+            compiledBlobs = compiled.blobs;
+          }
+          const deliv: WireDeliverable = {
+            id: a.artifactId,
+            kind,
+            title: baseTitle,
+            summary,
+            body: JSON.stringify(nextBodyObj),
+            createdAt: a.createdAt,
+            ...(compiledBlobs.length > 0 ? { blobs: compiledBlobs } : {}),
+          };
+          deliverables.push(deliv);
+          latestByArtifactId.set(deliv.id, deliv);
+          nameToLatest.set(a.name, deliv);
+          continue;
+        }
         const deliv: WireDeliverable = {
           id: a.artifactId,
           kind,
@@ -462,6 +874,7 @@ export function compileThreadDeliverables(opts: {
           createdAt: a.createdAt,
         };
         deliverables.push(deliv);
+        latestByArtifactId.set(deliv.id, deliv);
         nameToLatest.set(a.name, deliv);
         continue;
       }
@@ -531,7 +944,7 @@ export function compileThreadDeliverables(opts: {
       fmWorkKind !== undefined ||
       fmKind === "post_article" ||
       a.artifactKind === "article" ||
-      Boolean(fm.fields.subtitle || fm.fields.lead || fm.fields.eventRef || fm.fields.event || fm.speakers.length > 0) ||
+      Boolean(fm.fields.work || fm.fields.subtitle || fm.fields.lead || fm.fields.eventRef || fm.fields.event || fm.speakers.length > 0) ||
       /(?:^|[-_])(?:article|essay|story|post|draft)(?:\.|$|[-_])/i.test(a.name) ||
       (headingCount >= 2 && bodyMd.length >= 600);
 
@@ -539,11 +952,15 @@ export function compileThreadDeliverables(opts: {
       const isRecap = fmWorkKind === "recap";
       const cleanedBodyMd = isRecap ? stripRecapProcessFooter(bodyMd) : bodyMd;
       const { blocks, blobs } = compileMarkdownToBlocks(cleanedBodyMd, {
+        artifact: a,
         workspaceDir: opts.workspaceDir,
         blobsStore: opts.blobsStore,
         hostBlobSize: opts.hostBlobSize,
         at: a.createdAt,
         isRecap,
+        promotedCache: artifactPromotedCache,
+        ...(opts.readBoundImage ? { readBoundImage: opts.readBoundImage } : {}),
+        resolveArtifactImage,
       });
 
       const firstParagraph = blocks.find((b) => b.kind === "paragraph")?.text ?? "";
@@ -555,6 +972,8 @@ export function compileThreadDeliverables(opts: {
       const eventRef = (fm.fields.eventRef || fm.fields.event)?.trim();
       const lang = fm.fields.lang?.trim();
       const workKind = fmWorkKind ?? "article";
+      const explicitWork = sanitizeWorkSlug(fm.fields.work);
+      const work = explicitWork ?? (isRecap && eventRef ? deriveRecapWorkId(a.threadId, eventRef) : undefined);
       const summary = cleanSummaryText(fmSubtitle || fmLead || a.description, cleanTitle, firstParagraph);
 
       const deliv: WireDeliverable = {
@@ -564,6 +983,7 @@ export function compileThreadDeliverables(opts: {
         summary,
         body: JSON.stringify({
           workKind,
+          ...(work ? { work } : {}),
           title: cleanTitle,
           ...(fmSubtitle ? { subtitle: fmSubtitle } : {}),
           ...(effectiveLead ? { lead: effectiveLead } : {}),
@@ -576,6 +996,7 @@ export function compileThreadDeliverables(opts: {
         ...(blobs.length > 0 ? { blobs } : {}),
       };
       deliverables.push(deliv);
+      latestByArtifactId.set(deliv.id, deliv);
       nameToLatest.set(a.name, deliv);
       continue;
     }
@@ -597,9 +1018,10 @@ export function compileThreadDeliverables(opts: {
     nameToLatest.set(a.name, deliv);
   }
 
-  const latestByArtifactId = new Map<string, WireDeliverable>();
   for (const d of deliverables) {
-    latestByArtifactId.set(d.id, d);
+    if (!latestByArtifactId.has(d.id)) {
+      latestByArtifactId.set(d.id, d);
+    }
   }
   return { deliverables, latestByArtifactId };
 }

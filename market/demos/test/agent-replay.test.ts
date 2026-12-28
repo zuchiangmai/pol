@@ -5,7 +5,6 @@ import { errorMessage } from "../src/bus.ts";
 import * as app from "../src/index.ts";
 import type { DemosModel } from "../src/model.ts";
 import { seedContent } from "./legacy-bot.ts";
-import { adaptAgentView } from "./test-entries.ts";
 
 const city = "did:zu:city";
 const me = "did:zu:coordinator";
@@ -42,24 +41,42 @@ async function device(store: Map<string, Map<string, ValueMap>>, starts: string[
   const dev = start(withDisk, { city, me, now, roles: ["coordinator"] });
   dev.seed(city, { type: "city/role", key: "coord", to: city, at: now - 1, body: { who: me, kind: "coordinator", ok: true } });
   await seedContent(dev);
-  dev.serve(
-    "demos",
-    adaptAgentView(async (call, input) => {
-      if (call === "state") return { key: "ok", shortTexts: true };
-      if (call === "start") {
-        starts.push(String(input.id));
-        if (disconnect) throw new Error("Connection lost after acceptance");
-        return { job: "job", bot: "content", role: "editor", owner: me, state: "done" };
-      }
-      if (call === "get") return { job: "job", owner: me, bot: "content", role: "editor", state: "done", events: [], tokens: 1, steps: 1 };
-      if (call === "list") return { jobs: [] };
-      return {};
-    }),
-  );
+  dev.serve("demos", async (call, input): Promise<ValueMap> => {
+    if (call === "settings-get") return { key: "ok", shortTexts: true };
+    if (call === "threads-send") {
+      starts.push(String(input.requestId));
+      if (disconnect) throw new Error("Connection lost after acceptance");
+      return { threadId: "job", state: "idle" };
+    }
+    if (call === "threads-get") {
+      return {
+        thread: {
+          threadId: "job",
+          ownerDid: me,
+          botId: "content",
+          title: "job",
+          state: "idle",
+          tokens: 1,
+          artifactCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        },
+        messages: [],
+        cursor: 0,
+        hasMoreBefore: false,
+        queued: [],
+      };
+    }
+    if (call === "threads-list") return { threads: [] };
+    if (call === "bots-list") return { bots: [] };
+    if (call === "routines-list") return { routines: [] };
+    if (call === "memory-list") return { memories: [] };
+    return {};
+  });
   return dev;
 }
 
-test("retry after losing a start response reuses its ID across reload, then a new equal prompt gets a fresh ID", async () => {
+test("retry after losing a send response reuses its ID across reload, then a new equal prompt gets a fresh ID", async () => {
   const rows = new Map<string, Map<string, ValueMap>>();
   const starts: string[] = [];
   const request = { ask: "Prepare a recap", bot: "content" };
@@ -68,7 +85,7 @@ test("retry after losing a start response reuses its ID across reload, then a ne
   const source = { id: "content", name: "Content" };
   expect(await first.model<DemosModel>("demos").commands.saveBot.run({ ...source, replyMode: "messages" })).toMatchObject({ ok: true });
   expect((await first.model<DemosModel>("demos").commands.dispatch.run(request)).ok).toBe(false);
-  expect(first.calls.find((item) => item.call === "start")?.input.replyMode).toBe("messages");
+  expect(first.calls.find((item) => item.call === "threads-send")?.input.replyMode).toBe("messages");
   first.dispose();
   const resumed = await device(rows, starts);
   try {
@@ -85,7 +102,10 @@ test("retry after losing a start response reuses its ID across reload, then a ne
     expect(starts).toHaveLength(3);
     expect(starts[0]).toBe(starts[1]);
     expect(starts[1]).not.toBe(starts[2]);
-    expect(resumed.calls.filter((item) => item.call === "start").map((item) => item.input.replyMode)).toEqual(["messages", undefined]);
+    expect(resumed.calls.filter((item) => item.call === "threads-send").map((item) => item.input.replyMode)).toEqual([
+      "messages",
+      undefined,
+    ]);
   } finally {
     resumed.dispose();
   }
@@ -111,20 +131,20 @@ test("only a known host limit can replace the generic service message", () => {
   const daily = "Your daily assistant limit has been reached. Try again after midnight UTC.";
   const monthly = "Your monthly AI budget is paused. Contact a coordinator to restore access.";
   for (const [call, msg] of [
-    ["say", daily],
-    ["start", "The estimate exceeds your remaining monthly AI budget. Ask for a smaller part or contact a coordinator."],
-    ["start", monthly],
-    ["approve", monthly],
-    ["restore", daily],
+    ["threads-send", daily],
+    ["threads-send", "The estimate exceeds your remaining monthly AI budget. Ask for a smaller part or contact a coordinator."],
+    ["threads-send", monthly],
+    ["devices-submit", monthly],
+    ["routines-run", daily],
   ] as const) {
-    expect(errorMessage(failure("full", `agent/${call} answered 429: ${msg}`, "agent", call))).toBe(msg);
+    expect(errorMessage(failure("full", `demos/${call} answered 429: ${msg}`, "demos", call))).toBe(msg);
   }
   for (const detail of [
-    `agent/start answered 429: ${daily} private details`,
-    "agent/start answered 429: private response",
-    "agent/start answered 503: private response",
+    `demos/threads-send answered 429: ${daily} private details`,
+    "demos/threads-send answered 429: private response",
+    "demos/threads-send answered 503: private response",
   ]) {
-    const denied = failure("full", detail, "agent", "start");
+    const denied = failure("full", detail, "demos", "threads-send");
     expect(errorMessage(denied)).toBe(denied.message);
   }
 });
@@ -136,21 +156,22 @@ test.each([
   const rows = new Map<string, Map<string, ValueMap>>();
   const starts: string[] = [];
   const blocked = await device(rows, starts);
-  blocked.serve(
-    "demos",
-    adaptAgentView(async (call, input) => {
-      if (call === "start") {
-        starts.push(String(input.id));
-        throw failure(word, `agent/start answered ${status}: ${messageKey}`, "agent", "start");
-      }
-      if (call === "list") return { jobs: [] };
-      return {};
-    }),
-  );
+  blocked.serve("demos", async (call, input): Promise<ValueMap> => {
+    if (call === "settings-get") return { key: "ok" };
+    if (call === "threads-send") {
+      starts.push(String(input.requestId));
+      throw failure(word, `demos/threads-send answered ${status}: ${messageKey}`, "demos", "threads-send");
+    }
+    if (call === "threads-list") return { threads: [] };
+    if (call === "bots-list") return { bots: [] };
+    if (call === "routines-list") return { routines: [] };
+    if (call === "memory-list") return { memories: [] };
+    return {};
+  });
   await blocked.settle();
   const dispatch = blocked.model<DemosModel>("demos").commands.dispatch;
   expect(await dispatch.run({ ask: "A", bot: "content" })).toMatchObject({ ok: false, error: { messageKey, retryable } });
-  expect([...rows.values()].flatMap((table) => [...table.keys()].filter((key) => key.startsWith("start.")))).toEqual([]);
+  expect([...(rows.get("demos/local-receipts")?.values() ?? [])].filter((entry) => entry.operation === "demos.send")).toEqual([]);
   blocked.dispose();
   const restored = await device(rows, starts);
   try {
@@ -166,8 +187,8 @@ test.each([
 });
 
 test.each([
-  ["full", "agent/start answered 429: Your monthly AI budget is paused. Contact a coordinator to restore access."],
-  ["busy", "agent/start answered 503: The assistant queue is full. Please try again later."],
+  ["full", "demos/threads-send answered 429: Your monthly AI budget is paused. Contact a coordinator to restore access."],
+  ["busy", "demos/threads-send answered 503: The assistant queue is full. Please try again later."],
 ] as const)("a later %s refusal cannot erase an earlier request with an uncertain receipt", async (word, detail) => {
   const rows = new Map<string, Map<string, ValueMap>>();
   const starts: string[] = [];
@@ -177,17 +198,18 @@ test.each([
   await disconnected.model<DemosModel>("demos").commands.dispatch.run(request);
   disconnected.dispose();
   const retry = await device(rows, starts);
-  retry.serve(
-    "demos",
-    adaptAgentView(async (call, input) => {
-      if (call === "start") {
-        starts.push(String(input.id));
-        throw failure(word, detail, "agent", "start");
-      }
-      if (call === "list") return { jobs: [] };
-      return {};
-    }),
-  );
+  retry.serve("demos", async (call, input): Promise<ValueMap> => {
+    if (call === "settings-get") return { key: "ok" };
+    if (call === "threads-send") {
+      starts.push(String(input.requestId));
+      throw failure(word, detail, "demos", "threads-send");
+    }
+    if (call === "threads-list") return { threads: [] };
+    if (call === "bots-list") return { bots: [] };
+    if (call === "routines-list") return { routines: [] };
+    if (call === "memory-list") return { memories: [] };
+    return {};
+  });
   await retry.settle();
   await retry.model<DemosModel>("demos").commands.dispatch.run(request);
   retry.dispose();

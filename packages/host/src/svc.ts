@@ -251,7 +251,7 @@ export const svcCall: Endpoint<
             if (callWard && !callWard.allows(effectiveAsker)) return false;
             if (!caller.cap) return opts.keys.isCurrentKey(caller.did, caller.pub);
             const pass = resolveSvcPass(opts.storage, city, caller);
-            return pass.ok && pass.giver === effectiveAsker && passAllowsCall(pass.grant, service, call);
+            return pass.ok && pass.giver === effectiveAsker && allowsPassCall(pass.grant, service, call);
           },
         );
       }

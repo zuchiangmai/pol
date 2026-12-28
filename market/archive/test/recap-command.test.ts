@@ -403,8 +403,8 @@ test("archive.adoptDeliverable resolves image:<name> and /workspace/... paths, o
     data: {
       keys: [
         "demos-55555555555555555555555555555555",
-        "demos-55555555555555555555555555555555-img-0",
-        "demos-55555555555555555555555555555555-img-1",
+        "article-55555555555555555555555555555555-fig-1",
+        "article-55555555555555555555555555555555-fig-4",
       ],
       standalone: true,
     },
@@ -413,24 +413,39 @@ test("archive.adoptDeliverable resolves image:<name> and /workspace/... paths, o
   const savedArticle = device.records("arc/article")[0];
   expect(savedArticle?.body).toMatchObject({
     kind: "article",
+    work: "article-55555555555555555555555555555555",
     title: "Stratified Longevity Protocols",
     about: "Baseline foundations precede peptide interventions.",
     cover: { cid: heroKept.cid, type: "image/png", size: heroKept.size, w: 2, h: 1 },
   });
 
-  const fileCids = device.records("arc/file").map((r) => (r.body?.file as { cid?: string } | undefined)?.cid);
+  const fileRecords = device.records("arc/file");
+  const fileCids = fileRecords.map((r) => (r.body?.file as { cid?: string } | undefined)?.cid);
   expect(fileCids).toEqual([heroKept.cid, slideKept.cid]);
   expect(fileCids).not.toContain(unusedCid);
+  expect(fileRecords.every((r) => r.body?.event === undefined)).toBe(true);
 
   const storedBytes = await device.ctx.files.read(String(savedArticle?.body?.file));
   if (!storedBytes) throw new Error("Expected compiled manuscript blob");
   const manuscript = JSON.parse(new TextDecoder().decode(storedBytes)) as {
-    sections: { title: string; paragraphs: { kind?: string; text: string; photo?: string }[] }[];
+    sections: {
+      title: string;
+      paragraphs: { kind?: string; text: string; photo?: string; cid?: string; mime?: string; w?: number; h?: number }[];
+    }[];
   };
   expect(manuscript.sections).toHaveLength(1);
-  expect(manuscript.sections[0]?.paragraphs.map((p) => ({ kind: p.kind ?? "text", text: p.text }))).toEqual([
-    { kind: "text", text: "Sleep and resistance training establish metabolic reserve." },
-    { kind: "figure", text: "Figure 4: Stratified curve" },
+  expect(manuscript.sections[0]?.paragraphs).toEqual([
+    { t: 0, text: "Sleep and resistance training establish metabolic reserve." },
+    {
+      t: 0,
+      kind: "figure",
+      text: "Figure 4: Stratified curve",
+      photo: recapBlockId(`${COORD_DID}~article-55555555555555555555555555555555-fig-4`),
+      cid: slideKept.cid,
+      mime: "image/png",
+      w: 1,
+      h: 2,
+    },
   ]);
 
   const plainArticle = {
@@ -454,7 +469,367 @@ test("archive.adoptDeliverable resolves image:<name> and /workspace/... paths, o
   expect(plainAdopted).toEqual({
     ok: true,
     data: {
-      keys: ["demos-66666666666666666666666666666666", "demos-66666666666666666666666666666666-img-0"],
+      keys: ["demos-66666666666666666666666666666666", "article-66666666666666666666666666666666-fig-1"],
+      standalone: true,
+    },
+  });
+});
+
+test("archive.adoptDeliverable atomically writes shared -fig-N images and :en/:zh-Hans/:th editions for one workId without polluting event photo gallery", async () => {
+  const device = start(archive, {
+    city: CITY_DID,
+    label: "ZuChiangMai",
+    me: COORD_DID,
+    residents: [COORD_DID, SPEAKER_DID],
+    roles: ["coordinator"],
+    now: NOW,
+    offline: true,
+    hangHost: true,
+  });
+  onTestFinished(() => device.dispose());
+  device.seed(CITY_DID, {
+    type: "city/role",
+    key: "coord-a",
+    to: CITY_DID,
+    at: NOW - 500,
+    body: { who: COORD_DID, kind: "coordinator", ok: true },
+  });
+  const eventRef = `${CITY_DID}~longevity-day`;
+  device.seed(CITY_DID, {
+    type: "ev/event",
+    key: "longevity-day",
+    to: CITY_DID,
+    at: NOW - 400,
+    body: {
+      title: "Longevity Day",
+      start: NOW - 350,
+      end: NOW - 200,
+      place: "Main Hall",
+      about: "",
+      agenda: [{ at: NOW - 350, title: "Keynote", who: "Dr. Lin", by: SPEAKER_DID }],
+    },
+  });
+  await device.settle();
+
+  const coverKept = await device.ctx.files.put(PNG_2X1, "image/png");
+  const slide3Kept = await device.ctx.files.put(PNG_1X2, "image/png");
+  const roomKept = await device.ctx.files.put(
+    Uint8Array.from(
+      Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAADklEQVR4nGP4z8BQDwAEgAF/QualzQAAAABJRU5ErkJggg==", "base64"),
+    ),
+    "image/png",
+  );
+
+  const sharedBlobs = [
+    { path: "image:cover", cid: coverKept.cid, mime: "image/png", size: coverKept.size, alt: "Main hall stage" },
+    { path: "work/deck/slide-003.png", cid: slide3Kept.cid, mime: "image/png", size: slide3Kept.size },
+    { path: "photos/room-1.png", cid: roomKept.cid, mime: "image/png", size: roomKept.size, alt: "Audience Q&A" },
+  ];
+
+  const multilingualDeliverable = {
+    id: "recap-trilingual",
+    kind: "post_article" as const,
+    title: "Longevity Day Recap",
+    summary: "Trilingual event recap",
+    createdAt: NOW,
+    blobs: sharedBlobs,
+    body: JSON.stringify({
+      workKind: "recap",
+      work: "Longevity Day 2026!",
+      eventRef,
+      speakers: ["Dr. Lin"],
+      editions: [
+        {
+          lang: "en",
+          title: "Longevity Day Recap",
+          lead: "Resistance training anchors metabolic reserve.",
+          blocks: [
+            { kind: "image", cid: coverKept.cid, cover: true, alt: "Stage cover" },
+            { kind: "heading", level: 2, text: "Key Takeaways" },
+            { kind: "paragraph", text: "Muscle mass sustains postprandial glucose clearance." },
+            { kind: "image", cid: slide3Kept.cid, slide: 3, alt: "Glucose curve", caption: "Slide 3: Clearance curve" },
+            { kind: "image", cid: roomKept.cid, alt: "Audience Q&A" },
+          ],
+        },
+        {
+          lang: "zh",
+          title: "长寿日活动回顾",
+          lead: "抗阻训练是代谢储备的核心。",
+          blocks: [
+            { kind: "image", cid: coverKept.cid, cover: true, alt: "主舞台封面" },
+            { kind: "heading", level: 2, text: "核心观点" },
+            { kind: "paragraph", text: "骨骼肌决定餐后血糖清除效率。" },
+            { kind: "image", cid: slide3Kept.cid, slide: 3, alt: "血糖曲线", caption: "第 3 页：血糖清除曲线" },
+            { kind: "image", cid: roomKept.cid, alt: "现场问答" },
+          ],
+        },
+        {
+          lang: "th",
+          title: "สรุปงาน Longevity Day",
+          lead: "การฝึกแรงต้านเป็นรากฐานของเมตาบอลิซึม",
+          blocks: [
+            { kind: "image", cid: coverKept.cid, cover: true, alt: "ภาพปกเวที" },
+            { kind: "heading", level: 2, text: "ประเด็นสำคัญ" },
+            { kind: "paragraph", text: "มวลกล้ามเนื้อช่วยควบคุมระดับน้ำตาลหลังอาหาร" },
+            { kind: "image", cid: slide3Kept.cid, slide: 3, alt: "กราฟน้ำตาล", caption: "สไลด์ 3: กราฟการกำจัดกลูโคส" },
+            { kind: "image", cid: roomKept.cid, alt: "ช่วงถามตอบ" },
+          ],
+        },
+      ],
+    }),
+  };
+
+  const model = device.model<ArchiveModel>("archive");
+  const inspected = await model.commands.inspectDeliverable.run({ deliverable: multilingualDeliverable });
+  expect(inspected).toEqual({
+    ok: true,
+    data: { inspection: { standalone: true, targetCount: 6, slidePages: [] } },
+  });
+
+  const adopted = await model.commands.adoptDeliverable.run({
+    prefix: "demos-77777777777777777777777777777777",
+    deliverable: multilingualDeliverable,
+  });
+  const expectedWork = "recap-longevity-day-2026";
+  const target = (lang: string, images: string[], work = expectedWork) => {
+    const code = recapBlockId(`work:${work}`).slice(0, 10);
+    const body = device.records("arc/article").find((r) => r.header.key === `${work}:${lang}`)?.body?.file;
+    if (typeof body !== "string" || !body.startsWith("baf")) throw new Error(`Missing ${lang} body`);
+    return { lang, href: `/archive/b/${code}?article=${lang}`, body, images };
+  };
+  const images = [coverKept.cid, slide3Kept.cid, roomKept.cid];
+  const en = target("en", images);
+  const zh = target("zh-Hans", images);
+  const th = target("th", images);
+  const waiting = [en.body, ...images, zh.body, th.body];
+  expect(new Set(waiting).size).toBe(6);
+  expect(adopted).toEqual({
+    ok: true,
+    data: {
+      keys: [
+        `${expectedWork}:en`,
+        `${expectedWork}:zh-Hans`,
+        `${expectedWork}:th`,
+        `${expectedWork}-fig-1`,
+        `${expectedWork}-fig-3`,
+        `${expectedWork}-fig-4`,
+      ],
+      standalone: true,
+      pending: true,
+      delivery: { state: "uploading", editions: [en, zh, th], total: 6, waiting, failed: [] },
+    },
+  });
+
+  const fileRecs = device.records("arc/file");
+  expect(fileRecs).toHaveLength(3);
+  expect(fileRecs.map((r) => r.header.key)).toEqual([`${expectedWork}-fig-1`, `${expectedWork}-fig-3`, `${expectedWork}-fig-4`]);
+  expect(fileRecs.every((r) => r.body?.event === undefined)).toBe(true);
+
+  const artRecs = device.records("arc/article");
+  expect(artRecs).toHaveLength(3);
+  expect(artRecs.map((r) => ({ by: r.header.by, key: r.header.key, work: r.body?.work, lang: r.body?.lang }))).toEqual([
+    { by: COORD_DID, key: `${expectedWork}:en`, work: expectedWork, lang: "en" },
+    { by: COORD_DID, key: `${expectedWork}:zh-Hans`, work: expectedWork, lang: "zh-Hans" },
+    { by: COORD_DID, key: `${expectedWork}:th`, work: expectedWork, lang: "th" },
+  ]);
+
+  const expectedFrom = [`${COORD_DID}~${expectedWork}-fig-1`, `${COORD_DID}~${expectedWork}-fig-3`, `${COORD_DID}~${expectedWork}-fig-4`];
+  for (const rec of artRecs) {
+    expect(rec.body).toMatchObject({
+      kind: "recap",
+      work: expectedWork,
+      event: eventRef,
+      from: expectedFrom,
+      cover: { cid: coverKept.cid, type: "image/png", size: coverKept.size, w: 2, h: 1 },
+    });
+    const bytes = await device.ctx.files.read(String(rec.body?.file));
+    if (!bytes) throw new Error("Expected stored manuscript");
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as {
+      sections: { paragraphs: { kind?: string; photo?: string; cid?: string; mime?: string; w?: number; h?: number }[] }[];
+    };
+    const figures = parsed.sections[0]?.paragraphs.filter((p) => p.kind === "figure") ?? [];
+    expect(figures).toHaveLength(2);
+    expect(figures[0]).toMatchObject({
+      photo: recapBlockId(`${COORD_DID}~${expectedWork}-fig-3`),
+      cid: slide3Kept.cid,
+      mime: "image/png",
+      w: 1,
+      h: 2,
+    });
+    expect(figures[1]).toMatchObject({
+      photo: recapBlockId(`${COORD_DID}~${expectedWork}-fig-4`),
+      cid: roomKept.cid,
+      mime: "image/png",
+      w: 3,
+      h: 2,
+    });
+  }
+
+  if (!adopted.ok) throw new Error(adopted.error.messageKey);
+  const recovered = await model.commands.adoptDeliverable.run({
+    prefix: "demos-77777777777777777777777777777777",
+    deliverable: multilingualDeliverable,
+    priorKeys: adopted.data.keys,
+    recovering: true,
+  });
+  expect(recovered).toEqual(adopted);
+  expect(device.records("arc/article")).toEqual(artRecs);
+  expect(device.records("arc/file")).toEqual(fileRecs);
+
+  const jaDeliverable = {
+    id: "recap-ja",
+    kind: "post_article" as const,
+    title: "Longevity Day まとめ",
+    summary: "Japanese edition",
+    createdAt: NOW + 10,
+    blobs: sharedBlobs,
+    body: JSON.stringify({
+      workKind: "recap",
+      work: "recap-longevity-day-2026",
+      eventRef,
+      lang: "ja",
+      title: "Longevity Day まとめ",
+      lead: "レジスタンストレーニングが代謝予備力を支える。",
+      blocks: [
+        { kind: "image", cid: coverKept.cid, cover: true, alt: "カバー" },
+        { kind: "heading", level: 2, text: "要点" },
+        { kind: "paragraph", text: "骨格筋が食後血糖クリアランスを担う。" },
+        { kind: "image", cid: slide3Kept.cid, slide: 3, caption: "スライド 3" },
+      ],
+    }),
+  };
+  const adoptedJa = await model.commands.adoptDeliverable.run({
+    prefix: "demos-88888888888888888888888888888888",
+    deliverable: jaDeliverable,
+  });
+  const ja = target("ja", [coverKept.cid, slide3Kept.cid]);
+  expect(adoptedJa).toEqual({
+    ok: true,
+    data: {
+      keys: [`${expectedWork}:ja`, `${expectedWork}-fig-1`, `${expectedWork}-fig-3`],
+      standalone: true,
+      pending: true,
+      delivery: { state: "uploading", editions: [ja], total: 3, waiting: [ja.body, coverKept.cid, slide3Kept.cid], failed: [] },
+    },
+  });
+  expect(device.records("arc/article")).toHaveLength(4);
+  expect(device.records("arc/file")).toHaveLength(3);
+
+  const dupLang = await model.commands.inspectDeliverable.run({
+    deliverable: {
+      ...multilingualDeliverable,
+      id: "recap-dup-lang",
+      body: JSON.stringify({
+        workKind: "recap",
+        work: "dup-test",
+        editions: [
+          { lang: "zh", title: "中文版 A", blocks: [{ kind: "paragraph", text: "第一段。" }] },
+          { lang: "zh-Hans", title: "中文版 B", blocks: [{ kind: "paragraph", text: "第二段。" }] },
+        ],
+      }),
+    },
+  });
+  expect(dupLang).toMatchObject({ ok: false, error: { code: "invalid" } });
+
+  const variant = (lang: string, ...images: string[]) => ({
+    lang,
+    title: `Field notes (${lang})`,
+    blocks: [
+      { kind: "paragraph", text: "Discussion and questions." },
+      { kind: "image", cid: coverKept.cid, cover: true },
+      ...images.map((cid) => ({ kind: "image", cid })),
+    ],
+  });
+  const adoptVariants = (editions: unknown) =>
+    model.commands.adoptDeliverable.run({
+      prefix: "demos-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      deliverable: {
+        ...multilingualDeliverable,
+        body: JSON.stringify({ workKind: "recap", work: "field-notes", ...variant("en"), editions }),
+      },
+    });
+  const first = variant("en", slide3Kept.cid);
+  const last = variant("th", slide3Kept.cid, roomKept.cid, slide3Kept.cid);
+  for (const invalid of [
+    [],
+    [first, null],
+    [variant("zh"), variant("zh-Hans")],
+    [first, { ...last, work: "other-work" }],
+    Array(21).fill(first),
+    { en: first },
+  ]) {
+    expect(await adoptVariants(invalid)).toMatchObject({ ok: false, error: { code: "invalid" } });
+  }
+  expect(device.records("arc/article")).toHaveLength(4);
+  expect(device.records("arc/file")).toHaveLength(3);
+  const variants = await adoptVariants([first, last]);
+  const variantWork = "recap-field-notes";
+  const english = target("en", [coverKept.cid, slide3Kept.cid], variantWork);
+  const thai = target("th", [coverKept.cid, slide3Kept.cid, roomKept.cid, slide3Kept.cid], variantWork);
+  expect(variants).toEqual({
+    ok: true,
+    data: {
+      keys: [
+        "recap-field-notes:en",
+        "recap-field-notes:th",
+        "recap-field-notes-fig-1",
+        "recap-field-notes-fig-2",
+        "recap-field-notes-fig-3",
+      ],
+      standalone: true,
+      pending: true,
+      delivery: {
+        state: "uploading",
+        editions: [english, thai],
+        total: 5,
+        waiting: [english.body, ...english.images, thai.body, roomKept.cid],
+        failed: [],
+      },
+    },
+  });
+
+  const mdArticleDeliverable = {
+    id: "article-md-bilingual",
+    kind: "post_article" as const,
+    title: "Longevity Day Notes",
+    summary: "Bilingual markdown article",
+    createdAt: NOW + 20,
+    blobs: [
+      { path: "cover.png", cid: coverKept.cid, mime: "image/png", size: coverKept.size, alt: "Cover" },
+      { path: "work/deck/slide-001.png", cid: slide3Kept.cid, mime: "image/png", size: slide3Kept.size, alt: "Slide 1" },
+    ],
+    body: JSON.stringify({
+      workKind: "article",
+      work: "Longevity Day 2026!",
+      editions: [
+        {
+          lang: "en",
+          title: "Longevity Day Notes",
+          lead: "Notes from the workshop.",
+          markdown: "## Opening\n\nWorkshop overview.\n\n![Cover](cover.png)\n\n![Slide 1](work/deck/slide-001.png)",
+        },
+        {
+          lang: "zh-Hans",
+          title: "长寿日笔记",
+          lead: "工作坊记录。",
+          markdown: "## 开场\n\n工作坊概览。\n\n![封面](cover.png)\n\n![第一页](work/deck/slide-001.png)",
+        },
+      ],
+    }),
+  };
+  const adoptedMd = await model.commands.adoptDeliverable.run({
+    prefix: "demos-99999999999999999999999999999999",
+    deliverable: mdArticleDeliverable,
+  });
+  expect(adoptedMd).toEqual({
+    ok: true,
+    data: {
+      keys: [
+        "article-longevity-day-2026:en",
+        "article-longevity-day-2026:zh-Hans",
+        "article-longevity-day-2026-fig-2",
+        "article-longevity-day-2026-fig-1",
+      ],
       standalone: true,
     },
   });

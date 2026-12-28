@@ -13,16 +13,26 @@ import { type BoardAction, type BoardSnapshot, description } from "@pol/contract
 import { type FieldDescription, type Ret, retOf } from "@pol/zu";
 
 type Result = { board: BoardSnapshot };
-export type CitySkillListResult = Ret<typeof agentDescription, "skill-list">;
+export type CitySkillListResult = Ret<typeof agentDescription, "skills-list">;
 export type CitySkill = CitySkillListResult["skills"][number];
 export type CityMemoryListResult = Ret<typeof agentDescription, "memory-list">;
 export type CityMemory = CityMemoryListResult["memories"][number];
 export type CityMemorySaveResult = Ret<typeof agentDescription, "memory-save">;
-export type CityMemoryDeleteResult = Ret<typeof agentDescription, "memory-delete">;
-export type CityPassListResult = Ret<typeof agentDescription, "pass-list">;
-export type CityPass = CityPassListResult["passes"][number];
-export type CityPassGrantResult = Ret<typeof agentDescription, "pass-grant">;
-export type CityPassRevokeResult = Ret<typeof agentDescription, "pass-revoke">;
+export type CityMemoryDeleteResult = Ret<typeof agentDescription, "memory-remove">;
+export interface CityPass {
+  readonly bot: string;
+  readonly key: string;
+  readonly who: string;
+  readonly cap: string;
+  readonly can: readonly string[];
+  readonly end?: number | bigint;
+  readonly active: boolean;
+  readonly createdAt: number | bigint;
+  readonly updatedAt: number | bigint;
+}
+export type CityPassListResult = { readonly passes: readonly CityPass[] };
+export type CityPassGrantResult = { readonly pass: CityPass };
+export type CityPassRevokeResult = Ret<typeof agentDescription, "devices-revoke">;
 
 export interface CitySkillChangePayload {
   readonly slug: string;
@@ -135,14 +145,40 @@ async function pageOf<K extends string, T, R extends { readonly [P in K]: readon
   };
 }
 
-const skillListRet = { ...retOf(agentDescription, "skill-list"), type: "map" as const };
-const skillPageRet = paged("skill-list");
+const CITY_PASS_RET_SHAPE: FieldDescription = {
+  type: "map",
+  req: ["bot", "key", "who", "cap", "can", "active", "createdAt", "updatedAt"],
+  fields: {
+    bot: { type: "string" },
+    key: { type: "string" },
+    who: { type: "string" },
+    cap: { type: "string" },
+    can: { type: "list", items: { type: "string" } },
+    end: { type: "integer" },
+    active: { type: "boolean" },
+    createdAt: { type: "integer" },
+    updatedAt: { type: "integer" },
+  },
+};
+const skillListRet = { ...retOf(agentDescription, "skills-list"), type: "map" as const };
+const skillPageRet = paged("skills-list");
 const memoryPageRet = paged("memory-list");
-const passPageRet = paged("pass-list");
+const passPageRet = {
+  type: "map" as const,
+  req: ["passes"],
+  fields: {
+    passes: { type: "list" as const, items: CITY_PASS_RET_SHAPE },
+    nextCursor: { type: "string" as const, doc: "Pass as cursor to read the next page" },
+  },
+};
 const memorySaveRet = { ...retOf(agentDescription, "memory-save"), type: "map" as const };
-const memoryDeleteRet = { ...retOf(agentDescription, "memory-delete"), type: "map" as const };
-const passGrantRet = { ...retOf(agentDescription, "pass-grant"), type: "map" as const };
-const passRevokeRet = { ...retOf(agentDescription, "pass-revoke"), type: "map" as const };
+const memoryDeleteRet = { ...retOf(agentDescription, "memory-remove"), type: "map" as const };
+const passGrantRet = {
+  type: "map" as const,
+  req: ["pass"],
+  fields: { pass: CITY_PASS_RET_SHAPE },
+};
+const passRevokeRet = { ...retOf(agentDescription, "devices-revoke"), type: "map" as const };
 const unavailableAgent = () => Promise.resolve(refused("unavailable", "Agent service is unavailable."));
 
 type CommandArgsOf<D> = {
