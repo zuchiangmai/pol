@@ -70,6 +70,20 @@
 
 .ar-bpage { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 32px; align-items: start; margin-top: 16px; }
 .ar-bview { position: sticky; top: 76px; min-width: 0; min-height: calc(100vh - 190px); min-height: calc(100dvh - 190px); display: flex; align-items: center; justify-content: center; padding: 28px; border-radius: 20px; background: var(--soft); }
+.ar-photo-download {
+  position: absolute;
+  inset-inline-end: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  width: 44px;
+  color: var(--ui-ink);
+  background: var(--ui-raised);
+  border-radius: 50%;
+  box-shadow: 0 1px 5px color-mix(in srgb, var(--ui-ink) 18%, transparent);
+}
+.ar-photo-download:hover { color: var(--ui-accent); }
 .ar-bview > img { display: block; max-width: 100%; max-height: calc(100vh - 250px); max-height: calc(100dvh - 250px); object-fit: contain; border-radius: 10px; box-shadow: 0 8px 30px rgba(8, 16, 28, .14); }
 
 .ar-bview > .ar-bnone { width: 56px; height: 56px; color: var(--muted); }
@@ -361,6 +375,7 @@ span.ar-sheet-meta { margin: 0; }
   .ar-bside > .ar-catalog { margin: 4px 0 16px; }
   .ar-catalog-head select { min-height: 36px; font-size: 15px; }
   .ar-bpage:has(.ar-catalog) > .ar-bview { margin-bottom: 16px; }
+  .k-image .ar-bview { position: relative; top: auto; }
   .ar-bview { position: static; min-height: 46vh; padding: 16px; border-radius: 16px; }
   .ar-bview > img { max-height: 70vh; }
   
@@ -432,6 +447,7 @@ span.ar-sheet-meta { margin: 0; }
 .ar.ar-layer:focus { outline: none; }
 .ar-layer .ar-bpage { display: contents; }
 .ar-layer .ar-bview { grid-column: 1; grid-row: 1 / -1; position: static; min-height: 0; overflow: auto; overscroll-behavior: contain; border-radius: 0; }
+.ar-layer .k-image .ar-bview { position: relative; top: auto; }
 .ar-layer .ar-bview > img, .ar-layer .ar-text.big { max-height: 100%; }
 .ar-layer .ar-bside { grid-column: 2; grid-row: 2; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 22px 24px; border-left: 1px solid var(--line); }
 .ar-lnav { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 4px; min-width: 0; padding: 12px 12px 8px 16px; border-left: 1px solid var(--line); }

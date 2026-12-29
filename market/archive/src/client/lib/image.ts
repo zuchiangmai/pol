@@ -1,4 +1,18 @@
+import { rasterPhotoType } from "@pol/app-kit";
 import { drawOrientedImageOnCanvas, prepareCameraImageBlob } from "@pol/ui/helpers";
+
+export async function localPhotoType(url: string) {
+  if (!url.startsWith("blob:")) return;
+  const response = await fetch(url, { headers: { Range: "bytes=0-63" } });
+  const reader = response.body?.getReader();
+  if (!reader) return;
+  try {
+    const { value } = await reader.read();
+    return value && rasterPhotoType(value.subarray(0, 64));
+  } finally {
+    await reader.cancel();
+  }
+}
 
 interface Small {
   readonly src: string;

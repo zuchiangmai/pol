@@ -1007,8 +1007,15 @@ test("public archive galleries follow visible event placements, including empty 
   const path = (key: string) => `/archive/e/${toHex(sha256(utf8(ref(key)))).slice(0, 10)}`;
   const gallery = async (key: string) => (await host.ctx.bail("head/preview", path(key)))?.gallery;
   const picture = webpVp8x(32, 24);
+  const secret = webpVp8x(31, 27);
+  const legacy = Uint8Array.from(createCanvas(20, 15).toBuffer("image/png"));
+  const pictures = new Map([
+    ["photo", picture],
+    ["private", secret],
+    ["other-photo", legacy],
+  ]);
   const photo = (key: string, event: string, extra: ValueMap = {}) => {
-    const bytes = key === "photo" ? picture : utf8(key);
+    const bytes = pictures.get(key) ?? utf8(key);
     const cid = blobCid(bytes);
     return {
       type: "arc/file",
@@ -1081,7 +1088,11 @@ test("public archive galleries follow visible event placements, including empty 
       maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
     };
     const cid = blobCid(picture);
-    await vi.waitFor(async () => expect(await putBlob(opts, cid, new Blob([picture.slice()]).stream(), picture.length)).toBe("stored"));
+    for (const bytes of [...pictures.values(), utf8("shared")]) {
+      await vi.waitFor(async () =>
+        expect(await putBlob(opts, blobCid(bytes), new Blob([bytes.slice()]).stream(), bytes.length)).toBe("stored"),
+      );
+    }
     const url = origin + (await gallery("talk"))?.items.find((item) => item.title === "photo")?.photo;
     const response = await fetch(url);
     expect(response.status).toBe(200);
@@ -1092,11 +1103,26 @@ test("public archive galleries follow visible event placements, including empty 
     expect(head.headers.get("content-disposition")).toBe(response.headers.get("content-disposition"));
     expect(head.headers.get("content-length")).toBe(String(picture.length));
     expect((await head.arrayBuffer()).byteLength).toBe(0);
+    expect((await fetch(url, { headers: { "if-none-match": `"${cid}"` } })).status).toBe(304);
+    const legacyUrl = origin + (await gallery("other"))?.items.find((i) => i.title === "other-photo")?.photo;
+    const corrected = await fetch(legacyUrl);
+    expect(corrected.url.endsWith("/other-photo.png")).toBe(true);
+    expect(corrected.headers.get("content-type")).toBe("image/png");
+    expect(corrected.headers.get("content-disposition")).toContain('filename="other-photo.png"');
+    expect(new Uint8Array(await corrected.arrayBuffer())).toEqual(legacy);
+    const privateUrl = url.replace(cid.toString(), blobCid(secret).toString());
+    expect((await fetch(privateUrl)).status).toBe(404);
+    const blockId = (key: string) => toHex(sha256(utf8(ref(key))));
+    expect((await fetch(privateUrl.replace(blockId("photo"), blockId("private")))).status).toBe(404);
+    const invalid = (await gallery("talk"))?.items.find((i) => i.title === "shared")?.photo;
+    expect((await fetch(origin + invalid)).status).toBe(404);
     const raw = await fetch(`${origin}/.well-known/rasl/${cid}`);
     expect(raw.headers.get("content-type")).toBe("application/octet-stream");
     expect(new Uint8Array(await raw.arrayBuffer())).toEqual(picture);
     await s.write({ type: "arc/connect", key: "remove", to: city, body: { chan: ref("talk"), to: ref("photo"), off: true } });
     await vi.waitFor(async () => expect((await gallery("talk"))?.items.map((item) => item.title).sort()).toEqual(["Notes", "shared"]));
+    await s.write({ type: "arc/mark", key: ref("photo"), to: city, body: { to: "hide" } });
+    await vi.waitFor(async () => expect((await fetch(url, { headers: { "if-none-match": `"${cid}"` } })).status).toBe(404));
   });
   const attendee = await person();
   await signIn(attendee, false);
@@ -1791,7 +1817,20 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   expect(recapEnHtml).toContain(
     "<blockquote><p>Age reversal and identity retention are separable.</p><cite>Dr. Mira Lin</cite></blockquote>",
   );
-  expect(recapEnHtml).toContain(`<img src="/.well-known/rasl/${chartCid}" width="800" height="600"`);
+  const images = [...recapEnHtml.matchAll(/<img src="([^"]+)" width="(\d+)" height="(\d+)"/g)];
+  expect(images.map(([, , w, h]) => [w, h])).toEqual([
+    ["1280", "720"],
+    ["800", "600"],
+  ]);
+  for (const [i, bytes] of [coverBytes, rawPhotoBytes].entries()) {
+    const src = images[i]?.[1] ?? "";
+    expect(src).toContain(`/${blobCid(bytes)}/`);
+    expect(src).toMatch(/\.webp\?lang=en$/);
+    expect(recapEnHtml).toContain(`<a download href="${src}"`);
+    const response = await fetch(origin + src);
+    expect(response.headers.get("content-type")).toBe("image/webp");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+  }
   expect(recapEnHtml).toContain("<figcaption>Figure 1: Methylation clock trajectory across pulse cycles.</figcaption></figure>");
   expect(recapEnHtml).toContain("/events/epigenetic-reprogramming-symposium-");
   expect(recapEnHtml).toContain(`/archive/c/epigenetics-aging-${topicShortCode}`);

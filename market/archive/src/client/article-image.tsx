@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type Block, EDITION_WAIT_MS } from "../model.ts";
 import { nearWatch } from "./lib/near.ts";
+import { PhotoDownload } from "./parts.tsx";
 import type { ArchiveFace, ArchiveProps, T } from "./store.ts";
 
 export type PhotoAsset = Pick<Block, "pic" | "picType" | "title" | "w" | "h">;
@@ -36,8 +37,9 @@ function Attempt({
   isCover,
   useFile,
   loading,
+  t,
   finish,
-}: Pick<ImageProps, "image" | "alt" | "isCover" | "useFile"> & {
+}: Pick<ImageProps, "image" | "alt" | "isCover" | "useFile" | "t"> & {
   readonly loading: boolean;
   readonly finish: (error?: Failure) => void;
 }) {
@@ -58,18 +60,21 @@ function Attempt({
     }
   };
   return url ? (
-    <img
-      key={url}
-      ref={current}
-      src={url}
-      alt={alt}
-      width={image.w || undefined}
-      height={image.h || undefined}
-      fetchPriority={isCover ? "high" : "auto"}
-      decoding="async"
-      onError={() => finish("load")}
-      onLoad={(e) => void loaded(e.currentTarget)}
-    />
+    <>
+      <img
+        key={url}
+        ref={current}
+        src={url}
+        alt={alt}
+        width={image.w || undefined}
+        height={image.h || undefined}
+        fetchPriority={isCover ? "high" : "auto"}
+        decoding="async"
+        onError={() => finish("load")}
+        onLoad={(e) => void loaded(e.currentTarget)}
+      />
+      {!loading && <PhotoDownload key={`save-${url}`} url={url} image={image} label={t("Download")} />}
+    </>
   ) : null;
 }
 

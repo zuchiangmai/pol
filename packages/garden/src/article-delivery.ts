@@ -20,6 +20,7 @@ export interface ArticleRevision {
 }
 
 interface ImageSize {
+  readonly type: string;
   readonly w: number;
   readonly h: number;
 }
@@ -98,7 +99,7 @@ export function createArticleDelivery(
     if (!meta || meta.w * meta.h > 40_000_000) throw new DeliveryProblem("decode");
     const picture = await loadImage(Buffer.from(data)).catch(() => undefined);
     if (!picture?.width || !picture.height) throw new DeliveryProblem("decode");
-    const size = { w: meta.w, h: meta.h };
+    const size = { w: meta.w, h: meta.h, type: meta.type };
     keep(pictures, key, size, 4096);
     return size;
   }

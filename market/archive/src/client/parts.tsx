@@ -1,5 +1,7 @@
+import { photoFileName } from "@pol/app-kit";
 import { fmt } from "@pol/ui/helpers";
 import { Sigil } from "@pol/ui-kit/figures";
+import { Download } from "lucide-react";
 import {
   type ClipboardEvent,
   createElement,
@@ -8,11 +10,13 @@ import {
   type ImgHTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import type { ArcHere } from "../model.ts";
+import { localPhotoType } from "./lib/image.ts";
 import type { ArchiveProps, T } from "./store.ts";
 
 function Contents({ children }: { readonly children: ReactNode }): ReactNode {
@@ -66,23 +70,67 @@ export const PersonMark = ({ did, size }: { readonly did: string; readonly size:
   </Contents>
 );
 
+export function PhotoDownload({
+  url,
+  image,
+  label,
+}: {
+  readonly url: string;
+  readonly image: { readonly pic: string; readonly picType: string; readonly title: string };
+  readonly label: string;
+}): ReactNode {
+  const [type, setType] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    void localPhotoType(url)
+      .then((mime) => {
+        if (active && mime) setType(mime);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [url]);
+  return (
+    <a
+      className="ar-photo-download"
+      download={photoFileName(image.title, image.pic, type ?? image.picType)}
+      href={url}
+      aria-label={label}
+      title={label}
+    >
+      <Download size={19} aria-hidden="true" />
+    </a>
+  );
+}
+
 export function Pic({
   useFile,
   b,
   fallback = null,
   near = true,
+  save,
+  alt,
   ...rest
 }: {
   readonly useFile: ArchiveProps["useFile"];
   readonly b: { readonly pic: string; readonly picType: string };
   readonly fallback?: ReactNode;
   readonly near?: boolean;
+  readonly alt: string;
+  readonly save?: { readonly label: string; readonly title: string };
 } & Omit<ImgHTMLAttributes<HTMLImageElement>, "onError">): ReactNode {
   const url = useFile(near ? b.pic : "", b.picType || "application/octet-stream");
   const [bad, setBad] = useState("");
   if (!b.pic || url === undefined || url === "" || url === bad) return fallback;
-  // biome-ignore lint/a11y/useAltText: the caller gives alt with the other attributes
-  return <img {...rest} src={url} onError={() => setBad(url)} />;
+  const image = <img alt={alt} {...rest} src={url} onError={() => setBad(url)} />;
+  if (!save) return image;
+  return (
+    <>
+      {image}
+      <PhotoDownload key={url} url={url} image={{ ...b, title: save.title }} label={save.label} />
+    </>
+  );
 }
 
 export const ago = (at: number): string => fmt.ago(Math.min(at, Date.now()));

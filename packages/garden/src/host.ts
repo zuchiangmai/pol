@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
+import { photoFileName, rasterPhotoType } from "@pol/app-kit";
 import { compilePersonalStaticSite, computeGardenSiteInputHash } from "@pol/app-kit/garden-compiler";
 import {
   type ArchiveMaterialItem,
@@ -67,6 +68,7 @@ import {
   heldAt,
   INVITE_TYPE,
   isDid,
+  RAW,
   ROLE_TYPE,
   resolvePath,
   sha256,
@@ -81,6 +83,7 @@ import { buildFeedPostsDocument } from "./feed-seo.ts";
 import { renderGardenOgPng } from "./og-card.ts";
 import {
   applyPublicIndexRecord,
+  archiveImageUrl,
   buildPublicIndex,
   buildPublicSitemapEntries,
   createPublicIndexCache,
@@ -89,6 +92,7 @@ import {
   type Preview,
   type PublicIndex,
   type PublicIndexIncrementalCache,
+  publicImageBlock,
   publicRoutePreview,
   warmPublicRecaps,
 } from "./public-preview.ts";
@@ -2341,6 +2345,57 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     });
   };
 
+  const archiveImage = async (req: Request, rest: string) => {
+    const [, id, key, name, extra] = rest.split("/");
+    if (!id || !key || !name || extra !== undefined) return;
+    let cid: Cid;
+    try {
+      cid = Cid.parse(key);
+    } catch {
+      return;
+    }
+    if (cid.codec !== RAW || cid.toString() !== key) return;
+    const index = readPublicIndex();
+    if (!index) return;
+    const lang = new URL(req.url).searchParams.get("lang");
+    const block = await publicImageBlock(index, delivery, id, key, lang);
+    if (!block) return;
+    const blob = await ctx.records.openBlob(cid);
+    if (!blob) return;
+    let streaming = false;
+    try {
+      const head = new Uint8Array(64);
+      const { bytesRead } = await blob.file.read(head, 0, head.length, 0);
+      const mime = rasterPhotoType(head.subarray(0, bytesRead));
+      if (!mime) return;
+      const filename = photoFileName(block.item.kind === "image" ? block.item.title : "", key, mime);
+      if (!name.endsWith(filename.slice(filename.lastIndexOf(".")))) {
+        const location = archiveImageUrl(block, key, mime, lang ?? undefined);
+        return new Response(null, { status: 302, headers: { location, "cache-control": "no-cache" } });
+      }
+      const ascii = /^[ -~]+$/.test(filename) ? filename : photoFileName("", key, mime);
+      const utf8Name = encodeURIComponent(filename).replaceAll("(", "%28").replaceAll(")", "%29");
+      const headers = {
+        "content-type": mime,
+        "content-disposition": `inline; filename="${ascii}"; filename*=UTF-8''${utf8Name}`,
+        "content-length": String(blob.size),
+        "content-security-policy": "default-src 'none'; sandbox",
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-cache",
+        etag: `"${key}"`,
+      };
+      const unchanged = req.headers.get("if-none-match") === headers.etag;
+      if (req.method === "HEAD" || unchanged) {
+        return new Response(null, { status: unchanged ? 304 : 200, headers });
+      }
+      const body = Readable.toWeb(blob.file.createReadStream({ start: 0 })) as ReadableStream<Uint8Array>;
+      streaming = true;
+      return new Response(body, { headers });
+    } finally {
+      if (!streaming) await blob.file.close();
+    }
+  };
+
   ctx.http.mount({
     path: "pol-garden/",
     methods: ["GET", "HEAD"],
@@ -2355,6 +2410,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
           },
         });
       }
+      if (rest.startsWith("image/")) return (await archiveImage(req, rest)) ?? problem(404, "Picture not found");
       if (rest.startsWith("public-preview/")) {
         const data = await publicPreview(`/${rest.slice("public-preview/".length)}`);
         const image = data?.image;

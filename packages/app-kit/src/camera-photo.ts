@@ -7,6 +7,42 @@ export const CAMERA_IMAGE_ACCEPT = "image/*,.cr3,.cr2,.crw,.hif,.heic,.heif,.dng
 /** Container format detected from leading magic bytes. */
 export type CameraContainerKind = "cr3" | "cr2" | "crw" | "tiff-raw" | "heif" | "jpeg" | "png" | "webp" | "gif";
 
+const photoExtensions = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+  ["image/gif", "gif"],
+  ["image/avif", "avif"],
+  ["image/bmp", "bmp"],
+]);
+
+export function rasterPhotoType(head: Uint8Array): string | undefined {
+  const kind = detectCameraContainer(head);
+  if (kind === "jpeg" || kind === "png" || kind === "webp" || kind === "gif") return `image/${kind}`;
+  if (head.length >= 18 && starts(head, 0, "BM") && u32le(head, 10) >= 26 && u32le(head, 14) >= 12) return "image/bmp";
+  if (tag4(head, 4) === "ftyp") {
+    const end = Math.min(head.length, u32be(head, 0));
+    for (let i = 8; i + 4 <= end; i += 4) {
+      if (i === 12) continue;
+      const brand = tag4(head, i);
+      if (brand === "avif" || brand === "avis") return "image/avif";
+    }
+  }
+  return undefined;
+}
+
+export function photoFileName(title: string, cid: string, mime?: string): string {
+  const ext = photoExtensions.get(mime ?? "");
+  const stem = title
+    .trim()
+    .replace(/(?:\.(?:jpe?g|png|webp|gif|heic|heif|avif|bmp|cr[23]|dng))+$/i, "")
+    .replace(/[^\p{L}\p{M}\p{N} _()-]+/gu, "-")
+    .replace(/^[ _-]+|[ _-]+$/g, "");
+  const name =
+    stem && !/^(?:con|prn|aux|nul|(?:com|lpt)\d)$/i.test(stem) ? Array.from(stem).slice(0, 60).join("").trim() : `Photo-${cid.slice(-10)}`;
+  return ext ? `${name}.${ext}` : name;
+}
+
 /** Minimal structural slice interface satisfied by `Blob`, `File`, and virtual slice readers without DOM globals. */
 export interface ByteSliceable {
   /** Total byte length of the underlying binary source. */

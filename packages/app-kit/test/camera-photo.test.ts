@@ -9,10 +9,30 @@ import {
   isCameraPhotoFileLike,
   isImageFileLike,
   parseHeifContainer,
+  photoFileName,
   probeImageMeta,
+  rasterPhotoType,
   withJpegOrientation,
 } from "@pol/app-kit";
 import { describe, expect, test } from "vitest";
+
+test("photo downloads keep names readable and use one extension for the delivered format", () => {
+  const id = "photo-0123456789";
+  expect(photoFileName("DSC01023.jpg.jpg", id, "image/jpeg")).toBe("DSC01023.jpg");
+  expect(photoFileName("Club JPEG.PNG.Jpeg", id, "image/webp")).toBe("Club JPEG.webp");
+  expect(photoFileName("合影 (2).HEIC", id, "image/png")).toBe("合影 (2).png");
+  expect(photoFileName('../\\\r\n"<>|\u202e', id, "image/gif")).toBe("Photo-0123456789.gif");
+  expect(photoFileName("CON", id, "image/jpeg")).toBe("Photo-0123456789.jpg");
+});
+
+test("browser photo formats include legacy BMP and AVIF without promoting active content", () => {
+  const bmp = Uint8Array.from([66, 77, 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0]);
+  const avif = new TextEncoder().encode("\0\0\0\u0018ftypmif1\0\0\0\0mif1avif");
+  expect(photoFileName("frame", "id", rasterPhotoType(bmp))).toBe("frame.bmp");
+  expect(photoFileName("frame", "id", rasterPhotoType(avif))).toBe("frame.avif");
+  expect(rasterPhotoType(new TextEncoder().encode("<svg onload='x()'/>"))).toBeUndefined();
+  expect(rasterPhotoType(new TextEncoder().encode("<html>not a photo"))).toBeUndefined();
+});
 
 const concat = (parts: readonly Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));

@@ -155,6 +155,7 @@ export function buildBreadcrumbJsonLd(site: string, items: readonly BreadcrumbIt
 const DIRECT_IMAGE_CID = /^(?:baf[ky][a-z0-9_-]{6,200}|Qm[1-9A-HJ-NP-Za-km-z]{44})$/i;
 
 interface RenderManuscriptHtmlOptions {
+  readonly imageUrl?: (cid: string) => string;
   readonly figure?: (cid: string, alt: string, caption: string) => string;
   readonly site?: string;
   readonly photoCids?: ReadonlyMap<string, string> | Readonly<Record<string, string>>;
@@ -201,7 +202,7 @@ export function renderManuscriptBlocksHtml(manuscript: Manuscript, options?: Ren
           : undefined) ??
         (block.slide ? options?.slideCids?.get(block.slide) : undefined);
       if (resolvedCid) {
-        const src = `${base}/.well-known/rasl/${resolvedCid}`;
+        const src = options?.imageUrl?.(resolvedCid) ?? `${base}/.well-known/rasl/${resolvedCid}`;
         const rawCaption = (block.caption ?? "").trim();
         const alt = (block.alt ?? "").trim() || rawCaption;
         if (options?.figure) {

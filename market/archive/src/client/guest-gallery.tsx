@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ExternalLink, FileText, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, FileText, X } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type { T } from "./store.ts";
 import "./guest-gallery.css";
@@ -100,6 +100,12 @@ export function EventGallery({ gallery, action, children, t }: GalleryProps): Re
             {viewing?.title || t("Photo")}
             <ExternalLink aria-hidden="true" size={16} />
           </a>
+          {viewing?.photo && (
+            <a href={viewing.photo} download>
+              <Download aria-hidden="true" size={18} />
+              {t("Download")}
+            </a>
+          )}
           <button type="button" aria-label={t("Close")} onClick={() => dialog.current?.close()}>
             <X aria-hidden="true" />
           </button>
