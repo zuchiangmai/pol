@@ -1610,7 +1610,6 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
             continue;
           const event = pubIdx.eventByRef.get(item.eventRef);
           if (!event || event.body.state === "cancelled" || !events.some((entry) => entry.ref === item.eventRef)) continue;
-          // Old profiles cannot sign new credits. Require the agenda's speaker ID, name and exact public URL on each edition.
           const speakers = new Set(
             event.body.agenda
               ?.filter((part) => part.by === canonicalDid)
