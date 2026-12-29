@@ -31,7 +31,7 @@ python3 scripts/prepare.py \
 
 ### Post drafts
 
-For `pol_deliver_draft`, send `kind` as `post_article`, a topic-led `title` and a private review `summary`. Put `workKind` (`recap`), `lang`, optional `subtitle`, full `lead` and ordered `blocks` inside `body`. Keep the subtitle to a single line of at most 160 characters. Omit it if redundant. Keep transcript caption tracks separate. Start the blocks after the lead and include each figure and source link once. Never copy the byline into the title. Deliver drafts for review only.
+Prepare a private Post draft with a topic-led `title`. Keep review notes separate. Put `workKind` (`recap` or `article`), `lang`, optional `subtitle`, full `lead` and ordered `blocks` inside `body`. Keep the subtitle to a single line of at most 160 characters. Omit it if redundant. Keep transcript caption tracks separate. Start the blocks after the lead and include each figure and source link once. Never copy the byline into the title. Deliver drafts for review only.
 
 In a Post draft use **short key phrases** in paragraph text when they help a first skim. Send paired double asterisks inside the text, never raw HTML or hand-counted offsets. The host stores clean text plus bold ranges. Keep each paragraph within 4,000 characters. Leave titles, subtitles, leads, headings, quotations, captions, alt text and source fields plain.
 

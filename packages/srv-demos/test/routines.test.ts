@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseSkill } from "agents/skills";
 import { describe, expect, it } from "vitest";
-import { closeServer, makeDataDir, openServer, say, until } from "./support.ts";
+import { call, closeServer, makeDataDir, openServer, say, until } from "./support.ts";
 
 describe("routines", () => {
   it("refuses a schedule that is not valid, and keeps the one before", async () => {
@@ -105,6 +105,48 @@ describe("routines", () => {
 });
 
 describe("a Bot's own skills", () => {
+  it("advertises summaries only and loads the selected override with the registered read tool", async () => {
+    let instructions = "";
+    let loaded = "";
+    const server = await openServer(({ system, last }) => {
+      if (last.role !== "toolResult") {
+        instructions = system;
+        return call("read", { path: "skill://writing" });
+      }
+      loaded = last.text;
+      return say("ok");
+    });
+    const who = { ownerId: "alice", botId: "writer" };
+    const change = {
+      slug: "writing",
+      action: "upsert",
+      markdown: "---\nname: writing\ndescription: Write   weekly notes.\n---\nPrivate step: compare drafts.",
+    };
+    server.bots.update({ ...who, skillChangeJson: JSON.stringify(change) });
+    const { threadId } = await server.threads.send({ ...who, text: "Write a weekly note." });
+    await server.waitForThreadIdle(threadId);
+    expect(server.engine.registeredToolNames()).toContain("read");
+    expect(instructions).toContain("`read` on `skill://<name>`");
+    expect(instructions).not.toContain("activate_skill");
+    expect(instructions).not.toContain("Private step:");
+    expect(instructions).toContain("- writing: Write weekly notes.");
+    expect(loaded).toContain("Private step: compare drafts.");
+    const prompt = await server.engine.routines.renderSkillsPrompt(who.ownerId, who.botId);
+    const listed = Array.from(prompt?.matchAll(/^- ([\w-]+): /gm) ?? [], (match) => match[1]);
+    expect(listed.sort()).toEqual(
+      server.skills
+        .list(who)
+        .map((s) => s.slug)
+        .sort(),
+    );
+    expect(prompt?.split("\n")).toHaveLength(listed.length + 1);
+  });
+
+  it("omits the catalog when no skills are installed", async () => {
+    const server = await openServer(() => say("ok"), { skillsDir: makeDataDir() });
+    expect(await server.engine.routines.renderSkillsPrompt("alice", "writer")).toBeUndefined();
+  });
+
   it("keep a summary that is not plain YAML", async () => {
     const server = await openServer(() => say("ok"));
     const summary = 'Weekly: collect "wins", then post #team';

@@ -7,6 +7,7 @@ import { Cron } from "croner";
 import { buildSkillMd, parseSkillMd } from "rakazo-context/agent-skill";
 import type { DemosThreadState, DemosTriggerKind, SqliteWriteGate } from "./collab.ts";
 import { assertOwned, type DemosConnection } from "./connection.ts";
+import { SKILL_URI_PREFIX } from "./context-policy.ts";
 import { formatSenderHeader } from "./senders.ts";
 import { wrapUntrustedDataFence } from "./tool-gate.ts";
 
@@ -195,14 +196,11 @@ export class RoutineAndSkillManager {
     }
     if (entries.length === 0) return undefined;
     const catalog = await loadSkillCatalog([manifest({ id: `skills:${ownerId}:${botId}`, skills: entries })]);
-    const basePrompt = catalog.prompt();
+    if (!catalog.skills.length) return undefined;
     return [
-      "Portable skills are synced in your workspace under `.agents/skills/<skill-name>/SKILL.md` (with optional `.agents/skills/<skill-name>/scripts/*`).",
-      "When a request matches an available skill, read `.agents/skills/<skill-name>/SKILL.md` using `read` before executing.",
-      basePrompt,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+      `For a matching task, first use \`read\` on \`${SKILL_URI_PREFIX}<name>\`. Resolve its links relative to \`.agents/skills/<name>/SKILL.md\`.`,
+      ...catalog.skills.map(({ skill }) => `- ${skill.name}: ${skill.description.trim().replace(/\s+/g, " ")}`),
+    ].join("\n");
   }
 
   listSkills(ownerId: string, botId: string): DemosSkillSummary[] {

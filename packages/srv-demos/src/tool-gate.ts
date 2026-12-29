@@ -304,13 +304,12 @@ export class ToolGate {
   renderCompactCatalogPrompt(): string | undefined {
     const servers = this.listServerSummaries();
     const lines = [
-      "External & domain connectors are accessed lazily inside `codemode` without bloating your tool definitions:",
-      "- `await mcp({ action: 'servers' })` -> list connected MCP servers.",
-      "- `await mcp({ action: 'tools', server: '<name>' })` -> list tools on an MCP server.",
-      "- `await mcp({ action: 'describe', server: '<name>', tool: '<tool>' })` -> read full JSON inputSchema of one MCP tool.",
-      "- `await mcp({ action: 'call', server: '<name>', tool: '<tool>', args: { ... } })` -> invoke an MCP tool (reads return inside `<<< ... >>>` data fences; an ungranted write puts an approval card before the owner).",
-      "- `await http_fetch({ url: 'https://...', method: 'GET', secretEnvName?: 'API_KEY' })` -> call external HTTPS REST/JSON endpoints using Vault secrets; a write that uses a secret needs approval unless its origin is granted.",
-      "- A `pending_device_work` answer means the owner decides now. Do not repeat the call or wait: go on with the rest and finish. Once approved, the call runs by itself and its result comes to you as a message.",
+      "In `codemode`, `server/tool` denotes an MCP tool. Use only connected servers. Discover unfamiliar tools once:",
+      "- `await mcp({ action: 'servers' })`, then `await mcp({ action: 'tools', server })`.",
+      "- Check input schema: `await mcp({ action: 'describe', server, tool })`. Invoke: `await mcp({ action: 'call', server, tool, args })`.",
+      "- HTTPS: `await http_fetch({ url, method: 'GET' })`. Optional `secretEnvName` selects a Vault secret.",
+      "Unless granted, MCP writes and secret-bearing HTTP writes need approval. For guests, any HTTP write or secret use needs approval.",
+      "On `pending_device_work`, do not retry or wait. Finish other work; approval runs the call and sends the result as a message.",
     ];
     if (servers.length > 0) {
       lines.push("Registered MCP servers:");

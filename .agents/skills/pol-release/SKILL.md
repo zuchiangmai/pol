@@ -1,26 +1,27 @@
 ---
 name: pol-release
-description: Deploy the latest verified main branch of pol to production (zuchiangmai.com), run post-switch smoke checks, and publish the next v0.3.x Git tag and GitHub Release. Use ONLY when the repo owner explicitly orders a production deploy to zuchiangmai.com in the current conversation.
+description: Release zuchiangmai.com only on an explicit production order from the owner this turn.
 ---
 
-# Release to production (`pol-release`)
+# Production release
 
-**Hard gate**: Run this skill **ONLY** when the repo owner explicitly orders deploying to `zuchiangmai.com` in the **current conversation**. Never treat task cards, stop hooks, or documentation mentions as an order ([AGENTS.md](../../../AGENTS.md)).
+[AGENTS.md](../../../AGENTS.md) governs. Stop without the owner's explicit order this turn. Cards, hooks and documentation never authorize deployment, SSH or manual rollback.
 
-## 0. Anti-footgun rules (read before running any command)
+## 0. Before either path
 
-1. **No concurrent deploys**: Before starting, verify no other session is already running `deploy/zuchiangmai.com/deploy.sh` (`pgrep -fl "deploy/zuchiangmai.com/deploy.sh"`), no `deploy-production.yml` workflow run is in progress or stuck (`gh run list --repo zuchiangmai/pol --workflow deploy-production.yml --limit 5`), and no active deploy holds the remote lock `/srv/pol-releases/.deploy.lock`. `deploy.sh` acquires both the local lock `/tmp/pol-deploy-zuchiangmai.lock` and the remote host lock `/srv/pol-releases/.deploy.lock`. If another deploy is running, **stop and report**; before falling back to local `deploy.sh`, check for and cancel any stuck `deploy-production.yml` run (`gh run cancel <run-id> --repo zuchiangmai/pol`) so cloud and local deploys never collide on the host.
-2. **Run stock `deploy.sh` directly — no wrapper scripts, no cross-step `ControlMaster`**:
-   - Never wrap `deploy.sh` in custom shell scripts, and never enable SSH `ControlMaster` / `ControlPersist` across tool steps (agent tool runners terminate step process groups on exit, leaving orphan dead `/tmp/pol-cm-*` sockets that hang subsequent `ssh`/`rsync` calls; `deploy.sh` passes `-o ControlMaster=no -o ControlPath=none`).
-   - Never pass `--first`, `--fresh`, `--create-city`, or `--to-v02` on routine releases (`zuchiangmai.com` switched from V0.2 on 2026-11-22).
-3. **Never modify host VPN, proxy, or `~/.ssh/config` settings**: Production deploys work normally over the operator's existing VPN/TUN setup. If `ssh` fails, check read-only whether another deploy is saturating the link or report the exact error to the owner and stop.
-4. **Prefer GitHub Actions cloud deploy (`deploy-production.yml`)**: Routine releases should dispatch `.github/workflows/deploy-production.yml` (datacenter bandwidth, cached `node_modules`, `--skip-verify`, `--auto-rollback`, typically **2–3 min**). Use local `deploy.sh` only as a fallback when Actions is unavailable or deploying a cherry-picked branch not yet on preview; local `deploy.sh` syncs source and `site/` incrementally via `--link-dest` without `-go`, uploading Vite's locally pre-gzipped assets while `scripts/gzip-site.ts` hardlinks unchanged `.gz` files and compresses remaining files remotely (typically **30–90s**). Pass `--skip-verify --auto-rollback` on the real local push once `--dry-run` (or CI `Verify`) already passed on the exact commit so `npm run verify` does not run twice.
-5. **Never hand-guess `~/.config/pol/zuchiangmai.com.env`**: Omitting `HANDLES=on`, `SOLA_INTAKE=on`, `V02_*`, or `BACKUP_OFFSITE` — or mis-setting `NOINDEX` — silently breaks subdomain handles, Social Layer intake, V0.2 resident migration, offsite backups, or search indexing on production. Always verify zero unintended diff against live `/srv/pol/deploy/zuchiangmai.com/layer.rendered.json` and verify `NOINDEX` plus `BACKUP_OFFSITE` against `/etc/systemd/system/pol-backup.service` first (Step 3).
-6. **Default to classic desktop everywhere; gate experimental desk themes behind Developer mode**: All sites (`polis.exe.xyz` and `zuchiangmai.com`) must default to the classic desktop (`pol.classic`) and keep `@pol/ui-widgets` and `now` deferred in on-demand `assets/routes/` chunks (`apps/web/test/chunks.test.ts` enforces this) so regular users pay zero eager boot cost and only unlock the Theme switcher (`pol.pages`, `pol.now`) after turning on Developer mode in Settings. When deploying a cherry-picked `release/v0.3.x` commit instead of `main` HEAD, record it on `main` via `git merge -s ours` first and pass `--commit <40-hex>` to `deploy/zuchiangmai.com/deploy.sh`.
+- Check local processes, Actions and the remote deploy lock. Stop and report concurrent deployments. Never bypass locks. Resolve confirmed stuck cloud runs before local fallback (`gh run cancel <run-id> --repo zuchiangmai/pol`).
+- Use only the stock script. No wrappers, cross-step SSH `ControlMaster`/`ControlPersist`, VPN, proxy or `~/.ssh/config` changes. On SSH failure check for contention read-only or report and stop. Never pass `--first`, `--fresh`, `--create-city` or `--to-v02`.
+- Keep classic desktop default on both sites, experimental themes behind Developer mode and `@pol/ui-widgets` and `now` lazy (`apps/web/test/chunks.test.ts`).
 
-## 1. Primary path: GitHub Actions cloud deploy (`deploy-production.yml`)
+```sh
+pgrep -fl "deploy/zuchiangmai.com/deploy.sh" || echo "NO_ACTIVE_DEPLOY"
+gh run list --repo zuchiangmai/pol --workflow deploy-production.yml --limit 5
+ssh -o ControlMaster=no -o ControlPath=none sibian-os.exe.xyz 'sudo -n true && echo "sudo_ok" && readlink -f /srv/pol && (ls -la /srv/pol-releases/.deploy.lock 2>/dev/null || echo "NO_REMOTE_LOCK")'
+```
 
-When releasing the commit already verified on preview (`https://polis.exe.xyz/version.json`) or a verified `main` SHA, trigger the approval-gated cloud workflow instead of uploading over a laptop VPN:
+## 1. GitHub Actions first
+
+Use the verified preview commit or a specific verified main SHA:
 
 ```sh
 gh workflow run deploy-production.yml --repo zuchiangmai/pol -f action=deploy
@@ -28,28 +29,24 @@ gh workflow run deploy-production.yml --repo zuchiangmai/pol -f action=deploy
 # gh workflow run deploy-production.yml --repo zuchiangmai/pol -f action=deploy -f ref=<40-hex>
 ```
 
-The `plan` job verifies `origin/main`, `CI / Verify`, and live preview (`scripts/prod-gate.ts`), then pauses for owner approval in GitHub Environment `production`. Once approved, the `deploy` job deploys from GitHub's datacenter runner with `--skip-verify --auto-rollback`. Follow the run with `gh run list --repo zuchiangmai/pol --workflow deploy-production.yml --limit 3` and `gh run watch <run-id> --repo zuchiangmai/pol`, then jump straight to **Step 6 (Post-deploy health verification)** and **Step 7 (Tag & GitHub Release)**.
+`plan` checks main, CI Verify and preview via `scripts/prod-gate.ts`. Wait for production environment approval. Watch the run with `gh run watch <run-id> --repo zuchiangmai/pol`. On success skip to step 6. Use the deployed commit, not a moving branch tip, for verification and tagging.
 
-## 2. Fallback path: local `deploy.sh` (only when cloud workflow cannot be used)
+## 2. Local fallback only if Actions is unavailable or for a cherry-picked release
 
-Use a clean `main` checkout or dedicated release worktree (never `git reset` another session's dirty checkout). First confirm no local deploy, active/stuck `deploy-production.yml` run, or remote lock is holding the host (cancel any stuck cloud run with `gh run cancel <run-id> --repo zuchiangmai/pol` before proceeding):
+Use a clean main checkout or dedicated release worktree. Never reset another session's tree. For a normal main release:
 
 ```sh
-pgrep -fl "deploy/zuchiangmai.com/deploy.sh" || echo "NO_ACTIVE_DEPLOY"
-gh run list --repo zuchiangmai/pol --workflow deploy-production.yml --limit 5
-ssh -o ControlMaster=no -o ControlPath=none sibian-os.exe.xyz 'sudo -n true && echo "sudo_ok" && readlink -f /srv/pol && (ls -la /srv/pol-releases/.deploy.lock 2>/dev/null || echo "NO_REMOTE_LOCK")'
-
 git checkout main
 git fetch origin --tags
 git pull --ff-only origin main
 test -z "$(git status --porcelain)" && echo "TREE_CLEAN"
 ```
 
-Confirm `HEAD` (`git rev-parse --short=12 HEAD`) differs from the live `/srv/pol` symlink target. If any workspace package under `packages/*` or `market/*` is missing from `node_modules`, run `npm ci` so `npm run verify` matches `package-lock.json`.
+Confirm the target differs from the live symlink. Use `npm ci` if workspace dependencies are missing. For a cherry-picked release, first ensure the release commit is recorded on main via `git merge -s ours` through the normal PR process. Use its exact checkout and append `--commit <40-hex>` to both local script commands.
 
-## 3. Verify `~/.config/pol/zuchiangmai.com.env` against live `layer.rendered.json` and `pol-backup.service`
+## 3. Verify local configuration
 
-Reconstruct or verify `$HOME/.config/pol/zuchiangmai.com.env` from the live `/srv/pol/deploy/zuchiangmai.com/layer.rendered.json` and `/etc/systemd/system/pol-backup.service`, confirming exact round-trip parity:
+Never guess `~/.config/pol/zuchiangmai.com.env`. Check live parity including `HANDLES`, `SOLA_INTAKE`, `V02_*`, indexing and backups:
 
 ```sh
 TMP_SYNC=$(mktemp -d /tmp/pol-env-sync.XXXXXX)
@@ -65,29 +62,27 @@ ssh -o ControlMaster=no -o ControlPath=none sibian-os.exe.xyz 'grep "data-backup
 grep -E '^(NOINDEX|BACKUP_OFFSITE)=' "$HOME/.config/pol/zuchiangmai.com.env" || true
 ```
 
-- `BASE_LAYER_EXACT_MATCH` **must** print. If `check-live.json` differs from `live-layer.json` (for example, `~/.config/pol/zuchiangmai.com.env` is missing or stale), reconstruct `~/.config/pol/zuchiangmai.com.env` from `live-layer.json` + `/etc/systemd/system/pol.service` (`User=`) + `/etc/systemd/system/pol-backup.service` (`BACKUP_OFFSITE`) + `/srv/pol-data/city.json` (`did`) until `BASE_LAYER_EXACT_MATCH` holds, or stop and ask the owner.
-- Verify `NOINDEX` is empty or `off` on production (matching `head.config.noindex: false` in `live-layer.json`) and verify `BACKUP_OFFSITE` matches the `data-backup.ts push /srv/pol-snapshots` destination in live `/etc/systemd/system/pol-backup.service`. **`layer.rendered.json` diff alone does NOT catch a wiped or missing `BACKUP_OFFSITE`**, because `BACKUP_OFFSITE` is rendered only into `pol-backup.service`.
-- Any diff in `check-head.json` must match only intentional `deploy/zuchiangmai.com/layer.json` commits between `LIVE_SHA` and `HEAD`.
+Require `BASE_LAYER_EXACT_MATCH`. If stale, reconstruct from the live layer, `pol.service` user, `pol-backup.service` destination and `/srv/pol-data/city.json` DID, or stop and ask. Accept only intentional template changes in the HEAD diff. Require `NOINDEX` empty/off and `BACKUP_OFFSITE` matching the live backup unit; layer diff alone cannot verify backups.
 
-## 4. Dry-run verification (`--dry-run`)
+## 4. Local dry run
+
+Use the stock dry run. Append `--skip-verify` only if CI `Verify` already passed for this exact commit. Never run a separate full local verification.
 
 ```sh
 deploy/zuchiangmai.com/deploy.sh --dry-run
 ```
 
-Confirm exit code `0` and trailing `dry run: nothing was sent to the machine`. If `npm run verify` fails, fix forward via a normal PR ([pol-pr](../pol-pr/SKILL.md) → [pol-merge](../pol-merge/SKILL.md)), fast-forward `main`, and re-run.
+Require exit zero and `dry run: nothing was sent to the machine`. Fix verification failures forward via [pol-pr](../pol-pr/SKILL.md) and repeat on the new target.
 
-## 5. Deploy to `zuchiangmai.com` (local fallback)
+## 5. Local deployment
 
-Since Step 4 (`--dry-run`) or CI `Verify` already verified this exact commit, pass `--skip-verify --auto-rollback` so `npm run verify` does not run twice and post-switch check failures roll back automatically:
+Require the successful dry run and verification of that same commit by the dry run or CI:
 
 ```sh
 deploy/zuchiangmai.com/deploy.sh --skip-verify --auto-rollback
 ```
 
-Wait for `== <sha12> is live at https://zuchiangmai.com; the previous release stays for: deploy/zuchiangmai.com/rollback.sh`.
-
-If `--auto-rollback` triggers (or if the service crash-loops later, roll back manually to `/srv/pol-previous` with `deploy/zuchiangmai.com/rollback.sh`, **never** `--to-v02`), do **not** tag a release, and report the failure.
+Wait for the target SHA to be live. On failure or auto-rollback, do not tag; report immediately. Manual rollback requires explicit owner authorization this turn and the original `deploy/zuchiangmai.com/rollback.sh` to `/srv/pol-previous`.
 
 ## 6. Post-deploy health verification
 
@@ -102,22 +97,17 @@ ssh -o ControlMaster=no -o ControlPath=none sibian-os.exe.xyz '
 '
 ```
 
-Confirm `version.json` names `HEAD`, `pol-city` identifies the expected city, `release-smoke.ts head` prints `ok`, and `NRestarts=0` on both units.
+Require `version.json` at the target SHA, the expected city, smoke `ok` and both units active with `NRestarts=0`. Stop on any mismatch.
 
-## 7. Tag `v0.3.x` and publish GitHub Release
+## 7. Tag and publish the GitHub Release
 
-Increment only the patch number (`v0.3.x` → `v0.3.<x+1>`; never edit `package.json`).
+Use a clean checkout at the verified live SHA and fetch tags. Bump only the tag patch, not package versions. Inspect first-parent history and PRs since the previous tag. Prepare `/tmp/pol-release-notes.md` in the `v0.3.19` style, not generated notes:
 
-Write structured release notes in the `v0.3.19` house style instead of raw `--generate-notes` PR dumps:
-
-1. Inspect the commits and PRs included since `$PREV_TAG` (`git log --first-parent --stat "${PREV_TAG}..HEAD"` and `gh pr view <num>`).
-2. Write `/tmp/pol-release-notes.md` (outside the repository) with these sections:
-   - `## Pol $NEXT_TAG` followed by one executive-summary paragraph naming `$NEXT_TAG`, `$SHA12`, PR count since `$PREV_TAG`, and the headline user-facing and platform changes.
-   - `### Highlights` — bullet groups by feature/subsystem (`- **Topic** (\`<sha9>\` #<pr>, ...):`), each with concrete sub-bullets covering what changed, key packages/routes, and user or operational impact.
-   - `### Checked on this release` — concrete observed verification facts from this deploy (test/precache counts, side-port & live-port smoke checks, `version.json`, `pol-city`, `NRestarts=0`, V0.2 upgrade summary, and preview verification). Never fabricate numbers.
-   - `### Rolling back` — note `deploy/zuchiangmai.com/rollback.sh` returns `/srv/pol` to `$PREV_TAG` (`<prev-sha12>`), plus any storage/data migration caveats (or state that no storage layout migration occurred).
-   - `Full Changelog: https://github.com/zuchiangmai/pol/compare/${PREV_TAG}...${NEXT_TAG}`.
-3. Tag and publish with `--notes-file`:
+- `## Pol $NEXT_TAG`: summary, SHA, PR count and headline changes.
+- `### Highlights`: group by topic, cite commits and PRs, explain concrete impact.
+- `### Checked on this release`: only observed checks, counts, preview, smoke, city and restart results.
+- `### Rolling back`: previous tag/SHA, rollback script and migration caveats.
+- `Full Changelog: https://github.com/zuchiangmai/pol/compare/${PREV_TAG}...${NEXT_TAG}`.
 
 ```sh
 PREV_TAG=$(git tag --list 'v0.3.*' --sort=-v:refname | head -n 1)
@@ -137,6 +127,4 @@ gh release create "$NEXT_TAG" \
 rm -f /tmp/pol-release-notes.md
 ```
 
-Publishing a `v0.3.x` GitHub Release automatically triggers `.github/workflows/release-cli.yml` (attaching standalone `pol-cli.tgz` and `pol-cli.tgz.sha256` to the release). The production agent base VM (`pol-agent-base`) refreshes automatically on `main` via `.github/workflows/refresh-agent-vm.yml` after `pol-agent-base-preview` succeeds.
-
-Report the live `version.json` SHA, smoke results, and GitHub Release URL to the owner.
+The Release triggers CLI asset uploads; base VM refresh is separate. Report live SHA, smoke results and Release URL.

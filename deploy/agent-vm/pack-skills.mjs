@@ -1,5 +1,5 @@
 import { cpSync, mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { rolldown } from "rolldown";
 
 const output = process.argv[2];
@@ -8,8 +8,12 @@ const root = resolve(import.meta.dirname, "../..");
 const source = join(root, ".agents/skills/garden-creator-site");
 const kit = resolve(output, "garden-creator-site");
 mkdirSync(output);
-cpSync(join(import.meta.dirname, "skills"), output, { recursive: true });
-cpSync(join(root, ".agents/skills/press"), resolve(output, "press"), { recursive: true });
+const portable = join(root, "packages/srv-demos/skills");
+cpSync(portable, output, {
+  recursive: true,
+  filter: (path) => path !== join(portable, "garden-creator-site") && !["__pycache__", ".DS_Store"].includes(basename(path)),
+});
+cpSync(join(import.meta.dirname, "skills/garden-creator-site"), kit, { recursive: true });
 for (const file of ["scripts/site.mjs", "scripts/check.mjs", "assets/preview.html", "assets/language.html"])
   cpSync(join(source, file), join(kit, file));
 const bundle = await rolldown({
