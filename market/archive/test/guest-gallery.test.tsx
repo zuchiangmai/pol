@@ -58,10 +58,12 @@ test("the gallery displays while intake resolves and opens original photos witho
   const viewer = document.querySelector("dialog");
   expect(viewer?.open).toBe(true);
   expect(viewer?.querySelector("img")?.getAttribute("src")).toBe("/room.jpg");
+  expect(viewer?.querySelector("a[download]")?.getAttribute("href")).toBe("/room.jpg");
   await act(async () => {
     viewer?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
   });
   expect(viewer?.querySelector("img")?.getAttribute("src")).toBe("/talk.jpg");
+  expect(viewer?.querySelector("a[download]")?.getAttribute("href")).toBe("/talk.jpg");
   await press(".ag-step button:last-child");
   expect(viewer?.querySelector("img")?.getAttribute("src")).toBe("/room.jpg");
   await press(".ag-tools button");

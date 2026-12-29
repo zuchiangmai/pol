@@ -1006,8 +1006,10 @@ test("public archive galleries follow visible event placements, including empty 
   const ref = (key: string) => `${author.did}~${key}`;
   const path = (key: string) => `/archive/e/${toHex(sha256(utf8(ref(key)))).slice(0, 10)}`;
   const gallery = async (key: string) => (await host.ctx.bail("head/preview", path(key)))?.gallery;
+  const picture = webpVp8x(32, 24);
   const photo = (key: string, event: string, extra: ValueMap = {}) => {
-    const cid = blobCid(utf8(key));
+    const bytes = key === "photo" ? picture : utf8(key);
+    const cid = blobCid(bytes);
     return {
       type: "arc/file",
       key,
@@ -1019,8 +1021,9 @@ test("public archive galleries follow visible event placements, including empty 
         file: {
           cid: cid.toString(),
           type: "image/webp",
-          size: key.length,
-          blob: { $type: "blob", ref: cid, mime: "image/webp", size: key.length },
+          name: "private-source-name.jpg",
+          size: bytes.length,
+          blob: { $type: "blob", ref: cid, mime: "image/webp", size: bytes.length },
         },
         ...extra,
       },
@@ -1068,10 +1071,30 @@ test("public archive galleries follow visible event placements, including empty 
       expect(items?.find((item) => item.title === "photo")).toEqual({
         title: "photo",
         href: `/archive/b/photo-${toHex(sha256(utf8(ref("photo")))).slice(0, 10)}`,
-        photo: `/.well-known/rasl/${blobCid(utf8("photo"))}`,
+        photo: expect.stringMatching(/\/photo\.webp$/),
       });
       expect(items?.find((item) => item.title === "Notes")).toEqual({ title: "Notes", href: expect.stringMatching(/^\/archive\/b\//) });
     });
+    const opts = {
+      storage: host.ctx.get("records")?.storage as HostOptions["storage"],
+      keys: host.ctx.get("did")?.resolver as HostOptions["keys"],
+      maxBlobTotalBytes: Number.MAX_SAFE_INTEGER,
+    };
+    const cid = blobCid(picture);
+    await vi.waitFor(async () => expect(await putBlob(opts, cid, new Blob([picture.slice()]).stream(), picture.length)).toBe("stored"));
+    const url = origin + (await gallery("talk"))?.items.find((item) => item.title === "photo")?.photo;
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/webp");
+    expect(response.headers.get("content-disposition")).toContain('inline; filename="photo.webp"');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(picture);
+    const head = await fetch(url, { method: "HEAD" });
+    expect(head.headers.get("content-disposition")).toBe(response.headers.get("content-disposition"));
+    expect(head.headers.get("content-length")).toBe(String(picture.length));
+    expect((await head.arrayBuffer()).byteLength).toBe(0);
+    const raw = await fetch(`${origin}/.well-known/rasl/${cid}`);
+    expect(raw.headers.get("content-type")).toBe("application/octet-stream");
+    expect(new Uint8Array(await raw.arrayBuffer())).toEqual(picture);
     await s.write({ type: "arc/connect", key: "remove", to: city, body: { chan: ref("talk"), to: ref("photo"), off: true } });
     await vi.waitFor(async () => expect((await gallery("talk"))?.items.map((item) => item.title).sort()).toEqual(["Notes", "shared"]));
   });
