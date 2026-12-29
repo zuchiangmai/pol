@@ -7,6 +7,7 @@ interface Language {
 }
 
 export function renderReader({
+  imageUrl,
   release,
   title,
   byline,
@@ -18,6 +19,7 @@ export function renderReader({
   photos,
   slides,
 }: {
+  readonly imageUrl: (cid: string) => string;
   readonly release: DeliveredArticle;
   readonly title: string;
   readonly byline: string;
@@ -38,7 +40,9 @@ export function renderReader({
     const position = index++;
     const priority = position === 0 ? ' fetchpriority="high"' : "";
     const eager = position === 0 || (cover && position === 1);
-    return `<figure data-index="${position}"${isCover ? ' data-cover="true"' : ""}><div class="frame" style="aspect-ratio:${size.w}/${size.h}"><img src="/.well-known/rasl/${esc(cid)}" width="${size.w}" height="${size.h}" alt="${esc(alt || caption || title)}" loading="${eager ? "eager" : "lazy"}"${priority} decoding="async"><span class="loading" aria-hidden="true">Loading…</span><div class="issue" hidden><span role="status">Image unavailable</span>${alt && !caption ? `<small>${esc(alt)}</small>` : ""}<button type="button">Try Again</button></div></div>${caption ? `<figcaption>${esc(caption)}</figcaption>` : ""}</figure>`;
+    const src = esc(imageUrl(cid));
+    const download = `<a download href="${src}" aria-label="Download image" title="Download image"><svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a>`;
+    return `<figure data-index="${position}"${isCover ? ' data-cover="true"' : ""}><div class="frame" style="aspect-ratio:${size.w}/${size.h}"><img src="${src}" width="${size.w}" height="${size.h}" alt="${esc(alt || caption || title)}" loading="${eager ? "eager" : "lazy"}"${priority} decoding="async">${download}<span class="loading" aria-hidden="true">Loading…</span><div class="issue" hidden><span role="status">Image unavailable</span>${alt && !caption ? `<small>${esc(alt)}</small>` : ""}<button type="button">Try Again</button></div></div>${caption ? `<figcaption>${esc(caption)}</figcaption>` : ""}</figure>`;
   };
   const heading = `<h1>${esc(title)}</h1>${manuscript.subtitle ? `<p>${esc(manuscript.subtitle)}</p>` : ""}${byline ? `<div class="byline">${byline}</div>` : ""}${cover ? figure(cover, title, "", true) : ""}${manuscript.lead ? `<p>${esc(manuscript.lead)}</p>` : ""}`;
   const sections = manuscript.sections

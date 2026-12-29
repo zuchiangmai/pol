@@ -626,6 +626,16 @@ test("an event's page is one wall: recordings and minutes first and wide, each c
   expect(box.querySelector(`[data-block="${data.HIDDEN}"] .ar-hid`)?.textContent).toBe("已隐藏");
 });
 
+test("a cached photo downloads from the displayed blob with the actual format even when the record says JPEG", async () => {
+  const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const read = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(bytes));
+  const box = await page(`c/${data.EVENT}/b/${data.PHOTO}`, {}, undefined, [], { online: () => false });
+  const save = box.querySelector<HTMLAnchorElement>(".ar-bview a[download]");
+  await vi.waitFor(() => expect(save?.download).toBe("合影.png"));
+  expect(save?.getAttribute("href")).toBe("blob:bafy-photo");
+  expect(read.mock.calls.map(([url]) => url)).toEqual(["blob:bafy-photo"]);
+});
+
 test("a picture whose file is not to be had here shows the picture's icon and its name on its cell, a document its name, never an empty square", async () => {
   const withoutPictures = {
     useFile: (cid: string): string | undefined => (cid === "bafy-photo" || cid === "bafy-cover" || !cid ? undefined : `blob:${cid}`),
@@ -641,6 +651,7 @@ test("a picture whose file is not to be had here shows the picture's icon and it
   await unmount();
   const own = await page(`c/${data.EVENT}/b/${data.PHOTO}`, {}, undefined, [], withoutPictures);
   expect(own.querySelector(".ar-bview > img")).toBeNull();
+  expect(own.querySelector(".ar-bview a[download]")).toBeNull();
   expect(own.querySelector(".ar-bview > svg.ar-bnone")).not.toBeNull();
   expect(own.textContent).not.toContain("送往发布台");
 });

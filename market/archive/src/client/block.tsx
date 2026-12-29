@@ -586,7 +586,13 @@ export function BlockPage({
   );
   const content =
     b.kind === "image" ? (
-      <Pic useFile={useFile} b={b} alt={b.title} fallback={<KindIcon k="image" className="ar-ic ar-bnone" />} />
+      <Pic
+        useFile={useFile}
+        b={b}
+        alt={b.title}
+        save={{ label: t("Download"), title: b.title }}
+        fallback={<KindIcon k="image" className="ar-ic ar-bnone" />}
+      />
     ) : b.kind === "link" && lp ? (
       <RichLinkView key={b.id} b={b} online={face.online()} useFile={useFile} t={t} />
     ) : b.kind === "post" ? (

@@ -145,6 +145,22 @@ figure[data-cover] {
   border-radius: 8px;
   overflow: hidden;
 }
+.frame a[download] {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 44px;
+  height: 44px;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 50%;
+  box-shadow: 0 1px 5px color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.frame[data-state]:not([data-state="ready"]) a[download] {
+  display: none;
+}
 .frame img {
   display: block;
   width: 100%;

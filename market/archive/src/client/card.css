@@ -610,6 +610,7 @@
   background: color-mix(in srgb, var(--ui-bg) 65%, var(--ui-raised));
 }
 .arc-q-photo-frame {
+  position: relative;
   max-height: 260px;
   overflow: hidden;
   border: 1px solid var(--ui-line);

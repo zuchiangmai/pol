@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { join } from "node:path";
+import { photoFileName } from "@pol/app-kit";
 import {
   type ArchiveMaterialItem,
   archiveMaterialsUnit,
@@ -1165,19 +1166,31 @@ export function resolveWorkImageSrc(
   return cid ? `${cleanBase}/.well-known/rasl/${cid}` : undefined;
 }
 
-function galleryImage(value: string | undefined): string | undefined {
+export function archiveImageUrl(block: BlockEntry, cid: string, mime?: string, lang?: string): string {
+  const title = block.item.kind === "image" ? block.item.title : "";
+  const name = photoFileName(title, cid, mime);
+  const query = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+  return `/.well-known/pol-garden/image/${block.id}/${cid}/${encodeURIComponent(name)}${query}`;
+}
+
+function galleryImage(block: BlockEntry, value: string | undefined, mime?: string): string | undefined {
   if (!value) return undefined;
   try {
     const cid = Cid.parse(value);
-    return cid.codec === RAW ? `/.well-known/rasl/${cid}` : undefined;
+    return cid.codec === RAW ? archiveImageUrl(block, cid.toString(), mime) : undefined;
   } catch {
     return undefined;
   }
 }
 
-function galleryItem({ id, item }: BlockEntry, codes: ReadonlyMap<string, string>) {
-  const photo = item.kind === "image" ? galleryImage(item.fileCid ?? item.cid) : undefined;
-  const preview = galleryImage(item.kind === "image" ? item.posterCid : itemImageCid(item));
+function galleryItem(block: BlockEntry, codes: ReadonlyMap<string, string>) {
+  const { id, item } = block;
+  const photo = item.kind === "image" ? galleryImage(block, item.fileCid ?? item.cid, item.fileMime ?? item.mime) : undefined;
+  const preview = galleryImage(
+    block,
+    item.kind === "image" ? item.posterCid : itemImageCid(item),
+    item.posterMime ?? item.article?.cover?.type,
+  );
   return {
     title: cleanText(item.title, 200),
     href: `/archive/b/${recordSlug(id, item.title, codes)}`,
@@ -1764,8 +1777,10 @@ function renderAboutParagraphs(about: string): string {
 
 type RecapIndex = Pick<PublicIndex, "blocks" | "materials" | "articleHistory">;
 
-function verifiedEdition(index: RecapIndex, delivery: ArticleDelivery, item: ArchiveMaterialItem, current: DeckArticleRef) {
-  return delivery.resolve({
+const editionImages = new WeakMap<RecapIndex, Map<DeckArticleRef, DeliveredArticle["images"]>>();
+
+async function verifiedEdition(index: RecapIndex, delivery: ArticleDelivery, item: ArchiveMaterialItem, current: DeckArticleRef) {
+  const release = await delivery.resolve({
     current,
     prior: current.by && current.key ? index.articleHistory?.get(ref(current.by, current.key)) : undefined,
     pages: item.article?.pages,
@@ -1774,6 +1789,23 @@ function verifiedEdition(index: RecapIndex, delivery: ArticleDelivery, item: Arc
     photos: workPhotoCids(item, index),
     slides: workSlideCids(item),
   });
+  if (release) {
+    const editions = editionImages.get(index) ?? new Map<DeckArticleRef, DeliveredArticle["images"]>();
+    editions.set(current, release.images);
+    editionImages.set(index, editions);
+  }
+  return release;
+}
+
+export async function publicImageBlock(index: PublicIndex, delivery: ArticleDelivery, id: string, cid: string, lang: string | null) {
+  const block = index.blocks.find((b) => b.id === id);
+  if (!block) return;
+  const { item } = block;
+  if (itemImageCid(item) === cid || (item.kind === "image" && (item.fileCid ?? item.cid) === cid)) return block;
+  const edition = lang ? item.article?.articles.find((a) => a.lang === lang) : defaultPublicEdition(item);
+  if (!edition) return;
+  const images = editionImages.get(index)?.get(edition) ?? (await verifiedEdition(index, delivery, item, edition))?.images;
+  if (images?.has(cid)) return block;
 }
 
 export async function warmPublicRecaps(index: RecapIndex, delivery: ArticleDelivery, active: () => boolean) {
@@ -2312,7 +2344,7 @@ export async function publicRoutePreview(
           title: ready.manuscript.title || item.title,
           excerpt: ready.manuscript.lead ?? "",
           ...(item.article ? { article: { ...item.article, articles: [ready.ref] } } : {}),
-          ...(ready.cover ? { posterCid: ready.cover } : {}),
+          ...(ready.cover ? { posterCid: ready.cover, posterMime: ready.images.get(ready.cover)?.type ?? item.posterMime ?? "" } : {}),
         },
       });
     }
@@ -2627,12 +2659,15 @@ export async function publicRoutePreview(
     const workPhotos = release?.photos ?? workPhotoCids(item, index);
     const workSlides = release?.slides ?? workSlideCids(item);
     const coverSize = release?.cover ? release.images.get(release.cover) : undefined;
+    const imageUrl = (cid: string) => archiveImageUrl(syntheticBlock, cid, release?.images.get(cid)?.type, release?.ref.lang);
     if (release?.cover && coverSize)
       htmlParts.push(
-        `<figure><img src="/.well-known/rasl/${release.cover}" width="${coverSize.w}" height="${coverSize.h}" alt="${escapeHtml(displayTitle)}"></figure>`,
+        `<figure><img src="${escapeHtml(imageUrl(release.cover))}" width="${coverSize.w}" height="${coverSize.h}" alt="${escapeHtml(displayTitle)}"></figure>`,
       );
     if (manuscript && isWrittenIndexed) {
-      htmlParts.push(renderManuscriptBlocksHtml(manuscript, { photoCids: workPhotos, slideCids: workSlides }));
+      htmlParts.push(
+        renderManuscriptBlocksHtml(manuscript, { photoCids: workPhotos, slideCids: workSlides, ...(release ? { imageUrl } : {}) }),
+      );
     } else if (isWrittenIndexed && item.fullText?.trim()) {
       htmlParts.push(renderAboutParagraphs(item.fullText));
     }
@@ -2731,6 +2766,7 @@ export async function publicRoutePreview(
         ...(release && !meta.primaryHandle
           ? {
               readerHtml: renderReader({
+                imageUrl,
                 release,
                 title: displayTitle,
                 byline: bylineHtml,

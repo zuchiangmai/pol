@@ -17,6 +17,7 @@ import {
 import { linkParts } from "./lib/link.ts";
 import { blockCodesOf, blockHrefOf, chanCodesOf, chanHrefById } from "./lib/routes.ts";
 import { clock, useRecordingFiles } from "./lib/tape.ts";
+import { PhotoDownload } from "./parts.tsx";
 
 type QuickProps = EntryProps<"desk.quick", ArchiveCardFace, never, "archive">;
 
@@ -304,7 +305,14 @@ function SharedReaderBody({
     return (
       <div className="arc-q-reader">
         <div className="arc-q-photo-frame">
-          {picSrc ? <img src={picSrc} alt={title} draggable={false} /> : <span className="arc-q-photo-blank" />}
+          {picSrc ? (
+            <>
+              <img src={picSrc} alt={title} draggable={false} />
+              <PhotoDownload key={picSrc} url={picSrc} image={b} label={t("Download")} />
+            </>
+          ) : (
+            <span className="arc-q-photo-blank" />
+          )}
         </div>
         <div className="arc-q-reader-meta">
           <b className="arc-q-reader-title" dir="auto">
