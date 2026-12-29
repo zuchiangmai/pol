@@ -1083,6 +1083,52 @@ export function buildDefaultGardenThemeTemplates(options?: {
   return { homeTemplate, postTemplate, pageTemplate, tagTemplate };
 }
 
+interface StaticArticlesLink {
+  readonly href: string;
+  readonly url: string;
+  readonly label: string;
+  readonly legacy: boolean;
+}
+
+function connectStaticArticles(body: ElementNode, link: StaticArticlesLink): void {
+  let slot: ElementNode | undefined;
+  let footer: ElementNode | undefined;
+  let connected = false;
+  const visit = (el: ElementNode) => {
+    const tag = el.name.toLowerCase();
+    const attrs = el.attributes;
+    if (IGNORED_TEXT_TAGS.has(tag) || attrs["aria-hidden"] === "true") return;
+    if (
+      tag === "button" &&
+      attrs["data-garden-portfolio"] === "articles" &&
+      "hidden" in attrs &&
+      el.children.every((n) => n.type === TEXT_NODE && !n.value.trim())
+    )
+      slot ??= el;
+    if ("hidden" in attrs) return;
+    if (tag === "a" && attrs.href) {
+      const href = decodeHTMLAttribute(attrs.href).trim().split(/[?#]/)[0]?.replace(/\/$/, "");
+      if (href === link.href || href === link.url || href === "articles" || href === "./articles") connected = true;
+    }
+    if (tag === "footer") footer ??= el;
+    for (const child of el.children) if (child.type === ELEMENT_NODE) visit(child);
+  };
+  visit(body);
+  if (connected || (!slot && !link.legacy)) return;
+  const anchor = parse(`<a href="${escapeHtml(link.href)}" style="color:inherit;text-underline-offset:.22em">${escapeHtml(link.label)}</a>`)
+    .children[0];
+  if (anchor?.type !== ELEMENT_NODE) return;
+  if (slot) {
+    if (slot.attributes.class) anchor.attributes.class = slot.attributes.class;
+    slot.name = anchor.name;
+    slot.attributes = anchor.attributes;
+    slot.children = anchor.children;
+  } else {
+    const nav = footer?.children.find((child) => child.type === ELEMENT_NODE && child.name === "nav" && !("hidden" in child.attributes));
+    (nav?.type === ELEMENT_NODE ? nav : (footer ?? body)).children.unshift(anchor);
+  }
+}
+
 function injectHeadTagsIntoHtml(
   rawHtml: string,
   options: {
@@ -1093,6 +1139,7 @@ function injectHeadTagsIntoHtml(
     readonly bodyClass?: string | undefined;
     readonly unclaimedSeatHandle?: string | undefined;
     readonly baseHref?: string | undefined;
+    readonly staticArticles?: StaticArticlesLink;
   },
 ): string {
   const tree = parse(rawHtml);
@@ -1117,6 +1164,7 @@ function injectHeadTagsIntoHtml(
   if (htmlEl && options.lang && BCP47_LANG.test(options.lang)) {
     htmlEl.attributes.lang = options.lang;
   }
+  if (bodyEl && options.staticArticles) connectStaticArticles(bodyEl, options.staticArticles);
   if (bodyEl && options.bodyClass) {
     const existing = (bodyEl.attributes.class ?? "").trim();
     if (!existing) {
@@ -3311,6 +3359,16 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       title: homeTitleText,
       metaTags: homeMeta,
       ...(pageNum === 1 && plainIndexHtml !== undefined ? { baseHref: `${basePrefix}/` } : {}),
+      ...(pageNum === 1 && plainIndexHtml !== undefined && allocated.hasArticlesPage
+        ? {
+            staticArticles: {
+              href: articlesHref,
+              url: `${origin}${articlesHref}`,
+              label: siteView.articlesLabel,
+              legacy: input.did.startsWith("did:v02:") && visibleWorks.some((w) => w.workKind === "recap"),
+            },
+          }
+        : {}),
       ...(unclaimedSeat ? { unclaimedSeatHandle: handle } : {}),
     });
 

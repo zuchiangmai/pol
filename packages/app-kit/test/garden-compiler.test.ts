@@ -859,6 +859,37 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     }
   });
 
+  test("static article slots work outside the old portfolio frame without duplicating links or changing custom sites", async () => {
+    const slot = '<button type="button" class="reader" data-garden-portfolio="articles" hidden></button>';
+    const compile = async (html: string, works: GardenWorkInput[] = contractWorks, did = "did:zu:alice") => {
+      const result = await compilePersonalStaticSite({
+        handle: "alice",
+        did,
+        siteOrigin: "https://example.com",
+        profile: { name: "Alice" },
+        theme: { staticFiles: { "/index.html": asset(`<html lang="en"><body>${html}</body></html>`) } },
+        works,
+      });
+      return textOf(result.files.get("/index.html")?.bytes);
+    };
+    const result = await compile(`<header>${slot}</header><main>${slot}</main>`);
+    expect(result.match(/href="\/@alice\/articles"/g)).toHaveLength(1);
+    expect(result).toMatch(/<header><a [^>]*class="reader"[^>]*>Articles<\/a><\/header>/);
+    expect(await compile(slot, [])).not.toContain("/@alice/articles");
+    expect(
+      await compile(
+        slot,
+        contractWorks.map((w) => ({ ...w, hidden: true })),
+      ),
+    ).not.toContain("/@alice/articles");
+    expect(await compile(`<template>${slot}</template>`)).not.toContain("/@alice/articles");
+    expect(await compile(`<a href="articles?lang=en">All talks</a>${slot}`)).not.toContain("/@alice/articles");
+    expect(await compile("<footer><nav></nav></footer>")).not.toContain("/@alice/articles");
+    expect(await compile("<footer><nav></nav></footer>", contractWorks, `did:v02:${"a".repeat(64)}`)).toContain(
+      '<footer><nav><a href="/@alice/articles"',
+    );
+  });
+
   test("a plain index.html site passes through untouched while its works use the built-in inner templates", async () => {
     const plain = `<!doctype html><html lang="en"><head><title>Alice</title><style>body{background:#0b191e;--lib-accent:#efb673}</style></head><body><button type="button" hidden>{{profile.name}}</button><p data-i='["Hello","你好"]'>Hello</p><img src="assets/me.png"><a href="#about">About</a></body></html>`;
     const compiled = await compilePersonalStaticSite({

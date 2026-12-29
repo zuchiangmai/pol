@@ -1604,7 +1604,28 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       for (const block of pubIdx.blocks) {
         const { item } = block;
         if ((item.workKind !== "article" && item.workKind !== "recap") || !item.article?.articles.length) continue;
-        if (!workCreditsPerson(item, ownerDids, resolveOpts)) continue;
+        let eligible = item.article.articles;
+        if (!workCreditsPerson(item, ownerDids, resolveOpts)) {
+          if (!isV02StandIn(canonicalDid) || !siteOrigin || item.source !== "archive" || item.workKind !== "recap" || !item.eventRef)
+            continue;
+          const event = pubIdx.eventByRef.get(item.eventRef);
+          if (!event || event.body.state === "cancelled" || !events.some((entry) => entry.ref === item.eventRef)) continue;
+          const speakers = new Set(
+            event.body.agenda
+              ?.filter((part) => part.by === canonicalDid)
+              .map((part) => part.who.trim())
+              .filter(Boolean),
+          );
+          if (!speakers.size) continue;
+          const profileUrl = `${siteOrigin}/@${who}`;
+          eligible = eligible.filter((edition) =>
+            workEditionCredits(item, edition).creators?.some(
+              (person) =>
+                !person.did && person.type !== "Organization" && person.url === profileUrl && speakers.has(person.name?.trim() ?? ""),
+            ),
+          );
+          if (!eligible.length) continue;
+        }
 
         const workRef = item.origin?.blockRef ?? item.article.workKey ?? item.ref;
         const tax =
@@ -1636,7 +1657,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         noteChannel(item.channelRef);
         for (const tr of item.topicRefs ?? []) noteChannel(tr);
 
-        const rawEds = item.article.articles.filter((ed) => {
+        const rawEds = eligible.filter((ed) => {
           if (!ed.cid || !(ed.size > 0 && ed.size <= MAX_PUBLIC_ARTICLE_BYTES)) return false;
           trackedBlobs.add(ed.cid);
           try {

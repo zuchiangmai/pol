@@ -2086,6 +2086,88 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   expect(sitemapPagesUnlisted).not.toContain("<url>");
 });
 
+test("a legacy garden only collects public recaps matching its speaker, agenda and canonical URL", async () => {
+  await start();
+  const old = "a".repeat(64);
+  const home = utf8("<html><body><p>Profile</p><footer><nav></nav></footer></body></html>");
+  const ref = blobCid(home);
+  const file = {
+    hash: ref.toString(),
+    mime: "text/html",
+    size: home.length,
+    blob: { $type: "blob", ref, mime: "text/html", size: home.length },
+  };
+  const legacy = (type: string, key: string, body: ValueMap) => ({
+    type,
+    key: toHex(sha256(utf8(`${old}\n${type}\n${key}`))),
+    body: { ...body, v02: { id: "b".repeat(64), at: 1, by: old, key, from: ["b".repeat(64)] } },
+  });
+  await asCity(
+    [legacy("garden/name", "olden", {}), legacy("site/index", "site", { kind: "static", files: { "/index.html": file } })],
+    [home],
+  );
+  const page = async (path: string) => (await fetch(`${origin}/.well-known/pol-garden/site/olden/${path}`)).text();
+  const who = "Mira Lin";
+  const url = `${origin}/@olden`;
+  const organizer = await person();
+  await signIn(organizer);
+  await appoint(organizer.did);
+  const agenda = async (by: string) => {
+    const start = 1700000000000;
+    await granted(["ev/event"], (s) =>
+      s.write({
+        type: "ev/event",
+        key: "forum",
+        to: city,
+        body: {
+          title: "Forum",
+          start,
+          end: start + 3600000,
+          place: "Hall",
+          about: "",
+          scope: "public",
+          agenda: [{ at: start, who, by, title: "Talk" }],
+        },
+      }),
+    );
+  };
+  const add = async (work: string, creator: ValueMap) => {
+    const bytes = utf8(
+      JSON.stringify({ lang: "en", title: work, sections: [{ t: 0, slide: 0, paragraphs: [{ t: 0, text: "A complete account." }] }] }),
+    );
+    const cid = blobCid(bytes);
+    const body = {
+      kind: "recap",
+      work,
+      title: work,
+      event: `${organizer.did}~forum`,
+      lang: "en",
+      file: cid.toString(),
+      size: bytes.length,
+      creator: [{ name: who, roleName: "Speaker", url, ...creator }],
+      blob: { $type: "blob", ref: cid, mime: "application/json", size: bytes.length },
+    };
+    await asCity([{ type: "arc/article", key: `${work}:en`, body }], [bytes]);
+  };
+  const did = `did:v02:${old}`;
+  await agenda(did);
+  await add("wrong-name", { name: "Someone else" });
+  await add("wrong-origin", { url: "https://example.org/@olden" });
+  await add("wrong-path", { url: `${url}-other` });
+  await add("wrong-role", { roleName: "Editor" });
+  await add("wrong-did", { did: organizer.did });
+  expect(await page("")).not.toContain('href="/@olden/articles"');
+  await add("matching-speaker", {});
+  expect(await page("")).toContain('href="/@olden/articles"');
+  const directory = await page("articles");
+  expect(directory).toContain('href="/@olden/matching-speaker"');
+  expect(directory).not.toContain("wrong-");
+  expect(await page("matching-speaker")).toContain("A complete account.");
+  await agenda(`did:v02:${"c".repeat(64)}`);
+  expect(await page("")).not.toContain('href="/@olden/articles"');
+  expect(await page("feed.json")).not.toContain("matching-speaker");
+});
+
 test("a public article page shows the city's newest edition as soon as the city signs it", async () => {
   await start({}, "<!doctype html><html><head><title>Default</title></head><body></body></html>");
   const cities = host.ctx.cities;
