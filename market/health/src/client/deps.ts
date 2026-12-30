@@ -24,6 +24,8 @@ import { boxOf } from "./lib/box.ts";
 import { type Calm, createCalm } from "./lib/calm.ts";
 import { writeClip } from "./lib/clip.ts";
 import { type Contact, withContact } from "./lib/contact.ts";
+import { CONNECTOR, PARSER } from "./lib/health/canteen/decode.ts";
+import { canteenProvider, canteenSite } from "./lib/health/canteen/provider.ts";
 import { createLink, type Link, type Provider } from "./lib/health/cloud/link.ts";
 import type { LinkConnector } from "./lib/health/db/moved.ts";
 import { createInbox, type Inbox } from "./lib/health/inbox.ts";
@@ -45,6 +47,8 @@ import { publicUrl } from "./lib/site.ts";
 import { createLibrarySync, type LibrarySync } from "./library/library-sync.ts";
 import { type LinkFlow, linkFlow } from "./link/link-flow.ts";
 import { createLinkLog, type Listed } from "./link/link-log.ts";
+import { type MealBook, mealBook } from "./meals/book.ts";
+import { type Canteen, createCanteen } from "./meals/canteen.ts";
 import { createProfile, type ProfileStore } from "./profile.ts";
 import { createRoomSelf, type RoomSelf, roomLocks } from "./room/room-flow.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
@@ -157,6 +161,8 @@ export interface Deps {
   count: Counter;
   runCount(): () => void;
   library: LibrarySync;
+  meals: MealBook;
+  canteen: Canteen | null;
 }
 
 function lanName(): string {
@@ -246,6 +252,35 @@ export function createDeps(
   const withings = cloud("withings", WITHINGS);
   const polar = cloud("polar", POLAR);
   const wahoo = cloud("wahoo", WAHOO, { base: "", fetch: timedFetch });
+  const site = canteenSite(import.meta.env);
+  const canteen = site
+    ? createCanteen(
+        createLink(canteenProvider(site), {
+          scratch,
+          box,
+          net: { base: site.base, fetch: timedFetch },
+          async importRows(userId, got) {
+            if (got.account !== userId) throw new Error("these meals belong to another member");
+            return out.db.rpc.importMeals({
+              source: { connector: CONNECTOR, externalId: userId, name: "Healthy Living" },
+              parser: PARSER,
+              asOf: got.asOf,
+              meals: got.meals,
+            });
+          },
+          async others(userId) {
+            const held = await out.db.rpc.mealAccounts();
+            return held.length > 0 && !held.includes(userId);
+          },
+          redirect: publicUrl("/health/healthyliving"),
+          now: () => Date.now(),
+          tz: () => -new Date().getTimezoneOffset(),
+          lock,
+        }),
+        site.client,
+        (url) => out.leave(url),
+      )
+    : null;
   const profile = createProfile({
     scratch,
     box,
@@ -357,7 +392,9 @@ export function createDeps(
     lock,
   });
   lanSynced.add(() => void library.sync());
-  return {
+  const out: Deps = {
+    meals: mealBook(() => out.db.rpc),
+    canteen,
     count,
     library,
     backups: backupNotes(own),
@@ -595,4 +632,5 @@ export function createDeps(
       setTimeout(() => URL.revokeObjectURL(a.href), SAVE_MS);
     },
   };
+  return out;
 }

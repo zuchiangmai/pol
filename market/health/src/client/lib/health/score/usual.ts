@@ -15,7 +15,7 @@ export interface Usual {
   missing: number;
 }
 
-function at(sorted: readonly number[], share: number): number {
+export function quantile(sorted: readonly number[], share: number): number {
   const i = (sorted.length - 1) * share;
   const low = sorted[Math.floor(i)] as number;
   return low + ((sorted[Math.ceil(i)] as number) - low) * (i % 1);
@@ -30,5 +30,5 @@ export function usualOf(days: readonly DayFigure[], today: string, whole: boolea
   const before = past.filter((d) => d.day >= from && d.day < shown.day).map((d) => d.value);
   if (before.length < USUAL_MIN) return { shown, range: null, missing: USUAL_MIN - before.length };
   before.sort((a, b) => a - b);
-  return { shown, range: { low: at(before, 0.1), high: at(before, 0.9) }, missing: 0 };
+  return { shown, range: { low: quantile(before, 0.1), high: quantile(before, 0.9) }, missing: 0 };
 }

@@ -47,6 +47,7 @@ const KEYS: Record<string, (v: SettingValue) => boolean> = {
 const rises = (key: string): boolean => key.startsWith("stamp.");
 
 const learned = (key: string): boolean => /^alias\.[0-9a-f]{64}$/.test(key);
+const mealOut = (key: string): boolean => /^meal\.out\.[0-9a-f]{64}$/.test(key);
 const metricCode = (v: SettingValue): boolean => typeof v === "string" && v.length > 0 && v.length <= 200;
 
 export const hasSetting = (db: Db, schema = "main"): boolean =>
@@ -60,12 +61,12 @@ export function getSettings(db: Db, keys: readonly string[]): Record<string, Set
 }
 
 const fits = (key: string, value: SettingValue): boolean => {
-  const ok = learned(key) ? metricCode : KEYS[key];
+  const ok = learned(key) ? metricCode : mealOut(key) ? (v: SettingValue) => v === 1 : KEYS[key];
   return !ok || value === null || ok(value);
 };
 
 export function setSetting(db: Db, key: string, value: SettingValue, at: bigint): void {
-  if (!KEYS[key] && !learned(key)) throw new RangeError("key");
+  if (!KEYS[key] && !learned(key) && !mealOut(key)) throw new RangeError("key");
   if (!fits(key, value)) throw new RangeError("value");
   db.exec(
     `INSERT INTO setting (key, at, value) VALUES (?, CAST(? AS INTEGER), ?)

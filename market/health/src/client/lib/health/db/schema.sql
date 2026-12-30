@@ -430,3 +430,88 @@ CREATE TABLE sleep_night (
   version    INTEGER NOT NULL,
   PRIMARY KEY (day, source_id)
 ) STRICT, WITHOUT ROWID;
+
+-- ===================================================================
+-- 補丁 005（user_version 7）：餐食。只新增表，不改既有的表、索引、視圖。user_version 6 不使用。
+-- 老庫由 merge.ts upgradeForMerge 的 user_version < 7 步驟建這三張表（從本文件取同一段 DDL），新庫在這裡建。
+-- 不放 observation 的原因：一餐的身份是來源的訂單號而不是時間，付款時間、菜品、份數都可能事後更改或整單作廢。
+-- 沒有餐食時，備份與同步包不帶這三張表，舊版程序因此仍可讀取。
+-- ===================================================================
+
+-- meal：來源的一張訂單或一次用餐記錄，一單一行，保存來源的最新內容。
+-- 同步合併：revision 大者勝；相同時作廢勝過有效，再比 import.uid，再比全部內容。勝者連同菜品與營養整餐替換。
+CREATE TABLE meal (
+  -- 意圖：本地主鍵，讓菜品與營養的行不必重複訂單號
+  -- 引用：無    被引用：← meal_item.meal_id
+  id          INTEGER PRIMARY KEY,
+  -- 意圖：哪個來源、哪個會員帳號的記錄；同一人的兩個會員帳號是兩個來源
+  -- 引用：→ source.id    被引用：無
+  source_id   INTEGER NOT NULL REFERENCES source,
+  -- 意圖：來源的訂單 id，與 source_id 一起是跨設備身份；更新、作廢、「這一餐不算」都按它找
+  -- 引用：無    被引用：← setting 'meal.out.<sha256>' [邏輯]
+  external_id TEXT    NOT NULL CHECK (external_id <> ''),
+  -- 意圖：來源給的訂單修訂號，每次更改遞增；使晚到的舊內容不能蓋掉新內容或讓作廢的餐復活
+  -- 引用：無    被引用：無
+  revision    INTEGER NOT NULL CHECK (revision >= 0),
+  -- 意圖：1 = 已作廢或全退；保留這一行作墓碑，否則恢復舊備份時會回來
+  -- 引用：無    被引用：無
+  voided      INTEGER NOT NULL CHECK (voided IN (0, 1)),
+  -- 意圖：用餐時間（食堂為付款時間），UTC 毫秒
+  -- 引用：無    被引用：無
+  start_ms    INTEGER NOT NULL CHECK (start_ms >= 0),
+  -- 意圖：當地時區偏移（分鐘），換算當地幾點用餐
+  -- 引用：無    被引用：無
+  tz_min      INTEGER NOT NULL CHECK (tz_min BETWEEN -840 AND 840),
+  -- 意圖：來源認定的用餐日；隔日付款或跨午夜時與 start_ms 的日期不同，不可由它推出
+  -- 引用：無    被引用：無
+  day         TEXT    NOT NULL CHECK (day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+  -- 意圖：餐次；同一天同一餐次的幾張單合成一餐顯示；NULL = 來源沒有給出或不認識
+  -- 引用：無    被引用：無
+  period      TEXT    CHECK (period IN ('breakfast','lunch','dinner','snack')),
+  -- 意圖：這份內容來自哪次導入；擦除、同步、合併次序都依據它
+  -- 引用：→ import.id    被引用：無
+  import_id   INTEGER NOT NULL REFERENCES import,
+  -- 意圖：只供顯示的來源資料（如小票單號），JSON 物件；要篩選或計算的內容不得放這裡
+  -- 引用：無    被引用：無
+  detail      TEXT    CHECK (detail IS NULL OR (json_valid(detail) AND json_type(detail) = 'object')),
+  UNIQUE (source_id, external_id)
+) STRICT;
+
+-- meal_item：一餐中的一道菜。隨所屬的餐整體替換，不單獨合併。
+CREATE TABLE meal_item (
+  -- 意圖：屬於哪一餐
+  -- 引用：→ meal.id    被引用：← meal_nutrient.meal_id
+  meal_id  INTEGER NOT NULL REFERENCES meal,
+  -- 意圖：在這一餐中的次序，從 0 起；同一道菜可以出現兩行
+  -- 引用：無    被引用：← meal_nutrient.line
+  line     INTEGER NOT NULL CHECK (line >= 0),
+  -- 意圖：來源的菜品代碼，改名後仍是同一道菜，用於統計點過幾次；NULL = 來源沒有代碼
+  -- 引用：無    被引用：無
+  dish     TEXT,
+  -- 意圖：點餐當時的菜名（英文）
+  -- 引用：無    被引用：無
+  name     TEXT    NOT NULL CHECK (name <> ''),
+  -- 意圖：實得份數，已減去退回的；營養值 × 份數 = 這道菜的量
+  -- 引用：無    被引用：無
+  portions REAL    NOT NULL CHECK (portions > 0 AND portions < 1e6),
+  -- 意圖：只供顯示的來源資料（其他語言的菜名、每份份量文字、過敏原原文），JSON 物件；要篩選或計算的內容不得放這裡
+  -- 引用：無    被引用：無
+  detail   TEXT    CHECK (detail IS NULL OR (json_valid(detail) AND json_type(detail) = 'object')),
+  PRIMARY KEY (meal_id, line)
+) STRICT, WITHOUT ROWID;
+
+-- meal_nutrient：一道菜一份含多少某種營養。沒有行 = 未知，0 = 確實為零。
+CREATE TABLE meal_nutrient (
+  -- 意圖：哪一餐、哪道菜
+  -- 引用：→ meal_item (meal_id, line)    被引用：無
+  meal_id   INTEGER NOT NULL,
+  line      INTEGER NOT NULL,
+  -- 意圖：哪種營養；代碼為 FAO/INFOODS 標籤（'infoods:…'），單位由 metric.unit 決定；其他代碼由程序拒收
+  -- 引用：→ metric.id    被引用：無
+  metric_id INTEGER NOT NULL REFERENCES metric,
+  -- 意圖：每份的含量
+  -- 引用：無    被引用：無
+  amount    REAL    NOT NULL CHECK (amount >= 0 AND amount < 1e9),
+  PRIMARY KEY (meal_id, line, metric_id),
+  FOREIGN KEY (meal_id, line) REFERENCES meal_item
+) STRICT, WITHOUT ROWID;

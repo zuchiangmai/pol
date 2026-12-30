@@ -1,4 +1,5 @@
 import type { Db } from "./engine.ts";
+import { copyMeals, dropEmptyMealTables } from "./meals.ts";
 import { metaObj, plainSchema } from "./merge.ts";
 import { hasSetting } from "./setting.ts";
 import { utf8Cmp } from "./utf8.ts";
@@ -28,7 +29,9 @@ function intoPlain<T>(db: Db, path: string, fn: () => T): T {
     return db.tx(() => {
       db.exec(plainSchema());
       for (const t of COPIED) db.exec(`INSERT INTO plain."${t}" SELECT * FROM main."${t}"`);
-      return fn();
+      const out = fn();
+      dropEmptyMealTables(db, "plain");
+      return out;
     });
   } finally {
     db.exec("DETACH DATABASE plain");
@@ -49,6 +52,7 @@ export function exportSubset(db: Db, uids: readonly string[], corrections: boole
         for (const [metric, from, to] of spanOf(i.meta)) db.exec(`INSERT INTO plain.observation SELECT * ${ROWS}`, [metric, from, to, id]);
         db.exec("INSERT INTO plain.genotype SELECT * FROM main.genotype WHERE import_id = ?", [id]);
         db.exec("INSERT INTO plain.report_text (rowid, text) SELECT rowid, text FROM main.report_text WHERE rowid = ?", [id]);
+        copyMeals(db, id, "plain");
       }
       if (corrections) db.exec("INSERT INTO plain.correction SELECT * FROM main.correction");
       if (hasSetting(db)) db.exec("INSERT INTO plain.setting SELECT * FROM main.setting");
@@ -73,6 +77,7 @@ export function exportPart(db: Db, uid: string, after: Cursor | null, maxRows: n
     if (!after) {
       db.exec("INSERT INTO plain.genotype SELECT * FROM main.genotype WHERE import_id = ?", [id]);
       db.exec("INSERT INTO plain.report_text (rowid, text) SELECT rowid, text FROM main.report_text WHERE rowid = ?", [id]);
+      copyMeals(db, id, "plain");
     }
     const spans = (meta: string | null) => {
       const out: Array<[string, number, number, number]> = [];

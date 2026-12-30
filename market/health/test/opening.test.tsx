@@ -35,6 +35,7 @@ function makeProps(sub = ""): HealthProps {
     useTake: hookOf("idle" as const),
     useChat: hookOf(null),
     useRooms: hookOf(0),
+    useCanteen: hookOf({ status: null, busy: false, fail: null }),
     useApple: hookOf({ s: "idle" as const }),
     useLan: hookOf({ clock_off: false, peers: [] }),
     rewire: () => {},

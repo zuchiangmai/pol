@@ -25,6 +25,7 @@ import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { uuidv7 } from "../src/client/lib/health/uuidv7.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
 
+const MEALS = ["meal_nutrient", "meal_item", "meal"];
 const T = Date.now();
 const dirs: string[] = [];
 afterEach(() => {
@@ -61,7 +62,7 @@ describe("patch 001: conversations and model keys", () => {
     for (const t of ["chat_message", "chat_erased", "api_key"]) old.exec(`DROP TABLE ${t}`);
     old.exec("PRAGMA user_version = 2");
     upgradeForMerge(old, T);
-    expect(old.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version).toBe(5);
+    expect(old.all<{ user_version: number }>("PRAGMA user_version")[0]?.user_version).toBe(7);
     const fresh = device();
     const defs = (db: NodeDb) =>
       db
@@ -80,7 +81,8 @@ describe("patch 001: conversations and model keys", () => {
     for (const t of ["chat_message", "chat_erased", "api_key"]) old.exec(`DROP TABLE ${t}`);
     const path = file("old");
     const plain = freshDb(path);
-    for (const t of ["chat_message", "chat_erased", "api_key", "lib_sub", "setting", "sleep_night"]) plain.exec(`DROP TABLE ${t}`);
+    for (const t of ["chat_message", "chat_erased", "api_key", "lib_sub", "setting", "sleep_night", ...MEALS])
+      plain.exec(`DROP TABLE ${t}`);
     plain.close();
     const here = device();
     ask(here, uuidv7(), text("q"));

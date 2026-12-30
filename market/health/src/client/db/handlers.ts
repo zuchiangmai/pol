@@ -66,6 +66,17 @@ import {
   wasCleared,
 } from "../lib/health/db/library.ts";
 import { editManual, enterManual, type ManualEntry, type ManualKey, removeManual } from "../lib/health/db/manual.ts";
+import {
+  importMeals,
+  lastMealDay,
+  type Meal,
+  type MealImport,
+  type MealIn,
+  mealAccounts,
+  mealKeysOf,
+  mealsOf,
+  outKey,
+} from "../lib/health/db/meals.ts";
 import { exportPlain, type MergeReport, mergeFrom, upgradeForMerge } from "../lib/health/db/merge.ts";
 import { dropMoved, LINKS, type LinkConnector, newLinkRows } from "../lib/health/db/moved.ts";
 import {
@@ -113,10 +124,11 @@ import {
 import type { Cursor } from "../lib/health/db/subset.ts";
 import { type Inventory, inventory, nextAt } from "../lib/health/db/sync.ts";
 import { exportJob, type Job, type PackCheck, packCheck } from "../lib/health/db/sync-pack.ts";
-import { begin, finish, HealthDbError, type ObsRow, parseMeta, write } from "../lib/health/db/write.ts";
+import { begin, finish, HealthDbError, type ObsRow, parseMeta, type SourceSpec, write } from "../lib/health/db/write.ts";
 import type { BikeRide, BikeSeries } from "../lib/health/lab/bike.ts";
 import type { DynamoMode, DynamoTest } from "../lib/health/lab/dynamo.ts";
 import { seedMetrics } from "../lib/health/metrics/catalog.ts";
+import { DIET_PREFIX } from "../lib/health/metrics/diet.ts";
 import { allowedUnits } from "../lib/health/metrics/units.ts";
 import { sameUnit } from "../lib/health/ocr/unit.ts";
 import { type LibFound, type Manifest, parseCatalog, parseManifest, sourceOf } from "../lib/health/packs.ts";
@@ -244,7 +256,7 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       const rows = db.all<{ code: string; name: string; unit: string; agg: string }>(
         `SELECT DISTINCT m.code, m.name, m.unit, m.agg FROM metric m
           LEFT JOIN metric_alias a ON a.metric_id = m.id
-          WHERE (m.name LIKE ? ESCAPE '\\' OR m.code LIKE ? ESCAPE '\\' OR a.alias LIKE ? ESCAPE '\\') ${kinds}
+          WHERE (m.name LIKE ? ESCAPE '\\' OR m.code LIKE ? ESCAPE '\\' OR a.alias LIKE ? ESCAPE '\\') AND m.code NOT GLOB '${DIET_PREFIX}*' ${kinds}
           ORDER BY (lower(m.name) LIKE lower(?) ESCAPE '\\') DESC, length(m.name), m.name LIMIT ?`,
         [like(q), like(q), like(q.toLowerCase()), `${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`, Math.min(a.limit ?? 30, 100)],
       );
@@ -514,8 +526,39 @@ export function createHandlers(db: Db, env: HandlerEnv = {}) {
       return withoutKeyChecks(db, () => eraseBatch(db, a.importId, { now: now() }));
     },
 
-    eraseSource(a: { connector: string }) {
-      return withoutKeyChecks(db, () => eraseConnector(db, a.connector, { now: now() }));
+    eraseSource(a: { connector: string; account?: string }) {
+      return withoutKeyChecks(db, () =>
+        db.tx(() => {
+          const keys = mealKeysOf(db, a.connector, a.account).map(outKey);
+          const kept = getSettings(db, keys);
+          const at = nextAt(db, now());
+          for (const key of keys) if (kept[key] !== null) setSetting(db, key, null, at);
+          return eraseConnector(db, a.connector, { now: now(), account: a.account });
+        }),
+      );
+    },
+
+    meals(a: { from?: string }): Meal[] {
+      return mealsOf(db, a);
+    },
+
+    mealAccounts(): string[] {
+      return mealAccounts(db);
+    },
+
+    lastMeal(): string | null {
+      return lastMealDay(db);
+    },
+
+    importMeals(a: { source: SourceSpec; parser: string; asOf: number; meals: MealIn[] }): MealImport {
+      return importMeals(db, a, { now: now() });
+    },
+
+    leaveMealOut(a: { keys: string[]; out: boolean }): void {
+      db.tx(() => {
+        const at = nextAt(db, now());
+        for (const key of a.keys) setSetting(db, outKey(key), a.out ? 1 : null, at);
+      });
     },
 
     counts(): Counts {

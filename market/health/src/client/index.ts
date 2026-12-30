@@ -8,6 +8,7 @@ import type { HealthFace, Wiring } from "./face.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
 import { inTime, isLate } from "./lib/limits.ts";
+import type { CanteenView } from "./meals/canteen.ts";
 import { failureOf, filesMissing } from "./open-failure.ts";
 import { HealthSlotPage } from "./opening.tsx";
 import type { ScanAsk } from "./scan-sheet.tsx";
@@ -75,6 +76,7 @@ export function apply(ctx: Context): void {
   const lan = cell<LanLive>({ idle: "starting", clock_off: false, peers: [] });
   const chat = cell<ChatRun | null>(null);
   const rooms = cell<number>(0);
+  const canteen = cell<CanteenView>({ status: null, busy: false, fail: null });
   let wired: Wired | undefined;
   let round = 0;
   let hung = false;
@@ -90,7 +92,7 @@ export function apply(ctx: Context): void {
     wiring.set({ k: "opening" });
     const work = import("./wire.ts")
       .catch(filesMissing)
-      .then((m) => m.wire({ shell, sinks: { db, inbox, scan, take, apple, lan, chat, rooms } }));
+      .then((m) => m.wire({ shell, sinks: { db, inbox, scan, take, apple, lan, chat, rooms, canteen } }));
     const failed = (err: unknown) => {
       if (mine !== round || wired) return;
       hung = isLate(err);
@@ -118,7 +120,7 @@ export function apply(ctx: Context): void {
   }
 
   const face: HealthFace = {
-    hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan, chat, rooms },
+    hooks: { wiring: starting(wiring, wire), db, inbox, scan, take, apple, lan, chat, rooms, canteen },
     rewire: () => {
       if (hung) {
         location.reload();

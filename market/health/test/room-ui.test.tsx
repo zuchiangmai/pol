@@ -87,6 +87,7 @@ async function open(sub: string, setup: (d: Deps) => void, rooms = cell<number>(
     useLan: hookOf(deps.lan.live()),
     useChat: hookOf(cell<ChatRun | null>(null)),
     useRooms: hookOf(rooms),
+    useCanteen: hookOf({ status: null, busy: false, fail: null }),
   } satisfies Partial<Live> as Live;
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const show = async (at: string) => {

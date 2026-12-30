@@ -15,6 +15,7 @@ import { begin, finish, type ObsRow, write } from "../src/client/lib/health/db/w
 import { seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { freshDb, type NodeDb } from "./sqlite.ts";
 
+const MEALS = ["meal_nutrient", "meal_item", "meal"];
 const T = Date.now();
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -336,7 +337,7 @@ describe("setting", () => {
     setSetting(here, "sleep.goal.min", 420, at(T - 10));
     const path = file("v4");
     const plain = freshDb(path);
-    for (const t of ["setting", "sleep_night"]) plain.exec(`DROP TABLE ${t}`);
+    for (const t of ["setting", "sleep_night", ...MEALS]) plain.exec(`DROP TABLE ${t}`);
     plain.close();
     expect(() => mergeFrom(here, path, { now: T })).not.toThrow();
     expect(getSettings(here, ["sleep.goal.min"])).toEqual({ "sleep.goal.min": 420 });

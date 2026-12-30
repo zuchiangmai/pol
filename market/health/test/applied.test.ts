@@ -151,6 +151,27 @@ const STEPS: ((c: Ctx) => Step)[] = [
   () => ({ op: "libPackRemove", args: { id: PACK } }),
   () => ({ op: "libRemove", args: { id: 1 } }),
   (c) => ({ op: "eraseBatch", args: { importId: (c.reply.get("confirmReview") as { importId: number }).importId } }),
+  () => ({
+    op: "importMeals",
+    args: {
+      source: { connector: "canteen", externalId: "m" },
+      parser: "canteen/1",
+      asOf: 1,
+      meals: [
+        {
+          id: "o1",
+          revision: 1,
+          voided: false,
+          start_ms: 1_700_000_000_000,
+          tz_min: 420,
+          day: "2023-11-15",
+          period: "lunch",
+          items: [{ dish: "A", name: "Rice", portions: 1, nutrients: { "infoods:PRO-": 4 } }],
+        },
+      ],
+    },
+  }),
+  () => ({ op: "leaveMealOut", args: { keys: ["a".repeat(64)], out: true } }),
   () => ({ op: "eraseSource", args: { connector: "oura" } }),
   () => ({ op: "chatEraseAll" }),
 ];

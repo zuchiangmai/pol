@@ -1,3 +1,4 @@
+import { DIET_PREFIX } from "../metrics/diet.ts";
 import { toCanonical } from "../metrics/units.ts";
 import { uuidv7 } from "../uuidv7.ts";
 import { rebuildDaily, scopesOfImport } from "./daily.ts";
@@ -185,7 +186,7 @@ export function write(db: Db, importId: number, rows: readonly ObsRow[], opts: W
           m = db.all<MetricRow>("SELECT id, code, unit, agg FROM metric WHERE code = ?", [r.metric])[0] ?? null;
           metrics.set(r.metric, m);
         }
-        if (!m) {
+        if (!m || m.code.startsWith(DIET_PREFIX)) {
           reject("metric");
           continue;
         }

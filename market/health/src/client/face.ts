@@ -6,6 +6,7 @@ import type { TakeState } from "./db/handoff.ts";
 import type { Deps } from "./deps.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
+import type { CanteenView } from "./meals/canteen.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import type { AppleState } from "./sources/apple-state.ts";
 
@@ -28,6 +29,7 @@ export interface HealthFace {
     readonly lan: Source<LanLive>;
     readonly chat: Source<ChatRun | null>;
     readonly rooms: Source<number>;
+    readonly canteen: Source<CanteenView>;
   };
   rewire(): void;
   take(): void;
@@ -36,6 +38,9 @@ export interface HealthFace {
 
 export type HealthProps = MainProps<HealthFace, "health">;
 
-export type Live = Pick<HealthProps, "useDb" | "useInbox" | "useScan" | "useTake" | "useApple" | "useLan" | "useChat" | "useRooms"> & {
+export type Live = Pick<
+  HealthProps,
+  "useDb" | "useInbox" | "useScan" | "useTake" | "useApple" | "useLan" | "useChat" | "useRooms" | "useCanteen"
+> & {
   readonly switcher?: ReactNode;
 };

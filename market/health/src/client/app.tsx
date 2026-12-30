@@ -51,6 +51,10 @@ import { packOfHash } from "./library/library-view.ts";
 import { Licenses } from "./licenses.tsx";
 import { LinkGive, LinkHub, LinkJoin } from "./link/link.tsx";
 import { LinkRecords } from "./link/link-records.tsx";
+import { CANTEEN_PATH, CanteenPage } from "./meals/canteen-page.tsx";
+import { HOME_MEALS } from "./meals/home.ts";
+import type { MealsBoard } from "./meals/meals-data.ts";
+import { MealsPage } from "./meals/meals-page.tsx";
 import { type DbShut, dbView } from "./model.ts";
 import { More } from "./more.tsx";
 import { SideNav, Tabs } from "./nav.tsx";
@@ -81,7 +85,7 @@ type Tab = "home" | "chat" | "more";
 const CLOUD_PULL_MS = 15 * 60_000;
 const STAGE_PART = /^x:sleep_(?:analysis_)?(?:asleep_(?:core|deep|rem)|awake)$/;
 const NEEDS_DB =
-  /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lab|lab\/.*|lib|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync|usual\/.+)$/;
+  /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lab|lab\/.*|lib|meals|meals\/.*|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync|usual\/.+)$/;
 const TAB_PATH: Record<Tab, string> = { home: "health", chat: "health/chat", more: "health/more" };
 
 export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; live: Live; take: () => void }) {
@@ -99,6 +103,22 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [rows, setRows] = useState<LatestRow[] | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const lastSleep = useRef<SleepBoard | null>(null);
+  const lastMeals = useRef<MealsBoard | null>(null);
+  const [hasMeals, setHasMeals] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: version is how new data asks for another look
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    void deps.meals.last().then(
+      (day) => {
+        if (live) setHasMeals(day !== null);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [deps, ready, version]);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [scans, setScans] = useState<BodyScan[] | null>(null);
   const [fd, setFd] = useState<FdSession[] | null>(null);
@@ -300,8 +320,12 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     });
   }, [free, onSecaPage, reach, deps, refresh, shell]);
   const onCloudPage = cloud !== null;
+  const { canteen } = deps;
+  const kitchen = live.useCanteen((v) => v);
+  useEffect(() => void canteen?.load(), [canteen]);
+  const onCanteenPage = `health/${sub}` === CANTEEN_PATH;
   useEffect(() => {
-    if (!free || onCloudPage) return;
+    if (!free || onCloudPage || onCanteenPage) return;
     let live = true;
     const pull = () => {
       if (!reach.visible()) return;
@@ -312,6 +336,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             if (live && r.ok && "written" in r && r.written) refresh();
           })
           .catch(() => {});
+      void canteen?.sync().then((wrote) => {
+        if (live && wrote) refresh();
+      });
     };
     pull();
     const timer = setInterval(pull, CLOUD_PULL_MS);
@@ -321,7 +348,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
       clearInterval(timer);
       off();
     };
-  }, [free, onCloudPage, reach, deps, refresh]);
+  }, [free, onCloudPage, onCanteenPage, canteen, reach, deps, refresh]);
   const cloudDone = useCallback(
     (msg: { bad: boolean; text: string } | null, here: boolean) => {
       if (msg) shell.toast(msg.text, msg.bad);
@@ -477,6 +504,9 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         back={up}
       />
     );
+  else if (sub === "meals" || sub.startsWith("meals/"))
+    page = <MealsPage deps={deps} sub={sub} back={up} go={go} stamp={version} on={ready} changed={refresh} />;
+  else if (onCanteenPage) page = <CanteenPage deps={deps} ready={ready} stamp={version} back={toMore} go={go} changed={refresh} />;
   else if (sub === "cvd") page = <CvdPage deps={deps} back={up} go={go} stamp={version} on={ready} changed={refresh} />;
   else if (sub === "cvd/survey")
     page = (
@@ -532,7 +562,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (sub === "link/list") page = <LinkRecords deps={deps} back={toMore} />;
   else if (sub === "sync") page = <SyncPage deps={deps} back={toMore} />;
   else if (sub === "licenses") page = <Licenses back={toMore} />;
-  else if (sub === "privacy") page = <Privacy back={toMore} />;
+  else if (sub === "privacy") page = <Privacy back={toMore} canteen={!!canteen} />;
   else if (sub === "references") page = <References back={toMore} />;
   else if (sub === "stats") page = <StatsPage deps={deps} back={toMore} />;
   else if (sub === "ai") page = <AiSettings deps={deps} db={ready} back={toMore} />;
@@ -600,8 +630,8 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   } else {
     at = "home";
     page = (
-      <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh} last={lastSleep}>
-        {(board, heart, sleep) => (
+      <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh} last={lastSleep} lastMeals={lastMeals}>
+        {(board, heart, sleep, meals) => (
           <Home
             view={view}
             rows={rows}
@@ -631,7 +661,12 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
             pastKnown={!ready || pastStays !== null || stayList.failed}
             room={<RoomNotices deps={deps} room={room} />}
             roomLive={liveStay ? <SleepHero deps={deps} room={room} trend={sleep?.summary.trend ?? null} /> : null}
-            settled={room.loaded && (!!liveStay || (sleep !== undefined && (pastStays !== null || stayList.failed)))}
+            settled={
+              room.loaded &&
+              meals !== undefined &&
+              (!HOME_MEALS || !canteen || kitchen.status !== null) &&
+              (!!liveStay || (sleep !== undefined && (pastStays !== null || stayList.failed)))
+            }
             roomPast={
               !liveStay && past ? <RoomPastCard deps={deps} stay={past} go={go} /> : stayList.failed ? <RoomUnread go={go} /> : null
             }
@@ -668,7 +703,17 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
         <TakeCtx.Provider value={{ state: takeState, take }}>
           <div className="h-shell" ref={pane} onScroll={(e) => spots.current.set(spot.current, e.currentTarget.scrollTop)}>
             <SideNav
-              here={at ?? report ?? (sub === "all" ? sub : inRoom || sub === "sleep-room" || sub.startsWith("sleep-room/") ? "room" : null)}
+              here={
+                at ??
+                report ??
+                (sub === "all"
+                  ? sub
+                  : sub === "meals" || sub.startsWith("meals/")
+                    ? "meals"
+                    : inRoom || sub === "sleep-room" || sub.startsWith("sleep-room/")
+                      ? "room"
+                      : null)
+              }
               go={(path) => {
                 fromAll.current = false;
                 fromGuide.current = null;
@@ -677,6 +722,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
               room={navRoom}
               roomPast={!!pastStays?.length}
               roomKnown={room.loaded && (pastStays !== null || stayList.failed || (!ready && view !== "opening"))}
+              meals={hasMeals || !!canteen}
               reports={ready ? KINDS.filter((kind) => book.results[DEVICES[kind].results]?.length) : []}
             />
             <StampBookProvider value={book}>

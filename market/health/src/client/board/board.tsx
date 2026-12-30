@@ -3,6 +3,10 @@ import { HeartPulse } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
 import { localToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
+import { CanteenCard } from "../meals/canteen-page.tsx";
+import { HOME_MEALS } from "../meals/home.ts";
+import { MealsCard, MealsRow } from "../meals/meals-card.tsx";
+import { type MealsBoard, useMealsBoard } from "../meals/meals-data.ts";
 import { Failed, RowButton } from "../parts.tsx";
 import { riskText } from "./cvd-card.tsx";
 import { type CvdView, useCvd } from "./cvd-data.ts";
@@ -11,7 +15,7 @@ import { type SleepBoard, SleepCardView, SleepRow, useSleepBoard } from "./sleep
 
 const t = domain("health");
 
-type BoardCard = { key: "sleep" | "unread"; node: ReactNode; row?: ReactNode; full?: boolean };
+type BoardCard = { key: "sleep" | "unread" | "meals"; node: ReactNode; row?: ReactNode; full?: boolean };
 
 export function Board({
   deps,
@@ -20,22 +24,38 @@ export function Board({
   on,
   reload,
   last,
+  lastMeals,
   children,
 }: {
-  deps: Pick<Deps, "db" | "profile">;
+  deps: Pick<Deps, "db" | "profile" | "meals" | "canteen">;
   go: (path: string) => void;
   stamp: number;
   on: boolean;
   reload: () => void;
   last?: RefObject<SleepBoard | null>;
-  children: (cards?: BoardCard[], heart?: CvdView | null, sleep?: SleepBoard | null) => ReactNode;
+  lastMeals?: RefObject<MealsBoard | null>;
+  children: (cards?: BoardCard[], heart?: CvdView | null, sleep?: SleepBoard | null, meals?: MealsBoard | null) => ReactNode;
 }) {
   const sleep = useSleepBoard(deps, stamp, on, last);
   const cvd = useCvd(deps, stamp, on);
+  const meals = useMealsBoard(deps.meals, stamp, on && HOME_MEALS, lastMeals);
   if (!on) return children();
   const noSleep = sleep.failed && !sleep.board;
+  const food = HOME_MEALS ? meals.board : null;
   return children(
     [
+      ...(food?.last
+        ? [
+            {
+              key: "meals" as const,
+              node: food.latest ? <MealsCard board={food} today={meals.today} go={go} /> : null,
+              row: <MealsRow board={food} today={meals.today} go={go} />,
+              full: !!food.latest,
+            },
+          ]
+        : food && deps.canteen
+          ? [{ key: "meals" as const, node: <CanteenCard go={go} /> }]
+          : []),
       {
         key: "sleep",
         node: noSleep ? null : <SleepCardView board={sleep.board ?? null} today={localToday(sleep.now)} go={go} />,
@@ -44,11 +64,15 @@ export function Board({
       },
       {
         key: "unread",
-        node: noSleep || (cvd.failed && !cvd.view) ? <Failed title={t("Can’t read the data.")} retry={reload} /> : null,
+        node:
+          noSleep || (meals.failed && !food) || (cvd.failed && !cvd.view) ? (
+            <Failed title={t("Can’t read the data.")} retry={reload} />
+          ) : null,
       },
     ],
     cvd.view ?? (cvd.failed ? null : undefined),
     sleep.failed && !sleep.board ? null : sleep.board,
+    meals.failed && !food ? null : food,
   );
 }
 

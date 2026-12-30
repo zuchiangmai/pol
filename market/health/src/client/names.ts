@@ -395,6 +395,8 @@ export function sourceName(connector: string): string {
       return "Polar";
     case "wahoo":
       return "Wahoo";
+    case "healthyliving":
+      return "Healthy Living";
     case "lab":
       return t("Testing room");
     case "staff":

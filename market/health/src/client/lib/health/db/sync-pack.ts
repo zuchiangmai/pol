@@ -40,7 +40,8 @@ export function packCheck(c: PackCheck): (db: Db, schema: string) => void {
       const owned = Number(
         db.all<{ n: number }>(
           `SELECT (SELECT count(*) FROM main.observation WHERE import_id = i.id)
-                + (SELECT count(*) FROM main.genotype WHERE import_id = i.id) AS n
+                + (SELECT count(*) FROM main.genotype WHERE import_id = i.id)
+                + (SELECT count(*) FROM main.meal WHERE import_id = i.id) AS n
              FROM main.import i WHERE i.uid = ?`,
           [r.uid],
         )[0]?.n ?? 0,

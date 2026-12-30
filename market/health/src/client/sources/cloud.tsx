@@ -21,7 +21,7 @@ interface Cloud {
   open?: boolean;
 }
 
-const fail = (name: string, code: LinkCode, open?: boolean): string => {
+export const cloudFail = (name: string, code: LinkCode, open?: boolean): string => {
   if (open && code === "client")
     return t("{name} didn’t accept the Client ID. Check the ID, and that Confidential is set to No.", { name });
   if (open && code === "forbidden")
@@ -52,14 +52,14 @@ const fail = (name: string, code: LinkCode, open?: boolean): string => {
 
 export const cloudAbandoned = (name: string, q: URLSearchParams): { bad: boolean; text: string } | null =>
   q.get("error") === "access_denied"
-    ? { bad: true, text: fail(name, "denied") }
+    ? { bad: true, text: cloudFail(name, "denied") }
     : q.has("code") || q.has("error")
-      ? { bad: true, text: fail(name, "state") }
+      ? { bad: true, text: cloudFail(name, "state") }
       : null;
 
 const synced = (name: string, r: LinkSync, open?: boolean): { bad: boolean; text: string } | null =>
   !r.ok
-    ? { bad: true, text: fail(name, r.code, open) }
+    ? { bad: true, text: cloudFail(name, r.code, open) }
     : "skipped" in r
       ? null
       : { bad: false, text: t("Synced {n, number} {n, plural, one {record} other {records}} from {name}", { n: r.written, name }) };
@@ -83,7 +83,7 @@ export function CloudRow({
   const [open, setOpen] = useState(false);
   const [id, setId] = useState("");
   const [secret, setSecret] = useState("");
-  const saved = status && status.state !== "connected" ? status.clientId : undefined;
+  const saved = status && "clientId" in status ? status.clientId : undefined;
   useEffect(() => {
     if (saved) setId((now) => now || saved);
   }, [saved]);
@@ -127,7 +127,7 @@ export function CloudRow({
       }, 10_000);
     } catch {
       leaving.current = false;
-      setMsg({ bad: true, text: fail(name, "server") });
+      setMsg({ bad: true, text: cloudFail(name, "server") });
     }
   };
   const sync = async () => {
@@ -139,7 +139,7 @@ export function CloudRow({
       setMsg(synced(name, r, cloud.open));
       if (r.ok && "written" in r && r.written) changed();
     } catch {
-      if (live.current) setMsg({ bad: true, text: fail(name, "server") });
+      if (live.current) setMsg({ bad: true, text: cloudFail(name, "server") });
     } finally {
       if (live.current) {
         setBusy(false);
@@ -212,7 +212,7 @@ export function CloudRow({
           </>
         ) : status ? (
           <>
-            {status.state === "reauth" ? <p className="h-warn">{fail(name, "reauth")}</p> : null}
+            {status.state === "reauth" ? <p className="h-warn">{cloudFail(name, "reauth")}</p> : null}
             <p className="h-help">{t("Connect with your own {name} developer app. You only need to set this up once.", { name })}</p>
             {dbReady ? null : <p className="h-m">{t("Available once the database on this device is open.")}</p>}
             <ol className="h-steps">
@@ -305,10 +305,10 @@ export function CloudReturn({
     void (async () => {
       try {
         const c = await link.complete(q);
-        if (!c.ok) return done({ bad: true, text: fail(name, c.code, open) }, here.current);
+        if (!c.ok) return done({ bad: true, text: cloudFail(name, c.code, open) }, here.current);
         done(synced(name, await link.sync({ force: true }), open) ?? { bad: false, text: t("{name} connected", { name }) }, here.current);
       } catch {
-        done({ bad: true, text: fail(name, "server") }, here.current);
+        done({ bad: true, text: cloudFail(name, "server") }, here.current);
       }
     })();
   }, [ready, deps, done, link, name, open]);

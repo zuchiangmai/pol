@@ -3,6 +3,7 @@ import { BIKE_METRICS } from "./bike.ts";
 import { BODY_METRICS } from "./body.ts";
 import { CATALOG, type CatalogRow } from "./catalog.data.ts";
 import { CVD_METRICS } from "./cvd.ts";
+import { DIET_METRICS } from "./diet.ts";
 import { DYNAMO_METRICS } from "./dynamo.ts";
 import { FD_METRICS } from "./fd.ts";
 import { LAB_METRICS } from "./lab.ts";
@@ -13,7 +14,16 @@ export { CATALOG } from "./catalog.data.ts";
 const ALL_METRICS: readonly CatalogRow[] = (() => {
   const seen = new Set<string>();
   const unique: CatalogRow[] = [];
-  for (const row of [...CATALOG, ...BODY_METRICS, ...LAB_METRICS, ...FD_METRICS, ...BIKE_METRICS, ...DYNAMO_METRICS, ...CVD_METRICS]) {
+  for (const row of [
+    ...CATALOG,
+    ...BODY_METRICS,
+    ...LAB_METRICS,
+    ...FD_METRICS,
+    ...BIKE_METRICS,
+    ...DYNAMO_METRICS,
+    ...CVD_METRICS,
+    ...DIET_METRICS,
+  ]) {
     if (seen.has(row[0])) continue;
     seen.add(row[0]);
     unique.push(row);

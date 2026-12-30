@@ -142,7 +142,8 @@ export function Home(p: HomeProps) {
   const groups = latestGroups(p);
   const labRows = groups.find((g) => g.category === "lab")?.rows ?? [];
   const latest = p.rows?.length ? Math.max(...p.rows.map(when)) : 0;
-  const empty = view === "ready" && p.pastKnown !== false && !!p.rows && !groups.length && !p.scans?.length && !p.roomPast;
+  const meals = p.board?.find((c) => c.key === "meals");
+  const empty = view === "ready" && p.pastKnown !== false && !!p.rows && !groups.length && !p.scans?.length && !p.roomPast && !meals?.row;
   const waiting = view === "opening" || (view === "ready" && !p.readFailed && (!p.rows || p.settled === false));
   const shown = view === "ready" && !!p.rows && !waiting;
   const sleep = p.board?.find((c) => c.key === "sleep");
@@ -150,7 +151,8 @@ export function Home(p: HomeProps) {
   const slept = !!sleep?.node && (!!sleep.full || groups.some((g) => g.category === "sleep"));
   const start = empty || (view === "ready" && !!p.rows && !!p.keepStart);
   const tiles = p.rows ? tilesOf(p.rows, p.days ?? [], localToday(now)) : [];
-  const listed = groups.length > 0 || !!p.risk;
+  const mealRow = meals?.node ? null : meals?.row;
+  const listed = groups.length > 0 || !!p.risk || !!mealRow;
   return (
     <div className="h-page h-dash">
       <TopBar
@@ -244,15 +246,18 @@ export function Home(p: HomeProps) {
 
       {shown ? <CheckIns go={p.go} visits={visitsOf(results)} heads={tracks} award={p.award} /> : null}
       {shown ? <div className="h-board-top">{p.roomLive ?? p.roomPast ?? <RoomInvite go={p.go} />}</div> : null}
+      {shown && start && meals?.node ? <div className="h-board-top">{meals.node}</div> : null}
       {shown && start ? <Start go={p.go} apple={p.apple} {...(p.upload ? { upload: p.upload } : {})} /> : null}
-      {shown && (listed || tiles.length || unread || slept) ? (
+      {shown && (listed || tiles.length || unread || slept || (meals?.node && !start)) ? (
         <div className="h-board-two">
           {unread}
+          {start ? null : meals?.node}
           {slept && !p.roomLive ? sleep?.node : null}
           {tiles.length ? <Today tiles={tiles} now={now} go={p.go} /> : null}
           {listed || (slept && p.roomLive) ? (
             <ul className="h-rows">
               {p.roomLive && slept ? <li>{sleep?.row}</li> : null}
+              {mealRow ? <li>{mealRow}</li> : null}
               {p.risk ? <li>{p.risk}</li> : null}
               {listed ? (
                 <>

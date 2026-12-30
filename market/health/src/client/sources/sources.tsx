@@ -16,7 +16,7 @@ const t = domain("health");
 
 const when = (ms: number | null): string => (ms === null ? "–" : fmt.dateTime(ms));
 
-function TwiceConfirm({
+export function TwiceConfirm({
   open,
   title,
   description,
@@ -112,7 +112,11 @@ export function SourcesPage({ deps, ready, back, stamp }: { deps: Deps; ready: b
                 <RowButton
                   label={sourceName(s.connector)}
                   value={t("{n, plural, one {# time} other {# times}}", { n: s.batches })}
-                  onClick={() => deps.shell.go(`health/sources/${encodeURIComponent(s.connector)}`)}
+                  onClick={() =>
+                    deps.shell.go(
+                      s.connector === "healthyliving" ? "health/healthyliving" : `health/sources/${encodeURIComponent(s.connector)}`,
+                    )
+                  }
                 />
               </li>
             ))}

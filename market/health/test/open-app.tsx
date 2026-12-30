@@ -9,6 +9,7 @@ import { createDbClient, type DbStatus } from "../src/client/db/client.ts";
 import { createDeps, type Deps } from "../src/client/deps.ts";
 import type { Live } from "../src/client/face.ts";
 import type { Net } from "../src/client/lib/health/proto/request.ts";
+import type { CanteenView } from "../src/client/meals/canteen.ts";
 import { LiveCtx } from "../src/client/parts.tsx";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import type { AppleState } from "../src/client/sources/apple-state.ts";
@@ -47,6 +48,8 @@ export async function openApp(sub: string, setup: (d: Deps) => void | Promise<vo
   deps.calm.set();
   await setup(deps);
   const db = cell<DbStatus>(deps.db.status());
+  const canteen = cell<CanteenView>(deps.canteen?.view() ?? { status: null, busy: false, fail: null });
+  deps.canteen?.subscribe(() => canteen.set(deps.canteen?.view() ?? canteen.getSnapshot()));
   const box = document.createElement("div");
   document.body.append(box);
   const root = createRoot(box);
@@ -59,6 +62,7 @@ export async function openApp(sub: string, setup: (d: Deps) => void | Promise<vo
     useLan: hookOf(deps.lan.live()),
     useChat: hookOf(cell<ChatRun | null>(null)),
     useRooms: hookOf(0),
+    useCanteen: hookOf(canteen),
   } as unknown as Live;
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const show = async (to: string) => {
