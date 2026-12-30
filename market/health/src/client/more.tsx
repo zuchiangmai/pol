@@ -26,6 +26,7 @@ import { tallyOf } from "./export/backup-reminder.ts";
 import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export/export-flow.ts";
 import { inTime } from "./lib/limits.ts";
 import { LinkRecordsRow } from "./link/link-records.tsx";
+import { CanteenRow } from "./meals/canteen-page.tsx";
 import { RowButton, TopBar, useSheetHost, Waiting } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
 import { RoomRow } from "./room/room-entry.tsx";
@@ -539,6 +540,11 @@ export function More({
         <li>
           <AppleRow deps={deps} changed={changed} dbReady={dbReady} last={last ? (last.apple_health ?? null) : undefined} />
         </li>
+        {deps.canteen ? (
+          <li>
+            <CanteenRow go={(path) => deps.shell.go(path)} />
+          </li>
+        ) : null}
         {clouds.map((cloud) => (
           <li key={cloud.name}>
             <CloudRow deps={deps} cloud={cloud} changed={changed} stamp={stamp} dbReady={dbReady} />

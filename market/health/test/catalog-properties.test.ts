@@ -4,6 +4,7 @@ import { BIKE_METRICS } from "../src/client/lib/health/metrics/bike.ts";
 import { BODY_METRICS } from "../src/client/lib/health/metrics/body.ts";
 import { CATALOG, seedMetrics } from "../src/client/lib/health/metrics/catalog.ts";
 import { CVD_METRICS } from "../src/client/lib/health/metrics/cvd.ts";
+import { DIET_METRICS } from "../src/client/lib/health/metrics/diet.ts";
 import { DYNAMO_METRICS } from "../src/client/lib/health/metrics/dynamo.ts";
 import { FD_METRICS } from "../src/client/lib/health/metrics/fd.ts";
 import { LAB_METRICS } from "../src/client/lib/health/metrics/lab.ts";
@@ -11,7 +12,9 @@ import { freshDb } from "./sqlite.ts";
 
 const BUILT_IN = [
   ...new Set(
-    [...CATALOG, ...BODY_METRICS, ...LAB_METRICS, ...FD_METRICS, ...BIKE_METRICS, ...DYNAMO_METRICS, ...CVD_METRICS].map(([code]) => code),
+    [...CATALOG, ...BODY_METRICS, ...LAB_METRICS, ...FD_METRICS, ...BIKE_METRICS, ...DYNAMO_METRICS, ...CVD_METRICS, ...DIET_METRICS].map(
+      ([code]) => code,
+    ),
   ),
 ];
 

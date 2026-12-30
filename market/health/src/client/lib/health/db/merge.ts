@@ -7,6 +7,7 @@ import type { Db } from "./engine.ts";
 import { erase, referenced } from "./erase.ts";
 import { HLC_SHIFT } from "./hlc.ts";
 import { mergeLibSub } from "./lib-sub.ts";
+import { dropEmptyMealTables, MEAL_TABLES, mergeMeals } from "./meals.ts";
 import { dropMoved } from "./moved.ts";
 import { SCHEMA_SQL } from "./open.ts";
 import { BED_REACH_MS } from "./room.ts";
@@ -126,6 +127,11 @@ export function upgradeForMerge(db: Db, now: number): void {
       rebuildAllSleep(db);
       db.exec("PRAGMA user_version = 5");
     }
+    if (v < 7) {
+      for (const [name, ddl] of PATCH_005)
+        if (!db.all("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?", [name]).length) db.exec(ddl);
+      db.exec("PRAGMA user_version = 7");
+    }
   });
 }
 
@@ -145,9 +151,16 @@ const PATCH_003: Array<[string, string]> = [
 ].map((m) => [m[1] as string, m[0]]);
 if (PATCH_003.map(([name]) => name).join() !== "setting,sleep_night")
   throw new Error(`schema.sql no longer yields patch 003's tables: ${PATCH_003.map(([name]) => name).join() || "none"}`);
+const PATCH_005: Array<[string, string]> = [
+  ...SCHEMA_SQL.matchAll(/^CREATE TABLE (meal|meal_item|meal_nutrient) [\s\S]*?\) STRICT(?:, WITHOUT ROWID)?;/gm),
+].map((m) => [m[1] as string, m[0]]);
+if (PATCH_005.map(([name]) => name).join() !== MEAL_TABLES.join())
+  throw new Error(`schema.sql no longer yields patch 005's tables: ${PATCH_005.map(([name]) => name).join() || "none"}`);
 const P1 = PATCH_001.map(([name]) => name);
 const P2 = PATCH_002.map(([name]) => name);
 const P3 = PATCH_003.map(([name]) => name);
+const P5 = PATCH_005.map(([name]) => name).reverse();
+const SHAPES = [[], P5, [...P3, ...P5], [...P2, ...P3, ...P5], [...P1, ...P2, ...P3, ...P5]];
 
 function widen(span: Span, rows: Span): Span | null {
   const out: Span = { ...span };
@@ -178,6 +191,7 @@ function checkUtf8(db: Db, P: string): void {
     "api_key",
     "lib_sub",
     "setting",
+    ...MEAL_TABLES,
   ]) {
     const cols = db.all<{ name: string }>(`PRAGMA ${P}.table_info("${t}")`).map((c) => String(c.name));
     if (!cols.length) continue;
@@ -214,6 +228,7 @@ const TABLES = [
   "chat_erased",
   "lib_sub",
   "setting",
+  ...MEAL_TABLES,
 ] as const;
 
 export const plainSchema = (): string =>
@@ -226,6 +241,7 @@ export function exportPlain(db: Db, path: string): void {
       db.exec(plainSchema());
       for (const t of TABLES) db.exec(`INSERT INTO plain."${t}" SELECT * FROM main."${t}"`);
       db.exec("INSERT INTO plain.report_text (rowid, text) SELECT rowid, text FROM main.report_text");
+      dropEmptyMealTables(db, "plain");
     });
   } finally {
     db.exec("DETACH DATABASE plain");
@@ -239,8 +255,7 @@ export function mergeFrom(db: Db, path: string, opts: MergeOptions = {}): MergeR
     const ok = db.all<{ quick_check: string }>("PRAGMA plain.quick_check");
     if (ok.length !== 1 || ok[0]?.quick_check !== "ok") throw new HealthDbError("backup_db", "not a health database");
     const have = objectsOf(db, "plain");
-    if (![[], P3, [...P2, ...P3], [...P1, ...P2, ...P3]].some((without) => have === expectedObjects(db, without)))
-      throw new HealthDbError("backup_db", "not a health database");
+    if (!SHAPES.some((without) => have === expectedObjects(db, without))) throw new HealthDbError("backup_db", "not a health database");
     return mergeAttached(db, "plain", opts);
   } finally {
     db.exec("DETACH DATABASE plain");
@@ -677,6 +692,7 @@ export function mergeAttached(db: Db, schema = "plain", opts: MergeOptions = {})
       }
     }
 
+    rep.refusedRows += mergeMeals(db, P);
     mergeChat(db, P, maxAt);
     mergeLibSub(db, P, maxAt);
     mergeSetting(db, P, maxAt);

@@ -1,6 +1,7 @@
 import { dropCitingAnswers } from "./chat.ts";
 import { rebuildDaily, type Scope } from "./daily.ts";
 import type { Db } from "./engine.ts";
+import { dropMeals, ownsMeals } from "./meals.ts";
 import { HealthDbError, parseMeta } from "./write.ts";
 
 const SHA = /^[0-9a-f]{64}$/;
@@ -45,6 +46,7 @@ export function erase(db: Db, importId: number, opts: { now?: number; later?: bo
       deleted += n;
       scopes.push({ metricId, sourceId: Number(imp.source_id), from, to });
     }
+    deleted += dropMeals(db, importId);
     db.exec("DELETE FROM genotype WHERE import_id = ?", [importId]);
     db.exec("DELETE FROM report_text WHERE rowid = ?", [importId]);
     db.exec("UPDATE import SET status = 'erased', blob = NULL, meta = NULL, id = (SELECT max(id) + 1 FROM import) WHERE id = ?", [
@@ -71,15 +73,17 @@ export function eraseReplaced(db: Db, by: number, opts: { now?: number } = {}): 
     [by, by],
   );
   for (const o of others) {
-    const held = Object.entries(parseMeta(o.meta).span ?? {}).some(
-      ([id, [from, to]]) =>
-        db.all("SELECT 1 FROM observation WHERE metric_id = ? AND start_ms BETWEEN ? AND ? AND import_id = ? LIMIT 1", [
-          Number(id),
-          from,
-          to,
-          o.id,
-        ]).length > 0,
-    );
+    const held =
+      ownsMeals(db, Number(o.id)) ||
+      Object.entries(parseMeta(o.meta).span ?? {}).some(
+        ([id, [from, to]]) =>
+          db.all("SELECT 1 FROM observation WHERE metric_id = ? AND start_ms BETWEEN ? AND ? AND import_id = ? LIMIT 1", [
+            Number(id),
+            from,
+            to,
+            o.id,
+          ]).length > 0,
+      );
     if (!held) erase(db, Number(o.id), { ...opts, later: true });
   }
 }

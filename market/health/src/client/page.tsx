@@ -77,6 +77,7 @@ function Wired({ p }: { p: HealthProps }): ReactNode {
     useLan: p.useLan,
     useChat: p.useChat,
     useRooms: p.useRooms,
+    useCanteen: p.useCanteen,
     switcher,
   };
   const retry = () => {

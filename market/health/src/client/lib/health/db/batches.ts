@@ -153,12 +153,16 @@ export function eraseBatch(db: Db, importId: number, opts: { now?: number } = {}
   return { deleted: erase(db, importId, opts).deleted };
 }
 
-export function eraseConnector(db: Db, connector: string, opts: { now?: number } = {}): { deleted: number; batches: number } {
+export function eraseConnector(
+  db: Db,
+  connector: string,
+  opts: { now?: number; account?: string | undefined } = {},
+): { deleted: number; batches: number } {
   return db.tx(() => {
     const ids = db
       .all<{ id: number }>(
-        `SELECT i.id FROM import i JOIN source s ON s.id = i.source_id WHERE s.connector = ? AND i.status IN ${LISTED} ORDER BY i.id`,
-        [connector],
+        `SELECT i.id FROM import i JOIN source s ON s.id = i.source_id WHERE s.connector = ? AND s.external_id = coalesce(?, s.external_id) AND i.status IN ${LISTED} ORDER BY i.id`,
+        [connector, opts.account ?? null],
       )
       .map((r) => Number(r.id));
     let deleted = 0;

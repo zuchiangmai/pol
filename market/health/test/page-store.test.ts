@@ -9,6 +9,7 @@ import { getDbKey } from "../src/client/db/key.ts";
 import { boxOf } from "../src/client/lib/box.ts";
 import type { InboxState } from "../src/client/lib/health/inbox.ts";
 import type { Live as LanLive } from "../src/client/lib/health/sync/lan.ts";
+import type { CanteenView } from "../src/client/meals/canteen.ts";
 import { createPageStore, idbKv, type Kv, mapKv } from "../src/client/page-store.ts";
 import type { ScanAsk } from "../src/client/scan-sheet.tsx";
 import { spaceScratch } from "../src/client/scratch.ts";
@@ -211,6 +212,7 @@ describe("wiring Health to its own store", () => {
     lan: cell<LanLive>({ clock_off: false, peers: [] }),
     chat: cell<ChatRun | null>(null),
     rooms: cell<number>(0),
+    canteen: cell<CanteenView>({ status: null, busy: false, fail: null }),
   });
 
   it("clears what the old storage left only when the store is new, once", async () => {

@@ -5,6 +5,7 @@ import { createHandoff, type TakeState } from "./db/handoff.ts";
 import { createDeps, type Deps, type HealthShell } from "./deps.ts";
 import type { InboxState } from "./lib/health/inbox.ts";
 import type { Live as LanLive } from "./lib/health/sync/lan.ts";
+import type { CanteenView } from "./meals/canteen.ts";
 import { createPageStore, idbKv, mapKv, type PageStore, pageLocks } from "./page-store.ts";
 import type { ScanAsk } from "./scan-sheet.tsx";
 import type { AppleState } from "./sources/apple-state.ts";
@@ -19,6 +20,7 @@ export interface Sinks {
   readonly lan: Cell<LanLive>;
   readonly chat: Cell<ChatRun | null>;
   readonly rooms: Cell<number>;
+  readonly canteen: Cell<CanteenView>;
 }
 
 export interface Wired {
@@ -59,6 +61,7 @@ export async function wire(o: {
   const handoff = createHandoff({ db: deps.db, channel: deps.channel() });
   mirror(handoff.state, handoff.subscribe, sinks.take);
   mirror(deps.lan.live, deps.lan.subscribe, sinks.lan);
+  if (deps.canteen) mirror(deps.canteen.view, deps.canteen.subscribe, sinks.canteen);
   offs.push(deps.room.subscribe(() => sinks.rooms.set(sinks.rooms.getSnapshot() + 1)));
   offs.push(deps.calm.after(() => deps.runLan()));
   offs.push(deps.calm.after(() => deps.runCount()));

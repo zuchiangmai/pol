@@ -4,6 +4,7 @@ import { BIRTH, ETHNICITIES } from "../profile-values.ts";
 import type { Db } from "./engine.ts";
 import { HLC_SHIFT } from "./hlc.ts";
 import { hasLibSub } from "./lib-sub.ts";
+import { mealLines } from "./meals.ts";
 import { MAX_SKEW_MS, metaObj, setAtOf } from "./merge.ts";
 import { hasSetting } from "./setting.ts";
 import { utf8Cmp, utf8Len } from "./utf8.ts";
@@ -105,6 +106,7 @@ function fingerprints(db: Db): Map<number, string> {
   ))
     add(Number(r.import_id), `g ${text(r.chrom)} ${r.pos} ${optInt(r.rsid)} ${text(r.genotype)}`);
   for (const r of db.all<{ id: number; text: string }>("SELECT rowid AS id, text FROM report_text")) add(Number(r.id), `t ${text(r.text)}`);
+  for (const m of mealLines(db)) add(m.importId, m.line);
   return new Map([...acc].map(([id, { n, h }]) => [id, `${n}:${hex(h)}`]));
 }
 

@@ -65,6 +65,7 @@ function liveOf(deps: Deps, handoff?: Handoff): Live {
     useLan: mirror(deps.lan.live, deps.lan.subscribe),
     useChat: hookOf<ChatRun | null>(null),
     useRooms: hookOf(0),
+    useCanteen: hookOf({ status: null, busy: false, fail: null }),
   } as Live;
 }
 function App({ deps, sub, handoff }: { deps: Deps; sub: string; handoff?: Handoff }) {

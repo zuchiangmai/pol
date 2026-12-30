@@ -1,7 +1,7 @@
 import { domain } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { Chevron } from "@pol/ui-kit/chevron";
-import { BedDouble, Ellipsis, History, Layers, LayoutDashboard, MessageCircle } from "lucide-react";
+import { BedDouble, Ellipsis, History, Layers, LayoutDashboard, MessageCircle, Utensils } from "lucide-react";
 import { type ReactNode, useContext } from "react";
 import { DEVICES, deviceTitle, type Kind } from "./devices/registry.tsx";
 import { LiveCtx } from "./parts.tsx";
@@ -31,7 +31,7 @@ export function Tabs({ at, go }: { at: At | null; go: (path: string) => void }) 
   );
 }
 
-type Here = At | "all" | "room" | Kind | null;
+type Here = At | "all" | "room" | "meals" | Kind | null;
 
 interface NavRoom {
   room: string;
@@ -44,6 +44,7 @@ export function SideNav({
   room = null,
   roomPast = false,
   roomKnown = true,
+  meals = false,
   reports = [],
 }: {
   here: Here;
@@ -51,6 +52,7 @@ export function SideNav({
   room?: NavRoom | null;
   roomPast?: boolean;
   roomKnown?: boolean;
+  meals?: boolean;
   reports?: readonly Kind[];
 }) {
   const live = useContext(LiveCtx);
@@ -84,6 +86,7 @@ export function SideNav({
       </div>
       {top.map((n) => item(n.id, n.path, n.icon, navLabel(n.id)))}
       {item("all", "health/all", <Layers />, t("All Data"))}
+      {meals ? item("meals", "health/meals", <Utensils />, t("Healthy Meals")) : null}
       {roomKnown ? <p className="h-side-g">{t("Sleep Room")}</p> : null}
       {!roomKnown
         ? null

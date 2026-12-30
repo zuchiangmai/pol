@@ -4,7 +4,7 @@ import { TopBar } from "./parts.tsx";
 
 const t = domain("health");
 
-export function Privacy({ back }: { back: () => void }) {
+export function Privacy({ back, canteen = false }: { back: () => void; canteen?: boolean }) {
   const sections: [string, string[]][] = [
     [
       t("Data Storage"),
@@ -88,6 +88,13 @@ export function Privacy({ back }: { back: () => void }) {
         t(
           "After you connect WHOOP, Oura, Withings or Polar, synced data passes through the server and isn’t kept. Wahoo data comes straight to this device. On a phone, after you sign in, a page on this site takes you back to the app.",
         ),
+        ...(canteen
+          ? [
+              t(
+                "After you connect Healthy Living, your meals come straight from it to this device. A summary goes to Health Assistant only when you ask it to analyze your meals.",
+              ),
+            ]
+          : []),
         t(
           "The Android app asks GitHub for the latest version when you tap Check for Updates, and the app download page asks for it when it opens. Neither sends anything about you.",
         ),
