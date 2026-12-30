@@ -73,7 +73,7 @@ test("the bike page waits for what the VO2 max needs, but not for long", async (
     fitness: { efforts: [], peak: null, hasHr: false, kg: null, rest: null },
   };
   const open = (record: () => Promise<never>, rides: (typeof ride)[]) => {
-    const deps = { db: { rpc: { cvdRecord: record } }, profile: { get: async () => ({}) } };
+    const deps = { db: { rpc: { cvdRecord: record }, revision: () => 0 }, profile: { get: async () => ({}) } };
     return show(
       <BikePage
         deps={deps as unknown as Parameters<typeof BikePage>[0]["deps"]}

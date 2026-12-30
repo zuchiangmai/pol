@@ -1,5 +1,5 @@
 import { domain } from "@pol/locale/words";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AiSettings } from "./ai/ai-settings.tsx";
 import { AiTrust } from "./ai/ai-trust.tsx";
 import { AllData, CategoryCard } from "./all-data.tsx";
@@ -88,6 +88,15 @@ const NEEDS_DB =
   /^(?:ai|ai\/library|all|chat|chat\/.*|cvd|cvd\/survey|lab|lab\/.*|lib|meals|meals\/.*|more|profile|review|share|sleep|sleep-room\/(?:stay|history.*)|sources|sources\/.*|sync|usual\/.+)$/;
 const TAB_PATH: Record<Tab, string> = { home: "health", chat: "health/chat", more: "health/more" };
 
+const TABS: readonly Tab[] = ["home", "chat", "more"];
+
+const spotOf = (sub: string, session: string | null): string => (sub === "chat" ? `chat/${session ?? "new"}` : sub);
+
+function settle(el: Element | null | undefined): void {
+  for (const a of el?.getAnimations?.({ subtree: true }) ?? [])
+    if (a.effect?.getComputedTiming().endTime !== Number.POSITIVE_INFINITY) a.finish();
+}
+
 export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; live: Live; take: () => void }) {
   const shell = deps.shell;
   const status = live.useDb((x) => x);
@@ -137,6 +146,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   const [wipeAsk, setWipeAsk] = useState(0);
   const [flash, setFlash] = useState(0);
   const unflash = useCallback(() => setFlash(0), []);
+  const unask = useCallback(() => setWipeAsk(0), []);
   useEffect(() => {
     if (ready) setWipeAsk(0);
   }, [ready]);
@@ -190,9 +200,24 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
 
   const takeState = live.useTake((x) => x);
 
-  const refresh = useCallback(() => setVersion((n) => n + 1), []);
-  useEffect(() => deps.onLanSynced(() => setVersion((n) => n + 1)), [deps]);
-  useEffect(() => deps.db.onChanged(() => setVersion((n) => n + 1)), [deps]);
+  const shownAt = useRef(-1);
+  const refresh = useCallback(() => {
+    shownAt.current = deps.db.revision();
+    setVersion((n) => n + 1);
+  }, [deps]);
+  const [news, setNews] = useState(0);
+  useEffect(() => deps.onLanSynced(refresh), [deps, refresh]);
+  useEffect(
+    () =>
+      deps.db.onChanged((topics) => {
+        if (topics.has("chat")) setNews((n) => n + 1);
+        if (topics.has("data") && deps.db.revision() !== shownAt.current) refresh();
+      }),
+    [deps, refresh],
+  );
+  useEffect(() => {
+    if (ready) setNews((n) => n + 1);
+  }, [ready]);
   const [calm, setCalm] = useState(deps.calm.on);
   const settled = ready ? counts !== null || readFailed : status.state === "fail" || status.state === "away";
   useEffect(() => {
@@ -204,6 +229,15 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   }, [calm, settled, deps]);
   const free = ready && calm;
   const reach = useMemo(() => reachOf(deps), [deps]);
+  useEffect(() => {
+    if (!free) return;
+    void deps.ai.usable().then(
+      (k) => {
+        deps.chatOpen.able = !!k;
+      },
+      () => {},
+    );
+  }, [free, deps]);
   const room = useRoom(deps, ready, refresh, free);
   const liveStay = liveStayOf(room.stays, Date.now());
   const stayList = useStayList(deps, ready, `${version}|${room.stays.map((s) => `${s.stay}:${s.winTo ?? ""}:${s.to ?? ""}`).join(",")}`);
@@ -278,9 +312,14 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   };
   const home = useCallback(() => shell.go("health"), [shell]);
   const tab = useRef<Tab>("home");
-  const pane = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const spots = useRef(new Map<string, number>());
-  const spot = useRef(sub);
+  const spotNow = spotOf(sub, deps.chatOpen.session);
+  const spot = useRef(spotNow);
+  const opened = useRef(new Set<Tab>());
+  const chatSub = useRef(sub);
+  const showing = useRef<Tab | null>(null);
+  const shownOnce = useRef(new Set<Tab>());
   const fromAll = useRef(false);
   if (sub === "all") fromAll.current = true;
   else if (sub === "" || sub === "more" || sub.startsWith("chat")) fromAll.current = false;
@@ -380,24 +419,15 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (report !== fromGuide.current) fromGuide.current = null;
   const leaveReport = () => (fromGuide.current ? go(`health/check-in/${fromGuide.current}`) : up());
   const start = () => go(`health/check-in/${report}`);
-  let page: React.ReactNode;
+  let page: React.ReactNode = null;
   let at: Tab | null = null;
+  let pane: Tab | null = null;
   const needsDb = NEEDS_DB.test(sub) || report !== null || onCloudPage || device !== null || secaDevice !== null;
   const inRoom = navRoom !== null && secaDevice === navRoom.room;
-  if (needsDb && view !== "opening" && view !== "ready") {
+  const closed = view !== "opening" && view !== "ready";
+  if (needsDb && closed) {
     if (sub === "more" || sub === "chat") at = sub;
-    if (sub === "more")
-      page = (
-        <More
-          deps={deps}
-          changed={refresh}
-          stamp={version}
-          dbReady={false}
-          wipeAsk={wipeAsk}
-          onWipeAsked={() => setWipeAsk(0)}
-          notice={<DbNotice view={view} onRetry={retryNow} trying={trying} detail={dbDetail} onClear={clearDamaged} />}
-        />
-      );
+    if (sub === "more") pane = "more";
     else
       page = (
         <DbPage
@@ -579,7 +609,7 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
     );
   } else if (sub === "chat" || sub.startsWith("chat/")) {
     if (sub !== "chat/list") at = "chat";
-    page = <Chat deps={deps} sub={sub} db={ready} changed={refresh} />;
+    pane = "chat";
   } else if (device) page = <SelfService deps={deps} device={device} onGot={boost} back={up} />;
   else if (secaDevice) page = <SelfDevice deps={deps} device={secaDevice} back={up} changed={refresh} />;
   else if (sub === "share") page = <Share deps={deps} ready={ready} back={toMore} />;
@@ -626,10 +656,34 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
   else if (report === "dynamo") page = <DynamoReport tests={held ? dyn : null} series={dynamoSeries} back={leaveReport} start={start} />;
   else if (sub === "more") {
     at = "more";
-    page = <More deps={deps} changed={refresh} stamp={version} dbReady={ready} flash={flash} onFlashed={unflash} />;
+    pane = "more";
   } else {
     at = "home";
-    page = (
+    pane = "home";
+  }
+  if (pane === "chat") chatSub.current = sub;
+  if (pane) opened.current.add(pane);
+  if (closed) opened.current.delete("chat");
+  const tabs: Record<Tab, () => React.ReactNode> = {
+    chat: () => <Chat deps={deps} sub={chatSub.current} db={ready} changed={refresh} news={news} />,
+    more: () => (
+      <More
+        deps={deps}
+        changed={refresh}
+        stamp={version}
+        dbReady={ready}
+        wipeAsk={wipeAsk}
+        onWipeAsked={unask}
+        flash={flash}
+        onFlashed={unflash}
+        notice={
+          view === "opening" || view === "ready" ? null : (
+            <DbNotice view={view} onRetry={retryNow} trying={trying} detail={dbDetail} onClear={clearDamaged} />
+          )
+        }
+      />
+    ),
+    home: () => (
       <Board deps={deps} go={go} stamp={version} on={ready} reload={refresh} last={lastSleep} lastMeals={lastMeals}>
         {(board, heart, sleep, meals) => (
           <Home
@@ -683,25 +737,33 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
           />
         )}
       </Board>
-    );
-  }
+    ),
+  };
 
   useEffect(() => {
     if (at) tab.current = at;
   });
   useLayoutEffect(() => {
-    const el = pane.current;
-    if (!el || spot.current === sub) return;
-    spot.current = sub;
-    const saved = spots.current.get(sub);
+    const el = scroller.current;
+    if (!el || spot.current === spotNow) return;
+    spot.current = spotNow;
+    const saved = spots.current.get(spotNow);
     if (saved !== undefined) el.scrollTop = saved;
     else if (sub !== "chat" && !sub.startsWith("chat/")) el.scrollTop = 0;
-  }, [sub]);
+  }, [sub, spotNow]);
+  useLayoutEffect(() => {
+    if (showing.current === pane) return;
+    showing.current = pane;
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && at.closest(`[data-pane]:not([data-pane="${pane}"])`)) at.blur();
+    if (pane && shownOnce.current.has(pane)) settle(root);
+    if (pane) shownOnce.current.add(pane);
+  }, [pane, root]);
   return (
-    <div className="frame health" data-db={view} ref={setRoot}>
+    <div className="frame health" data-db={view} data-dash={pane === "home" ? "" : undefined} ref={setRoot}>
       <SheetHost.Provider value={root}>
         <TakeCtx.Provider value={{ state: takeState, take }}>
-          <div className="h-shell" ref={pane} onScroll={(e) => spots.current.set(spot.current, e.currentTarget.scrollTop)}>
+          <div className="h-shell" ref={scroller} onScroll={(e) => spots.current.set(spot.current, e.currentTarget.scrollTop)}>
             <SideNav
               here={
                 at ??
@@ -726,7 +788,16 @@ export function HealthApp({ sub, deps, live, take }: { sub: string; deps: Deps; 
               reports={ready ? KINDS.filter((kind) => book.results[DEVICES[kind].results]?.length) : []}
             />
             <StampBookProvider value={book}>
-              <div className="h-body">{page}</div>
+              {page ? <div className="h-body">{page}</div> : null}
+              {TABS.map((tab) =>
+                opened.current.has(tab) ? (
+                  <Activity key={tab} mode={pane === tab ? "visible" : "hidden"}>
+                    <div className="h-body" data-pane={tab}>
+                      {tabs[tab]()}
+                    </div>
+                  </Activity>
+                ) : null,
+              )}
             </StampBookProvider>
           </div>
           {scanAsk ? <ScanSheet key={scanAsk.title} ask={scanAsk} close={deps.closeScan} /> : null}

@@ -34,6 +34,7 @@ import { untilStopped } from "../lib/limits.ts";
 import { ChatLibraryAsk } from "../library/library-page.tsx";
 import { withdrawnLookup } from "../library/pack-flow.ts";
 import { DotMark } from "../loading/dots.tsx";
+import { useLeave } from "../once.ts";
 import { Confirm, copier, Failed, TopBar, useLive } from "../parts.tsx";
 import { askedText, find, type Msg, type Of, parse, quiet, textOf } from "./chat-blocks.ts";
 import { Decide, RecordsCard, ReportCard, SavedCard, Settled } from "./chat-cards.tsx";
@@ -286,29 +287,40 @@ const touchKeys = (): boolean => window.matchMedia?.("(pointer: coarse)").matche
 function useHint(on: boolean): string {
   const still = t("Discuss a healthy lifestyle");
   const [text, setText] = useState(still);
+  const spent = useRef(0);
   useEffect(() => {
-    if (!on) return setText(still);
+    if (!on) {
+      spent.current = 0;
+      return setText(still);
+    }
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return setText(hintLines()[0] ?? still);
     const lines = hintLines();
-    const t0 = Date.now();
-    setText("");
+    const t0 = Date.now() - spent.current;
+    setText(hintAt(lines, spent.current));
     const id = setInterval(() => setText(hintAt(lines, Date.now() - t0)), 55);
-    return () => clearInterval(id);
+    return () => {
+      spent.current = Date.now() - t0;
+      clearInterval(id);
+    };
   }, [on, still]);
   return text;
 }
 
+const msgOf = (r: { uid: string; role: Msg["role"]; blocks: string }): Msg => ({ uid: r.uid, role: r.role, blocks: parse(r.blocks) });
+
 const offeredNext = new Set<string>();
 
-export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: boolean; changed?: () => void }) {
+export function Chat({ deps, sub, db, changed, news = 0 }: { deps: Deps; sub: string; db: boolean; changed?: () => void; news?: number }) {
   const route = sub.startsWith("chat/") ? sub.slice(5) : "";
   const listing = route === "list";
-  const [done, setDone] = useState<string | null>(null);
+  const target = route === "new" ? null : route || deps.chatOpen.session;
+  const [done, setDone] = useState<string | null>(listing || target ? null : route);
   const [lost, setLost] = useState(false);
   const [reads, setReads] = useState(0);
-  const opening = !listing && !lost && done !== route;
-  const [ready, setReady] = useState<boolean | null>(null);
+  const [ready, setReady] = useState<boolean | null>(deps.chatOpen.able ?? null);
   const [sid, setSid] = useState<string | null>(route && !listing && route !== "new" ? route : null);
+  const loading = useRef<string | null>(null);
+  const opening = !listing && !lost && done !== route && (done === null || target !== sid || loading.current !== null);
   const [stored, setMsgs] = useState<Msg[]>([]);
   const run = useLive().useChat((x) => x);
   const ours = run && run.session === sid ? run : null;
@@ -341,7 +353,6 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
   const mine = useRef<string | null>(null);
   const asked = useRef(0);
   const latest = useRef(route);
-  const loading = useRef<string | null>(null);
   const shown = msgs.filter((m) => !quiet(m));
   const askedAt = (k: number): string => {
     const m = shown[k];
@@ -402,7 +413,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
         setDone(latest.current);
       };
       void deps.db.rpc.chatRead({ session: want }).then(
-        (rows) => settle(rows.map((r) => ({ uid: r.uid, role: r.role, blocks: parse(r.blocks) }))),
+        (rows) => settle(rows.map(msgOf)),
         () => settle(null),
       );
     });
@@ -432,6 +443,33 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     setMsgs([]);
   };
   const sending = useRef(false);
+  const heard = useRef(news);
+  const answering = !!live;
+  useEffect(() => {
+    if (heard.current === news || !db || !sid || answering || sending.current || loading.current) return;
+    let on = true;
+    void deps.db.rpc.chatRead({ session: sid }).then(
+      (rows) => {
+        if (!on || mine.current !== sid) return;
+        heard.current = news;
+        if (!rows.length) {
+          mine.current = null;
+          if (deps.chatOpen.session === sid) deps.chatOpen.session = null;
+          setSid(null);
+          return setMsgs([]);
+        }
+        if (rows.length !== stored.length || rows.some((r, i) => r.uid !== stored[i]?.uid)) setMsgs(rows.map(msgOf));
+      },
+      () => {},
+    );
+    return () => {
+      on = false;
+    };
+  }, [deps, db, news, sid, answering, stored]);
+  useLeave(() => {
+    setLink(null);
+    setDecidedHere(new Set());
+  });
   const begin = async (user: Msg): Promise<{ session: string; before: Msg[] } | null> => {
     if (sending.current) return null;
     sending.current = true;
@@ -456,7 +494,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     }
     if (sid && session !== sid)
       deps.shell.toast(t("This conversation was deleted on another device or tab, so your message started a new one."));
-    if (!alive.current || latest.current !== from) return { session, before };
+    if (latest.current !== from) return { session, before };
     pin(true);
     setMsgs([...before, user]);
     if (session !== sid) {
@@ -464,7 +502,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
       deps.chatOpen.session = session;
       setSid(session);
       setDone(session);
-      deps.shell.go(`health/chat/${session}`);
+      if (alive.current) deps.shell.go(`health/chat/${session}`);
     }
     return { session, before };
   };
@@ -627,7 +665,7 @@ export function Chat({ deps, sub, db, changed }: { deps: Deps; sub: string; db: 
     box.current?.focus();
   };
   useEffect(() => {
-    if (route !== "new") return;
+    if (route !== "new" || opening || sid) return;
     const got = deps.draft.take();
     if (!got) return;
     setAttached(got.data ?? null);

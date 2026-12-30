@@ -88,6 +88,7 @@ export interface Deps {
     | "working"
     | "yieldTo"
     | "onChanged"
+    | "revision"
     | "shared"
     | "leading"
     | "stuck"
@@ -102,7 +103,7 @@ export interface Deps {
   chat: ChatRuns;
   report: { put(file: File): void; take(): File | null };
   draft: { put(draft: Draft): void; take(): Draft | null };
-  chatOpen: { session: string | null };
+  chatOpen: { session: string | null; able?: boolean };
   seca: SecaSelf;
   deviceKind(device: string): Promise<DeviceKind>;
   fd: FdSelf;

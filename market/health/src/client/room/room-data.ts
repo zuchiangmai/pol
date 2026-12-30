@@ -3,6 +3,7 @@ import type { Deps } from "../deps.ts";
 import { reachOf } from "../lib/calm.ts";
 import type { RoomPastStay, RoomReading, RoomSeries } from "../lib/health/db/room.ts";
 import { DAY_MS, HOUR_MS } from "../lib/health/time.ts";
+import { useOnce } from "../once.ts";
 import { useLive } from "../parts.tsx";
 import { zoneOf } from "./room-chart.tsx";
 import type { RoomStay } from "./room-flow.ts";
@@ -183,13 +184,16 @@ export function useStayList(deps: Deps, ready: boolean, key: string): { stays: R
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
   const retry = useCallback(() => setTick((n) => n + 1), []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` changes when room data arrives, to ask again
+  const once = useOnce(deps.db);
   useEffect(() => {
     if (!ready) return;
+    const read = once(`${key} ${tick}`);
+    if (!read) return;
     let live = true;
     void deps.db.rpc.roomStays().then(
       (r) => {
         if (!live) return;
+        read();
         setStays(r);
         setFailed(false);
       },
@@ -198,7 +202,7 @@ export function useStayList(deps: Deps, ready: boolean, key: string): { stays: R
     return () => {
       live = false;
     };
-  }, [deps, ready, key, tick]);
+  }, [deps, ready, key, tick, once]);
   return { stays, failed, retry };
 }
 

@@ -30,7 +30,7 @@ export type TabMsg =
   | { t: "leader"; tab: string; v?: string }
   | { t: "starting"; tab: string; v?: string }
   | { t: "failed"; code: FailCode; detail?: string }
-  | { t: "changed"; by: string }
+  | { t: "changed"; by: string; op?: string }
   | { t: "kept" }
   | { t: "claim"; tab: string; claimId: string; at: number; soft?: true }
   | { t: "unclaim"; claimId: string }

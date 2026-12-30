@@ -11,6 +11,7 @@ import type { RoomReport } from "../lib/health/db/room-report.ts";
 import { clockNights, type RoomNight } from "../lib/health/score/room/report.ts";
 import { BoneNight, Bones } from "../loading/dots.tsx";
 import { metricName } from "../names.ts";
+import { useOnce } from "../once.ts";
 import { Dotted, Failed, RowButton, TopBar } from "../parts.tsx";
 import { Duration } from "../value.tsx";
 import { Farewell, takeLeft } from "./door.tsx";
@@ -73,8 +74,11 @@ function useAverages(deps: Deps, s: RoomPastStay | null): { avg: Map<string, num
   const room = s?.room;
   const from = s?.from;
   const until = s?.to;
+  const once = useOnce(deps.db);
   useEffect(() => {
     if (stay === undefined || room === undefined || from === undefined || until === undefined) return;
+    const read = once(`${stay} ${room} ${from} ${until}`);
+    if (!read) return;
     let live = true;
     const to = endOf(until);
     void deps.db.rpc
@@ -91,11 +95,15 @@ function useAverages(deps: Deps, s: RoomPastStay | null): { avg: Map<string, num
         },
         () => null,
       )
-      .then((avg) => live && setGot({ stay, avg }));
+      .then((avg) => {
+        if (!live) return;
+        if (avg) read();
+        setGot({ stay, avg });
+      });
     return () => {
       live = false;
     };
-  }, [deps, stay, room, from, until]);
+  }, [deps, stay, room, from, until, once]);
   const here = got && got.stay === stay ? got : null;
   return { avg: here?.avg ?? null, failed: here?.avg === null };
 }

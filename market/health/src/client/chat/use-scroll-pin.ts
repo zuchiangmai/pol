@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 const NEAR = 24;
 
@@ -32,7 +32,7 @@ export function useScrollPin(on: boolean) {
     if (!follow.current || !up || !shell) return;
     if (shell.scrollHeight - shell.scrollTop - shell.clientHeight > NEAR + 1) pin(false);
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const mark = end.current;
     const shell = scroller();
     if (!mark || !on) return;

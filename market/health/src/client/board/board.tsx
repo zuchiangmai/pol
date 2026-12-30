@@ -38,7 +38,7 @@ export function Board({
 }) {
   const sleep = useSleepBoard(deps, stamp, on, last);
   const cvd = useCvd(deps, stamp, on);
-  const meals = useMealsBoard(deps.meals, stamp, on && HOME_MEALS, lastMeals);
+  const meals = useMealsBoard(deps.meals, deps.db, stamp, on && HOME_MEALS, lastMeals);
   if (!on) return children();
   const noSleep = sleep.failed && !sleep.board;
   const food = HOME_MEALS ? meals.board : null;

@@ -198,7 +198,7 @@ it.each(["sleepSummary", "cvdRecord"])("says when %s can't be read, offers anoth
       throw new Error("read");
     },
   };
-  const deps = { db: { rpc }, profile: { get: async () => ({}) } } as unknown as Deps;
+  const deps = { db: { rpc, revision: () => 0 }, profile: { get: async () => ({}) } } as unknown as Deps;
   const reload = vi.fn();
   let keys = "";
   const host = await draw(

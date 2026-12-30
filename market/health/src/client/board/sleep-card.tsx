@@ -1,12 +1,14 @@
 import { domain, fmt } from "@pol/locale/words";
 import { ChevronRight, Moon } from "lucide-react";
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { Bar, Placeholder } from "../bones.tsx";
 import { localToday, useToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
 import type { SleepPage, SleepSource } from "../lib/health/db/sleep-night.ts";
 import { addDays } from "../lib/health/score/sleep/clock.ts";
 import type { Summary } from "../lib/health/score/sleep/summary.ts";
+import { inTime, isLate } from "../lib/limits.ts";
+import { useOnce } from "../once.ts";
 import { RowButton } from "../parts.tsx";
 import { ageOf } from "../profile.ts";
 import { Duration } from "../value.tsx";
@@ -114,43 +116,49 @@ export function useSleepBoard(
   const [board, setBoard] = useState<SleepBoard | null | undefined>(last?.current ?? undefined);
   const [failed, setFailed] = useState(false);
   const now = useToday();
-  const [birth, setBirth] = useState<{ birth: string | undefined } | null>(null);
+  const once = useOnce(deps.db);
+  const [again, setAgain] = useState(0);
+  const late = useRef<Promise<string | undefined> | null>(null);
+  const today = localToday(now);
   useEffect(() => {
+    if (!on) return;
+    const read = once(`${stamp} ${today} ${again}`);
+    if (!read) return;
     let live = true;
-    void stamp;
-    void deps.profile.get().then(
-      (p) => live && setBirth({ birth: p.birth }),
-      () => live && setFailed(true),
-    );
+    const known = late.current;
+    late.current = null;
+    const birth = known ?? deps.profile.get().then((p) => p.birth);
+    void inTime(birth, PROFILE_MS)
+      .catch((e: unknown) => {
+        if (!isLate(e)) throw e;
+        void birth.then(
+          () => {
+            late.current = birth;
+            setAgain((n) => n + 1);
+          },
+          () => {},
+        );
+        return undefined;
+      })
+      .then((birth) => deps.db.rpc.sleepSummary({ today, age: birth ? ageOf(birth, Date.now()) : null }))
+      .then(
+        (b) => {
+          if (!live) return;
+          read();
+          if (last) last.current = b;
+          setBoard(b);
+          setFailed(false);
+        },
+        () => {
+          if (!live) return;
+          setBoard((b) => b ?? null);
+          setFailed(true);
+        },
+      );
     return () => {
       live = false;
     };
-  }, [deps, stamp]);
-  useEffect(() => {
-    if (birth || failed) return;
-    const timer = setTimeout(() => setBirth({ birth: undefined }), PROFILE_MS);
-    return () => clearTimeout(timer);
-  }, [birth, failed]);
-  useEffect(() => {
-    if (!on || !birth) return;
-    let live = true;
-    void deps.db.rpc.sleepSummary({ today: localToday(now), age: birth.birth ? ageOf(birth.birth, now) : null }).then(
-      (b) => {
-        if (!live) return;
-        if (last) last.current = b;
-        setBoard(b);
-        setFailed(false);
-      },
-      () => {
-        if (!live) return;
-        setBoard((b) => b ?? null);
-        setFailed(true);
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [deps, now, on, birth, last]);
+  }, [deps, today, on, stamp, last, once, again]);
   return { board, failed, now };
 }
 

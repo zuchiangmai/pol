@@ -9,6 +9,7 @@ import { Fold } from "../fold.tsx";
 import type { RoomReport } from "../lib/health/db/room-report.ts";
 import { type AirNight, type Finding, isGood, type RoomNight, type Vital } from "../lib/health/score/room/report.ts";
 import { metricName } from "../names.ts";
+import { useOnce } from "../once.ts";
 import { Duration } from "../value.tsx";
 import { morningOf, paceOf } from "./greeting-when.ts";
 import { mainNight, type Told } from "./night-heading.ts";
@@ -54,10 +55,12 @@ export function useRoomReport(deps: Deps, stay: RoomSpan | null, key: string, li
   const round = stay?.to ?? `${Math.floor((heard ?? 0) / TICK_MS)} ${Math.floor(Date.now() / (2 * TICK_MS))}`;
   const asked = `${round} ${key}`;
   const back = before?.id === id ? before.day : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `asked` changes when a night may have new data, to ask again
+  const once = useOnce(deps.db);
   useEffect(() => {
     const s = span.current;
     if (!s || !id) return;
+    const read = once(`${id}|${asked}|${limit}|${back}|${again}`);
+    if (!read) return;
     let live = true;
     const ask = (b?: string) =>
       deps.db.rpc.roomReport({
@@ -79,13 +82,17 @@ export function useRoomReport(deps: Deps, stay: RoomSpan | null, key: string, li
       }
       return r;
     })().then(
-      (report) => live && setGot({ id, asked, heard: s.winTo ?? null, report, failed: false }),
+      (report) => {
+        if (!live) return;
+        read();
+        setGot({ id, asked, heard: s.winTo ?? null, report, failed: false });
+      },
       () => live && setGot((g) => ({ id, asked, heard: s.winTo ?? null, report: g?.id === id ? g.report : null, failed: true })),
     );
     return () => {
       live = false;
     };
-  }, [deps, id, asked, limit, back, again]);
+  }, [deps, id, asked, limit, back, again, once]);
   const here = got?.id === id ? got : null;
   const first = here?.report?.nights[0]?.day;
   return {
