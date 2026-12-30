@@ -1,6 +1,8 @@
 import { domain } from "@pol/locale/words";
 import { useEffect, useRef, useState } from "react";
+import { localToday } from "../day.ts";
 import type { Deps } from "../deps.ts";
+import { useOnce } from "../once.ts";
 import { Confirm } from "../parts.tsx";
 import { type Due, dueOf, tallyOf } from "./backup-reminder.ts";
 
@@ -23,14 +25,18 @@ export function BackupAsk({
   tell.current = onOpen;
   const open = !!due;
   useEffect(() => tell.current?.(open), [open]);
+  const once = useOnce(deps.db);
   useEffect(() => {
     if (!ready) return setDue(null);
     let live = true;
     const check = () => {
       if (asked.current || !deps.visible()) return;
+      const read = once(localToday(deps.now()));
+      if (!read) return;
       Promise.all([deps.backups.read(), deps.db.rpc.sources()]).then(
         ([note, list]) => {
           if (!live || asked.current) return;
+          read();
           const d = dueOf(note, tallyOf(list), deps.now());
           if (!d) return;
           asked.current = true;
@@ -46,7 +52,7 @@ export function BackupAsk({
       live = false;
       off();
     };
-  }, [deps, ready]);
+  }, [deps, ready, once]);
   return (
     <Confirm
       open={!!due}

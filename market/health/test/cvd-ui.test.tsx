@@ -147,7 +147,7 @@ describe("health assessments", () => {
       throw new Error("read");
     };
     const rpc = { sleepSummary: fail, cvdRecord: fail, fitRides: fail };
-    const deps = { db: { rpc }, profile: { get: async () => ({}) }, shell: { go: vi.fn() } } as unknown as Deps;
+    const deps = { db: { rpc, revision: () => 0 }, profile: { get: async () => ({}) }, shell: { go: vi.fn() } } as unknown as Deps;
     const waiting = await draw(<Assessments deps={deps} stamp={0} on={false} />);
     expect([...waiting.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["SleepLoading…", "CardiovascularLoading…"]);
     for (const tiles of [<Assessments key="a" deps={deps} stamp={0} on />, <Assessments key="b" deps={deps} stamp={0} on={false} off />]) {
@@ -506,12 +506,29 @@ describe("detail page", () => {
       throw new Error("read");
     });
     const rpc = { cvdRecord, fitRides: cvdRecord };
-    const deps = { db: { rpc }, profile: { get: async () => ({}) }, shell: { go: vi.fn() } } as unknown as Deps;
+    const deps = { db: { rpc, revision: () => 0 }, profile: { get: async () => ({}) }, shell: { go: vi.fn() } } as unknown as Deps;
     const host = await draw(<CvdPage deps={deps} stamp={0} on back={vi.fn()} go={vi.fn()} changed={vi.fn()} />);
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Can’t read the data.");
     const before = cvdRecord.mock.calls.length;
     await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Try Again")?.click());
     expect(cvdRecord.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("tells the dashboard about reminders seen only once the page is left", async () => {
+    const setSettings = vi.fn(async () => {});
+    const rpc = { cvdRecord: async () => record(), fitRides: async () => [], setSettings };
+    const deps = { db: { rpc, revision: () => 0 }, profile: { get: async () => ({}) }, shell: { go: vi.fn() } } as unknown as Deps;
+    const changed = vi.fn();
+    const page = (on: boolean) => (on ? <CvdPage deps={deps} stamp={0} on back={vi.fn()} go={vi.fn()} changed={changed} /> : null);
+    const box = document.createElement("div");
+    const root = createRoot(box);
+    await act(async () => root.render(page(true)));
+    await act(async () => {});
+    expect(setSettings).toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
+    await act(async () => root.render(page(false)));
+    expect(changed).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
   });
 
   it("refuses a lab date of tomorrow", async () => {

@@ -76,5 +76,5 @@ export async function openApp(sub: string, setup: (d: Deps) => void | Promise<vo
     await flush();
   };
   await show(sub);
-  return { box, deps, went, toasts, show };
+  return { box, deps, db, went, toasts, show };
 }

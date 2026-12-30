@@ -1,7 +1,7 @@
 import { domain, fmt } from "@pol/locale/words";
 import { Button } from "@pol/ui-kit/button";
 import { ChevronRight, HeartPulse, TriangleAlert } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { BoneCard, Placeholder } from "../bones.tsx";
 import type { Deps } from "../deps.ts";
 import { HeartNotes, Vo2About } from "../devices/bike/bike-vo2.tsx";
@@ -440,13 +440,30 @@ export function CvdPage({
 }) {
   const { view, failed, reload } = useCvd(deps, stamp, on);
   const seen = view?.nudges.join(",") ?? "";
+  const marked = useRef(false);
+  const left = useRef(false);
   useEffect(() => {
     if (!view || !seen) return;
     const at = Math.max(Date.now(), view.now);
     const values: Record<string, number> = {};
     for (const n of seen.split(",")) values[`cvd.nudge.${n}`] = at;
-    void deps.db.rpc.setSettings({ values }).catch(() => undefined);
+    void deps.db.rpc.setSettings({ values }).then(
+      () => {
+        marked.current = true;
+        if (left.current) tell.current();
+      },
+      () => undefined,
+    );
   }, [deps, seen, view]);
+  const tell = useRef(changed);
+  tell.current = changed;
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      if (marked.current) tell.current();
+    };
+  }, []);
   return (
     <div className="h-page h-cvd-page">
       <TopBar title={t("Cardiovascular risk")} back="page" onBack={back} />

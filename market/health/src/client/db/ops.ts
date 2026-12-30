@@ -127,3 +127,26 @@ export function dumps(op: string): boolean {
   const spec = opSpec(op);
   return spec?.kind === "heavy" && !!spec.reads;
 }
+
+export type Topic = "data" | "chat";
+
+const ALL: readonly Topic[] = ["data", "chat"];
+const BOTH = new Set(["syncMerge", "mergeBackup"]);
+const PULLS = new Set(["importLink", "importRoom", "importMeals"]);
+
+const SEEN = /^(?:cvd\.nudge|stamp)\./;
+
+const onlySeen = (args: unknown): boolean =>
+  Object.keys((args as { values?: Record<string, unknown> } | null | undefined)?.values ?? {}).every((key) => SEEN.test(key));
+
+export function topicsOf(
+  op: string | undefined,
+  { mine = false, value, args }: { mine?: boolean; value?: unknown; args?: unknown } = {},
+): readonly Topic[] {
+  if (op === undefined || BOTH.has(op)) return ALL;
+  if (!writes(op) || op.startsWith("lib") || op === "aiSetKey") return [];
+  if (op.startsWith("chat")) return mine ? [] : ["chat"];
+  if (mine && op === "setSettings" && onlySeen(args)) return [];
+  if (PULLS.has(op) && (value as { written?: unknown } | null | undefined)?.written === 0) return [];
+  return ["data"];
+}

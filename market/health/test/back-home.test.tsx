@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { applyLanguages } from "@pol/locale/words";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Topic } from "../src/client/db/ops.ts";
 import { flush, openApp } from "./open-app.tsx";
 
 beforeEach(async () => {
@@ -41,7 +42,7 @@ test("the first dashboard doesn't wait for a profile that never arrives", async 
 });
 
 test("new data arriving again and again doesn't put off the first dashboard", async () => {
-  let changed = () => {};
+  let changed = (_: ReadonlySet<Topic>) => {};
   const { box } = await openApp("", (d) => {
     d.profile.get = never;
     d.db = {
@@ -53,7 +54,7 @@ test("new data arriving again and again doesn't put off the first dashboard", as
     };
   });
   for (let i = 0; i < 4; i++) {
-    changed();
+    changed(new Set(["data"]));
     await flush(1_000);
   }
   await flush(100);

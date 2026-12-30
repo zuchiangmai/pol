@@ -27,6 +27,7 @@ import { backupName, makeBackup, passwordProblem, restoreBackup } from "./export
 import { inTime } from "./lib/limits.ts";
 import { LinkRecordsRow } from "./link/link-records.tsx";
 import { CanteenRow } from "./meals/canteen-page.tsx";
+import { useLeave, useOnce } from "./once.ts";
 import { RowButton, TopBar, useSheetHost, Waiting } from "./parts.tsx";
 import { AboutRow } from "./personal.tsx";
 import { RoomRow } from "./room/room-entry.tsx";
@@ -171,6 +172,7 @@ function BackupRow({
       });
     } catch {
       if (mine !== turn.current) return;
+      if (gone.current) close();
       setMsg({ bad: true, text: t("Couldn’t export the backup. Try again, and reload the page if it keeps failing.") });
     }
     setSince(null);
@@ -201,7 +203,10 @@ function BackupRow({
     const r = await restoreBackup(deps.db, file, pw).catch(() => ({ ok: false as const, code: "merge" }));
     setSince(null);
     setBusy(false);
-    if (!r.ok) return setMsg({ bad: true, text: backupFail(r.code) });
+    if (!r.ok) {
+      if (gone.current) close();
+      return setMsg({ bad: true, text: backupFail(r.code) });
+    }
     if (r.profile) await deps.sync.restore(r.profile).catch(() => undefined);
     if (before?.records === 0)
       void Promise.all([deps.backups.read(), deps.db.rpc.sources()])
@@ -249,6 +254,14 @@ function BackupRow({
     setPw("");
     setMsg(null);
   };
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+  }, []);
+  useLeave(() => {
+    gone.current = true;
+    shut(false);
+  });
   const shut = (o: boolean) => {
     if (!o && busy) return;
     setOpen(o);
@@ -474,18 +487,23 @@ export function More({
   }, [deps]);
   const [past, setPast] = useState(0);
   const [last, setLast] = useState<Record<string, number | null> | null>(null);
+  const once = useOnce(deps.db);
   useEffect(() => {
-    if (!dbReady) return;
+    const read = dbReady && once(`${stamp}`);
+    if (!read) return;
     let live = true;
-    void stamp;
     deps.db.rpc.sources().then(
-      (list) => live && setLast(Object.fromEntries(list.map((s) => [s.connector, s.last]))),
+      (list) => {
+        if (!live) return;
+        read();
+        setLast(Object.fromEntries(list.map((s) => [s.connector, s.last])));
+      },
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [deps, dbReady, stamp]);
+  }, [deps, dbReady, stamp, once]);
 
   useEffect(() => {
     let live = true;

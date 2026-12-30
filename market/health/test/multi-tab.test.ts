@@ -125,18 +125,58 @@ describe("two tabs open at once", () => {
     let seenB = 0;
     a.db.onChanged(() => seenA++);
     b.db.onChanged(() => seenB++);
+    const before = b.db.revision();
     const wrote = b.db.rpc.enterManual(weight(70));
     await tick(10);
     await wrote;
+    expect(b.db.revision()).toBe(before + 1);
     await tick(400);
+    expect(b.db.revision()).toBe(before + 1);
     expect(seenA).toBe(1);
-    expect(seenB).toBe(0);
+    expect(seenB).toBe(1);
     const rows = b.db.rpc.latest();
     await tick(10);
     expect((await rows).some((r) => r.code === "loinc:29463-7")).toBe(true);
     await a.db.rpc.enterManual(weight(71, 2 * HOUR));
-    await tick(400);
-    expect(seenB).toBe(1);
+    await tick(2_100);
+    expect([seenA, seenB]).toEqual([2, 2]);
+    a.db.keptOutside();
+    await tick(2_100);
+    expect([seenA, seenB]).toEqual([3, 3]);
+  });
+
+  it("says what kind of thing changed, and stays quiet about its own chat and seen marks", async () => {
+    const w = world();
+    const a = w.tab();
+    const b = w.tab();
+    await ready(a.db.open());
+    await ready(b.db.open());
+    const told: Record<"a" | "b", string[]> = { a: [], b: [] };
+    a.db.onChanged((x) => told.a.push([...x].sort().join("+")));
+    b.db.onChanged((x) => told.b.push([...x].sort().join("+")));
+    const before = a.db.revision();
+    await a.db.rpc.chatAdd(say(1));
+    await tick(2_100);
+    expect(told).toEqual({ a: [], b: ["chat"] });
+    await a.db.rpc.setSettings({ values: { "stamp.seca": 1 } } as never);
+    await tick(2_100);
+    expect(told).toEqual({ a: [], b: ["chat", "data"] });
+    expect(a.db.revision()).toBe(before);
+  });
+
+  it("tells about a long run of writes now and then, not once for each and not only at the end", async () => {
+    const w = world();
+    const a = w.tab();
+    await ready(a.db.open());
+    let told = 0;
+    a.db.onChanged(() => told++);
+    for (let i = 0; i < 20; i++) {
+      await a.db.rpc.enterManual(weight(70 + i / 10, (i + 1) * HOUR));
+      await tick(500);
+    }
+    await tick(2_100);
+    expect(told).toBeGreaterThan(3);
+    expect(told).toBeLessThan(8);
   });
 
   it("a write is not lost or done twice when the tab holding the database closes while it is on its way", async () => {

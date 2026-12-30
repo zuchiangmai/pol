@@ -36,7 +36,11 @@ it("says a blood pressure typed on the page was saved, closes the sheet and show
   };
   const toast = vi.fn();
   const changed = vi.fn();
-  const deps = { db: { rpc }, profile: { get: async () => ({ birth: "1976-06", gender: "Male" }) }, shell: { toast } } as object as Deps;
+  const deps = {
+    db: { rpc, revision: () => 0 },
+    profile: { get: async () => ({ birth: "1976-06", gender: "Male" }) },
+    shell: { toast },
+  } as object as Deps;
   const host = document.createElement("div");
   document.body.append(host);
   await act(async () => {

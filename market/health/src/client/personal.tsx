@@ -8,6 +8,7 @@ import { BoneRows, Placeholder, ValueWait } from "./bones.tsx";
 import type { Deps } from "./deps.ts";
 import type { Ethnicity } from "./devices/seca/seca-self-flow.ts";
 import { parseNumber } from "./manual-form.ts";
+import { useOnce } from "./once.ts";
 import { Failed, RowButton, TopBar, useSheetHost } from "./parts.tsx";
 import { ageOf, type Profile } from "./profile.ts";
 
@@ -38,8 +39,9 @@ interface Facts {
   failed: boolean;
 }
 
-function useProfileFacts(deps: Deps, stamp = 0): [Facts | null, () => Promise<void>] {
+function useProfileFacts(deps: Deps, stamp = 0): [Facts | null, () => Promise<boolean>] {
   const [f, setF] = useState<Facts | null>(null);
+  const once = useOnce(deps.db);
   const load = useCallback(async () => {
     let p: Profile = {};
     let height: number | null = null;
@@ -64,11 +66,12 @@ function useProfileFacts(deps: Deps, stamp = 0): [Facts | null, () => Promise<vo
       failed = true;
     }
     setF({ p, height, weight, failed });
+    return !failed;
   }, [deps]);
   useEffect(() => {
-    void stamp;
-    void load();
-  }, [load, stamp]);
+    const read = once(`${stamp}`);
+    if (read) void load().then((ok) => ok && read());
+  }, [load, stamp, once]);
   return [f, load];
 }
 

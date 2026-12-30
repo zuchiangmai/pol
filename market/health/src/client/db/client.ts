@@ -2,7 +2,7 @@ import { hold } from "@pol/ui/fresh";
 import type { HealthOs } from "../lib/health/os.ts";
 import type { Handlers } from "./handlers.ts";
 import { dirOf, getDbKey, opfsHasDb } from "./key.ts";
-import { dumps, opSpec, writes } from "./ops.ts";
+import { dumps, opSpec, type Topic, topicsOf, writes } from "./ops.ts";
 import { type Client, clientOf, createCaller, type FailCode, isEvent, isReply, type Reply, RpcError, type Wire } from "./rpc.ts";
 import { type Peer, type TabEnv, type TabMsg, tabBus } from "./tabs.ts";
 
@@ -43,7 +43,8 @@ export interface DbClient {
   working(): boolean;
   yieldTo(): Promise<void>;
   onProgress(fn: (p: { op: string; done: number; total: number }) => void): () => void;
-  onChanged(fn: () => void): () => void;
+  onChanged(fn: (topics: ReadonlySet<Topic>) => void): () => void;
+  revision(): number;
   onWritten(fn: () => void): () => void;
   keptOutside(): void;
   shared(): boolean;
@@ -63,6 +64,7 @@ const GATHER_MS = 200;
 const LEASE_MS = 8_000;
 const CLAIM_EVERY_MS = 2_000;
 const CHANGED_MS = 300;
+const CHANGED_GAP_MS = 2_000;
 const CLAIM_WAIT_MS = 30_000;
 const TICK_MS = 1_000;
 const STUCK_WAIT = 20;
@@ -145,9 +147,11 @@ export function createDbClient(deps: DbDeps): DbClient {
   };
   const subs = new Set<(s: DbStatus) => void>();
   const progressSubs = new Set<(p: { op: string; done: number; total: number }) => void>();
-  const changedSubs = new Set<() => void>();
+  const changedSubs = new Set<(topics: ReadonlySet<Topic>) => void>();
   const writtenSubs = new Set<() => void>();
+  let revision = 0;
   const set = (s: DbStatus) => {
+    if (s.state === "ready" && status.state !== "ready") revision++;
     status = s;
     for (const fn of [...subs]) fn(s);
   };
@@ -156,6 +160,7 @@ export function createDbClient(deps: DbDeps): DbClient {
   let closing: Promise<void> | null = null;
 
   const own = new Map<number, Sent>();
+  const alone = new Map<number, Wire>();
   const forwarded = new Map<number, { tab: string; id: number; op: string }>();
   let nextForward = -1;
   let role: "none" | "leader" | "follower" = "none";
@@ -275,6 +280,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     if (!tabs) {
       if (!worker) throw new RpcError("closed");
       worker.postMessage(m, transfer);
+      if (writes(m.op)) alone.set(m.id, { ...m, args: m.op === "setSettings" ? m.args : undefined });
       return;
     }
     if (stopped && !joined) throw new RpcError("closed");
@@ -301,23 +307,34 @@ export function createDbClient(deps: DbDeps): DbClient {
     }
   });
 
-  const changedHere = () => {
-    clearTimeout(changedTimer);
-    changedTimer = setTimeout(() => {
-      for (const fn of [...changedSubs]) fn();
-    }, CHANGED_MS);
+  let news = new Set<Topic>();
+  let toldAt = Number.NEGATIVE_INFINITY;
+  const changedHere = (topics: readonly Topic[]) => {
+    if (!topics.length) return;
+    if (topics.includes("data")) revision++;
+    for (const x of topics) news.add(x);
+    if (changedTimer) return;
+    changedTimer = setTimeout(
+      () => {
+        changedTimer = undefined;
+        toldAt = Date.now();
+        const told = news;
+        news = new Set();
+        for (const fn of [...changedSubs]) fn(told);
+      },
+      Math.max(CHANGED_MS, Math.min(CHANGED_GAP_MS, toldAt + CHANGED_GAP_MS - Date.now())),
+    );
   };
 
   const written = () => {
     for (const fn of [...writtenSubs]) fn();
   };
 
-  const changedBy = (op: string, by: string) => {
+  const changedBy = (op: string, by: string, value?: unknown, args?: unknown) => {
     if (!writes(op)) return;
     if (op !== "syncMerge") written();
-    if (!tabs) return;
-    bus?.post({ t: "changed", by });
-    if (by !== tabs.id) changedHere();
+    changedHere(topicsOf(op, { mine: by === (tabs?.id ?? ""), value, args }));
+    if (tabs && topicsOf(op, { value }).length) bus?.post({ t: "changed", by, op });
   };
 
   const lateReply = (id: number, ok: boolean) => {
@@ -326,7 +343,7 @@ export function createDbClient(deps: DbDeps): DbClient {
     late.delete(id);
     if (!ok) return;
     if (role === "leader") changedBy(op, tabs?.id ?? "");
-    changedHere();
+    changedHere(topicsOf(op));
   };
 
   const fromWorker = (r: Reply) => {
@@ -342,15 +359,20 @@ export function createDbClient(deps: DbDeps): DbClient {
           ? { t: "res", id: f.id, ok: true, value: r.value }
           : { t: "res", id: f.id, ok: false, code: r.code, ...(r.detail ? { detail: r.detail } : {}) },
       );
-      if (r.ok) changedBy(f.op, f.tab);
+      if (r.ok) changedBy(f.op, f.tab, r.value);
       return settled();
     }
     if (r.ok) stalls = 0;
+    if (!tabs) {
+      if (r.ok) changedHere(topicsOf(alone.get(r.id)?.op ?? "", { mine: true, value: r.value, args: alone.get(r.id)?.args }));
+      alone.delete(r.id);
+      caller.onReply(r);
+      return settled();
+    }
     const s = own.get(r.id);
-    if (s && r.ok) changedBy(s.m.op, tabs?.id ?? "");
+    if (s && r.ok) changedBy(s.m.op, tabs.id, r.value, s.m.args);
     else if (!s) lateReply(r.id, r.ok);
-    if (tabs) reply(r);
-    else caller.onReply(r);
+    reply(r);
     settled();
   };
 
@@ -532,9 +554,10 @@ export function createDbClient(deps: DbDeps): DbClient {
         if (status.state !== "fail") set({ state: "fail", code: msg.code, ...(msg.detail ? { detail: msg.detail } : {}) });
         return;
       case "changed":
-        if (msg.by !== me) changedHere();
+        if (msg.by !== me) changedHere(topicsOf(msg.op));
         return;
       case "kept":
+        changedHere(["data"]);
         return written();
       case "claim":
         if (msg.tab === me) return;
@@ -574,6 +597,7 @@ export function createDbClient(deps: DbDeps): DbClient {
         if (stuck) unstick();
         heard();
         if (!own.has(msg.id)) return lateReply(msg.id, msg.ok);
+        if (msg.ok) changedHere(topicsOf(own.get(msg.id)?.m.op ?? "", { mine: true, value: msg.value, args: own.get(msg.id)?.m.args }));
         reply(
           msg.ok
             ? { id: msg.id, ok: true, value: msg.value }
@@ -993,7 +1017,9 @@ export function createDbClient(deps: DbDeps): DbClient {
       writtenSubs.add(fn);
       return () => void writtenSubs.delete(fn);
     },
+    revision: () => revision,
     keptOutside() {
+      changedHere(["data"]);
       written();
       bus?.post({ t: "kept" });
     },

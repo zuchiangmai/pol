@@ -13,6 +13,7 @@ export function useToday(): number {
       const t = Date.now();
       setNow((prev) => (localToday(prev) === localToday(t) ? prev : t));
     };
+    check();
     const id = setInterval(check, 60_000);
     document.addEventListener("visibilitychange", check);
     window.addEventListener("focus", check);

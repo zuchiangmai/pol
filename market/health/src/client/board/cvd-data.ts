@@ -7,6 +7,7 @@ import { type Assessment, assess } from "../lib/health/score/cvd/assess.ts";
 import type { Facts } from "../lib/health/score/cvd/facts.ts";
 import { type LabRow, labRows, type Nudge, nudges, type Tile } from "../lib/health/score/cvd/labs.ts";
 import { type FitRide, recentVo2, type Vo2Recent } from "../lib/health/score/fitness/vo2max.ts";
+import { useOnce } from "../once.ts";
 import { ageOf, type Profile } from "../profile.ts";
 import { bandTone } from "./cvd-words.ts";
 
@@ -88,28 +89,30 @@ export function useCvd(
   const [rides, setRides] = useState<FitRide[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
+  const once = useOnce(deps.db);
   useEffect(() => {
     if (!on) return;
+    const read = once(`${stamp} ${tick} ${now} ${fitness}`);
+    if (!read) return;
     let live = true;
-    void stamp;
-    void tick;
-    void Promise.all([deps.db.rpc.cvdRecord({ now }), deps.profile.get()]).then(
-      ([r, p]) => {
+    const rides = fitness ? deps.db.rpc.fitRides({ now }) : null;
+    void Promise.all([deps.db.rpc.cvdRecord({ now }), deps.profile.get(), rides?.catch(() => null)]).then(
+      ([r, p, k]) => {
         if (!live) return;
+        if (k !== null) read();
         setBase({ record: r, profile: p, now });
         setFailed(false);
       },
       () => live && setFailed(true),
     );
-    if (fitness)
-      void deps.db.rpc.fitRides({ now }).then(
-        (r) => live && setRides(r),
-        () => live && setRides((had) => had ?? []),
-      );
+    void rides?.then(
+      (r) => live && setRides(r),
+      () => live && setRides((had) => had ?? []),
+    );
     return () => {
       live = false;
     };
-  }, [deps, now, stamp, tick, on, fitness]);
+  }, [deps, now, stamp, tick, on, fitness, once]);
   const view = useMemo(
     () => (base && (rides || !fitness) ? viewOf(base.record, base.profile, base.now, rides ?? []) : null),
     [base, rides, fitness],

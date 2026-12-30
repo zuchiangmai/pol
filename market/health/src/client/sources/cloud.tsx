@@ -6,6 +6,7 @@ import { Activity, Bike, Circle, HeartPulse, Weight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
 import type { Link, LinkCode, LinkStatus, LinkSync } from "../lib/health/cloud/link.ts";
+import { useLeave } from "../once.ts";
 import { RowButton, TopBar, useSheetHost, Waiting } from "../parts.tsx";
 
 const t = domain("health");
@@ -91,21 +92,18 @@ export function CloudRow({
   const ready = !!id.trim() && (cloud.open || keepsSecret || !!secret.trim());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ bad: boolean; text: string } | null>(null);
-  const live = useRef(true);
   const seq = useRef(0);
   const reload = useCallback(() => {
     const n = ++seq.current;
     void link.status().then(
-      (s) => live.current && n === seq.current && setStatus(s),
-      () => live.current && n === seq.current && setStatus({ state: "none" }),
+      (s) => n === seq.current && setStatus(s),
+      () => n === seq.current && setStatus({ state: "none" }),
     );
   }, [link]);
-  useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-    };
-  }, []);
+  useLeave(() => {
+    setOpen(false);
+    setSecret("");
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again whenever stamp changes
   useEffect(() => reload(), [reload, stamp]);
 
@@ -135,16 +133,13 @@ export function CloudRow({
     setMsg(null);
     try {
       const r = await link.sync({ force: true });
-      if (!live.current) return;
       setMsg(synced(name, r, cloud.open));
       if (r.ok && "written" in r && r.written) changed();
     } catch {
-      if (live.current) setMsg({ bad: true, text: cloudFail(name, "server") });
+      setMsg({ bad: true, text: cloudFail(name, "server") });
     } finally {
-      if (live.current) {
-        setBusy(false);
-        reload();
-      }
+      setBusy(false);
+      reload();
     }
   };
   const disconnect = async () => {

@@ -4,6 +4,7 @@ import { Sheet } from "@pol/ui-kit/sheet";
 import { Heart } from "lucide-react";
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import type { Deps } from "../deps.ts";
+import { useLeave } from "../once.ts";
 import { RowButton, useLive, useSheetHost } from "../parts.tsx";
 import type { AppleState } from "./apple-state.ts";
 
@@ -53,7 +54,10 @@ export function AppleRow({
   };
   const told = useRef(onOpen);
   told.current = onOpen;
-  useEffect(() => () => told.current?.(false), []);
+  useLeave(() => {
+    setShown(false);
+    told.current?.(false);
+  });
   const pick = useRef<HTMLInputElement>(null);
 
   const chosen = async (e: ChangeEvent<HTMLInputElement>) => {
