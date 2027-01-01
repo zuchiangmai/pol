@@ -2115,19 +2115,32 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   const sitemapIndexBefore = await (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
   expect(sitemapIndexBefore).toContain("<sitemapindex");
   expect(sitemapIndexBefore).toContain(`<loc>${origin}/sitemap-pages.xml</loc>`);
-  expect(sitemapIndexBefore).toContain(`<loc>${origin}/@mira/sitemap.xml</loc>`);
-  expect(sitemapIndexBefore).toContain(`<loc>${origin}/@kai/sitemap.xml</loc>`);
+  expect(sitemapIndexBefore).toMatch(/<loc>[^<]*\/sitemap-pages\.xml<\/loc><lastmod>[^<]+<\/lastmod>/);
+  expect(sitemapIndexBefore).toContain(`<loc>${origin}/sitemap-gardens.xml</loc>`);
+  expect(sitemapIndexBefore).not.toContain(`/@mira/sitemap.xml`);
+  expect(sitemapIndexBefore).not.toContain(`/@kai/sitemap.xml`);
+  const gardensSitemapBefore = await (await fetch(`${origin}/.well-known/pol-head/sitemap-gardens.xml`)).text();
+  expect(gardensSitemapBefore).toContain(`<loc>${origin}/@mira</loc>`);
+  expect(gardensSitemapBefore).toContain(`<loc>${origin}/@kai</loc>`);
 
   const sitemapPagesBefore = await (await fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`)).text();
   expect(sitemapPagesBefore).toContain(`<loc>${origin}/</loc>`);
   expect(sitemapPagesBefore).toContain(`<loc>${origin}/events</loc>`);
   expect(sitemapPagesBefore).toContain(`<loc>${origin}/archive</loc>`);
-  expect(sitemapPagesBefore).toContain(`<loc>${origin}${expectedCanonicalPath}</loc>`);
-  expect(sitemapPagesBefore).toContain(`<loc>${origin}${expectedCanonicalPath}?article=zh-Hans</loc>`);
-  expect(sitemapPagesBefore).toContain(`<loc>${origin}/archive/c/epigenetics-aging-${topicShortCode}</loc>`);
-  expect(sitemapPagesBefore).not.toContain(emptyTopicShortCode);
-  expect(sitemapPagesBefore).not.toContain(`/archive/b/${photoShortCode}`);
-  expect(sitemapPagesBefore).not.toContain(`/archive/b/${deckShortCode}`);
+  expect(sitemapPagesBefore).toContain(`<loc>${origin}/garden</loc>`);
+  expect(sitemapPagesBefore).not.toContain(`<loc>${origin}${expectedCanonicalPath}</loc>`);
+  const sitemapArchiveBefore = await (await fetch(`${origin}/.well-known/pol-head/sitemap-archive.xml`)).text();
+  expect(sitemapArchiveBefore).toContain(`<loc>${origin}${expectedCanonicalPath}</loc>`);
+  expect(sitemapArchiveBefore).toContain(`<loc>${origin}${expectedCanonicalPath}?article=zh-Hans</loc>`);
+  expect(sitemapArchiveBefore).toContain(`<loc>${origin}/archive/c/epigenetics-aging-${topicShortCode}</loc>`);
+  expect(sitemapArchiveBefore).not.toContain(emptyTopicShortCode);
+  expect(sitemapArchiveBefore).not.toContain(`/archive/b/${photoShortCode}`);
+  expect(sitemapArchiveBefore).not.toContain(`/archive/b/${deckShortCode}`);
+  const gardenDirHtml = await (await fetchPage("/garden", undefined)).text();
+  expect(gardenDirHtml).toContain('<a href="/@mira">');
+  expect(gardenDirHtml).toContain('<a href="/@kai">');
+  const gardenDirBotHtml = await (await fetchPage("/garden")).text();
+  expect(gardenDirBotHtml).toContain('<a href="/@mira">');
 
   const miraSitemapBefore = await (await fetchPage("/@mira/sitemap.xml")).text();
   expect(miraSitemapBefore).toContain(`<loc>${origin}/@mira</loc>`);
@@ -2138,6 +2151,8 @@ test("full semantic SSR, JSON-LD @graph, canonical consolidation, bilingual href
   await granted([...NAME, "site/index"], (s) => s.write({ type: "site/index", key: "site", to: city, body: { off: true } }));
   const sitemapAfterOff = await (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
   expect(sitemapAfterOff).not.toContain("/@mira/sitemap.xml");
+  const gardensSitemapAfterOff = await (await fetch(`${origin}/.well-known/pol-head/sitemap-gardens.xml`)).text();
+  expect(gardensSitemapAfterOff).not.toContain(`<loc>${origin}/@mira</loc>`);
   const miraOffRes = await fetchPage("/@mira");
   expect(miraOffRes.status).toBe(404);
 
@@ -4140,7 +4155,12 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
   const plazaConsolidationHtml = await (await askHead(`/plaza/work/${walkInitialSlug}`)).text();
   expect(plazaConsolidationHtml).toContain(`<link rel="canonical" href="${origin}/@lin/walking-home">`);
 
-  expect(await askSitemapIndex()).toContain(`<loc>${origin}/@lin/sitemap.xml</loc>`);
+  expect(await askSitemapIndex()).toContain(`<loc>${origin}/sitemap-gardens.xml</loc>`);
+  expect(await askSitemapIndex()).not.toContain("/@lin/sitemap.xml");
+  expect(await (await fetch(`${origin}/.well-known/pol-head/sitemap-gardens.xml`)).text()).toContain(`<loc>${origin}/@lin</loc>`);
+  expect(await (await fetch(`${origin}/.well-known/pol-head/sitemap-garden-posts.xml`)).text()).toContain(
+    `<loc>${origin}/@lin/walking-home</loc>`,
+  );
   const linSitemapInitial = await askLinSitemap();
   expect(linSitemapInitial).toContain(`<loc>${origin}/@lin/walking-home</loc>`);
   expect(linSitemapInitial).toContain(`<loc>${origin}/@lin/shan-zhong-lai-xin</loc>`);
@@ -4358,8 +4378,11 @@ test("G4 live host canonical consolidation, ?scope=articles with 56 newer non-ar
   expect((await askHead("/@lin/walking-home")).status).toBe(404);
   const archiveFallbackWhenClosed = await (await askHead(`/archive/b/${walkUpdatedSlug}`)).text();
   expect(archiveFallbackWhenClosed).toContain(`<link rel="canonical" href="${origin}/archive/b/${walkUpdatedSlug}">`);
-  expect(await askSitemapPages()).toContain(`<loc>${origin}/archive/b/${walkUpdatedSlug}</loc>`);
+  expect(await (await fetch(`${origin}/.well-known/pol-head/sitemap-archive.xml`)).text()).toContain(
+    `<loc>${origin}/archive/b/${walkUpdatedSlug}</loc>`,
+  );
   expect(await askSitemapIndex()).not.toContain("/@lin/sitemap.xml");
+  expect(await (await fetch(`${origin}/.well-known/pol-head/sitemap-gardens.xml`)).text()).not.toContain(`<loc>${origin}/@lin</loc>`);
 
   await granted(["site/index"], (s) =>
     s.write({
@@ -4885,13 +4908,16 @@ test("two-tier /@<handle> profile gate, sola/account & ev/hosts invalidation, V0
   expect(await emilyRes.text()).toContain("External Partner Meetup");
 
   const sitemapIndex = await (await fetch(`${origin}/.well-known/pol-head/sitemap.xml`)).text();
-  expect(sitemapIndex).toContain(`/@jasonryer/sitemap.xml`);
-  expect(sitemapIndex).toContain(`/@yajas/sitemap.xml`);
-  expect(sitemapIndex).toContain(`/@emily26/sitemap.xml`);
-  expect(sitemapIndex).toContain(`/@oldcard/sitemap.xml`);
-  expect(sitemapIndex).not.toContain(`/@p251/sitemap.xml`);
-  expect(sitemapIndex).not.toContain(`/@vegas/sitemap.xml`);
-  expect(sitemapIndex).not.toContain(`/@cobot03/sitemap.xml`);
+  expect(sitemapIndex).toContain(`/sitemap-gardens.xml`);
+  expect(sitemapIndex).not.toContain(`/@jasonryer/sitemap.xml`);
+  const gardensSitemap = await (await fetch(`${origin}/.well-known/pol-head/sitemap-gardens.xml`)).text();
+  expect(gardensSitemap).toContain(`/@jasonryer`);
+  expect(gardensSitemap).toContain(`/@yajas`);
+  expect(gardensSitemap).toContain(`/@emily26`);
+  expect(gardensSitemap).toContain(`/@oldcard`);
+  expect(gardensSitemap).not.toContain(`/@p251`);
+  expect(gardensSitemap).not.toContain(`/@vegas`);
+  expect(gardensSitemap).not.toContain(`/@cobot03`);
 
   const cityLlms = await (await fetchHead("/llms.txt")).text();
   expect(cityLlms).toContain(`/@jasonryer.md`);

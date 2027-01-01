@@ -92,6 +92,7 @@ import {
   escapeMdLabel,
   formatMarkdownTwin,
   isoDateOf,
+  isoLastmodOf,
   loadCachedManuscript,
   type ManuscriptCache,
   type ReadBlobBytes,
@@ -1656,13 +1657,22 @@ export async function creditedWorksForDids(
   return out;
 }
 
-export async function buildPublicSitemapEntries(
+export interface PublicSitemapParts {
+  readonly pages: readonly SitemapEntry[];
+  readonly events: readonly SitemapEntry[];
+  readonly archive: readonly SitemapEntry[];
+}
+
+export async function buildPublicSitemapParts(
   index: PublicIndex,
   city: SeoCityContext,
   readBlob: ReadBlobBytes,
   cache?: ManuscriptCache,
-): Promise<readonly SitemapEntry[]> {
-  const entries: SitemapEntry[] = [];
+): Promise<PublicSitemapParts> {
+  const pages: SitemapEntry[] = [];
+  const events: SitemapEntry[] = [];
+  const archive: SitemapEntry[] = [];
+  const now = city.now;
   let latestCityAt = 0;
 
   let latestEventAt = 0;
@@ -1683,7 +1693,7 @@ export async function buildPublicSitemapEntries(
     const workModAt = meta.updatedAt ?? block.item.at;
     if (workModAt > latestArchiveAt) latestArchiveAt = workModAt;
     if (meta.primaryHandle) continue;
-    const lastmod = isoDateOf(workModAt);
+    const lastmod = isoLastmodOf(workModAt, now);
     workEntries.push({ path: meta.primaryPath, ...(lastmod ? { lastmod } : {}) });
     const seenLangs = new Set<string>(meta.defaultLang ? [meta.defaultLang.toLowerCase()] : []);
     for (const ed of meta.editions) {
@@ -1691,7 +1701,7 @@ export async function buildPublicSitemapEntries(
       const key = ed.lang.toLowerCase();
       if (seenLangs.has(key)) continue;
       seenLangs.add(key);
-      const edMod = isoDateOf(ed.ref.at ?? workModAt);
+      const edMod = isoLastmodOf(ed.ref.at ?? workModAt, now);
       workEntries.push({
         path: ed.primaryPath,
         ...(edMod ? { lastmod: edMod } : {}),
@@ -1700,18 +1710,20 @@ export async function buildPublicSitemapEntries(
   }
   if (latestArchiveAt > latestCityAt) latestCityAt = latestArchiveAt;
 
-  const homeMod = isoDateOf(latestCityAt);
-  const eventsMod = isoDateOf(latestEventAt);
-  const archiveMod = isoDateOf(latestArchiveAt);
+  const homeMod = isoLastmodOf(latestCityAt, now);
+  const eventsMod = isoLastmodOf(latestEventAt, now);
+  const archiveMod = isoLastmodOf(latestArchiveAt, now);
+  const gardenMod = isoLastmodOf(Math.max(0, ...(city.activeGardens() ?? []).map((g) => (g.lastmod ? Date.parse(g.lastmod) : 0))), now);
 
-  entries.push({ path: "/", ...(homeMod ? { lastmod: homeMod } : {}) });
-  entries.push({ path: "/events", ...(eventsMod ? { lastmod: eventsMod } : {}) });
-  entries.push({ path: "/archive", ...(archiveMod ? { lastmod: archiveMod } : {}) });
+  pages.push({ path: "/", ...(homeMod ? { lastmod: homeMod } : {}) });
+  pages.push({ path: "/events", ...(eventsMod ? { lastmod: eventsMod } : {}) });
+  pages.push({ path: "/archive", ...(archiveMod ? { lastmod: archiveMod } : {}) });
+  pages.push({ path: "/garden", ...(gardenMod ? { lastmod: gardenMod } : homeMod ? { lastmod: homeMod } : {}) });
 
   for (const ev of index.visibleEvents) {
     const slug = eventSlug(ev, index.eventCodes);
-    const lastmod = isoDateOf(ev.at);
-    entries.push({ path: `/events/${slug}`, ...(lastmod ? { lastmod } : {}) });
+    const lastmod = isoLastmodOf(ev.at, now);
+    events.push({ path: `/events/${slug}`, ...(lastmod ? { lastmod } : {}) });
   }
 
   for (const topic of index.topicChannels) {
@@ -1719,22 +1731,32 @@ export async function buildPublicSitemapEntries(
     if (mats.length === 0) continue;
     const slug = recordSlug(topic.id, topic.title, index.topicChannelCodes);
     const maxAt = mats.reduce((m, x) => Math.max(m, x.at), topic.at);
-    const lastmod = isoDateOf(maxAt);
-    entries.push({ path: `/archive/c/${slug}`, ...(lastmod ? { lastmod } : {}) });
+    const lastmod = isoLastmodOf(maxAt, now);
+    archive.push({ path: `/archive/c/${slug}`, ...(lastmod ? { lastmod } : {}) });
   }
 
   for (const ec of index.eventChannels) {
     if (ec.blocks.length === 0) continue;
     const slug = recordSlug(ec.id, ec.ev.body.title, index.eventChannelCodes);
     const maxAt = ec.blocks.reduce((m, x) => Math.max(m, x.item.at), ec.ev.at);
-    const lastmod = isoDateOf(maxAt);
-    entries.push({ path: `/archive/e/${slug}`, ...(lastmod ? { lastmod } : {}) });
+    const lastmod = isoLastmodOf(maxAt, now);
+    archive.push({ path: `/archive/e/${slug}`, ...(lastmod ? { lastmod } : {}) });
   }
 
-  entries.push(...workEntries);
-  entries.push(...feedSitemapEntries(index, city));
+  archive.push(...workEntries);
+  pages.push(...feedSitemapEntries(index, city));
 
-  return entries;
+  return { pages, events, archive };
+}
+
+export async function buildPublicSitemapEntries(
+  index: PublicIndex,
+  city: SeoCityContext,
+  readBlob: ReadBlobBytes,
+  cache?: ManuscriptCache,
+): Promise<readonly SitemapEntry[]> {
+  const parts = await buildPublicSitemapParts(index, city, readBlob, cache);
+  return [...parts.pages, ...parts.events, ...parts.archive];
 }
 
 function decodeSegment(raw: string): string | undefined {
@@ -1843,6 +1865,33 @@ export async function publicRoutePreview(
 
   if (segments[0] === "feed") {
     return feedRoutePreview(path, index, readBlob, city, options?.lang);
+  }
+
+  if (segments[0] === "garden" && segments.length === 1) {
+    const gardens = city?.activeGardens() ?? [];
+    const description = cityName ? `Public Garden sites in ${cityName}.` : "Public Garden sites.";
+    const items = gardens.map((g) => `<li><a href="/@${escapeHtml(g.handle)}">${escapeHtml(g.name || `@${g.handle}`)}</a></li>`).join("");
+    const listHtml = items ? `<ul>${items}</ul>` : "<p>No public Garden sites yet.</p>";
+    const bodyHtml = `<h1>Garden</h1><p>${escapeHtml(description)}</p>${listHtml}`;
+    const markdown = formatMarkdownTwin({
+      title: "Garden",
+      url: `${base}/garden`,
+      language: "en",
+      bodySections: [description, "", ...gardens.map((g) => `- [${escapeMdLabel(g.name || `@${g.handle}`)}](${base}/@${g.handle})`)],
+    });
+    return {
+      page: {
+        personal: false,
+        canonicalPath: "/garden",
+        title: "Garden",
+        description,
+        article: false,
+        bodyHtml,
+        noscript: true,
+        markdown,
+        markdownPath: "/garden.md",
+      },
+    };
   }
 
   if (segments.length === 0) {

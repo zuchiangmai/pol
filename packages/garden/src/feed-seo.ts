@@ -8,6 +8,7 @@ import {
   escapeMdLabel,
   formatMarkdownTwin,
   isoDateOf,
+  isoLastmodOf,
   type ReadBlobBytes,
   renderBreadcrumbsHtml,
   type SeoCityContext,
@@ -315,11 +316,12 @@ export async function feedRoutePreview(
 export function feedSitemapEntries(index: PublicIndex, city?: SeoCityContext): readonly SitemapEntry[] {
   const rows = feedRowsOf(index, city);
   if (rows.length === 0) return [];
-  const latest = isoDateOf(Math.max(...rows.map((r) => r.at)));
+  const now = city?.now ?? Date.now();
+  const latest = isoLastmodOf(Math.max(...rows.map((r) => r.at)), now);
   return [
     { path: "/feed", ...(latest ? { lastmod: latest } : {}) },
     ...rows.map((r) => {
-      const lastmod = isoDateOf(r.at);
+      const lastmod = isoLastmodOf(r.at, now);
       return { path: `/feed/${r.slug}`, ...(lastmod ? { lastmod } : {}) };
     }),
   ];

@@ -100,6 +100,11 @@ export function isoDateOf(ms: number | undefined): string | undefined {
   return typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : undefined;
 }
 
+export function isoLastmodOf(ms: number | undefined, now: number): string | undefined {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return undefined;
+  return new Date(Math.min(ms, now)).toISOString();
+}
+
 export async function loadCachedManuscript(
   cidText: string | undefined,
   pages: number | undefined,
