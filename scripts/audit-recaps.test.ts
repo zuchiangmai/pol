@@ -86,5 +86,5 @@ test("off-site URLs never become image requests", async () => {
   const f = fixture();
   f.put(`${path}.md`, f.md.replace(site, "https://elsewhere.example"));
   expect((await auditRecaps(site, f.read)).failed).toBe(1);
-  expect(f.requests).toEqual(["/sitemap-pages.xml", `${path}.md`]);
+  expect(f.requests).toEqual(["/sitemap.xml", "/sitemap-pages.xml", "/sitemap-archive.xml", `${path}.md`]);
 });

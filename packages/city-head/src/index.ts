@@ -18,6 +18,7 @@ import {
   articleLangOf,
   atomFeedXml,
   type Card,
+  CITY_SITEMAP_FILE,
   cityLlmsTxt,
   crawlerPage,
   emptyCityFeed,
@@ -36,6 +37,7 @@ import {
   jsonFeedText,
   jsonLd,
   type Logo,
+  latestSitemapLastmod,
   logoOf,
   markdownTargetOf,
   markdownTokensOf,
@@ -47,6 +49,8 @@ import {
   retiredHandleHost,
   robotsTxt,
   rssFeedXml,
+  SITEMAP_CACHE_CONTROL,
+  type SitemapCatalog,
   sitemapIndexXml,
   sitemapXml,
   siteOf,
@@ -93,7 +97,8 @@ function cardOf(body: CardBody | undefined): Card | undefined {
   };
 }
 
-const PREVIEW_ROUTE = /^\/(?:$|@|events(?:\/|$)|feed(?:\/|$)|archive(?:\/|$)|plaza(?:\/|$))/;
+const PREVIEW_ROUTE = /^\/(?:$|@|garden\/?$|events(?:\/|$)|feed(?:\/|$)|archive(?:\/|$)|plaza(?:\/|$))/;
+const SITEMAP_TTL_MS = 60_000;
 const CREATOR_LLMS_ROUTE = /^\/@([^/]+)\/llms\.txt$/;
 const CREATOR_FEED_ROUTE = /^\/@([^/]+)\/feed\.(xml|json)$/;
 
@@ -195,7 +200,12 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
     },
     "city-head.warm",
   );
+  let sitemapEpoch = 0;
+  const sitemapCache = new Map<string, { readonly xml: string; readonly etag: string; readonly builtAt: number; readonly epoch: number }>();
+  const sitemapInflight = new Map<string, Promise<{ readonly xml: string; readonly etag: string } | undefined>>();
+
   ctx.on("records/kept", (header) => {
+    sitemapEpoch += 1;
     if (header.type === CITY_CARD_TYPE && header.by === ctx.cities.city() && !disposed) {
       void warmIcons().catch(() => undefined);
     }
@@ -235,6 +245,106 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       const indexed = isIndexed(card, noindex);
       const logo = body?.logo === undefined ? undefined : look(body.logo).at;
 
+      const sitemapEtagOf = (xml: string) => `"${createHash("sha256").update(xml).digest("hex").slice(0, 16)}"`;
+
+      const sitemapResponse = (xml: string, status = 200): Response => {
+        const etag = sitemapEtagOf(xml);
+        const headers = {
+          "content-type": "application/xml; charset=utf-8",
+          "cache-control": SITEMAP_CACHE_CONTROL,
+          etag,
+          ...CORS,
+        };
+        if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+        return new Response(req.method === "HEAD" ? null : xml, {
+          status,
+          headers: { ...headers, "content-length": String(Buffer.byteLength(xml)) },
+        });
+      };
+
+      const sitemapUnavailable = (): Response =>
+        new Response("sitemap temporarily unavailable\n", {
+          status: 503,
+          headers: {
+            "content-type": "text/plain; charset=utf-8",
+            "cache-control": "no-store",
+            "retry-after": "30",
+            ...CORS,
+          },
+        });
+
+      const catalogIndex = (catalog: SitemapCatalog) =>
+        catalog.files.map((file) => ({ path: file.path, ...(file.lastmod ? { lastmod: file.lastmod } : {}) }));
+
+      const buildSitemapXml = async (name: string): Promise<string | undefined> => {
+        if (!indexed || !site) {
+          if (name === "sitemap.xml") return sitemapIndexXml(site, indexed, undefined);
+          if (name === "sitemap-pages.xml") return sitemapXml(site, indexed, undefined);
+          return undefined;
+        }
+        const catalog = await ctx.bail("head/sitemap-catalog");
+        if (catalog) {
+          if (name === "sitemap.xml") return sitemapIndexXml(site, true, catalogIndex(catalog));
+          const file = catalog.files.find((entry) => entry.path === `/${name}`);
+          if (!file) return undefined;
+          return sitemapXml(site, true, file.entries, { root: name === "sitemap-pages.xml" });
+        }
+        if (name === "sitemap.xml") {
+          const pages = await ctx.bail("head/sitemap");
+          const pagesLastmod = latestSitemapLastmod(pages);
+          const sitemaps = (await ctx.bail("head/sitemaps")) ?? [];
+          return sitemapIndexXml(site, true, [
+            { path: "/sitemap-pages.xml", ...(pagesLastmod ? { lastmod: pagesLastmod } : {}) },
+            ...sitemaps,
+          ]);
+        }
+        if (name === "sitemap-pages.xml") {
+          const entries = await ctx.bail("head/sitemap");
+          return sitemapXml(site, true, entries);
+        }
+        const entries = await ctx.bail("head/sitemap-file", name);
+        return entries ? sitemapXml(site, true, entries, { root: false }) : undefined;
+      };
+
+      const serveCitySitemap = async (name: string): Promise<Response> => {
+        const key = `${indexed ? "1" : "0"}:${site ?? ""}:${name}`;
+        const cached = sitemapCache.get(key);
+        const now = Date.now();
+        if (cached && cached.epoch === sitemapEpoch && now - cached.builtAt < SITEMAP_TTL_MS) {
+          return sitemapResponse(cached.xml);
+        }
+        const pending = sitemapInflight.get(key);
+        if (pending) {
+          const shared = await pending;
+          if (shared) return sitemapResponse(shared.xml);
+          if (cached) return sitemapResponse(cached.xml);
+          return problem(404, "not found");
+        }
+        let failed = false;
+        const task = (async () => {
+          try {
+            const xml = await buildSitemapXml(name);
+            if (xml === undefined) return undefined;
+            const stored = { xml, etag: sitemapEtagOf(xml), builtAt: Date.now(), epoch: sitemapEpoch };
+            sitemapCache.set(key, stored);
+            return stored;
+          } catch {
+            failed = true;
+            return cached;
+          }
+        })();
+        sitemapInflight.set(key, task);
+        try {
+          const built = await task;
+          if (built) return sitemapResponse(built.xml);
+          if (cached) return sitemapResponse(cached.xml);
+          if (failed || name === "sitemap.xml" || name === "sitemap-pages.xml") return sitemapUnavailable();
+          return problem(404, "not found");
+        } finally {
+          sitemapInflight.delete(key);
+        }
+      };
+
       const serveCityLlms = async (full: boolean): Promise<Response> => {
         if (!indexed) return problem(404, "not found");
         const content = (await ctx.bail("head/llms", { full })) ?? cityLlmsTxt(card, site);
@@ -263,6 +373,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         });
       };
 
+      if (CITY_SITEMAP_FILE.test(rest)) return serveCitySitemap(rest);
       switch (rest) {
         case "page": {
           const rawUri = req.headers.get("x-original-uri");
@@ -435,14 +546,6 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
         }
         case "robots.txt":
           return text(robotsTxt(site, indexed), "text/plain; charset=utf-8");
-        case "sitemap.xml": {
-          const sitemaps = indexed && site ? await ctx.bail("head/sitemaps") : undefined;
-          return text(sitemapIndexXml(site, indexed, sitemaps), "application/xml; charset=utf-8");
-        }
-        case "sitemap-pages.xml": {
-          const entries = indexed && site ? await ctx.bail("head/sitemap") : undefined;
-          return text(sitemapXml(site, indexed, entries), "application/xml; charset=utf-8");
-        }
         case "llms.txt":
           return serveCityLlms(false);
         case "llms-full.txt":

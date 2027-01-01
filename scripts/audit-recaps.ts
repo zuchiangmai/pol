@@ -67,12 +67,37 @@ function checkManuscript(bytes: Uint8Array, sections: string, ids: string[], lan
 }
 
 export async function auditRecaps(site: string, read: Read, references: readonly Reference[] = [], markdownOnly = false) {
-  const xml = decoder.decode(await read("/sitemap-pages.xml"));
   const paths = new Set<string>();
-  for (const [, url] of xml.matchAll(/<loc>([^<]+)<\/loc>/g)) {
-    if (!url?.startsWith(`${site}/`)) continue;
-    const path = url.slice(site.length);
-    if (workPath.test(path)) paths.add(path);
+  const collect = (xml: string) => {
+    for (const [, url] of xml.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+      if (!url?.startsWith(`${site}/`)) continue;
+      const path = url.slice(site.length);
+      if (workPath.test(path)) paths.add(path);
+    }
+  };
+  const sitemapFiles = ["/sitemap.xml", "/sitemap-pages.xml", "/sitemap-archive.xml"];
+  const seenSitemaps = new Set<string>();
+  for (const file of sitemapFiles) {
+    let xml: string;
+    try {
+      xml = decoder.decode(await read(file));
+    } catch {
+      continue;
+    }
+    seenSitemaps.add(file);
+    if (xml.includes("<sitemapindex")) {
+      for (const [, url] of xml.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+        if (!url?.startsWith(`${site}/`)) continue;
+        const child = url.slice(site.length);
+        if (!child.startsWith("/sitemap") || seenSitemaps.has(child)) continue;
+        seenSitemaps.add(child);
+        try {
+          collect(decoder.decode(await read(child)));
+        } catch {}
+      }
+    } else {
+      collect(xml);
+    }
   }
   if (!paths.size) throw Error("No Archive editions in sitemap");
   const baseline = new Map<string, Reference>();

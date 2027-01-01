@@ -122,8 +122,18 @@ test("the page's head is the city's card, and follows the card at the next reque
     "Disallow: /.well-known/zu-relay/",
     "Disallow: /.well-known/zu-blob/",
   ].join("\n");
-  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap.xml`))).toContain("<loc>https://city.test/sitemap-pages.xml</loc>");
-  expect(await text(fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`))).toContain("<loc>https://city.test/</loc>");
+  const sitemapIndexRes = await fetch(`${origin}/.well-known/pol-head/sitemap.xml`);
+  expect(sitemapIndexRes.headers.get("cache-control")).toBe("public, max-age=300, s-maxage=1800");
+  expect(sitemapIndexRes.headers.get("etag")).toMatch(/^"[0-9a-f]{16}"$/);
+  const sitemapIndexXmlText = await sitemapIndexRes.text();
+  expect(sitemapIndexXmlText).toContain("<loc>https://city.test/sitemap-pages.xml</loc>");
+  expect(sitemapIndexXmlText).toMatch(/<loc>https:\/\/city\.test\/sitemap-pages\.xml<\/loc><lastmod>[^<]+<\/lastmod>/);
+  const sitemapPagesRes = await fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`);
+  expect(await sitemapPagesRes.text()).toContain("<loc>https://city.test/</loc>");
+  const etag = sitemapPagesRes.headers.get("etag");
+  expect(etag).toMatch(/^"[0-9a-f]{16}"$/);
+  const notModified = await fetch(`${origin}/.well-known/pol-head/sitemap-pages.xml`, { headers: { "if-none-match": etag ?? "" } });
+  expect(notModified.status).toBe(304);
   expect(await text(fetch(`${origin}/.well-known/pol-head/robots.txt`))).toBe(
     `User-agent: *\nContent-Signal: search=yes, ai-input=yes, ai-train=yes\n${robotsRules}\n\nSitemap: https://city.test/sitemap.xml\n`,
   );

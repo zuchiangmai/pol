@@ -968,4 +968,30 @@ describe("compilePersonalStaticSite (4-file pure static compiler + Ghost 6 SEO/A
     );
     expect(html).not.toContain("a-field-guide-to-gene-therapy-from-3a4d9f7c61");
   });
+
+  test("sitemap lastmod never uses a future event start", async () => {
+    const now = Date.UTC(2026, 5, 1);
+    const compiled = await compilePersonalStaticSite({
+      handle: "lin",
+      did: "did:zu:lin000000000000000000000000000000",
+      siteOrigin: "https://zuchiangmai.com",
+      now,
+      profile: { name: "Lin" },
+      events: [
+        {
+          ref: "did:zu:city~future-talk",
+          slug: "future-talk",
+          path: "/events/future-talk",
+          title: "Future Talk",
+          start: Date.UTC(2028, 0, 14),
+          end: Date.UTC(2028, 0, 14, 2),
+        },
+      ],
+    });
+    const sitemap = textOf(compiled.files.get("/sitemap.xml")?.bytes);
+    expect(sitemap).toContain("https://zuchiangmai.com/@lin");
+    expect(sitemap).not.toContain("2028-01-14");
+    expect(compiled.lastmod).toBeDefined();
+    expect(Date.parse(compiled.lastmod ?? "")).toBeLessThanOrEqual(now);
+  });
 });

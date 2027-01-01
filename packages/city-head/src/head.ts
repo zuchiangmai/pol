@@ -23,6 +23,19 @@ export interface SitemapEntry {
   readonly lastmod?: string;
 }
 
+export interface SitemapFile {
+  readonly path: string;
+  readonly lastmod?: string;
+  readonly entries: readonly SitemapEntry[];
+}
+
+export interface SitemapCatalog {
+  readonly files: readonly SitemapFile[];
+}
+
+export const CITY_SITEMAP_FILE = /^sitemap(?:-[a-z0-9-]+)?\.xml$/;
+export const SITEMAP_CACHE_CONTROL = "public, max-age=300, s-maxage=1800";
+
 export interface FeedAuthor {
   readonly name: string;
   readonly url?: string;
@@ -114,6 +127,8 @@ declare module "cordis" {
     "head/preview"(path: string, options?: { readonly lang?: string }): Promise<PagePreview | undefined>;
     "head/sitemap"(): Promise<readonly SitemapEntry[] | undefined>;
     "head/sitemaps"(): Promise<readonly SitemapEntry[] | undefined>;
+    "head/sitemap-file"(name: string): Promise<readonly SitemapEntry[] | undefined>;
+    "head/sitemap-catalog"(): Promise<SitemapCatalog | undefined>;
     "head/llms"(options?: { readonly full?: boolean; readonly handle?: string }): Promise<string | undefined>;
     "head/feed"(options?: { readonly handle?: string; readonly scope?: FeedScope }): Promise<FeedDocument | undefined>;
     "head/agent-pages"(): Promise<readonly AgentMapPage[] | undefined>;
@@ -1066,14 +1081,36 @@ export function agentMapOf(card: Card | undefined, site: string, pages?: readonl
 
 const ISO_LASTMOD = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/;
 
-export function sitemapIndexXml(site: string | undefined, indexed: boolean, sitemaps?: readonly SitemapEntry[]): string {
+export function clampSitemapLastmod(lastmod: string | undefined, now = Date.now()): string | undefined {
+  if (!lastmod || !ISO_LASTMOD.test(lastmod)) return undefined;
+  const ms = Date.parse(lastmod);
+  if (!Number.isFinite(ms) || ms <= 0) return undefined;
+  return ms > now ? new Date(now).toISOString() : lastmod;
+}
+
+export function latestSitemapLastmod(entries: readonly SitemapEntry[] | undefined, now = Date.now()): string | undefined {
+  let latest = 0;
+  let latestIso: string | undefined;
+  for (const entry of entries ?? []) {
+    const lastmod = clampSitemapLastmod(entry.lastmod, now);
+    if (!lastmod) continue;
+    const ms = Date.parse(lastmod);
+    if (Number.isFinite(ms) && ms >= latest) {
+      latest = ms;
+      latestIso = lastmod;
+    }
+  }
+  return latestIso;
+}
+
+export function sitemapIndexXml(site: string | undefined, indexed: boolean, sitemaps?: readonly SitemapEntry[], now = Date.now()): string {
   const rows: string[] = [];
   if (indexed && site !== undefined) {
     const byPath = new Map<string, string | undefined>();
     byPath.set("/sitemap-pages.xml", undefined);
     for (const entry of sitemaps ?? []) {
       if (!/^\/[!-~]*$/.test(entry.path)) continue;
-      const lastmod = entry.lastmod && ISO_LASTMOD.test(entry.lastmod) ? entry.lastmod : undefined;
+      const lastmod = clampSitemapLastmod(entry.lastmod, now);
       if (!byPath.has(entry.path) || (byPath.get(entry.path) === undefined && lastmod !== undefined)) {
         byPath.set(entry.path, lastmod);
       }
@@ -1096,14 +1133,20 @@ export function sitemapIndexXml(site: string | undefined, indexed: boolean, site
   ].join("\n");
 }
 
-export function sitemapXml(site: string | undefined, indexed: boolean, entries?: readonly SitemapEntry[]): string {
+export function sitemapXml(
+  site: string | undefined,
+  indexed: boolean,
+  entries?: readonly SitemapEntry[],
+  options?: { readonly root?: boolean; readonly now?: number },
+): string {
   const rows: string[] = [];
+  const now = options?.now ?? Date.now();
   if (indexed && site !== undefined) {
     const byPath = new Map<string, string | undefined>();
-    byPath.set("/", undefined);
+    if (options?.root !== false) byPath.set("/", undefined);
     for (const entry of entries ?? []) {
       if (!/^\/[!-~]*$/.test(entry.path)) continue;
-      const lastmod = entry.lastmod && ISO_LASTMOD.test(entry.lastmod) ? entry.lastmod : undefined;
+      const lastmod = clampSitemapLastmod(entry.lastmod, now);
       if (!byPath.has(entry.path) || (byPath.get(entry.path) === undefined && lastmod !== undefined)) {
         byPath.set(entry.path, lastmod);
       }

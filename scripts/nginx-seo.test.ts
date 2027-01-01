@@ -492,13 +492,41 @@ test("top-level machine files and /.well-known/agent.json route to pol-head and 
     const missing = blocks.find((b) => b.kind === "named" && b.pattern === "@missing");
     expect(missing?.body, path).toContain("return 404;");
 
-    for (const uri of ["/robots.txt", "/sitemap.xml", "/sitemap-pages.xml", "/llms.txt", "/llms-full.txt", "/feed.xml", "/feed.json"]) {
+    for (const uri of ["/robots.txt", "/llms.txt", "/llms-full.txt", "/feed.xml", "/feed.json"]) {
       const matched = resolveLocation(blocks, uri);
       expect(matched?.kind, `${path} ${uri}`).toBe("regex");
       expect(matched?.body, `${path} ${uri}`).toContain("rewrite ^/(.*)$ /.well-known/pol-head/$1? break;");
       expect(matched?.body, `${path} ${uri}`).toContain(expectedProxy);
       expect(matched?.body, `${path} ${uri}`).toContain("proxy_intercept_errors on;");
       expect(matched?.body, `${path} ${uri}`).toContain("error_page 404 500 502 503 504 = @missing;");
+      expect(matched?.body, `${path} ${uri}`).not.toContain("@page_as_built");
+    }
+
+    const sitemapUnavailable = blocks.find((b) => b.kind === "named" && b.pattern === "@sitemap_unavailable");
+    expect(sitemapUnavailable?.body, path).toContain("return 503;");
+    expect(sitemapUnavailable?.body, path).toContain("Retry-After 30");
+
+    for (const uri of [
+      "/sitemap.xml",
+      "/sitemap-pages.xml",
+      "/sitemap-events.xml",
+      "/sitemap-archive.xml",
+      "/sitemap-gardens.xml",
+      "/sitemap-garden-posts.xml",
+      "/sitemap-garden-posts-1.xml",
+    ]) {
+      const matched = resolveLocation(blocks, uri);
+      expect(matched?.kind, `${path} ${uri}`).toBe("regex");
+      expect(matched?.pattern, `${path} ${uri}`).toBe("^/sitemap(?:-[a-z0-9-]+)?\\.xml$");
+      expect(matched?.body, `${path} ${uri}`).toContain("rewrite ^/(.*)$ /.well-known/pol-head/$1? break;");
+      expect(matched?.body, `${path} ${uri}`).toContain(expectedProxy);
+      expect(matched?.body, `${path} ${uri}`).toContain("proxy_connect_timeout 1s;");
+      expect(matched?.body, `${path} ${uri}`).toContain("proxy_send_timeout 15s;");
+      expect(matched?.body, `${path} ${uri}`).toContain("proxy_read_timeout 15s;");
+      expect(matched?.body, `${path} ${uri}`).toContain("proxy_intercept_errors on;");
+      expect(matched?.body, `${path} ${uri}`).toContain("error_page 404 = @missing;");
+      expect(matched?.body, `${path} ${uri}`).toContain("error_page 500 502 503 504 = @sitemap_unavailable;");
+      expect(matched?.body, `${path} ${uri}`).not.toContain("error_page 404 500 502 503 504 = @missing;");
       expect(matched?.body, `${path} ${uri}`).not.toContain("@page_as_built");
     }
 

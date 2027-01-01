@@ -431,6 +431,11 @@ function isoDateOf(ms: number | undefined): string | undefined {
   return typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : undefined;
 }
 
+function isoLastmodOf(ms: number | undefined, now: number): string | undefined {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return undefined;
+  return new Date(Math.min(ms, now)).toISOString();
+}
+
 function rfc2822DateOf(ms: number | undefined): string {
   return typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? new Date(ms).toUTCString() : new Date(0).toUTCString();
 }
@@ -3149,9 +3154,12 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       return autoRecapSlug && autoRecapSlug !== ev.recapSlug ? { ...ev, recapSlug: autoRecapSlug } : ev;
     })
     .sort((a, b) => b.start - a.start);
+  const lastmodNow = input.now ?? Date.now();
   for (const ev of orderedEvents) {
-    if (ev.start > latestSiteModMs) latestSiteModMs = ev.start;
+    const eventMod = Math.min(ev.start, lastmodNow);
+    if (eventMod > latestSiteModMs) latestSiteModMs = eventMod;
   }
+  if (latestSiteModMs > lastmodNow) latestSiteModMs = lastmodNow;
   const totalHomePages = Math.max(1, Math.ceil(compiledPostCards.length / postsPerPage));
   const publicTagViews = publicTags.map((t) => ({ name: t.name, slug: t.slug, href: `${basePrefix}/tag/${t.slug}` }));
   const eventViews = orderedEvents.map((ev) => {
@@ -3551,14 +3559,14 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
       sitemapRows.push(parts.join("\n"));
     };
 
-    const siteLastModIso = isoDateOf(latestSiteModMs);
+    const siteLastModIso = isoLastmodOf(latestSiteModMs, lastmodNow);
     pushUrl(homeUrl, siteLastModIso, homeRealImage ? homeOgImg.url : undefined);
     if (allocated.hasArticlesPage) pushUrl(`${origin}${articlesHref}`, siteLastModIso);
     for (const p of compiledPages) {
-      pushUrl(`${origin}${p.href}`, p.lastmod ?? siteLastModIso);
+      pushUrl(`${origin}${p.href}`, isoLastmodOf(Date.parse(p.lastmod ?? ""), lastmodNow) ?? siteLastModIso);
     }
     for (const s of compiledSets) {
-      pushUrl(`${origin}${s.href}`, s.lastmod ?? siteLastModIso);
+      pushUrl(`${origin}${s.href}`, isoLastmodOf(Date.parse(s.lastmod ?? ""), lastmodNow) ?? siteLastModIso);
     }
     for (const post of compiledPostCards) {
       if (post.canonicalUrl !== `${origin}${post.href}`) continue;
@@ -3567,12 +3575,12 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
           ? post.cover.src
           : `${origin}${rewriteSiteAssetUrl(post.cover.src, handle)}`
         : undefined;
-      pushUrl(`${origin}${post.href}`, post.updatedIso, realCoverUrl);
+      pushUrl(`${origin}${post.href}`, isoLastmodOf(Date.parse(post.updatedIso), lastmodNow) ?? post.updatedIso, realCoverUrl);
     }
     for (const tag of publicTags) {
       const tagPosts = compiledPostCards.filter((p) => p.publicTags.some((t) => t.slug === tag.slug));
       if (tagPosts.length === 0) continue;
-      const tagModIso = isoDateOf(Math.max(...tagPosts.map((p) => p.updatedAt)));
+      const tagModIso = isoLastmodOf(Math.max(...tagPosts.map((p) => p.updatedAt)), lastmodNow);
       pushUrl(`${homeUrl}/tag/${tag.slug}`, tagModIso);
     }
   }
@@ -3591,7 +3599,7 @@ export async function compilePersonalStaticSite(input: CompilePersonalSiteInput)
     unclaimedSeat,
     noindex,
     designHash,
-    ...(latestSiteModMs > 0 ? { lastmod: isoDateOf(latestSiteModMs) } : {}),
+    ...(latestSiteModMs > 0 ? { lastmod: isoLastmodOf(latestSiteModMs, lastmodNow) } : {}),
     allocated,
     files,
     queryVariants,

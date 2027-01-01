@@ -5,6 +5,7 @@ import {
   atomFeedXml,
   type Card,
   cityLlmsTxt,
+  clampSitemapLastmod,
   crawlerPage,
   emptyCityFeed,
   escapeHtml,
@@ -19,6 +20,7 @@ import {
   isScriptlessCrawlerUa,
   jsonFeedText,
   jsonLd,
+  latestSitemapLastmod,
   logoOf,
   markdownTargetOf,
   markdownTokensOf,
@@ -30,6 +32,7 @@ import {
   retiredHandleHost,
   robotsTxt,
   runtimeConfigTag,
+  sitemapIndexXml,
   sitemapXml,
   siteOf,
 } from "../src/head.ts";
@@ -741,6 +744,17 @@ test("sitemapXml renders deduplicated entries with optional lastmod, keeps root 
     ].join("\n"),
   );
   expect(sitemapXml(SITE, false, [{ path: "/events" }])).not.toContain("<url>");
+});
+
+test("sitemap XML clamps future lastmod values and child urlsets can omit the city root", () => {
+  const now = Date.parse("2026-06-10T00:00:00.000Z");
+  expect(clampSitemapLastmod("2028-01-14T00:00:00.000Z", now)).toBe("2026-06-10T00:00:00.000Z");
+  expect(latestSitemapLastmod([{ path: "/events/a", lastmod: "2026-06-01T00:00:00.000Z" }], now)).toBe("2026-06-01T00:00:00.000Z");
+  const xml = sitemapXml(SITE, true, [{ path: "/events/night", lastmod: "2028-01-14T00:00:00.000Z" }], { root: false, now });
+  expect(xml).toContain("<loc>https://zuchiangmai.com/events/night</loc><lastmod>2026-06-10T00:00:00.000Z</lastmod>");
+  expect(xml).not.toContain("<loc>https://zuchiangmai.com/</loc>");
+  const index = sitemapIndexXml(SITE, true, [{ path: "/sitemap-pages.xml", lastmod: "2026-06-04T00:00:00.000Z" }], now);
+  expect(index).toContain("<loc>https://zuchiangmai.com/sitemap-pages.xml</loc><lastmod>2026-06-04T00:00:00.000Z</lastmod>");
 });
 
 test("prefersMarkdown negotiates Markdown only when Accept explicitly prefers text/markdown over text/html", () => {

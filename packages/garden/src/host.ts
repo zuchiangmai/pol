@@ -56,6 +56,7 @@ import {
 } from "@pol/app-kit/kinds";
 import { ConfigIssue, type Field, field, fields, type LiveFields, readLive, type Volatile } from "@pol/boot/config";
 import { CORS, problem } from "@pol/boot/http";
+import type { SitemapCatalog } from "@pol/city-head/head";
 import { iconTypeOf, pictureSize } from "@pol/contract/logo";
 import { recordSlug } from "@pol/contract/routes";
 import type { PersonStore } from "@pol/host";
@@ -86,6 +87,7 @@ import {
   archiveImageUrl,
   buildPublicIndex,
   buildPublicSitemapEntries,
+  buildPublicSitemapParts,
   createPublicIndexCache,
   eventEndOf,
   isPublicPreviewRecordType,
@@ -99,7 +101,7 @@ import {
 import {
   type ActiveGardenSummary,
   BCP47_LANG,
-  isoDateOf,
+  isoLastmodOf,
   loadCachedManuscript,
   type ManuscriptCache,
   markdownTokensOf,
@@ -112,6 +114,7 @@ import {
   workCreditsPerson,
   workEditionCredits,
 } from "./seo.ts";
+import { buildSitemapCatalog, catalogFileEntries, catalogIndexEntries, type GardenSitemapSource } from "./sitemap-catalog.ts";
 
 export const name = "garden";
 export const inject = ["http", "records", "cities", "did", "quota"];
@@ -1150,7 +1153,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       const snapSub = typeof snap?.subline === "string" ? snap.subline.trim() : "";
       const derivedName = cardName || snapHead ? "" : deriveDisplayNameForDids(ownerDids, pubIdx);
       const cached = compiledSites.get(who);
-      const lastmod = cached?.lastmod ?? isoDateOf(Math.max(siteEntry?.at ?? 0, cardEntry?.at ?? 0) || undefined);
+      const lastmod = cached?.lastmod ?? isoLastmodOf(Math.max(siteEntry?.at ?? 0, cardEntry?.at ?? 0) || undefined, storage.now());
       out.push({
         handle: who,
         did,
@@ -1910,6 +1913,7 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
       ...(sets.length > 0 ? { sets } : {}),
       ...(works.length > 0 ? { works } : {}),
       ...(events.length > 0 ? { events } : {}),
+      now: cityCtx.now,
     };
 
     const inputHash = computeGardenSiteInputHash([compileInput]);
@@ -1976,8 +1980,11 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
 
     let maxModAt = Math.max(siteEntry?.at ?? 0, cardEntry?.at ?? 0);
     for (const w of works) if (w.updatedAt > maxModAt) maxModAt = w.updatedAt;
-    for (const ev of events) if (ev.start > maxModAt) maxModAt = ev.start;
-    const lastmod = isoDateOf(maxModAt > 0 ? maxModAt : undefined);
+    for (const ev of events) {
+      const eventMod = Math.min(ev.start, cityCtx.now);
+      if (eventMod > maxModAt) maxModAt = eventMod;
+    }
+    const lastmod = isoLastmodOf(maxModAt > 0 ? maxModAt : undefined, cityCtx.now);
 
     const entry: CachedCompiledHandleSite = {
       inputHash,
@@ -2012,22 +2019,101 @@ export function apply(ctx: Context, config: LiveFields<Config>): void {
   };
 
   ctx.on("head/preview", async (path, options) => (path.startsWith("/@") ? undefined : (await publicPreview(path, options?.lang))?.page));
+
+  const SITEMAP_CATALOG_TTL_MS = 60_000;
+  let sitemapCatalog: SitemapCatalog | undefined;
+  let sitemapCatalogAt = 0;
+  let sitemapCatalogDirty = true;
+  let sitemapCatalogInflight: Promise<SitemapCatalog | undefined> | undefined;
+
+  const invalidateSitemapCatalog = () => {
+    sitemapCatalogDirty = true;
+  };
+
+  ctx.on("records/kept", () => {
+    invalidateSitemapCatalog();
+  });
+
+  const buildGardenSitemapCatalog = async (): Promise<SitemapCatalog | undefined> => {
+    const idx = readPublicIndex();
+    if (!idx) return undefined;
+    const cityCtx = seoCityContext(idx);
+    const parts = await buildPublicSitemapParts(idx, cityCtx, readBlobBytes, manuscriptCache);
+    const gardens: GardenSitemapSource[] = [];
+    for (const garden of activeGardens(idx)) {
+      const compiled = await compileHandleSite(garden.handle);
+      if (!compiled || compiled.compiled.noindex) continue;
+      const asset = compiled.compiled.files.get("/sitemap.xml");
+      if (!asset) continue;
+      gardens.push({
+        handle: garden.handle,
+        xml: new TextDecoder().decode(asset.bytes),
+        noindex: compiled.compiled.noindex,
+      });
+    }
+    return buildSitemapCatalog({
+      pages: parts.pages,
+      events: parts.events,
+      archive: parts.archive,
+      gardens,
+      ...(cityCtx.site ? { site: cityCtx.site } : {}),
+      now: cityCtx.now,
+    });
+  };
+
+  const readSitemapCatalog = async (): Promise<SitemapCatalog | undefined> => {
+    const now = Date.now();
+    if (sitemapCatalog && !sitemapCatalogDirty && now - sitemapCatalogAt < SITEMAP_CATALOG_TTL_MS) return sitemapCatalog;
+    if (sitemapCatalogInflight) return sitemapCatalogInflight;
+    sitemapCatalogInflight = (async () => {
+      try {
+        const built = await buildGardenSitemapCatalog();
+        if (built) {
+          sitemapCatalog = built;
+          sitemapCatalogAt = Date.now();
+          sitemapCatalogDirty = false;
+        }
+        return built ?? sitemapCatalog;
+      } catch {
+        return sitemapCatalog;
+      } finally {
+        sitemapCatalogInflight = undefined;
+      }
+    })();
+    return sitemapCatalogInflight;
+  };
+
+  ctx.on("head/sitemap-catalog", async () => {
+    try {
+      return await readSitemapCatalog();
+    } catch {
+      return sitemapCatalog;
+    }
+  });
   ctx.on("head/sitemap", async () => {
     try {
+      const catalog = await readSitemapCatalog();
+      if (catalog) return catalogFileEntries(catalog, "sitemap-pages.xml");
       const idx = readPublicIndex();
       return idx ? await buildPublicSitemapEntries(idx, seoCityContext(idx), readBlobBytes, manuscriptCache) : undefined;
     } catch {
-      return undefined;
+      return sitemapCatalog ? catalogFileEntries(sitemapCatalog, "sitemap-pages.xml") : undefined;
     }
   });
   ctx.on("head/sitemaps", async () => {
     try {
-      return activeGardens().map((g) => ({
-        path: `/@${g.handle}/sitemap.xml`,
-        ...(g.lastmod ? { lastmod: g.lastmod } : {}),
-      }));
+      const catalog = await readSitemapCatalog();
+      return catalog ? catalogIndexEntries(catalog) : undefined;
     } catch {
-      return undefined;
+      return sitemapCatalog ? catalogIndexEntries(sitemapCatalog) : undefined;
+    }
+  });
+  ctx.on("head/sitemap-file", async (name) => {
+    try {
+      const catalog = await readSitemapCatalog();
+      return catalog ? catalogFileEntries(catalog, name) : undefined;
+    } catch {
+      return sitemapCatalog ? catalogFileEntries(sitemapCatalog, name) : undefined;
     }
   });
   ctx.on("head/llms", async (options) => {
