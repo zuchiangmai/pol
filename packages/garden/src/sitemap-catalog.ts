@@ -18,7 +18,7 @@ function latestSitemapLastmod(entries: readonly SitemapEntry[], now: number): st
   return latestIso;
 }
 
-export const SITEMAP_SHARD_SIZE = 5000;
+const SITEMAP_SHARD_SIZE = 5000;
 
 export interface GardenSitemapSource {
   readonly handle: string;
@@ -53,7 +53,7 @@ export function parseGardenSitemapEntries(xml: string, site: string | undefined)
   return entries;
 }
 
-export function sitemapPathOf(loc: string, site: string | undefined): string | undefined {
+function sitemapPathOf(loc: string, site: string | undefined): string | undefined {
   const trimmed = loc.trim();
   if (trimmed.startsWith("/")) return trimmed;
   if (site && trimmed.startsWith(site)) {

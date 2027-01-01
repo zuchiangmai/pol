@@ -93,9 +93,7 @@ export async function auditRecaps(site: string, read: Read, references: readonly
         seenSitemaps.add(child);
         try {
           collect(decoder.decode(await read(child)));
-        } catch {
-          // A listed child sitemap that is temporarily unavailable is skipped.
-        }
+        } catch {}
       }
     } else {
       collect(xml);
