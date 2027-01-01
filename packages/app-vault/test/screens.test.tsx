@@ -6,7 +6,7 @@ import { domain } from "@pol/locale/words";
 import { hookOf, standardKit } from "@pol/ui/testing";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { VaultProps } from "../src/client/nav.tsx";
 import type { VaultSnapshot } from "../src/model.ts";
 
@@ -173,11 +173,17 @@ const SNAP: VaultSnapshot = {
   tables: [],
 };
 
+const SCREEN_NOW = Math.max(...SNAP.entries.map((entry) => entry.at), ...SNAP.media.items.map((item) => item.at));
+
 let mounted: Root | undefined;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: SCREEN_NOW });
+});
 afterEach(async () => {
   await act(async () => mounted?.unmount());
   mounted = undefined;
   document.body.replaceChildren();
+  vi.useRealTimers();
 });
 
 async function renderScreen(nav: string): Promise<string> {
