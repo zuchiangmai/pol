@@ -27,6 +27,41 @@ afterEach(() => {
 });
 
 describe("@pol/svc-city-mcp Pol MCP server & application adapter", () => {
+  it("keeps portable skill instructions aligned with the Pol connector and Canvas", async () => {
+    const pol = createPolMcpConnector({ ctx: new Context(), serviceName: "demos", pluginTools: new Map() });
+    const demos = await DemosServer.open({ dataDir: makeTempDir(), mcpServers: [pol] });
+    try {
+      const tools = await demos.engine.toolGate.listTools("pol");
+      const names = tools.map((t) => t.name);
+      expect(pol.description).toMatch(/arc\/article.*arc\/item.*post\/\*.*Canvas.*background routine.*cap\/grant/);
+      expect(tools.find((t) => t.name === "records_publish")?.description).toMatch(/attach_artifact.*Canvas/);
+      const skills = demos.skills.list({ ownerId: "alice", botId: "demos" });
+      expect(skills.length).toBeGreaterThanOrEqual(13);
+      for (const { slug, markdown } of skills) {
+        expect(markdown, slug).not.toMatch(/(^|[^`])``([^`]|$)/m);
+        expect(markdown, slug).not.toMatch(/\b(?:activate_skill|pol_\w+)\b|mcp\(\s*["']|server:\s*["']city["']/);
+        expect(markdown, slug).not.toMatch(/service:\s*["'](?:agent|demos|social)["']|call:\s*["'](?:illustrate|transcribe)["']/);
+        for (const [, name] of markdown.matchAll(/(?:`pol\/|tool:\s*["'])(\w+)/g)) expect(names, slug).toContain(name);
+      }
+      for (const slug of [
+        "writing",
+        "press",
+        "event-recap",
+        "archive-curator",
+        "careful-translation",
+        "post-distribution",
+        "post-and-zupost",
+      ]) {
+        const guide = skills.find((s) => s.slug === slug)?.markdown;
+        expect(guide, slug).toMatch(/never call `pol\/records_publish`.*interactive.*arc\/article/i);
+        expect(guide, slug).toContain("attach_artifact");
+        expect(guide, slug).toContain("Canvas");
+      }
+    } finally {
+      await demos.close();
+    }
+  });
+
   it("supports Pol command.run plugin tool registration without spec.execute errors and reads Zu blobs via blobs_read", async () => {
     const root = makeTempDir();
     const storage = new HostStorage(root);

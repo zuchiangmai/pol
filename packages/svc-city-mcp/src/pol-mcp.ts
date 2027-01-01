@@ -365,7 +365,7 @@ export function createPolMcpConnector(opts: {
       },
       {
         name: "services_list",
-        description: "List available Pol city host services (stt, venue, social, art, link, workflow) and their calls.",
+        description: "List available Pol city host services and their calls.",
         inputSchema: {
           type: "object",
           properties: {
@@ -377,7 +377,7 @@ export function createPolMcpConnector(opts: {
       {
         name: "records_publish",
         description:
-          "Publish a Zu record ({ type, key?, body }). For a person's Bot it puts a card before the owner, who signs on their own device. For a city's Bot the city signs, once a coordinator approves or a pass allows it.",
+          "Request publication ({ type, key?, body }). For interactive arc/article, arc/item or post/* drafts use attach_artifact and Canvas instead. People sign on device. City signing requires coordinator approval or a matching grant or pass.",
         inputSchema: {
           type: "object",
           properties: {
@@ -394,7 +394,7 @@ export function createPolMcpConnector(opts: {
       {
         name: "service_call",
         description:
-          "Invoke any Pol city host service (e.g. stt, venue, social, art, workflow). A call that only reads runs at once; any other needs a pass, a grant or the owner's approval. Set requiresApproval: true to ask the owner even so.",
+          "Use a service and call advertised by services_list. Pass inputs in arguments. Writes need a pass, grant or owner approval. requiresApproval: true requests approval even for reads or passes.",
         inputSchema: {
           type: "object",
           properties: {
@@ -829,7 +829,7 @@ export function createPolMcpConnector(opts: {
   return {
     name: "pol",
     description:
-      "Pol city & personal records (records_query, blobs_read, records_publish, roles_list), plugin_* domain commands, and city host services (services_list, service_call).",
+      "Pol records, blobs, roles, plugin_* and services. For arc/article, arc/item and post/* drafts use attach_artifact for Canvas. Direct publication of these types requires an explicitly authorized background routine with a matching active cap/grant.",
     transport: {
       kind: "custom",
       open: openTransport,

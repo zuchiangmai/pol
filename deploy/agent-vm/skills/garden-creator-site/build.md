@@ -1,6 +1,6 @@
 # Build and deliver a Garden draft
 
-Run from `/workspace`. Set `kit=/opt/pol-agent/skills/garden-creator-site` in each shell. The tools are preinstalled. Use fresh working paths for each site.
+Run from the current Bot workspace. Set `kit=/opt/pol-agent/skills/garden-creator-site` in each shell. The tools are preinstalled. Use fresh working paths for each site.
 
 ## Restore an existing site
 
@@ -89,12 +89,6 @@ node "$kit/capture.mjs" "$site" work/screens
 node "$kit/files.mjs" "$site"
 ```
 
-Use `read` to view `work/screens/desktop.jpg` and `work/screens/mobile.jpg`. Inspect the opening composition, text contrast, image crops, line breaks and spacing in each. Check the language button against its own background. On a contrasting header, scope its color locally and keep the open menu readable. The file check validates static HTML and limits, then prints a files array. Verify all local references. Deliver the four templates and only their public assets under the same directory, up to 19 files, 16 MiB each and 24 MiB total. The list leaves out `dist/index.html`. It is a fixed copy for a city that does not accept templates yet. Deliver it in place of the templates only when `pol_deliver_draft` asks for one `index.html`, and tell the owner that events and works will not appear until the site is delivered again. Exclude working notes, sources, screenshots, test previews and archives.
+Inspect `work/screens/desktop.jpg` and `mobile.jpg` with `read`. Check composition, crops, line breaks, spacing and header contrast, including the language menu. For changes below the fold or across languages, pass a unique selector shared across locales: `node "$kit/capture.mjs" "$site" work/screens "#notes"`. Inspect the six extra desktop/mobile views in English, Chinese and Thai.
 
-For a localized edit or one below the opening, identify the smallest changed block with a unique `#id` or `.class` shared across languages. Run `node "$kit/capture.mjs" "$site" work/screens "#notes"` with that selector. Check the additional `desktop-en.jpg`, `desktop-zh.jpg`, `desktop-th.jpg` and matching `mobile-*.jpg` images. Set `"gardenFocus":"#notes"` next to `"files"` in the tool call. Each view is captured afresh from the delivery files.
-
-Call `pol_deliver_draft` with the actual printed files, a specific title and a short summary of the work and outstanding checks. Use the same format for every revision.
-
-```json
-{"kind":"report","title":"Personal site","summary":"Updated the opening photograph.","body":{"garden":true,"text":"Updated the opening photograph."},"files":[{"path":"work/site/dist/home.html"},{"path":"work/site/dist/post.html"},{"path":"work/site/dist/page.html"},{"path":"work/site/dist/tag.html"},{"path":"work/site/dist/cover.jpg"}]}
-```
+Verify all references. The validator prints the four templates and public assets, not the fixed `dist/index.html` preview. Limit delivery to 19 files, 16 MiB each and 24 MiB total. Exclude working notes, private sources, screenshots and samples. Use `attach_artifact` for the requested files and a readable summary. Label a fixed preview as such: it will not reflect live updates. Check receipts before reporting delivery. Never publish from this kit.

@@ -1,29 +1,20 @@
-# AGENTS.md
+# Pol
 
-Pol implements Zu in Cordis plugins.
+Pol implements Zu in Cordis plugins. See [Architecture](ARCHITECTURE.md).
 
-## Red Lines
+## Boundaries
 
-- **Production deploys require an explicit owner order in the active conversation**: never deploy, roll back, or SSH into `zuchiangmai.com` unless ordered in the current turn (`deploy/zuchiangmai.com/deploy.sh --dry-run` only otherwise; [deploy/zuchiangmai.com/README.md](deploy/zuchiangmai.com/README.md)).
-- **Branch + merge-commit PR workflow**: never push to `main`. Merge passing PRs with a **merge commit** (never squash), rebasing only on conflict (`CONFLICTING`). If `main` turns red, fix forward in a new PR.
-- **Preview deploys happen only via merge**: never run `deploy/polis.exe.xyz/deploy.sh`, `reset.sh`, `gh workflow run deploy-preview.yml`, or re-run `CI` on `main`.
-- **Owner sign-off before core boundary edits**: align with the owner before changing `packages/zu`, `packages/boot`, `packages/contract`, sandbox/grant rules, or product direction.
-- **V0.2 is requirements only**: historical V0.2 records enter via `packages/upgrade` as data, never as code precedent.
+- Never deploy, roll back or SSH to production (`zuchiangmai.com`) without the owner's explicit order this turn (local `--dry-run` only otherwise). Follow [pol-release](.agents/skills/pol-release/SKILL.md) and the [runbook](deploy/zuchiangmai.com/README.md).
+- Never push to `main`. Use a feature branch and a merge-commit PR, never squash. Rebase only on conflict. If main breaks, fix forward in a new PR.
+- Preview deploys only via merge. No manual deploy or reset, workflow dispatch, preview rerun or CI rerun on main.
+- Obtain owner sign-off before changing `packages/zu`, `packages/boot`, `packages/contract`, sandbox/grant rules or product direction. V0.2 informs requirements only; import records as data via `packages/upgrade`.
 
 ## Verification
 
-Run targeted checks locally (never full `npm run verify:static` or `npm run verify`; PR CI runs `Gates` and sharded `Tests`):
+Run `npx vitest run <pkg-or-test>` and `npx biome check <changed-files>`. For a changed market app add `node scripts/check-market.ts <name>`. Leave full `npm run verify:static` and `npm run verify` to CI.
 
-```sh
-npx vitest run <pkg-or-test>        # targeted tests
-npx biome check <changed-files>     # changed-file check
-node scripts/check-market.ts <name> # market/<name> check
-npm run build:cli                   # bundle apps/cli/dist/pol.mjs
-node scripts/check-deps.ts --write  # sync package.json deps
-```
+## Guides
 
-## Routing
-
-- Architecture: [ARCHITECTURE.md](ARCHITECTURE.md)
-- Skills: [Garden sites](.agents/skills/garden-creator-site/SKILL.md), [pol-issue](.agents/skills/pol-issue/SKILL.md), [pol-pr](.agents/skills/pol-pr/SKILL.md), [pol-merge](.agents/skills/pol-merge/SKILL.md), [pol-release](.agents/skills/pol-release/SKILL.md)
-- Vendor: [vendor/cordis](vendor/cordis/README.md), [vendor/cordis-spec](vendor/cordis-spec/README.md), [vendor/cordis-group](vendor/cordis-group/README.md)
+- [Issues](.agents/skills/pol-issue/SKILL.md) → [Open PR](.agents/skills/pol-pr/SKILL.md) → [Merge](.agents/skills/pol-merge/SKILL.md)
+- [Garden sites](.agents/skills/garden-creator-site/SKILL.md) · [Press](.agents/skills/press/SKILL.md)
+- [Cordis](vendor/cordis/README.md) · [Specification](vendor/cordis-spec/README.md) · [Group](vendor/cordis-group/README.md)

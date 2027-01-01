@@ -1,6 +1,6 @@
 # Build, Verify, and Deliver a Garden Draft
 
-Work inside the workspace and set `SKILL_DIR` in each `bash` call to this `garden-creator-site` skill directory (where `scripts/files.mjs` and `scripts/capture.mjs` live). Use fresh working paths for every site (for example `work/site` and `work/screens`).
+Run from the workspace root. Set `SKILL_DIR=.agents/skills/garden-creator-site` in each shell. Keep `work/site` and `work/screens` separate.
 
 ## 1. Restore an Existing Site for Revision
 
@@ -66,17 +66,8 @@ node "$SKILL_DIR/scripts/capture.mjs" "$site" work/screens "#notes"
 
 Use `read` to visually inspect `work/screens/desktop.jpg` and `work/screens/mobile.jpg` (plus `desktop-en.jpg`, `desktop-zh.jpg`, `desktop-th.jpg`, `mobile-en.jpg`, `mobile-zh.jpg`, and `mobile-th.jpg` when focused). Verify composition, image crops, line breaks, language switcher legibility against its local header surface, and reader dialog return controls.
 
-### Deliver Preview Card & Optional Live Garden Publish
+### Preview and optional publication
 
-1. **Surface the preview deliverable** to chat via `attach_artifact` (re-attaching the same `name` automatically increments `v1 -> v2`):
-   ```json
-   {
-     "path": "work/site/dist/index.html",
-     "name": "personal-garden-site",
-     "kind": "html",
-     "description": "Personal Garden site draft verified across EN/ZH/TH on desktop and mobile."
-   }
-   ```
-2. **Publish to live Garden records only upon explicit owner request** via `codemode`:
-   - Call `await mcp({ action: "call", server: "pol", tool: "records_publish", args: { type: "site/page" | "site/work" | "site/index", key, body } })`.
-   - When `agentDid` holds an active `site/grant`, the connector signs offline immediately; otherwise it parks a `DeviceWork` user signature card for the owner to approve on their device.
+Attach the verified entry page (e.g. `work/site/dist/index.html`, including its `.html` extension in the name) and all required public assets. Include a self-contained preview if separate files cannot render together. Verify the delivery receipt.
+
+Only on the owner's explicit request for this version may you request publication via `pol/records_publish` for the appropriate `site/page`, `site/work` or `site/index` record. Verify the type, key and body before submitting. Respect owner signing and report pending approval separately from confirmed publication.
